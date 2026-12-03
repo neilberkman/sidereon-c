@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [4.3.0] - 2026-12-03
 
 ### Added
 
@@ -15,12 +15,18 @@
 - Add explicit `SidereonIntegrationMethod` (`RUNGE_KUTTA4`, `DORMAND_PRINCE54`, `DORMAND_PRINCE853`), `SidereonIntegratorOptionsV2`, `sidereon_propagate_state_with_method`, `sidereon_propagate_state_with_dense_output_and_method`, and `sidereon_propagate_variational_v2`.
 - Add V2 orbit-parameter fit options and estimator controls (`SidereonNormalizedQrOptions`, `SidereonForceParameterScale`, `SidereonOrbitParameterEstimator`, `SidereonOrbitParameterFitOptionsV2`, `sidereon_fit_{inertial,sp3_ecef}_orbit_parameters{_with_validity,}_v2`) and formal physical covariance fits (`SidereonFormalOrbitParameterFit`, `SidereonFormalOrbitParameterCovarianceSummary`, `sidereon_fit_{inertial,sp3_ecef}_orbit_parameters_with_formal_covariance{,_and_validity}`).
 - Add GCRS reduced-orbit trust-region fitting (`sidereon_reduced_orbit_fit_gcrs_trust_region`, `SidereonGcrsOffsetSample`, `SidereonReducedOrbitTrustRegionOptions`) and SI offset evaluation (`sidereon_reduced_orbit_position_velocity_gcrs_at_offset`).
+- Add `sidereon_formal_orbit_parameter_fit_evaluations` for the optional Orekit evaluation count, including the seed for normalized QR.
+- Add `SIDEREON_ARAIM_ALGORITHM_MAAST_AUTOMATIC` to derive fault order from event probabilities and the unmonitored-risk threshold.
+- Add `sidereon_try_azimuth_elevation_rtklib` with typed DOP errors for undefined angles.
 
 ### Changed
 
-- Default orbit-parameter fits use normalized-QR Gauss–Newton with Dormand–Prince 8(5,3) (DP853), reproducing Orekit 13.1.10's `BatchLSEstimator` with the same force models and ephemerides. Normalized-QR iterations include the initial evaluation, and `max_iterations` defaults to 40. Both estimators honor an explicit `SidereonIntegratorOptionsV2.method` when `has_method` is true. Otherwise the legacy RK4 selector chooses RK4, and the DP54 selector chooses the estimator default (DP853 for normalized QR or DP54 for column-scaled). Select the 4.2.0 algorithm with the column-scaled estimator, `sidereon_integrator_options_v2_default()`, and `max_iterations = 25`.
-- Default SPP and reduced-orbit fits run SciPy's trust-region reflective algorithm with netlib numerics (Reference BLAS/LAPACK 3.12.1) and match SciPy run with netlib.
-- Default inertial orbit scoring uses 11-record Hermite reference interpolation and GCRF QSW projection. Frames, analytic Sun/Moon, Eckstein–Hechler, Holmes–Featherstone gravity and tides, chi-square quantiles, ARAIM, GNSS nominal yaw, `itrs_to_topocentric`, SRP, J2, VMF1, and station tides follow the updated core formulations.
+- Pin `sidereon` and `sidereon-core` to `4.3.0`.
+- Default orbit-parameter fits use normalized-QR Gauss–Newton with Dormand–Prince 8(5,3) (DP853) and agree with Orekit 13.1.10's `BatchLSEstimator` on reference fits with the same force models and ephemerides. The summary's `iterations` counts Gauss–Newton steps, and `max_iterations` defaults to 40. Both estimators honor an explicit `SidereonIntegratorOptionsV2.method` when `has_method` is true. Otherwise the legacy RK4 selector chooses RK4, and the DP54 selector chooses the estimator default (DP853 for normalized QR or DP54 for column-scaled). Select the 4.2.0 algorithm with the column-scaled estimator, `sidereon_integrator_options_v2_default()`, and `max_iterations = 25`.
+- Default SPP and reduced-orbit fits use SciPy's unbounded trust-region reflective formulation with Reference BLAS/LAPACK 3.12.1.
+- Default inertial orbit scoring uses Hermite reference interpolation through up to 11 records and GCRF QSW projection. UTC scoring preserves civil epoch labels and measures prediction horizons in elapsed SI seconds when the source provides a UTC origin.
+- Default chi-square quantiles use Cephes incomplete-gamma inverses with a compensated fallback for non-finite arithmetic. Default ARAIM uses MAAST 0.4 up to the caller's `max_fault_order`. GNSS attitude defaults to geometric turn timing. Yaw and body axes in nominal mode follow Orekit's rotation.
+- Frames, analytic Sun/Moon, Eckstein–Hechler, Holmes–Featherstone gravity and tides, `itrs_to_topocentric`, SRP, J2, VMF1, and station tides follow the updated core formulations.
 
 ## [4.2.0] - 2026-11-26
 

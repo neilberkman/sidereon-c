@@ -70,7 +70,7 @@ pub struct SidereonOrbitParameterFitOptions {
     pub propagation_context: *const SidereonPropagationContext,
     /// A-priori standard deviation of a position component, m.
     pub observation_sigma_m: f64,
-    /// Maximum Gauss–Newton iterations, including the initial evaluation for normalized QR.
+    /// Maximum number of Gauss–Newton steps.
     pub max_iterations: usize,
     /// Maximum component change in normalized driver coordinates for normalized QR,
     /// or full-step length in formal standard deviations for column-scaled fits.
@@ -545,7 +545,8 @@ pub struct SidereonOrbitParameterFitSummary {
     pub residual_stats: SidereonOrbitResidualStats,
     /// Initial guess three-dimensional RMS residual, m.
     pub seed_rms_3d_m: f64,
-    /// Iteration count, including the initial evaluation for normalized QR.
+    /// Number of Gauss–Newton steps. See sidereon_formal_orbit_parameter_fit_evaluations
+    /// for the normalized-QR evaluation count.
     pub iterations: usize,
     /// Condition number of the normal equations after scaling to unit diagonal.
     pub condition_number: f64,
@@ -1263,7 +1264,8 @@ pub struct SidereonOrbitParameterFitOptionsV2 {
     pub propagation_context: *const SidereonPropagationContext,
     /// A-priori standard deviation of a position component, m.
     pub observation_sigma_m: f64,
-    /// Maximum Gauss–Newton iterations, including the initial evaluation for normalized QR.
+    /// Maximum number of Gauss–Newton steps. The normalized-QR evaluation limit
+    /// also counts the seed evaluation.
     pub max_iterations: usize,
     /// Maximum component change in normalized driver coordinates for normalized QR,
     /// or full-step length in formal standard deviations for column-scaled fits.
@@ -1401,6 +1403,16 @@ pub struct SidereonFormalOrbitParameterCovarianceSummary {
 pub struct SidereonFormalOrbitParameterFit {
     inner: od::FormalOrbitParameterFit,
     degraded: SidereonUt1Degradation,
+}
+
+/// Optional orbit-parameter fit count.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SidereonOptionalOrbitCount {
+    /// Whether the count is available.
+    pub present: bool,
+    /// Count, or zero when absent.
+    pub value: usize,
 }
 
 /// Fit the initial state and force parameters to inertial position observations
@@ -1863,6 +1875,31 @@ pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_fit(
             inner: formal.inner.fit.clone(),
             degraded: formal.degraded,
         })));
+        SidereonStatus::Ok
+    })
+}
+
+/// Read the number of measurement and Jacobian evaluations, including the seed,
+/// for a normalized-QR fit. The count is absent for column-scaled fits.
+///
+/// Safety: formal is live and out is disjoint writable result storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_evaluations(
+    formal: *const SidereonFormalOrbitParameterFit,
+    out: *mut SidereonOptionalOrbitCount,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_formal_orbit_parameter_fit_evaluations";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", formal, "formal"
+        ));
+        let formal = c_try!(require_ref(formal, OP, "formal"));
+        let count = formal.inner.evaluations;
+        out.write(SidereonOptionalOrbitCount {
+            present: count.is_some(),
+            value: count.unwrap_or_default(),
+        });
         SidereonStatus::Ok
     })
 }

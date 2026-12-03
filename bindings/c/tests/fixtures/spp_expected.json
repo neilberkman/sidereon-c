@@ -1,6 +1,6 @@
 {
   "source": "sidereon-core default SPP solve of the spp_trace_L0_minimal inputs, written by tests/sppgen",
-  "core_revision": "339ca5dc4eef6809be6f4ba386a8ca7720ca100e",
+  "core_revision": "af54f0127ab3ca6ffdf0ff7297ca2740f38807d7",
   "position_m": ["0x41511b0a63f4948a", "0x4120cd6408329d26", "0x41511e646761efcb"],
   "rx_clock_s": "0x3f1a3cfb33cd82d5"
 }

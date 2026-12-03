@@ -381,7 +381,33 @@ static void test_rtklib(const char *sp3_path, const char *nav_path) {
                SIDEREON_STATUS_OK);
         exact(azels[i].azimuth_rad, REF_RTK_AZEL[2 * i]);
         exact(azels[i].elevation_rad, REF_RTK_AZEL[2 * i + 1]);
+        SidereonAzimuthElevationRad checked;
+        assert(sidereon_try_azimuth_elevation_rtklib(receiver, sat_positions[i], &checked) ==
+               SIDEREON_STATUS_OK);
+        exact(checked.azimuth_rad, REF_RTK_AZEL[2 * i]);
+        exact(checked.elevation_rad, REF_RTK_AZEL[2 * i + 1]);
     }
+    SidereonAzimuthElevationRad undefined;
+    assert(sidereon_azimuth_elevation_rtklib(receiver, receiver, &undefined) ==
+           SIDEREON_STATUS_OK);
+    assert(isnan(undefined.azimuth_rad) && isnan(undefined.elevation_rad));
+    assert(sidereon_try_azimuth_elevation_rtklib(receiver, receiver, &undefined) ==
+           SIDEREON_STATUS_INVALID_ARGUMENT);
+    expect_error(SIDEREON_ENGINE_ERROR_FAMILY_DOP, "dop",
+                 "sidereon_try_azimuth_elevation_rtklib", "invalid_input",
+                 "{\"field\":\"satellite\",\"reason\":\"coincident with receiver\"}");
+    assert(undefined.azimuth_rad == 0.0 && undefined.elevation_rad == 0.0);
+    const double nonfinite[3] = {NAN, 0.0, 0.0};
+    assert(sidereon_try_azimuth_elevation_rtklib(nonfinite, sat_positions[0], &undefined) ==
+           SIDEREON_STATUS_INVALID_ARGUMENT);
+    expect_error(SIDEREON_ENGINE_ERROR_FAMILY_DOP, "dop",
+                 "sidereon_try_azimuth_elevation_rtklib", "invalid_input",
+                 "{\"field\":\"receiver\",\"reason\":\"not finite\"}");
+    assert(sidereon_try_azimuth_elevation_rtklib(receiver, nonfinite, &undefined) ==
+           SIDEREON_STATUS_INVALID_ARGUMENT);
+    expect_error(SIDEREON_ENGINE_ERROR_FAMILY_DOP, "dop",
+                 "sidereon_try_azimuth_elevation_rtklib", "invalid_input",
+                 "{\"field\":\"satellite\",\"reason\":\"not finite\"}");
     SidereonDop dop0, dop10;
     assert(sidereon_dop_rtklib(azels, 6, 0.0, &dop0) == SIDEREON_STATUS_OK);
     exact(dop0.gdop, REF_RTK_DOP0[0]);
@@ -538,6 +564,44 @@ static void test_araim(void) {
     for (size_t i = 0; i < REF_ARAIM_AFP_STATUS_COUNT; ++i) {
         assert((uint32_t)afp_statuses[i] == REF_ARAIM_AFP_STATUSES[i]);
     }
+
+    SidereonAraimIntegrityAllocation limited = alloc;
+    limited.max_fault_order = 0;
+    assert(sidereon_araim_algorithm_default() == SIDEREON_ARAIM_ALGORITHM_CONSERVATIVE);
+    SidereonAraimResult *limited_res = NULL;
+    assert(sidereon_araim(&geometry, &ism, &limited, &limited_res) == SIDEREON_STATUS_OK);
+    assert(sidereon_araim_result_summary(limited_res, &sum) == SIDEREON_STATUS_OK);
+    assert(sum.fault_mode_count == REF_ARAIM_LIMITED_MODE_COUNT);
+    sidereon_araim_result_free(limited_res);
+
+    SidereonAraimResult *auto_res = NULL, *auto_from_det = NULL;
+    SidereonAraimDetailedResult *auto_det = NULL;
+    assert(sidereon_araim_with_algorithm(&geometry, &ism, &limited,
+                                         SIDEREON_ARAIM_ALGORITHM_MAAST_AUTOMATIC, &auto_res) ==
+           SIDEREON_STATUS_OK);
+    assert(sidereon_araim_detailed(&geometry, &ism, &limited,
+                                   SIDEREON_ARAIM_ALGORITHM_MAAST_AUTOMATIC, &auto_det) ==
+           SIDEREON_STATUS_OK);
+    assert(sidereon_araim_detailed_result_result(auto_det, &auto_from_det) == SIDEREON_STATUS_OK);
+    assert(sidereon_araim_result_equal(auto_res, auto_from_det, &eq) == SIDEREON_STATUS_OK && eq);
+    assert(sidereon_araim_result_summary(auto_res, &sum) == SIDEREON_STATUS_OK);
+    exact(sum.hpl_m, REF_ARAIM_AUTO[0]);
+    exact(sum.vpl_m, REF_ARAIM_AUTO[1]);
+    exact(sum.emt_m, REF_ARAIM_AUTO[2]);
+    exact(sum.p_unmonitored, REF_ARAIM_AUTO[3]);
+    assert(sum.available == (REF_ARAIM_AUTO_AVAIL != 0));
+    assert(sum.fault_mode_count == REF_ARAIM_AUTO_STATUS_COUNT);
+    assert(sum.fault_mode_count > REF_ARAIM_LIMITED_MODE_COUNT);
+    SidereonFaultModeStatus auto_statuses[REF_ARAIM_AUTO_STATUS_COUNT];
+    assert(sidereon_araim_detailed_result_mode_statuses(
+               auto_det, auto_statuses, REF_ARAIM_AUTO_STATUS_COUNT, &written, &required) ==
+           SIDEREON_STATUS_OK && written == REF_ARAIM_AUTO_STATUS_COUNT);
+    for (size_t i = 0; i < written; ++i) {
+        assert((uint32_t)auto_statuses[i] == REF_ARAIM_AUTO_STATUSES[i]);
+    }
+    sidereon_araim_result_free(auto_from_det);
+    sidereon_araim_detailed_result_free(auto_det);
+    sidereon_araim_result_free(auto_res);
 
     /* Small geometry includes an unmonitorable mode. */
     const SidereonAraimGeometry small_geom = {
@@ -829,7 +893,7 @@ static void test_eclipse_and_srp(void) {
            SIDEREON_STATUS_INVALID_ARGUMENT);
     expect_error(SIDEREON_ENGINE_ERROR_FAMILY_ECLIPSE, "eclipse",
                  "sidereon_orekit_earth_lighting_ratio_m", "invalid_input",
-                 "{\"field\":\"sat_pos\",\"reason\":\"out of range\"}");
+                 "{\"field\":\"sat_pos\",\"reason\":\"zero vector\"}");
     SidereonForceModel *bad_srp = NULL;
     assert(sidereon_solar_radiation_pressure_with_pressure_and_spacecraft(
                1.25, 15.0, 0.0, 4.56e-6, 149597870700.0, shadow_moon, &bad_srp) ==
@@ -1425,6 +1489,10 @@ static void test_fits_and_reduced_orbit(const char *sp3_path) {
                samples, 5, "G01", NULL, &fit_opts, false, &formal_v) == SIDEREON_STATUS_OK);
     assert(sidereon_formal_orbit_parameter_fit_equal(formal, formal_v, &eq) == SIDEREON_STATUS_OK &&
            eq);
+    SidereonOptionalOrbitCount evaluations;
+    assert(sidereon_formal_orbit_parameter_fit_evaluations(formal, &evaluations) ==
+           SIDEREON_STATUS_OK && evaluations.present &&
+           evaluations.value == REF_INERTIAL_FORMAL_EVALUATIONS);
     SidereonFormalOrbitParameterCovarianceSummary fcov;
     assert(sidereon_formal_orbit_parameter_fit_covariance(formal, &fcov) == SIDEREON_STATUS_OK);
     assert(fcov.present && fcov.dimension == 6 && fcov.has_variance_factor &&
@@ -1462,6 +1530,9 @@ static void test_fits_and_reduced_orbit(const char *sp3_path) {
     SidereonOrbitParameterFit *fit_v2 = NULL;
     SidereonOrbitParameterFit *fit_v2_val = NULL;
     assert(sidereon_formal_orbit_parameter_fit_fit(formal, &fit_from_formal) == SIDEREON_STATUS_OK);
+    SidereonOrbitParameterFitSummary formal_summary;
+    assert(sidereon_orbit_parameter_fit_summary(fit_from_formal, &formal_summary) ==
+           SIDEREON_STATUS_OK && formal_summary.iterations + 1 == evaluations.value);
     assert(sidereon_fit_inertial_orbit_parameters_v2(samples, 5, "G01", NULL, &fit_opts, &fit_v2) ==
            SIDEREON_STATUS_OK);
     assert(sidereon_fit_inertial_orbit_parameters_with_validity_v2(samples, 5, "G01", NULL,
@@ -1473,6 +1544,17 @@ static void test_fits_and_reduced_orbit(const char *sp3_path) {
     sidereon_orbit_parameter_fit_free(fit_v2_val);
     sidereon_orbit_parameter_fit_free(fit_v2);
     sidereon_orbit_parameter_fit_free(fit_from_formal);
+
+    SidereonOrbitParameterFitOptionsV2 column_opts = sidereon_orbit_parameter_fit_options_v2_default();
+    column_opts.force_model = SIDEREON_PROPAGATION_FORCE_MODEL_TWO_BODY;
+    column_opts.estimator = est_col;
+    SidereonFormalOrbitParameterFit *column_formal = NULL;
+    assert(sidereon_fit_inertial_orbit_parameters_with_formal_covariance(
+               samples, 5, "G01", NULL, &column_opts, &column_formal) == SIDEREON_STATUS_OK);
+    assert(sidereon_formal_orbit_parameter_fit_evaluations(column_formal, &evaluations) ==
+           SIDEREON_STATUS_OK && evaluations.present == (REF_COLUMN_SCALED_HAS_EVALUATIONS != 0) &&
+           evaluations.value == 0);
+    sidereon_formal_orbit_parameter_fit_free(column_formal);
 
     /* Zero-DOF formal fit has present formal covariance without variance_factor. */
     SidereonFormalOrbitParameterFit *zero_dof = NULL;
@@ -1530,6 +1612,9 @@ static void test_fits_and_reduced_orbit(const char *sp3_path) {
                sp3, eop, "G01", NULL, &sp3_opts, false, &sp3_formal_v) == SIDEREON_STATUS_OK);
     assert(sidereon_formal_orbit_parameter_fit_equal(sp3_formal, sp3_formal_v, &eq) ==
            SIDEREON_STATUS_OK && eq);
+    assert(sidereon_formal_orbit_parameter_fit_evaluations(sp3_formal, &evaluations) ==
+           SIDEREON_STATUS_OK && evaluations.present &&
+           evaluations.value == REF_SP3_FORMAL_EVALUATIONS);
     assert(sidereon_formal_orbit_parameter_fit_covariance(sp3_formal, &fcov) == SIDEREON_STATUS_OK);
     assert(fcov.present && fcov.has_variance_factor &&
            fcov.degrees_of_freedom == REF_SP3_FORMAL_DOF);

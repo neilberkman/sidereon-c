@@ -251,6 +251,7 @@ pub unsafe extern "C" fn sidereon_araim_allocation_lpv_200(
 
 /// Run the ARAIM multi-hypothesis protection-level solve. HPL, VPL, EMT, and
 /// accuracy sigma outputs are meters and are read from the result summary.
+/// The default MAAST solver honors the allocation's max_fault_order.
 ///
 /// Safety: geometry, ism, allocation, and out_result must point to their
 /// documented storage.
@@ -456,10 +457,13 @@ pub unsafe extern "C" fn sidereon_araim_result_equal(
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SidereonAraimAlgorithm {
-    /// MAAST 0.4 baseline MHSS (the default of `sidereon_araim`).
+    /// MAAST 0.4 baseline MHSS up to the supplied max_fault_order (default).
     Conservative = 0,
     /// First-pass ADD v3.0 equations with Brent bracketed search.
     AddFirstPass = 1,
+    /// MAAST 0.4 with fault order derived from event probabilities and the
+    /// unmonitored-risk threshold.
+    MaastAutomatic = 2,
 }
 
 /// Return the core default ARAIM algorithm.
@@ -468,6 +472,9 @@ pub extern "C" fn sidereon_araim_algorithm_default() -> SidereonAraimAlgorithm {
     match sidereon_core::araim::AraimAlgorithm::default() {
         sidereon_core::araim::AraimAlgorithm::Conservative => SidereonAraimAlgorithm::Conservative,
         sidereon_core::araim::AraimAlgorithm::AddFirstPass => SidereonAraimAlgorithm::AddFirstPass,
+        sidereon_core::araim::AraimAlgorithm::MaastAutomatic => {
+            SidereonAraimAlgorithm::MaastAutomatic
+        }
         _ => SidereonAraimAlgorithm::Conservative,
     }
 }
@@ -501,6 +508,9 @@ fn araim_algorithm_from_c(
         }
         x if x == SidereonAraimAlgorithm::AddFirstPass as u32 => {
             Ok(sidereon_core::araim::AraimAlgorithm::AddFirstPass)
+        }
+        x if x == SidereonAraimAlgorithm::MaastAutomatic as u32 => {
+            Ok(sidereon_core::araim::AraimAlgorithm::MaastAutomatic)
         }
         other => {
             set_last_error(format!("{fn_name}: invalid algorithm {other}"));

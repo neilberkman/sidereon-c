@@ -1,6 +1,6 @@
 # sidereon (C)
 
-Version 4.2.0 uses the published `sidereon` and `sidereon-core` 4.2.0 APIs.
+Version 4.3.0 uses the published `sidereon` and `sidereon-core` 4.3.0 APIs.
 
 GNSS and astrodynamics for C. Propagate satellites, predict passes, solve
 precise positions (SPP / RTK / PPP), and work with coordinate frames, time, and
@@ -519,7 +519,8 @@ The GNSS attitude routines expose spacecraft blocks, published yaw laws
 nominal yaw, and the DYB axes. Use `sidereon_gnss_attitude` or
 `sidereon_gnss_attitude_with_turn_timing` (selecting `SidereonTurnTiming`:
 `GEOMETRIC` or `OREKIT_SINGLE_EPOCH`) to evaluate a law along a trajectory at
-TDB seconds past J2000. For sequential evaluations that preserve Orekit's turn
+TDB seconds past J2000. The default uses geometric turn timing. In nominal mode,
+yaw and body axes follow Orekit's rotation. For sequential evaluations that preserve Orekit's turn
 cache across epochs, create a stateful `SidereonOrekitGnssAttitudeProvider`
 handle with `sidereon_orekit_gnss_attitude_provider_new` and call
 `sidereon_orekit_gnss_attitude_provider_attitude` (not concurrent on one
@@ -564,8 +565,11 @@ values that support equality.
 
 `sidereon_score_orbit` compares a predicted SP3, a broadcast orbit, or a
 sampled trajectory against a reference SP3. Under the default inertial triad,
-the reference SP3 state is evaluated with 11-record Hermite interpolation and
-projected onto the GCRF QSW frame. Pass a live
+the reference SP3 state uses Hermite interpolation through up to 11 records
+and the errors are projected onto the GCRF QSW frame with zero daily EOP
+corrections and direct subdaily tidal corrections. Exact SP3 positions and
+clocks are used at record epochs. For UTC sources that retain a UTC origin,
+prediction horizons are measured in elapsed SI seconds. Pass a live
 `SidereonIers2010EarthOrientationProvider` to
 `sidereon_score_orbit_with_earth_orientation` to supply Earth orientation
 for the inertial triad. The Earth-fixed triad uses finite differencing with
@@ -589,9 +593,9 @@ selection through `SidereonIntegrationMethod` (`RUNGE_KUTTA4`,
 Fit an initial state and selected force parameters to inertial positions or
 terrestrial SP3 observations with the orbit-parameter fitting functions.
 The default normalized-QR Gauss–Newton fit uses Dormand–Prince 8(5,3)
-(DP853) and reproduces Orekit 13.1.10's `BatchLSEstimator` with the same
-force models and ephemerides. The normalized-QR iteration count includes
-the initial evaluation, and `max_iterations` defaults to 40.
+(DP853) and agrees with Orekit 13.1.10's `BatchLSEstimator` on reference fits
+with the same force models and ephemerides. The summary's `iterations`
+counts Gauss–Newton steps, and `max_iterations` defaults to 40.
 
 Both estimators honor an explicit `SidereonIntegratorOptionsV2.method`
 when `has_method` is true. Otherwise, `integrator = SIDEREON_PROPAGATION_INTEGRATOR_RK4`
@@ -607,14 +611,17 @@ The
 entry points return a `SidereonFormalOrbitParameterFit` handle exposing both
 the scaled fit and the unscaled physical formal covariance `(H^T W H)^-1`
 (including zero-DOF arcs where the variance factor is absent).
+`sidereon_formal_orbit_parameter_fit_evaluations` reports Orekit's evaluation
+count, including the seed, for normalized-QR fits. The count is absent for
+column-scaled fits.
 `sidereon_orbit_parameter_fit_force_parameter_at` returns each force estimate
 in list order with its name, initial and fitted values, and optional formal
 standard deviation. Variable-length arrays and UTF-8 text report the full
 required count when the caller supplies a short buffer.
 
-Default single-point positioning (SPP) and reduced-orbit fits run SciPy's
-trust-region reflective algorithm with netlib numerics (Reference BLAS/LAPACK
-3.12.1) and match SciPy run with netlib.
+Default single-point positioning (SPP) and reduced-orbit fits use SciPy's
+unbounded trust-region reflective formulation with Reference BLAS/LAPACK
+3.12.1.
 
 Reduced-orbit GCRS trust-region fitting is exposed via
 `sidereon_reduced_orbit_fit_gcrs_trust_region` (using core's Netlib-compatible
@@ -632,19 +639,26 @@ position and velocity evaluation.
   `SidereonRtklibSppOptions`, `SidereonRtklibFaultExclusion`, and
   `SidereonRtklibSppSolution` accessors with `SIDEREON_ENGINE_ERROR_FAMILY_RTKLIB_SPP`),
   azimuth/elevation and DOP (`sidereon_azimuth_elevation_rtklib`,
-  `sidereon_dop_rtklib`), and HARDISP ocean tide loading
-  (`sidereon_ocean_tide_loading_rtklib`).
+  `sidereon_try_azimuth_elevation_rtklib`, `sidereon_dop_rtklib`), and HARDISP
+  ocean tide loading (`sidereon_ocean_tide_loading_rtklib`). The checked
+  azimuth/elevation function returns a typed DOP error for undefined angles.
 - **ARAIM solver selection and mode statuses.** `sidereon_araim_with_algorithm`
   and `sidereon_araim_detailed` accept `SidereonAraimAlgorithm` (`CONSERVATIVE`
-  or `ADD_FIRST_PASS`). `SidereonAraimDetailedResult` exposes the protection-level
+  by default, `MAAST_AUTOMATIC`, or `ADD_FIRST_PASS`). The default MAAST
+  solver honors `max_fault_order`. `MAAST_AUTOMATIC` derives the order from
+  event probabilities and the unmonitored-risk threshold.
+  `SidereonAraimDetailedResult` exposes the protection-level
   result, value equality (`sidereon_araim_result_equal`,
   `sidereon_araim_detailed_result_equal`), and per-mode `SidereonFaultModeStatus`
   values (`MONITORED`, `UNMONITORABLE`, `REMOVED_IN_ALLOCATION`).
-- **Chi-square quantiles.** `sidereon_chi2_inv_accurate`,
+- **Chi-square quantiles.** `sidereon_chi2_inv` and `sidereon_chi2_isf` use
+  Cephes incomplete-gamma inverses with a compensated fallback for non-finite
+  arithmetic. `sidereon_chi2_inv_accurate`,
   `sidereon_chi2_isf_accurate`, `sidereon_chi2_inv_cephes`, and
   `sidereon_chi2_isf_cephes` select compensated extreme-tail or Cephes
   incomplete-gamma quantiles explicitly.
-- **Frames and Earth orientation.** Mean-of-date vector rotations
+- **Frames and Earth orientation.** Mean-of-date vector rotations use the
+  EME2000 frame bias and IAU 2006 precession at split TT
   (`sidereon_frame_gcrs_to_mean_of_date_vector`,
   `sidereon_frame_mean_of_date_to_gcrs_vector`), Skyfield-convention
   topocentric conversion (`sidereon_frame_itrs_to_topocentric_skyfield`),
