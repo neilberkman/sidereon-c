@@ -726,3 +726,13 @@ done
     "${local_core_fixtures}/bodies/de440/lnxp1990.440" \
     "${local_core_fixtures}/icgem/synthetic_icgem2.gfc" \
     "${local_core_fixtures}/space_weather/SW-All-20260702-trim.csv"
+
+echo "== compiling reference_models_smoke program =="
+reference_models_out="${target_dir}/reference_models_smoke"
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" -I"${here}" \
+    "${here}/reference_models_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${reference_models_out}"
+echo "== running reference_models_smoke program =="
+"${reference_models_out}" "${sp3_surface_path}" "${nav_path}"

@@ -1396,9 +1396,40 @@ reference point, for one) rounds each operation separately, as Rust does.
 
 ## Reference data
 
-Generated reference values use the published `sidereon-core =4.2.0` crate.
-Their source revision is recorded in `tests/CORE_REVISION` and agrees with the
-crate's source identity. CSPICE reference states are independent reference data.
+The source revision for generated reference values is recorded in
+`tests/CORE_REVISION`. CSPICE reference states are independent reference data.
+
+## Unreleased API
+
+| Area | Entry points and behavior |
+| --- | --- |
+| RTKLIB epochs, SP3, SPP, geometry, tides | `SidereonRtklibEpoch` (`sidereon_rtklib_epoch_{new,from_civil,checked_add_seconds,seconds_since}`), `sidereon_sp3_{position,transmit_state}_rtklib`, `sidereon_solve_rtklib` (`SidereonRtklibSppOptions`, `SidereonRtklibFaultExclusion`, `SidereonRtklibSppInputs`, `SidereonRtklibSppSolution` accessors, `SIDEREON_ENGINE_ERROR_FAMILY_RTKLIB_SPP`), `sidereon_azimuth_elevation_rtklib`, `sidereon_dop_rtklib`, `sidereon_ocean_tide_loading_rtklib`. |
+| ARAIM algorithm & mode statuses | `SidereonAraimAlgorithm` (`sidereon_araim_algorithm_default`), `sidereon_araim_with_algorithm`, `sidereon_araim_detailed`, `SidereonFaultModeStatus`, `SidereonAraimDetailedResult` (`_result`, `_mode_statuses`, `_equal`, `_free`), `sidereon_araim_result_equal`. |
+| Chi-square quantiles | `sidereon_chi2_{inv,isf}_{accurate,cephes}` for explicit compensated extreme-tail or Cephes quantiles. |
+| GNSS attitude & Orekit turn cache | `SidereonTurnTiming` (`sidereon_turn_timing_default`), `sidereon_gnss_attitude_law_galileo_iov_yaw_rate`, `sidereon_gnss_attitude_with_turn_timing`, `SidereonGnssAttitudeEvaluation`, stateful `SidereonOrekitGnssAttitudeProvider` (`_new`, `_attitude`, `_free`). |
+| Orekit eclipse & SRP | `sidereon_orekit_{earth,moon,earth_moon}_lighting_ratio_m`, `sidereon_orekit_earth_moon_shadow_fraction_m`, `sidereon_solar_radiation_pressure_with_pressure_and_spacecraft`, `sidereon_solar_radiation_pressure_acceleration_with_orekit_eclipse_m`. |
+| Frames & IAU 2006 rotation | `sidereon_frame_{gcrs_to_mean_of_date,mean_of_date_to_gcrs}_vector`, `sidereon_frame_itrs_to_topocentric_skyfield`, `SidereonIau2006Rotation` (`_new`, `_from_utc`, `_gcrs_to_cirs_matrix`, `_cirs_to_itrs_matrix`, `_to_itrs`, `_to_gcrs`, `_free`), `sidereon_iers2010_earth_orientation_provider_itrf_to_gcrf_position_m_at_{utc_mjd,tdb_seconds}`, `sidereon_earth_orientation_itrf_to_gcrf_position_m`. |
+| Brouwer–Lyddane Orekit terms & SI gravity | `sidereon_brouwer_lyddane_{mean_elements,osculating_elements,propagator_new,propagator_from_mean_elements}_with_orekit_terms`, `sidereon_spherical_harmonic_gravity_body_fixed_perturbation_at_si`. |
+| Orbit scoring | `sidereon_tnw_components`, `sidereon_score_orbit_with_earth_orientation` with a live IERS 2010 provider, `sidereon_score_orbit_with_hermite_reference` for the Earth-fixed triad, and `earth_orientation` mapping under `SIDEREON_ENGINE_ERROR_FAMILY_ORBIT_SCORE`. Default inertial `sidereon_score_orbit` uses 11-record Hermite reference interpolation and GCRF QSW projection. |
+| Integration method, V2 fits & formal covariance | `SidereonIntegrationMethod`, `SidereonIntegratorOptionsV2`, `sidereon_propagate_state_with_method`, `sidereon_propagate_state_with_dense_output_and_method`, `sidereon_propagate_variational_v2`, `SidereonNormalizedQrOptions`, `SidereonOrbitParameterEstimator`, `SidereonOrbitParameterFitOptionsV2`, `sidereon_fit_{inertial,sp3_ecef}_orbit_parameters{_with_validity,}_v2`, `SidereonFormalOrbitParameterFit` and `*_with_formal_covariance{,_and_validity}` entry points. Fit and propagation options use the same `SidereonIntegratorOptionsV2` struct. |
+| Reduced orbits | `sidereon_reduced_orbit_fit_gcrs_trust_region`, `sidereon_reduced_orbit_position_velocity_gcrs_at_offset`. |
+
+The default normalized-QR Gauss–Newton fit uses DP853 and reproduces
+Orekit 13.1.10's `BatchLSEstimator` with the same force models and ephemerides.
+Normalized-QR iterations include the initial evaluation, and
+`max_iterations` defaults to 40.
+
+For either estimator, set `integrator_options.has_method` to true to use
+`integrator_options.method`. Otherwise, the legacy `integrator` value
+`SIDEREON_PROPAGATION_INTEGRATOR_RK4` selects RK4, and
+`SIDEREON_PROPAGATION_INTEGRATOR_DP54` selects the estimator default
+(DP853 for normalized QR or DP54 for column-scaled).
+To select the 4.2.0 algorithm, use the column-scaled estimator,
+`sidereon_integrator_options_v2_default()`, and `max_iterations = 25`.
+
+Default SPP and reduced-orbit fits run SciPy's trust-region reflective
+algorithm with netlib numerics (Reference BLAS/LAPACK 3.12.1) and match
+SciPy run with netlib.
 
 ## 4.2.0 API
 

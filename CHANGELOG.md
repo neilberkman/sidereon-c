@@ -1,5 +1,27 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Add RTKLIB-exact split epochs (`SidereonRtklibEpoch`, `sidereon_rtklib_epoch_{new,from_civil,checked_add_seconds,seconds_since}`), SP3 evaluation (`sidereon_sp3_{position,transmit_state}_rtklib`), single-frequency broadcast SPP (`sidereon_solve_rtklib`, `SidereonRtklibSppOptions`, `SidereonRtklibFaultExclusion`, `SidereonRtklibSppInputs`, `SidereonRtklibSppSolution` accessors, and `SIDEREON_ENGINE_ERROR_FAMILY_RTKLIB_SPP`), azimuth/elevation and DOP (`sidereon_azimuth_elevation_rtklib`, `sidereon_dop_rtklib`), and HARDISP ocean tide loading (`sidereon_ocean_tide_loading_rtklib`).
+- Add ARAIM solver selection (`SidereonAraimAlgorithm`, `sidereon_araim_algorithm_default`, `sidereon_araim_with_algorithm`), detailed per-mode disposition reporting (`sidereon_araim_detailed`, `SidereonAraimDetailedResult`, `SidereonFaultModeStatus`), and handle equality (`sidereon_araim_result_equal`, `sidereon_araim_detailed_result_equal`).
+- Add explicit extreme-tail and Cephes chi-square quantile functions (`sidereon_chi2_{inv,isf}_{accurate,cephes}`).
+- Add GNSS attitude turn timing (`SidereonTurnTiming`, `sidereon_turn_timing_default`, `sidereon_gnss_attitude_with_turn_timing`, `SidereonGnssAttitudeEvaluation`), `sidereon_gnss_attitude_law_galileo_iov_yaw_rate`, and the stateful `SidereonOrekitGnssAttitudeProvider` handle (`_new`, `_attitude`, `_free`).
+- Add Orekit metre-unit eclipse lighting/shadow functions (`sidereon_orekit_{earth,moon,earth_moon}_lighting_ratio_m`, `sidereon_orekit_earth_moon_shadow_fraction_m`), `sidereon_solar_radiation_pressure_with_pressure_and_spacecraft`, and `sidereon_solar_radiation_pressure_acceleration_with_orekit_eclipse_m`.
+- Add mean-of-date vector transforms (`sidereon_frame_{gcrs_to_mean_of_date,mean_of_date_to_gcrs}_vector`), Skyfield-convention topocentric conversion (`sidereon_frame_itrs_to_topocentric_skyfield`), `SidereonIau2006Rotation` (`_new`, `_from_utc`, `_gcrs_to_cirs_matrix`, `_cirs_to_itrs_matrix`, `_to_itrs`, `_to_gcrs`, `_free`), and direct ITRF-to-GCRF metre position rotations (`sidereon_iers2010_earth_orientation_provider_itrf_to_gcrf_position_m_at_{utc_mjd,tdb_seconds}`, `sidereon_earth_orientation_itrf_to_gcrf_position_m`).
+- Add Brouwer–Lyddane Orekit-terms element conversions and propagators (`sidereon_brouwer_lyddane_{mean_elements,osculating_elements,propagator_new,propagator_from_mean_elements}_with_orekit_terms`) and degree-2+ SI spherical-harmonic gravity perturbation (`sidereon_spherical_harmonic_gravity_body_fixed_perturbation_at_si`).
+- Add TNW orbit error projection (`sidereon_tnw_components`), provider-backed inertial scoring (`sidereon_score_orbit_with_earth_orientation`), Earth-fixed Hermite-reference scoring (`sidereon_score_orbit_with_hermite_reference`), and `earth_orientation` mapping in `SIDEREON_ENGINE_ERROR_FAMILY_ORBIT_SCORE`.
+- Add explicit `SidereonIntegrationMethod` (`RUNGE_KUTTA4`, `DORMAND_PRINCE54`, `DORMAND_PRINCE853`), `SidereonIntegratorOptionsV2`, `sidereon_propagate_state_with_method`, `sidereon_propagate_state_with_dense_output_and_method`, and `sidereon_propagate_variational_v2`.
+- Add V2 orbit-parameter fit options and estimator controls (`SidereonNormalizedQrOptions`, `SidereonForceParameterScale`, `SidereonOrbitParameterEstimator`, `SidereonOrbitParameterFitOptionsV2`, `sidereon_fit_{inertial,sp3_ecef}_orbit_parameters{_with_validity,}_v2`) and formal physical covariance fits (`SidereonFormalOrbitParameterFit`, `SidereonFormalOrbitParameterCovarianceSummary`, `sidereon_fit_{inertial,sp3_ecef}_orbit_parameters_with_formal_covariance{,_and_validity}`).
+- Add GCRS reduced-orbit trust-region fitting (`sidereon_reduced_orbit_fit_gcrs_trust_region`, `SidereonGcrsOffsetSample`, `SidereonReducedOrbitTrustRegionOptions`) and SI offset evaluation (`sidereon_reduced_orbit_position_velocity_gcrs_at_offset`).
+
+### Changed
+
+- Default orbit-parameter fits use normalized-QR Gauss–Newton with Dormand–Prince 8(5,3) (DP853), reproducing Orekit 13.1.10's `BatchLSEstimator` with the same force models and ephemerides. Normalized-QR iterations include the initial evaluation, and `max_iterations` defaults to 40. Both estimators honor an explicit `SidereonIntegratorOptionsV2.method` when `has_method` is true. Otherwise the legacy RK4 selector chooses RK4, and the DP54 selector chooses the estimator default (DP853 for normalized QR or DP54 for column-scaled). Select the 4.2.0 algorithm with the column-scaled estimator, `sidereon_integrator_options_v2_default()`, and `max_iterations = 25`.
+- Default SPP and reduced-orbit fits run SciPy's trust-region reflective algorithm with netlib numerics (Reference BLAS/LAPACK 3.12.1) and match SciPy run with netlib.
+- Default inertial orbit scoring uses 11-record Hermite reference interpolation and GCRF QSW projection. Frames, analytic Sun/Moon, Eckstein–Hechler, Holmes–Featherstone gravity and tides, chi-square quantiles, ARAIM, GNSS nominal yaw, `itrs_to_topocentric`, SRP, J2, VMF1, and station tides follow the updated core formulations.
+
 ## [4.2.0] - 2026-11-26
 
 ### Added

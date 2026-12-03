@@ -1053,6 +1053,42 @@ pub unsafe extern "C" fn sidereon_ocean_tide_loading(
     })
 }
 
+/// WGS84 ECEF ocean tide loading displacement (m) using RTKLIB's HARDISP model
+/// across 342 tidal constituents and nodal sidebands.
+///
+/// Safety: station_ecef_m and out_m must each point to 3 doubles; blq must
+/// point to a SidereonOceanLoadingBlq.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ocean_tide_loading_rtklib(
+    station_ecef_m: *const f64,
+    year: i32,
+    month: i32,
+    day: i32,
+    fhr: f64,
+    blq: *const SidereonOceanLoadingBlq,
+    out_m: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ocean_tide_loading_rtklib";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out_f64_array::<3>(out_m, OP, "out_m"));
+        *out = [0.0; 3];
+        let station = c_try!(read_vec3(OP, "station_ecef_m", station_ecef_m));
+        let blq = c_try!(require_ref(blq, OP, "blq"));
+        let blq = sidereon_core::tides::OceanLoadingBlq {
+            amplitude_m: blq.amplitude_m,
+            phase_deg: blq.phase_deg,
+        };
+        match sidereon_core::tides::ocean_tide_loading_rtklib(&station, year, month, day, fhr, &blq)
+        {
+            Ok(displacement) => {
+                *out = displacement;
+                SidereonStatus::Ok
+            }
+            Err(err) => crate::tides::station_tide_error(OP, err),
+        }
+    })
+}
+
 /// Solid-earth pole tide displacement of an ITRF station, metres ECEF.
 /// Delegates to sidereon_core::tides::solid_earth_pole_tide.
 ///
@@ -3057,6 +3093,126 @@ pub unsafe extern "C" fn sidereon_eclipse_status_with_model_and_moon(
                 SidereonEclipseStatus::Umbra
             }
         });
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate Earth apparent-disc solar lighting ratio in SI metres using Orekit's
+/// masking formula.
+///
+/// Safety: each position points to three doubles in metres and out points to
+/// writable storage for one result.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_orekit_earth_lighting_ratio_m(
+    sat_pos_m: *const f64,
+    sun_pos_m: *const f64,
+    model: u32,
+    out: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_orekit_earth_lighting_ratio_m";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        out.write(0.0);
+        let sat = c_try!(read_vec3(OP, "sat_pos_m", sat_pos_m));
+        let sun = c_try!(read_vec3(OP, "sun_pos_m", sun_pos_m));
+        let model = c_try!(earth_shadow_model_from_c(OP, model));
+        let value = c_try!(
+            sidereon_core::astro::events::eclipse::orekit_earth_lighting_ratio_m(sat, sun, model)
+                .map_err(|err| map_eclipse_error(OP, err))
+        );
+        out.write(value);
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate lunar apparent-disc solar lighting ratio in SI metres using Orekit's
+/// masking formula.
+///
+/// Safety: each position points to three doubles in metres and out points to
+/// writable storage for one result.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_orekit_moon_lighting_ratio_m(
+    sat_pos_m: *const f64,
+    sun_pos_m: *const f64,
+    moon_pos_m: *const f64,
+    out: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_orekit_moon_lighting_ratio_m";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        out.write(0.0);
+        let sat = c_try!(read_vec3(OP, "sat_pos_m", sat_pos_m));
+        let sun = c_try!(read_vec3(OP, "sun_pos_m", sun_pos_m));
+        let moon = c_try!(read_vec3(OP, "moon_pos_m", moon_pos_m));
+        let value = c_try!(
+            sidereon_core::astro::events::eclipse::orekit_moon_lighting_ratio_m(sat, sun, moon)
+                .map_err(|err| map_eclipse_error(OP, err))
+        );
+        out.write(value);
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate combined Earth and Moon apparent-disc solar lighting ratio in SI metres
+/// using Orekit's mutual-eclipse formula.
+///
+/// Safety: each position points to three doubles in metres and out points to
+/// writable storage for one result.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_orekit_earth_moon_lighting_ratio_m(
+    sat_pos_m: *const f64,
+    sun_pos_m: *const f64,
+    moon_pos_m: *const f64,
+    model: u32,
+    out: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_orekit_earth_moon_lighting_ratio_m";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        out.write(0.0);
+        let sat = c_try!(read_vec3(OP, "sat_pos_m", sat_pos_m));
+        let sun = c_try!(read_vec3(OP, "sun_pos_m", sun_pos_m));
+        let moon = c_try!(read_vec3(OP, "moon_pos_m", moon_pos_m));
+        let model = c_try!(earth_shadow_model_from_c(OP, model));
+        let value = c_try!(
+            sidereon_core::astro::events::eclipse::orekit_earth_moon_lighting_ratio_m(
+                sat, sun, moon, model
+            )
+            .map_err(|err| map_eclipse_error(OP, err))
+        );
+        out.write(value);
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate combined Earth and Moon apparent-disc shadow fraction in SI metres
+/// using Orekit's mutual-eclipse formula (`1 - lighting_ratio`).
+///
+/// Safety: each position points to three doubles in metres and out points to
+/// writable storage for one result.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_orekit_earth_moon_shadow_fraction_m(
+    sat_pos_m: *const f64,
+    sun_pos_m: *const f64,
+    moon_pos_m: *const f64,
+    model: u32,
+    out: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_orekit_earth_moon_shadow_fraction_m";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        out.write(0.0);
+        let sat = c_try!(read_vec3(OP, "sat_pos_m", sat_pos_m));
+        let sun = c_try!(read_vec3(OP, "sun_pos_m", sun_pos_m));
+        let moon = c_try!(read_vec3(OP, "moon_pos_m", moon_pos_m));
+        let model = c_try!(earth_shadow_model_from_c(OP, model));
+        let value = c_try!(
+            sidereon_core::astro::events::eclipse::orekit_earth_moon_shadow_fraction_m(
+                sat, sun, moon, model
+            )
+            .map_err(|err| map_eclipse_error(OP, err))
+        );
+        out.write(value);
         SidereonStatus::Ok
     })
 }

@@ -271,45 +271,48 @@ static void icgem_queries(void) {
 }
 
 
-static const double PI = 0x1.921fb54442d18p+1;
+static void exact(double value, uint64_t bits);
 
 static void gnss_blocks_and_constants(void) {
     const double rate = sidereon_gps_iir_default_yaw_rate_rad_s();
-    assert(rate == 0.2 * PI / 180.0);
-    assert(sidereon_gps_iia_default_yaw_bias_rad() == 0.5 * PI / 180.0);
-    assert(sidereon_gps_iif_default_yaw_rate_rad_s() == 0.11 * PI / 180.0);
-    assert(sidereon_gps_iif_default_yaw_bias_rad() == -0.7 * PI / 180.0);
-    assert(sidereon_gps_shadow_limit_rad() == (180.0 - 13.25) * PI / 180.0);
-    assert(sidereon_glonass_m_default_yaw_rate_rad_s() == 0.25 * PI / 180.0);
-    assert(sidereon_glonass_m_shadow_limit_rad() == (180.0 - 14.2) * PI / 180.0);
-    assert(sidereon_galileo_iov_beta_x_rad() == 15.0 * PI / 180.0);
-    assert(sidereon_galileo_iov_beta_y_rad() == 2.0 * PI / 180.0);
-    assert(sidereon_gps_iii_beta_x_rad() == 15.0 * PI / 180.0);
-    assert(sidereon_gps_iii_beta_y_rad() == 5.8 * PI / 180.0);
-    assert(sidereon_beidou3_secm_beta0_rad() == 3.0 * PI / 180.0);
-    assert(sidereon_beidou2_ys_to_on_beta_rad() == 4.1 * PI / 180.0);
-    assert(sidereon_beidou2_on_to_ys_beta_rad() == 3.9 * PI / 180.0);
-    assert(sidereon_iau_2015_solar_radius_km() == 695700.0);
-    assert(sidereon_default_velocity_half_step_s() == 0.5);
-    assert(sidereon_min_velocity_half_step_s() == 1e-8);
+    exact(rate, CONTRACT_GNSS_CONSTANTS[0]);
+    exact(sidereon_gps_iia_default_yaw_bias_rad(), CONTRACT_GNSS_CONSTANTS[1]);
+    exact(sidereon_gps_iif_default_yaw_rate_rad_s(), CONTRACT_GNSS_CONSTANTS[2]);
+    exact(sidereon_gps_iif_default_yaw_bias_rad(), CONTRACT_GNSS_CONSTANTS[3]);
+    exact(sidereon_gps_shadow_limit_rad(), CONTRACT_GNSS_CONSTANTS[4]);
+    exact(sidereon_glonass_m_default_yaw_rate_rad_s(), CONTRACT_GNSS_CONSTANTS[5]);
+    exact(sidereon_glonass_m_shadow_limit_rad(), CONTRACT_GNSS_CONSTANTS[6]);
+    exact(sidereon_galileo_iov_beta_x_rad(), CONTRACT_GNSS_CONSTANTS[7]);
+    exact(sidereon_galileo_iov_beta_y_rad(), CONTRACT_GNSS_CONSTANTS[8]);
+    exact(sidereon_gps_iii_beta_x_rad(), CONTRACT_GNSS_CONSTANTS[9]);
+    exact(sidereon_gps_iii_beta_y_rad(), CONTRACT_GNSS_CONSTANTS[10]);
+    exact(sidereon_beidou3_secm_beta0_rad(), CONTRACT_GNSS_CONSTANTS[11]);
+    exact(sidereon_beidou2_ys_to_on_beta_rad(), CONTRACT_GNSS_CONSTANTS[12]);
+    exact(sidereon_beidou2_on_to_ys_beta_rad(), CONTRACT_GNSS_CONSTANTS[13]);
+    exact(sidereon_iau_2015_solar_radius_km(), CONTRACT_GNSS_CONSTANTS[14]);
+    exact(sidereon_default_velocity_half_step_s(), CONTRACT_GNSS_CONSTANTS[15]);
+    exact(sidereon_min_velocity_half_step_s(), CONTRACT_GNSS_CONSTANTS[16]);
 
     SidereonCosineTurnParameters turn = sidereon_galileo_foc_turn();
-    assert(turn.beta_limit_rad == 4.1 * PI / 180.0 && !turn.beta_limit_inclusive &&
-           turn.start_angle == SIDEREON_COSINE_TURN_START_ANGLE_COLINEARITY &&
-           turn.start_angle_rad == 10.0 * PI / 180.0 && turn.period_s == 5656.0);
+    assert(!turn.beta_limit_inclusive &&
+           turn.start_angle == SIDEREON_COSINE_TURN_START_ANGLE_COLINEARITY);
+    exact(turn.beta_limit_rad, CONTRACT_GNSS_CONSTANTS[17]);
+    exact(turn.start_angle_rad, CONTRACT_GNSS_CONSTANTS[18]);
+    exact(turn.period_s, CONTRACT_GNSS_CONSTANTS[19]);
     const SidereonCosineTurnParameters cast[] = {
         sidereon_beidou3_cast_meo_turn(), sidereon_beidou3_cast_igso_turn(),
     };
-    const double periods[] = {3090.0, 5740.0};
     for (size_t i = 0; i < 2; ++i) {
-        assert(cast[i].beta_limit_rad == 3.0 * PI / 180.0 && cast[i].beta_limit_inclusive &&
-               cast[i].start_angle == SIDEREON_COSINE_TURN_START_ANGLE_ORBIT_ANGLE &&
-               cast[i].start_angle_rad == 6.0 * PI / 180.0 && cast[i].period_s == periods[i]);
+        assert(cast[i].beta_limit_inclusive &&
+               cast[i].start_angle == SIDEREON_COSINE_TURN_START_ANGLE_ORBIT_ANGLE);
+        exact(cast[i].beta_limit_rad, CONTRACT_GNSS_CONSTANTS[20 + 3 * i]);
+        exact(cast[i].start_angle_rad, CONTRACT_GNSS_CONSTANTS[21 + 3 * i]);
+        exact(cast[i].period_s, CONTRACT_GNSS_CONSTANTS[22 + 3 * i]);
     }
 
     double yaw_rate;
-    assert(sidereon_gps_iia_default_yaw_rate_rad_s(1, &yaw_rate) == SIDEREON_STATUS_OK &&
-           yaw_rate == 0.1211 * PI / 180.0);
+    assert(sidereon_gps_iia_default_yaw_rate_rad_s(1, &yaw_rate) == SIDEREON_STATUS_OK);
+    exact(yaw_rate, CONTRACT_GNSS_CONSTANTS[26]);
     assert(sidereon_gps_iia_default_yaw_rate_rad_s(33, &yaw_rate) == SIDEREON_STATUS_INVALID_ARGUMENT);
     detail(SIDEREON_ENGINE_ERROR_FAMILY_GNSS_ATTITUDE, "no_default_yaw_rate", "{\"prn\":33}");
     legacy_message("sidereon_gps_iia_default_yaw_rate_rad_s: no default GPS IIA yaw rate for PRN Some(33)");
@@ -359,8 +362,18 @@ static void yaw_geometry_errors(void) {
     assert(sidereon_nominal_yaw(&sample, &yaw) == SIDEREON_STATUS_INVALID_ARGUMENT);
     detail(SIDEREON_ENGINE_ERROR_FAMILY_GNSS_ATTITUDE, "zero_length", "{\"field\":\"sun_position_m\"}");
     sample.sun_position_m[2] = 150000000000.0;
+    sample.velocity_m_s[0] = 1.0;
+    sample.velocity_m_s[1] = 0.0;
     assert(sidereon_nominal_yaw(&sample, &yaw) == SIDEREON_STATUS_INVALID_ARGUMENT);
-    detail(SIDEREON_ENGINE_ERROR_FAMILY_GNSS_ATTITUDE, "degenerate_geometry", "{\"t_s\":null}");
+    detail(SIDEREON_ENGINE_ERROR_FAMILY_GNSS_ATTITUDE, "zero_length", "{\"field\":\"position_m x velocity_m_s\"}");
+    sample.position_m[0] = 1e100;
+    sample.velocity_m_s[0] = 0.0;
+    sample.velocity_m_s[1] = 1.0;
+    sample.sun_position_m[1] = 1e100;
+    sample.sun_position_m[2] = 0.0;
+    assert(sidereon_nominal_yaw(&sample, &yaw) == SIDEREON_STATUS_INVALID_ARGUMENT);
+    detail(SIDEREON_ENGINE_ERROR_FAMILY_GNSS_ATTITUDE, "non_finite",
+           "{\"field\":\"sun_position_m x (position_m x velocity_m_s)\"}");
 }
 
 static void eclipse_values_and_errors(void) {
@@ -502,9 +515,9 @@ static void analytic_values(void) {
     assert(sidereon_brouwer_lyddane_propagator_gravity(bl, &result_gravity) == SIDEREON_STATUS_OK);
     zonal_gravity(result_gravity);
     assert(sidereon_eckstein_hechler_propagator_mean_elements(eh, &circular) == SIDEREON_STATUS_OK);
-    circular_elements(circular, CONTRACT_EH_MEAN);
+    circular_elements(circular, CONTRACT_EH_PROP_MEAN);
     assert(sidereon_brouwer_lyddane_propagator_mean_elements(bl, &keplerian) == SIDEREON_STATUS_OK);
-    keplerian_elements(keplerian, CONTRACT_BL_MEAN);
+    keplerian_elements(keplerian, CONTRACT_BL_PROP_MEAN);
 
     const double epochs[2] = {646315320.25, 646315140.25};
     assert(sidereon_eckstein_hechler_propagator_osculating_elements(eh, epochs[0], &circular) ==
@@ -554,7 +567,15 @@ static void analytic_errors(void) {
     detail(family, "not_elliptic", "{\"field\":\"mean elements\"}");
     elements.a_km = 6000.0;
     assert(sidereon_eckstein_hechler_propagator_from_mean_elements(0.0, elements, gravity, &eh) ==
-           SIDEREON_STATUS_INVALID_ARGUMENT);
+           SIDEREON_STATUS_OK);
+    sidereon_eckstein_hechler_propagator_free(eh);
+    eh = NULL;
+    SidereonAnalyticKeplerianElements bl_inside = {
+        .a_km = 6000.0, .e = 0.0, .i_rad = 0.7,
+    };
+    SidereonBrouwerLyddanePropagator *bl_refused = NULL;
+    assert(sidereon_brouwer_lyddane_propagator_from_mean_elements(0.0, bl_inside, gravity, 0.0,
+               &bl_refused) == SIDEREON_STATUS_INVALID_ARGUMENT);
     detail(family, "inside_reference_sphere",
            "{\"semi_major_axis_km\":" F64("6000", "40b7700000000000")
            ",\"reference_radius_km\":" F64("6378.137", "40b8ea23126e978d") "}");

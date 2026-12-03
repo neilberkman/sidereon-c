@@ -183,6 +183,8 @@ pub enum SidereonEngineErrorFamily {
     OrbitParameterFit = 86,
     /// Evaluation of orbit prediction errors against a precise reference.
     OrbitScore = 87,
+    /// RTKLIB single-frequency broadcast SPP solve failure.
+    RtklibSpp = 88,
     /// A family introduced by a later library version.
     Unknown = 999,
 }
@@ -312,6 +314,7 @@ impl SidereonEngineErrorFamily {
             Self::Icgem => "icgem",
             Self::OrbitParameterFit => "orbit_parameter_fit",
             Self::OrbitScore => "orbit_score",
+            Self::RtklibSpp => "rtklib_spp",
             Self::Unknown => "unknown",
         }
     }

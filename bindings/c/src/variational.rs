@@ -2,8 +2,51 @@ use super::*;
 use crate::covariance::map_propagation_error;
 use crate::engine_error::engine_error_operation_boundary;
 use sidereon_core::astro::propagator::{
-    propagate_variational, VariationalEpoch, VariationalEquations, VariationalState,
+    propagate_variational, IntegrationMethod, VariationalEpoch, VariationalEquations,
+    VariationalState,
 };
+
+/// Numerical integration method selector.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidereonIntegrationMethod {
+    /// Fixed-step classical Runge-Kutta 4.
+    RungeKutta4 = 0,
+    /// Adaptive Dormand-Prince 5(4).
+    DormandPrince54 = 1,
+    /// Adaptive Dormand-Prince 8(5,3) with automatic initial step selection.
+    DormandPrince853 = 2,
+}
+
+pub(crate) fn integration_method_from_c(
+    operation: &str,
+    code: u32,
+) -> Result<IntegrationMethod, SidereonStatus> {
+    match code {
+        x if x == SidereonIntegrationMethod::RungeKutta4 as u32 => {
+            Ok(IntegrationMethod::RungeKutta4)
+        }
+        x if x == SidereonIntegrationMethod::DormandPrince54 as u32 => {
+            Ok(IntegrationMethod::DormandPrince54)
+        }
+        x if x == SidereonIntegrationMethod::DormandPrince853 as u32 => {
+            Ok(IntegrationMethod::DormandPrince853)
+        }
+        other => Err(extra_invalid_arg(
+            operation,
+            format_args!("invalid integration method {other}"),
+        )),
+    }
+}
+
+pub(crate) fn integration_method_to_c(method: IntegrationMethod) -> u32 {
+    match method {
+        IntegrationMethod::RungeKutta4 => SidereonIntegrationMethod::RungeKutta4 as u32,
+        IntegrationMethod::DormandPrince54 => SidereonIntegrationMethod::DormandPrince54 as u32,
+        IntegrationMethod::DormandPrince853 => SidereonIntegrationMethod::DormandPrince853 as u32,
+        _ => u32::MAX,
+    }
+}
 
 /// Numerical integrator and controls for state and variational propagation.
 #[repr(C)]
@@ -55,6 +98,78 @@ impl SidereonIntegratorOptions {
 #[no_mangle]
 pub extern "C" fn sidereon_integrator_options_default() -> SidereonIntegratorOptions {
     SidereonIntegratorOptions::from_core(
+        SidereonPropagationIntegrator::Dp54 as u32,
+        &IntegratorOptions::default(),
+    )
+}
+
+/// Numerical integrator and controls including an optional explicit integration
+/// method override (such as Dormand–Prince 8(5,3)). Compare fields by value.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SidereonIntegratorOptionsV2 {
+    /// Fallback SidereonPropagationIntegrator when has_method is false. For
+    /// fits, Dp54 selects the estimator default and Rk4 selects RK4.
+    pub integrator: u32,
+    /// Whether `method` overrides the fallback integrator. Both fit estimators
+    /// honor an explicit method.
+    pub has_method: bool,
+    /// Explicit integration method as SidereonIntegrationMethod when has_method is true.
+    pub method: u32,
+    /// Absolute error tolerance.
+    pub abs_tol: f64,
+    /// Relative error tolerance.
+    pub rel_tol: f64,
+    /// Initial step in seconds.
+    pub initial_step_s: f64,
+    /// Minimum step in seconds.
+    pub min_step_s: f64,
+    /// Maximum step in seconds.
+    pub max_step_s: f64,
+    /// Maximum integration steps.
+    pub max_steps: u32,
+    /// Whether to retain continuous dense output when supported.
+    pub dense_output: bool,
+}
+
+impl SidereonIntegratorOptionsV2 {
+    pub(crate) fn from_core(integrator: u32, options: &IntegratorOptions) -> Self {
+        Self {
+            integrator,
+            has_method: options.method.is_some(),
+            method: options.method.map_or(0, integration_method_to_c),
+            abs_tol: options.abs_tol,
+            rel_tol: options.rel_tol,
+            initial_step_s: options.initial_step,
+            min_step_s: options.min_step,
+            max_step_s: options.max_step,
+            max_steps: options.max_steps,
+            dense_output: options.dense_output,
+        }
+    }
+
+    pub(crate) fn to_core(self, operation: &str) -> Result<IntegratorOptions, SidereonStatus> {
+        let mut options = IntegratorOptions::default();
+        options.abs_tol = self.abs_tol;
+        options.rel_tol = self.rel_tol;
+        options.initial_step = self.initial_step_s;
+        options.min_step = self.min_step_s;
+        options.max_step = self.max_step_s;
+        options.max_steps = self.max_steps;
+        options.dense_output = self.dense_output;
+        options.method = if self.has_method {
+            Some(integration_method_from_c(operation, self.method)?)
+        } else {
+            None
+        };
+        Ok(options)
+    }
+}
+
+/// Default V2 numerical integration options matching core `IntegratorOptions::default()`.
+#[no_mangle]
+pub extern "C" fn sidereon_integrator_options_v2_default() -> SidereonIntegratorOptionsV2 {
+    SidereonIntegratorOptionsV2::from_core(
         SidereonPropagationIntegrator::Dp54 as u32,
         &IntegratorOptions::default(),
     )
@@ -185,6 +300,74 @@ pub unsafe extern "C" fn sidereon_propagate_variational(
             &equations,
             integrator,
             &options.to_core(),
+            &context,
+        )
+        .map_err(|err| map_propagation_error(OP, err)));
+        out.write(Box::into_raw(Box::new(SidereonVariationalTrajectory {
+            states,
+        })));
+        SidereonStatus::Ok
+    })
+}
+
+/// Integrate the state, state-transition matrix, and requested sensitivities
+/// using V2 integrator options (supporting explicit `SidereonIntegrationMethod`,
+/// including Dormand–Prince 8(5,3)).
+///
+/// Safety: epochs points to epoch_count records. The equations' force handle
+/// is live and its arrays have the declared lengths. context is NULL or
+/// references live handles. out is disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_propagate_variational_v2(
+    initial: SidereonCartesianState,
+    epochs: *const SidereonVariationalEpoch,
+    epoch_count: usize,
+    equations: SidereonVariationalEquations,
+    options: SidereonIntegratorOptionsV2,
+    context: *const SidereonPropagationContext,
+    out: *mut *mut SidereonVariationalTrajectory,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_propagate_variational_v2";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out",
+            equations.force,
+            "force"
+        ));
+        out.write(ptr::null_mut());
+        let force = c_try!(require_ref(equations.force, OP, "force"));
+        let parameters = c_try!(require_slice(
+            equations.parameters,
+            equations.parameter_count,
+            OP,
+            "parameters"
+        ));
+        let sensitivity_parameters = c_try!(require_slice(
+            equations.sensitivity_parameters,
+            equations.sensitivity_count,
+            OP,
+            "sensitivity_parameters",
+        ));
+        let equations = VariationalEquations {
+            force: force.inner.as_ref(),
+            parameters,
+            sensitivity_parameters,
+        };
+        let epochs = c_try!(require_slice(epochs, epoch_count, OP, "epochs"));
+        let epochs: Vec<_> = epochs.iter().copied().map(VariationalEpoch::from).collect();
+        let integrator = c_try!(propagation_integrator_from_c(OP, options.integrator));
+        let core_options = c_try!(options.to_core(OP));
+        let context =
+            crate::force_models::force_context_from_c(context, PropagationContext::default());
+        let states = c_try!(propagate_variational(
+            cartesian_state_from_c(&initial),
+            &epochs,
+            &equations,
+            integrator,
+            &core_options,
             &context,
         )
         .map_err(|err| map_propagation_error(OP, err)));

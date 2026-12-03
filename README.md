@@ -504,21 +504,35 @@ points with context also accept explicit radiation settings.
 ## Analytic orbits, gravity fields, and attitude
 
 The Eckstein–Hechler and Brouwer–Lyddane propagators convert mean and osculating
-elements and evaluate inertial states or ephemerides at TDB epochs. ICGEM fields
+elements and evaluate inertial states or ephemerides at TDB epochs. The
+`*_with_orekit_terms` Brouwer–Lyddane entry points expose the Orekit zonal term
+formulation for mean/osculating conversions and propagators. ICGEM fields
 provide complete header names, static coefficients and uncertainties,
-time-variable terms, tide-system conversion and spherical harmonic models.
+time-variable terms, tide-system conversion, and spherical harmonic models,
+including `sidereon_spherical_harmonic_gravity_body_fixed_perturbation_at_si`
+for degree-2+ SI potential (m²/s²) and perturbation acceleration (m/s²).
 The geopotential uses the Holmes–Featherstone recursion. Body-fixed gravity
 evaluations use TT for time-dependent coefficients.
 
-The GNSS attitude routines expose spacecraft blocks, published yaw laws,
-single-state nominal yaw, and the DYB axes. Use `sidereon_gnss_attitude` to
-evaluate a law along a trajectory at TDB seconds past J2000. Samples contain
-GCRF satellite position and geocentric Sun position in metres, and satellite
-velocity in metres per second. The body and DYB axes are also in GCRF.
+The GNSS attitude routines expose spacecraft blocks, published yaw laws
+(including `sidereon_gnss_attitude_law_galileo_iov_yaw_rate`), single-state
+nominal yaw, and the DYB axes. Use `sidereon_gnss_attitude` or
+`sidereon_gnss_attitude_with_turn_timing` (selecting `SidereonTurnTiming`:
+`GEOMETRIC` or `OREKIT_SINGLE_EPOCH`) to evaluate a law along a trajectory at
+TDB seconds past J2000. For sequential evaluations that preserve Orekit's turn
+cache across epochs, create a stateful `SidereonOrekitGnssAttitudeProvider`
+handle with `sidereon_orekit_gnss_attitude_provider_new` and call
+`sidereon_orekit_gnss_attitude_provider_attitude` (not concurrent on one
+handle). Samples contain GCRF satellite position and geocentric Sun position in
+metres, and satellite velocity in metres per second. The body and DYB axes are
+also in GCRF; `SidereonGnssAttitudeEvaluation` exposes optional `nominal_yaw_rad`,
+`orbit_angle_rad`, and `dyb` fields where the law supplies a finite attitude
+even when those auxiliary quantities are undefined.
 
 Create a trajectory from SP3, broadcast navigation, an orbit scoring source,
 a GCRF Eckstein–Hechler or Brouwer–Lyddane propagator, or the continuous
-DP5(4) output from `sidereon_propagate_state_with_dense_output`. Query its
+DP5(4) output from `sidereon_propagate_state_with_dense_output` (or
+`sidereon_propagate_state_with_dense_output_and_method`). Query its
 inclusive TDB coverage with `sidereon_dense_output_coverage_tdb_seconds`.
 Earth-fixed sources use the default TDB Earth orientation provider or an IERS 2010
 provider supplied to the constructor. Their terrestrial coordinates must
@@ -532,14 +546,32 @@ Each attitude trajectory retains its inputs, including the orbit source,
 orientation provider, and Sun ephemeris. Their original handles may be freed
 after the call that supplies them.
 
-Eclipse routines provide Earth and Moon shadow fractions, status, and
-position gradients. Compare value records field by field and use the
-equality functions for opaque values that support equality.
+Eclipse routines provide Earth and Moon shadow fractions, status, position
+gradients, and Orekit-exact metre-unit lighting ratios
+(`sidereon_orekit_earth_lighting_ratio_m`,
+`sidereon_orekit_moon_lighting_ratio_m`,
+`sidereon_orekit_earth_moon_lighting_ratio_m`, and
+`sidereon_orekit_earth_moon_shadow_fraction_m`). Solar radiation pressure can
+also be constructed with explicit spacecraft area, mass, reference pressure,
+and reference distance via
+`sidereon_solar_radiation_pressure_with_pressure_and_spacecraft` and evaluated
+with Orekit eclipse attenuation via
+`sidereon_solar_radiation_pressure_acceleration_with_orekit_eclipse_m`.
+Compare value records field by field and use the equality functions for opaque
+values that support equality.
 
-## Orbit scoring and force-parameter estimation
+## Orbit scoring, force-parameter estimation, and reduced orbits
 
 `sidereon_score_orbit` compares a predicted SP3, a broadcast orbit, or a
-sampled trajectory against a reference SP3. Reports include RTN, orbit-only
+sampled trajectory against a reference SP3. Under the default inertial triad,
+the reference SP3 state is evaluated with 11-record Hermite interpolation and
+projected onto the GCRF QSW frame. Pass a live
+`SidereonIers2010EarthOrientationProvider` to
+`sidereon_score_orbit_with_earth_orientation` to supply Earth orientation
+for the inertial triad. The Earth-fixed triad uses finite differencing with
+either scorer. Use `sidereon_score_orbit_with_hermite_reference` for Earth-fixed
+Hermite interpolation and `sidereon_tnw_components` to project a position
+difference onto the TNW frame. Reports include RTN, orbit-only
 SISRE, clock and combined SISRE statistics in horizon bins, with coverage per
 satellite and constellation. Predicted SP3 and broadcast sources retain their
 products independently. Broadcast sources and attitude trajectories retain the
@@ -547,15 +579,82 @@ navigation message preference selected when they are created. Use the equality
 functions to compare scoring options, frame reconciliation options, epoch
 selections, and trajectory samples by value.
 
+Numerical propagation and variational equations support explicit integrator
+selection through `SidereonIntegrationMethod` (`RUNGE_KUTTA4`,
+`DORMAND_PRINCE54`, `DORMAND_PRINCE853`) via
+`sidereon_propagate_state_with_method`,
+`sidereon_propagate_state_with_dense_output_and_method`, and
+`sidereon_propagate_variational_v2`.
+
 Fit an initial state and selected force parameters to inertial positions or
 terrestrial SP3 observations with the orbit-parameter fitting functions.
-The options select the gravity tide system and use the same ordered array of
-additional forces as state propagation. Results provide the fitted state,
-ordered parameter names, covariance and correlation matrices, and RTN residuals.
+The default normalized-QR Gauss–Newton fit uses Dormand–Prince 8(5,3)
+(DP853) and reproduces Orekit 13.1.10's `BatchLSEstimator` with the same
+force models and ephemerides. The normalized-QR iteration count includes
+the initial evaluation, and `max_iterations` defaults to 40.
+
+Both estimators honor an explicit `SidereonIntegratorOptionsV2.method`
+when `has_method` is true. Otherwise, `integrator = SIDEREON_PROPAGATION_INTEGRATOR_RK4`
+selects RK4. The other fallback value, `SIDEREON_PROPAGATION_INTEGRATOR_DP54`,
+selects the estimator's default (DP853 for normalized QR and DP54 for
+column-scaled). The V2 fit options embed `SidereonIntegratorOptionsV2` and
+carry a `SidereonOrbitParameterEstimator` with the normalized-QR controls.
+To select the 4.2.0 algorithm, use the column-scaled estimator, integrator
+options from `sidereon_integrator_options_v2_default()`, and `max_iterations = 25`.
+
+The
+`sidereon_fit_{inertial,sp3_ecef}_orbit_parameters_with_formal_covariance{,_and_validity}`
+entry points return a `SidereonFormalOrbitParameterFit` handle exposing both
+the scaled fit and the unscaled physical formal covariance `(H^T W H)^-1`
+(including zero-DOF arcs where the variance factor is absent).
 `sidereon_orbit_parameter_fit_force_parameter_at` returns each force estimate
 in list order with its name, initial and fitted values, and optional formal
 standard deviation. Variable-length arrays and UTF-8 text report the full
 required count when the caller supplies a short buffer.
+
+Default single-point positioning (SPP) and reduced-orbit fits run SciPy's
+trust-region reflective algorithm with netlib numerics (Reference BLAS/LAPACK
+3.12.1) and match SciPy run with netlib.
+
+Reduced-orbit GCRS trust-region fitting is exposed via
+`sidereon_reduced_orbit_fit_gcrs_trust_region` (using core's Netlib-compatible
+numerics with caller-supplied parameter scales) and
+`sidereon_reduced_orbit_position_velocity_gcrs_at_offset` for direct SI GCRS
+position and velocity evaluation.
+
+## Reference positioning, integrity, quantiles, and frames
+
+- **RTKLIB positioning, ephemeris, geometry, and tides.** Split epochs
+  (`SidereonRtklibEpoch`: `sidereon_rtklib_epoch_new`, `_from_civil`,
+  `_checked_add_seconds`, `_seconds_since`), SP3 evaluation
+  (`sidereon_sp3_position_rtklib`, `sidereon_sp3_transmit_state_rtklib`),
+  single-frequency broadcast SPP (`sidereon_solve_rtklib`,
+  `SidereonRtklibSppOptions`, `SidereonRtklibFaultExclusion`, and
+  `SidereonRtklibSppSolution` accessors with `SIDEREON_ENGINE_ERROR_FAMILY_RTKLIB_SPP`),
+  azimuth/elevation and DOP (`sidereon_azimuth_elevation_rtklib`,
+  `sidereon_dop_rtklib`), and HARDISP ocean tide loading
+  (`sidereon_ocean_tide_loading_rtklib`).
+- **ARAIM solver selection and mode statuses.** `sidereon_araim_with_algorithm`
+  and `sidereon_araim_detailed` accept `SidereonAraimAlgorithm` (`CONSERVATIVE`
+  or `ADD_FIRST_PASS`). `SidereonAraimDetailedResult` exposes the protection-level
+  result, value equality (`sidereon_araim_result_equal`,
+  `sidereon_araim_detailed_result_equal`), and per-mode `SidereonFaultModeStatus`
+  values (`MONITORED`, `UNMONITORABLE`, `REMOVED_IN_ALLOCATION`).
+- **Chi-square quantiles.** `sidereon_chi2_inv_accurate`,
+  `sidereon_chi2_isf_accurate`, `sidereon_chi2_inv_cephes`, and
+  `sidereon_chi2_isf_cephes` select compensated extreme-tail or Cephes
+  incomplete-gamma quantiles explicitly.
+- **Frames and Earth orientation.** Mean-of-date vector rotations
+  (`sidereon_frame_gcrs_to_mean_of_date_vector`,
+  `sidereon_frame_mean_of_date_to_gcrs_vector`), Skyfield-convention
+  topocentric conversion (`sidereon_frame_itrs_to_topocentric_skyfield`),
+  IAU 2006 separate celestial/terrestrial rotations
+  (`SidereonIau2006Rotation`: `sidereon_iau2006_rotation_new`, `_from_utc`,
+  `_gcrs_to_cirs_matrix`, `_cirs_to_itrs_matrix`, `_to_itrs`, `_to_gcrs`,
+  `_free`), and direct ITRF-to-GCRF metre position rotations
+  (`sidereon_iers2010_earth_orientation_provider_itrf_to_gcrf_position_m_at_utc_mjd`,
+  `sidereon_iers2010_earth_orientation_provider_itrf_to_gcrf_position_m_at_tdb_seconds`,
+  and `sidereon_earth_orientation_itrf_to_gcrf_position_m`).
 
 ## Capabilities
 

@@ -3253,6 +3253,7 @@ pub struct SidereonItrfPosition {
 /// Dilution-of-precision scalars from the converged geometry: the SPP solution's
 /// geometry-covariance summary. Mirrors the engine DOP result.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct SidereonDop {
     /// Geometric DOP.
     pub gdop: f64,

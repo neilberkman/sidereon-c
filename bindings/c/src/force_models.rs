@@ -286,6 +286,34 @@ pub unsafe extern "C" fn sidereon_solar_radiation_pressure_new(
     })
 }
 
+/// Create a cannonball solar radiation pressure force model with explicit
+/// spacecraft cross-section, mass, solar pressure, and reference distance in metres.
+///
+/// Safety: out points to writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solar_radiation_pressure_with_pressure_and_spacecraft(
+    cr: f64,
+    area_m2: f64,
+    mass_kg: f64,
+    pressure_n_m2: f64,
+    reference_distance_m: f64,
+    shadow: SidereonRadiationShadowOptions,
+    out: *mut *mut SidereonForceModel,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solar_radiation_pressure_with_pressure_and_spacecraft";
+    write_force_model(OP, out, || {
+        let value = SolarRadiationPressure::with_pressure_and_spacecraft(
+            cr,
+            area_m2,
+            mass_kg,
+            pressure_n_m2,
+            reference_distance_m,
+        )
+        .map_err(|err| map_propagation_error(OP, err))?;
+        Ok(Arc::new(configure_shadow!(OP, value, shadow)?))
+    })
+}
+
 /// Create an Earth albedo and infrared radiation pressure force model.
 ///
 /// Safety: out points to writable handle storage.
@@ -1778,6 +1806,32 @@ pub unsafe extern "C" fn sidereon_solar_radiation_pressure_acceleration_with_sun
                 position_km.xyz.into(),
                 sun_position_km.xyz.into(),
                 moon_position_km.xyz.into(),
+            )
+            .map(Into::into)
+            .map_err(|err| map_propagation_error(OP, err))
+    })
+}
+
+/// Evaluate cannonball solar radiation pressure acceleration in m/s² using
+/// Orekit's apparent-disc lighting ratio and explicit SI positions in metres.
+///
+/// Safety: model is live. All outputs are writable and disjoint from the handle.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solar_radiation_pressure_acceleration_with_orekit_eclipse_m(
+    model: *const SidereonForceModel,
+    position_m: SidereonVector3,
+    sun_position_m: SidereonVector3,
+    moon_position_m: SidereonVector3,
+    out: *mut SidereonVector3,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solar_radiation_pressure_acceleration_with_orekit_eclipse_m";
+    force_query(OP, model, out, |model| {
+        let model = concrete_model::<SolarRadiationPressure>(OP, model, "SolarRadiationPressure")?;
+        model
+            .acceleration_with_orekit_eclipse_m(
+                position_m.xyz.into(),
+                sun_position_m.xyz.into(),
+                moon_position_m.xyz.into(),
             )
             .map(Into::into)
             .map_err(|err| map_propagation_error(OP, err))

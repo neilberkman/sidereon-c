@@ -429,6 +429,286 @@ pub unsafe extern "C" fn sidereon_araim_result_free(result: *mut SidereonAraimRe
     });
 }
 
+/// Compare two ARAIM results by value.
+///
+/// Safety: left and right must be live handles; out points to disjoint writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_result_equal(
+    left: *const SidereonAraimResult,
+    right: *const SidereonAraimResult,
+    out: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_araim_result_equal";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(OP, out, "out", left, "left"));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", right, "right"
+        ));
+        let left = c_try!(require_ref(left, OP, "left"));
+        let right = c_try!(require_ref(right, OP, "right"));
+        *out = left.inner == right.inner;
+        SidereonStatus::Ok
+    })
+}
+
+/// Algorithm selector for an ARAIM multi-hypothesis snapshot.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonAraimAlgorithm {
+    /// MAAST 0.4 baseline MHSS (the default of `sidereon_araim`).
+    Conservative = 0,
+    /// First-pass ADD v3.0 equations with Brent bracketed search.
+    AddFirstPass = 1,
+}
+
+/// Return the core default ARAIM algorithm.
+#[no_mangle]
+pub extern "C" fn sidereon_araim_algorithm_default() -> SidereonAraimAlgorithm {
+    match sidereon_core::araim::AraimAlgorithm::default() {
+        sidereon_core::araim::AraimAlgorithm::Conservative => SidereonAraimAlgorithm::Conservative,
+        sidereon_core::araim::AraimAlgorithm::AddFirstPass => SidereonAraimAlgorithm::AddFirstPass,
+        _ => SidereonAraimAlgorithm::Conservative,
+    }
+}
+
+/// Disposition of an enumerated ARAIM fault mode.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonFaultModeStatus {
+    /// Retained in the final protection-level and monitor-threshold calculation.
+    Monitored = 0,
+    /// Excluded because the subset geometry is rank-deficient or non-finite.
+    Unmonitorable = 1,
+    /// Full-rank subset removed in the second allocation pass and moved to `p_unmonitored`.
+    RemovedInAllocation = 2,
+}
+
+/// Detailed ARAIM protection-level result pairing an `SidereonAraimResult` with
+/// per-mode status values. Opaque to C. Create with `sidereon_araim_detailed`
+/// and release with `sidereon_araim_detailed_result_free`.
+pub struct SidereonAraimDetailedResult {
+    inner: sidereon_core::araim::AraimDetailedResult,
+}
+
+fn araim_algorithm_from_c(
+    fn_name: &str,
+    code: u32,
+) -> Result<sidereon_core::araim::AraimAlgorithm, SidereonStatus> {
+    match code {
+        x if x == SidereonAraimAlgorithm::Conservative as u32 => {
+            Ok(sidereon_core::araim::AraimAlgorithm::Conservative)
+        }
+        x if x == SidereonAraimAlgorithm::AddFirstPass as u32 => {
+            Ok(sidereon_core::araim::AraimAlgorithm::AddFirstPass)
+        }
+        other => {
+            set_last_error(format!("{fn_name}: invalid algorithm {other}"));
+            Err(SidereonStatus::InvalidArgument)
+        }
+    }
+}
+
+fn fault_mode_status_to_c(
+    operation: &str,
+    status: sidereon_core::araim::FaultModeStatus,
+) -> Result<SidereonFaultModeStatus, SidereonStatus> {
+    let value = match status {
+        sidereon_core::araim::FaultModeStatus::Monitored => SidereonFaultModeStatus::Monitored,
+        sidereon_core::araim::FaultModeStatus::Unmonitorable => {
+            SidereonFaultModeStatus::Unmonitorable
+        }
+        sidereon_core::araim::FaultModeStatus::RemovedInAllocation => {
+            SidereonFaultModeStatus::RemovedInAllocation
+        }
+        _ => {
+            return Err(extra_invalid_arg(
+                operation,
+                "unknown ARAIM fault mode status",
+            ))
+        }
+    };
+    Ok(value)
+}
+
+/// Run the ARAIM multi-hypothesis protection-level solve with an explicit algorithm.
+///
+/// Safety: geometry, ism, allocation, and out_result must point to their
+/// documented storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_with_algorithm(
+    geometry: *const SidereonAraimGeometry,
+    ism: *const SidereonAraimIsm,
+    allocation: *const SidereonAraimIntegrityAllocation,
+    algorithm: u32,
+    out_result: *mut *mut SidereonAraimResult,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_araim_with_algorithm";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_result = c_try!(require_out(out_result, OP, "out_result"));
+        *out_result = ptr::null_mut();
+        let geometry = c_try!(require_ref(geometry, OP, "geometry"));
+        let ism = c_try!(require_ref(ism, OP, "ism"));
+        let allocation = c_try!(require_ref(allocation, OP, "allocation"));
+        let algorithm = c_try!(araim_algorithm_from_c(OP, algorithm));
+        let geometry = c_try!(araim_geometry_from_c(OP, geometry));
+        let ism = c_try!(araim_ism_from_c(OP, ism));
+        let allocation = araim_allocation_from_c(allocation);
+        match sidereon_core::araim::araim_with_algorithm(&geometry, &ism, &allocation, algorithm) {
+            Ok(inner) => {
+                write_boxed_handle(out_result, SidereonAraimResult { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_araim_error(OP, err),
+        }
+    })
+}
+
+/// Run the ARAIM multi-hypothesis protection-level solve with an explicit algorithm
+/// and retain per-mode disposition statuses.
+///
+/// Safety: geometry, ism, allocation, and out_result must point to their
+/// documented storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_detailed(
+    geometry: *const SidereonAraimGeometry,
+    ism: *const SidereonAraimIsm,
+    allocation: *const SidereonAraimIntegrityAllocation,
+    algorithm: u32,
+    out_result: *mut *mut SidereonAraimDetailedResult,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_araim_detailed";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_result = c_try!(require_out(out_result, OP, "out_result"));
+        *out_result = ptr::null_mut();
+        let geometry = c_try!(require_ref(geometry, OP, "geometry"));
+        let ism = c_try!(require_ref(ism, OP, "ism"));
+        let allocation = c_try!(require_ref(allocation, OP, "allocation"));
+        let algorithm = c_try!(araim_algorithm_from_c(OP, algorithm));
+        let geometry = c_try!(araim_geometry_from_c(OP, geometry));
+        let ism = c_try!(araim_ism_from_c(OP, ism));
+        let allocation = araim_allocation_from_c(allocation);
+        match sidereon_core::araim::araim_detailed(&geometry, &ism, &allocation, algorithm) {
+            Ok(inner) => {
+                write_boxed_handle(out_result, SidereonAraimDetailedResult { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_araim_error(OP, err),
+        }
+    })
+}
+
+/// Copy the underlying `SidereonAraimResult` handle from a detailed ARAIM result.
+/// Release the returned handle with `sidereon_araim_result_free`.
+///
+/// Safety: detailed is live; out_result points to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_detailed_result_result(
+    detailed: *const SidereonAraimDetailedResult,
+    out_result: *mut *mut SidereonAraimResult,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_araim_detailed_result_result";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_result = c_try!(require_out(out_result, OP, "out_result"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out_result,
+            "out_result",
+            detailed,
+            "detailed"
+        ));
+        *out_result = ptr::null_mut();
+        let detailed = c_try!(require_ref(detailed, OP, "detailed"));
+        write_boxed_handle(
+            out_result,
+            SidereonAraimResult {
+                inner: detailed.inner.result.clone(),
+            },
+        );
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy per-mode disposition statuses aligned with `fault_modes`.
+/// Uses the variable-length output contract.
+///
+/// Safety: detailed is live; out points to capacity SidereonFaultModeStatus entries
+/// or is NULL when capacity is 0; all outputs are writable and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_detailed_result_mode_statuses(
+    detailed: *const SidereonAraimDetailedResult,
+    out: *mut SidereonFaultModeStatus,
+    capacity: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_araim_detailed_result_mode_statuses";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_handle_copy_counts(
+            OP,
+            out,
+            capacity,
+            out_written,
+            out_required,
+            detailed,
+            "detailed"
+        ));
+        let detailed = c_try!(require_ref(detailed, OP, "detailed"));
+        let values = c_try!(detailed
+            .inner
+            .mode_statuses
+            .iter()
+            .copied()
+            .map(|status| fault_mode_status_to_c(OP, status))
+            .collect::<Result<Vec<_>, _>>());
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &values,
+            out,
+            capacity,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Compare two detailed ARAIM results by value.
+///
+/// Safety: left and right are live handles; out points to disjoint writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_detailed_result_equal(
+    left: *const SidereonAraimDetailedResult,
+    right: *const SidereonAraimDetailedResult,
+    out: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_araim_detailed_result_equal";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(OP, out, "out", left, "left"));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", right, "right"
+        ));
+        let left = c_try!(require_ref(left, OP, "left"));
+        let right = c_try!(require_ref(right, OP, "right"));
+        *out = left.inner == right.inner;
+        SidereonStatus::Ok
+    })
+}
+
+/// Release a detailed ARAIM result handle. Passing NULL is a no-op.
+///
+/// Safety: result must be NULL or a live handle from `sidereon_araim_detailed`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_detailed_result_free(
+    result: *mut SidereonAraimDetailedResult,
+) {
+    ffi_boundary("sidereon_araim_detailed_result_free", (), || {
+        free_boxed(result);
+    });
+}
+
 fn araim_allocation_to_c(value: IntegrityAllocation) -> SidereonAraimIntegrityAllocation {
     SidereonAraimIntegrityAllocation {
         phmi_total: value.phmi_total,

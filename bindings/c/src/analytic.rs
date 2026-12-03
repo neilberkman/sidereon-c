@@ -792,6 +792,112 @@ pub unsafe extern "C" fn sidereon_brouwer_lyddane_propagator_from_mean_elements(
     )
 }
 
+/// Convert an osculating Cartesian position and velocity to Brouwer-Lyddane
+/// mean elements using Orekit's periodic terms.
+///
+/// Safety: out points to writable mean element storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_brouwer_lyddane_mean_elements_with_orekit_terms(
+    state: SidereonAnalyticCartesian,
+    gravity: SidereonZonalHarmonics,
+    options: SidereonMeanConversionOptions,
+    out: *mut SidereonBrouwerLyddaneMeanElements,
+) -> SidereonStatus {
+    write_analytic(
+        "sidereon_brouwer_lyddane_mean_elements_with_orekit_terms",
+        out,
+        || {
+            let state = CartesianState::new(0.0, state.position_km, state.velocity_km_s);
+            let value = analytic::brouwer_lyddane_mean_elements_with_orekit_terms(
+                &state,
+                &gravity.into(),
+                options.into(),
+            )?;
+            Ok(SidereonBrouwerLyddaneMeanElements {
+                elements: value.elements.into(),
+                iterations: value.iterations,
+            })
+        },
+    )
+}
+
+/// Convert Brouwer-Lyddane mean elements to osculating elements at the same
+/// epoch using Orekit's periodic terms.
+///
+/// Safety: out points to writable element storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_brouwer_lyddane_osculating_elements_with_orekit_terms(
+    mean: SidereonAnalyticKeplerianElements,
+    gravity: SidereonZonalHarmonics,
+    out: *mut SidereonAnalyticKeplerianElements,
+) -> SidereonStatus {
+    write_analytic(
+        "sidereon_brouwer_lyddane_osculating_elements_with_orekit_terms",
+        out,
+        || {
+            analytic::brouwer_lyddane_osculating_elements_with_orekit_terms(
+                &mean.into(),
+                &gravity.into(),
+            )
+            .map(Into::into)
+        },
+    )
+}
+
+/// Create a Brouwer-Lyddane propagator from an osculating state using Orekit's
+/// periodic terms.
+///
+/// Safety: out points to writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_brouwer_lyddane_propagator_new_with_orekit_terms(
+    initial: SidereonCartesianState,
+    gravity: SidereonZonalHarmonics,
+    m2_rad_s2: f64,
+    options: SidereonMeanConversionOptions,
+    out: *mut *mut SidereonBrouwerLyddanePropagator,
+) -> SidereonStatus {
+    new_analytic(
+        "sidereon_brouwer_lyddane_propagator_new_with_orekit_terms",
+        out,
+        || {
+            let inner = BrouwerLyddanePropagator::new_with_orekit_terms(
+                &cartesian_state_from_c(&initial),
+                &gravity.into(),
+                m2_rad_s2,
+                options.into(),
+            )?;
+            Ok(SidereonBrouwerLyddanePropagator { inner })
+        },
+    )
+}
+
+/// Create a Brouwer-Lyddane propagator from mean elements using Orekit's
+/// periodic terms.
+///
+/// Safety: out points to writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_brouwer_lyddane_propagator_from_mean_elements_with_orekit_terms(
+    epoch_tdb_seconds: f64,
+    mean: SidereonAnalyticKeplerianElements,
+    gravity: SidereonZonalHarmonics,
+    m2_rad_s2: f64,
+    out: *mut *mut SidereonBrouwerLyddanePropagator,
+) -> SidereonStatus {
+    new_analytic(
+        "sidereon_brouwer_lyddane_propagator_from_mean_elements_with_orekit_terms",
+        out,
+        || {
+            let inner = BrouwerLyddanePropagator::from_mean_elements_with_orekit_terms(
+                epoch_tdb_seconds,
+                mean.into(),
+                &gravity.into(),
+                m2_rad_s2,
+            )?;
+            Ok(SidereonBrouwerLyddanePropagator { inner })
+        },
+    )
+}
+
 /// Release an analytic propagator.
 ///
 /// Safety: propagator is NULL or a live owned propagator.

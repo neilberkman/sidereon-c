@@ -895,3 +895,92 @@ pub unsafe extern "C" fn sidereon_frame_mean_of_date_to_gcrs_matrix(
         write_frame_matrix(OP, ts, out_matrix, ft::mean_of_date_to_gcrs_matrix)
     })
 }
+
+/// Rotate a vector from GCRS to the mean equator and equinox of date at TT.
+///
+/// Safety: vector and out_vector point to three doubles each; ts points to a
+/// SidereonTimeScales.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_gcrs_to_mean_of_date_vector(
+    vector: *const f64,
+    ts: *const SidereonTimeScales,
+    out_vector: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_frame_gcrs_to_mean_of_date_vector";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_vector = c_try!(require_out_f64_array::<3>(out_vector, OP, "out_vector"));
+        *out_vector = [0.0; 3];
+        let vector = c_try!(read_vec3(OP, "vector", vector));
+        let ts = c_try!(c_try!(require_ref(ts, OP, "ts")).to_core(OP));
+        match ft::gcrs_to_mean_of_date_vector(vector, &ts) {
+            Ok(rotated) => {
+                *out_vector = rotated;
+                SidereonStatus::Ok
+            }
+            Err(err) => map_frame_transform_error(OP, err),
+        }
+    })
+}
+
+/// Rotate a vector from the mean equator and equinox of date to GCRS at TT.
+///
+/// Safety: vector and out_vector point to three doubles each; ts points to a
+/// SidereonTimeScales.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_mean_of_date_to_gcrs_vector(
+    vector: *const f64,
+    ts: *const SidereonTimeScales,
+    out_vector: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_frame_mean_of_date_to_gcrs_vector";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_vector = c_try!(require_out_f64_array::<3>(out_vector, OP, "out_vector"));
+        *out_vector = [0.0; 3];
+        let vector = c_try!(read_vec3(OP, "vector", vector));
+        let ts = c_try!(c_try!(require_ref(ts, OP, "ts")).to_core(OP));
+        match ft::mean_of_date_to_gcrs_vector(vector, &ts) {
+            Ok(rotated) => {
+                *out_vector = rotated;
+                SidereonStatus::Ok
+            }
+            Err(err) => map_frame_transform_error(OP, err),
+        }
+    })
+}
+
+/// Geometrical topocentric `(azimuth_deg, elevation_deg, range_km)` from ITRS
+/// target coordinates in kilometres using Skyfield's astronomical-unit station
+/// coordinates.
+///
+/// Safety: target_itrs_km and out_topocentric point to three doubles each.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_itrs_to_topocentric_skyfield(
+    target_itrs_km: *const f64,
+    station_lat_deg: f64,
+    station_lon_deg: f64,
+    station_alt_km: f64,
+    out_topocentric: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_frame_itrs_to_topocentric_skyfield";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_topocentric = c_try!(require_out_f64_array::<3>(
+            out_topocentric,
+            OP,
+            "out_topocentric"
+        ));
+        *out_topocentric = [0.0; 3];
+        let target = c_try!(read_vec3(OP, "target_itrs_km", target_itrs_km));
+        let station = ft::GeodeticStationKm {
+            latitude_deg: station_lat_deg,
+            longitude_deg: station_lon_deg,
+            altitude_km: station_alt_km,
+        };
+        match ft::itrs_to_topocentric_skyfield(target, &station) {
+            Ok((az, el, range)) => {
+                *out_topocentric = [az, el, range];
+                SidereonStatus::Ok
+            }
+            Err(err) => map_frame_transform_error(OP, err),
+        }
+    })
+}

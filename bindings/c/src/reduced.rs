@@ -626,6 +626,178 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_position_velocity(
     )
 }
 
+/// One GCRS position sample at an elapsed time offset from `initial.epoch`.
+/// Compare fields by value.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonGcrsOffsetSample {
+    /// Elapsed seconds from the initial elements' reference epoch.
+    pub offset_seconds: f64,
+    /// Observed GCRS position in metres `[x, y, z]`.
+    pub position_gcrs_m: [f64; 3],
+}
+
+/// Optional trust-region solver tolerances for `sidereon_reduced_orbit_fit_gcrs_trust_region`.
+/// Compare fields by value.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonReducedOrbitTrustRegionOptions {
+    /// Whether `gtol` overrides the default gradient tolerance.
+    pub has_gtol: bool,
+    /// Gradient stopping tolerance when `has_gtol` is true.
+    pub gtol: f64,
+    /// Whether `ftol` overrides the default cost tolerance.
+    pub has_ftol: bool,
+    /// Cost stopping tolerance when `has_ftol` is true.
+    pub ftol: f64,
+    /// Whether `xtol` overrides the default step tolerance.
+    pub has_xtol: bool,
+    /// Step stopping tolerance when `has_xtol` is true.
+    pub xtol: f64,
+    /// Whether `max_nfev` overrides the default evaluation budget.
+    pub has_max_nfev: bool,
+    /// Maximum function evaluations when `has_max_nfev` is true.
+    pub max_nfev: usize,
+}
+
+/// Fit secular reduced-orbit elements to inertial GCRS offset samples with
+/// caller-supplied parameter scales using the core `NetlibNumerics` trust-region
+/// solver. Pass NULL for `options` to use core default solver tolerances.
+///
+/// Safety: samples points to sample_count entries; initial points to readable
+/// SidereonReducedOrbitElements; parameter_scales points to parameter_scale_count
+/// doubles; options is NULL or readable; out_elements and out_stats point to
+/// disjoint writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_reduced_orbit_fit_gcrs_trust_region(
+    samples: *const SidereonGcrsOffsetSample,
+    sample_count: usize,
+    initial: *const SidereonReducedOrbitElements,
+    scale: u32,
+    parameter_scales: *const f64,
+    parameter_scale_count: usize,
+    options: *const SidereonReducedOrbitTrustRegionOptions,
+    out_elements: *mut SidereonReducedOrbitElements,
+    out_stats: *mut SidereonReducedOrbitFitStats,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_reduced_orbit_fit_gcrs_trust_region";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_elements = c_try!(require_out(out_elements, OP, "out_elements"));
+        let out_stats = c_try!(require_out(out_stats, OP, "out_stats"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out_elements,
+            "out_elements",
+            out_stats,
+            "out_stats"
+        ));
+        let raw_samples = c_try!(require_slice(samples, sample_count, OP, "samples"));
+        let initial = c_try!(reduced_orbit_elements_from_c(
+            OP,
+            c_try!(require_ref(initial, OP, "initial"))
+        ));
+        let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
+        let param_scales = c_try!(require_slice(
+            parameter_scales,
+            parameter_scale_count,
+            OP,
+            "parameter_scales"
+        ));
+        let mut solve_options = sidereon_core::astro::math::least_squares::SolveOptions::default();
+        if let Some(opts) = options.as_ref() {
+            if opts.has_gtol {
+                solve_options.gtol = opts.gtol;
+            }
+            if opts.has_ftol {
+                solve_options.ftol = opts.ftol;
+            }
+            if opts.has_xtol {
+                solve_options.xtol = opts.xtol;
+            }
+            if opts.has_max_nfev {
+                solve_options.max_nfev = opts.max_nfev;
+            }
+        }
+        let parsed: Vec<(f64, [f64; 3])> = raw_samples
+            .iter()
+            .map(|row| (row.offset_seconds, row.position_gcrs_m))
+            .collect();
+        let numerics = sidereon_core::astro::math::least_squares::NetlibNumerics;
+        let orbit = match sidereon_core::orbit::fit_gcrs_trust_region(
+            &parsed,
+            &initial,
+            scale,
+            param_scales,
+            &solve_options,
+            &numerics,
+        ) {
+            Ok(orbit) => orbit,
+            Err(err) => return map_reduced_orbit_error(OP, err),
+        };
+        *out_elements = reduced_orbit_elements_to_c(&orbit.elements);
+        *out_stats = SidereonReducedOrbitFitStats {
+            rms_m: orbit.stats.rms_m,
+            max_m: orbit.stats.max_m,
+            n_samples: orbit.stats.n_samples,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate reduced-orbit inertial GCRS position (m) and velocity (m/s) directly
+/// at an elapsed offset in seconds from `elements->epoch`.
+///
+/// Safety: elements points to readable SidereonReducedOrbitElements;
+/// out_position_m and out_velocity_m_s each point to three writable doubles
+/// disjoint from each other.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_reduced_orbit_position_velocity_gcrs_at_offset(
+    elements: *const SidereonReducedOrbitElements,
+    offset_seconds: f64,
+    scale: u32,
+    out_position_m: *mut f64,
+    out_velocity_m_s: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_reduced_orbit_position_velocity_gcrs_at_offset";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_pos = c_try!(require_out_f64_array::<3>(
+            out_position_m,
+            OP,
+            "out_position_m"
+        ));
+        let out_vel = c_try!(require_out_f64_array::<3>(
+            out_velocity_m_s,
+            OP,
+            "out_velocity_m_s"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out_pos,
+            "out_position_m",
+            out_vel,
+            "out_velocity_m_s"
+        ));
+        *out_pos = [0.0; 3];
+        *out_vel = [0.0; 3];
+        let elements = c_try!(reduced_orbit_elements_from_c(
+            OP,
+            c_try!(require_ref(elements, OP, "elements"))
+        ));
+        let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
+        let (position, velocity) = match sidereon_core::orbit::position_velocity_gcrs_at_offset(
+            &elements,
+            offset_seconds,
+            scale,
+        ) {
+            Ok(pair) => pair,
+            Err(err) => return map_reduced_orbit_error(OP, err),
+        };
+        *out_pos = position;
+        *out_vel = velocity;
+        SidereonStatus::Ok
+    })
+}
+
 /// Evaluate model-vs-truth drift over a horizon of truth samples. Delegates to
 /// sidereon_core::orbit::drift. On success writes a newly owned report handle to
 /// *out_report; release it with sidereon_reduced_orbit_drift_report_free. Read

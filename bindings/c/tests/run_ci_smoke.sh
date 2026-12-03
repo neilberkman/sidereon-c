@@ -432,3 +432,11 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
 "${target_dir}/gnss_attitude_smoke_ci" \
     "${here}/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3" \
     "${here}/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"
+
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" -I"${here}" "${here}/reference_models_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${target_dir}/reference_models_smoke_ci"
+"${target_dir}/reference_models_smoke_ci" \
+    "${here}/fixtures/sp3/IGS0OPSFIN_20261200945_02H30M_15M_ORB.SP3" \
+    "${here}/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"

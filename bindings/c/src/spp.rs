@@ -3129,12 +3129,472 @@ fn empty_metadata() -> SidereonSppMetadata {
     }
 }
 
+/// Policy for RTKLIB's ordered leave-one-out fault exclusion in `sidereon_solve_rtklib`.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonRtklibFaultExclusion {
+    /// Run the full solve alone.
+    Off = 0,
+    /// Run exclusion when the full solve fails.
+    OnFailure = 1,
+    /// Run exclusion even when the full solve succeeds.
+    Always = 2,
+}
+
+/// Options for RTKLIB's single-frequency broadcast SPP estimator. Compare fields by value.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SidereonRtklibSppOptions {
+    /// Inclusive elevation cutoff, radians.
+    pub elevation_mask_rad: f64,
+    /// Fault exclusion policy as SidereonRtklibFaultExclusion.
+    pub fault_exclusion: u32,
+}
+
+/// Return the core default RTKLIB SPP options.
+#[no_mangle]
+pub extern "C" fn sidereon_rtklib_spp_options_default() -> SidereonRtklibSppOptions {
+    let opts = sidereon_core::positioning::RtklibSppOptions::default();
+    SidereonRtklibSppOptions {
+        elevation_mask_rad: opts.elevation_mask_rad,
+        fault_exclusion: match opts.fault_exclusion {
+            sidereon_core::positioning::RtklibFaultExclusion::Off => {
+                SidereonRtklibFaultExclusion::Off as u32
+            }
+            sidereon_core::positioning::RtklibFaultExclusion::OnFailure => {
+                SidereonRtklibFaultExclusion::OnFailure as u32
+            }
+            sidereon_core::positioning::RtklibFaultExclusion::Always => {
+                SidereonRtklibFaultExclusion::Always as u32
+            }
+            _ => SidereonRtklibFaultExclusion::Off as u32,
+        },
+    }
+}
+
+/// Inputs read by RTKLIB's single-frequency broadcast SPP estimator.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonRtklibSppInputs {
+    /// Pointer to observation_count single-frequency pseudorange observations.
+    pub observations: *const SidereonObservation,
+    /// Number of observations pointed to by observations.
+    pub observation_count: usize,
+    /// Initial ECEF receiver position guess in metres `[x, y, z]`.
+    pub initial_position_m: [f64; 3],
+    /// Apply GPS Klobuchar ionosphere correction.
+    pub ionosphere: bool,
+    /// Apply standard-atmosphere Saastamoinen troposphere correction.
+    pub troposphere: bool,
+    /// GPS Klobuchar alpha coefficients.
+    pub klobuchar_alpha: [f64; 4],
+    /// GPS Klobuchar beta coefficients.
+    pub klobuchar_beta: [f64; 4],
+    /// Pseudorange code as SidereonPseudorangeCode (must be SingleFrequency).
+    pub pseudorange_code: u32,
+}
+
+/// Summary fields of an RTKLIB single-frequency broadcast SPP solution.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonRtklibSppSummary {
+    /// Receiver ECEF position in metres, after the last update.
+    pub position_m: [f64; 3],
+    /// GPS clock offset in seconds.
+    pub gps_clock_s: f64,
+    /// Inter-system clock offsets in seconds (GLONASS, Galileo, BeiDou, NavIC, QZSS).
+    pub inter_system_clock_s: [f64; 5],
+    /// Count of least-squares updates in the selected solve.
+    pub iterations: usize,
+    /// Reverse-order dot product of the pre-update whitened residuals.
+    pub chi_square: f64,
+    /// Single-clock dilution of precision at the last pre-update iterate.
+    pub dop: SidereonDop,
+    /// Whether fault exclusion dropped a satellite.
+    pub has_excluded: bool,
+    /// Excluded satellite token when has_excluded is true.
+    pub excluded: SidereonSatelliteToken,
+    /// Number of satellites retained at the last pre-update iterate.
+    pub used_satellite_count: usize,
+}
+
+/// Owned RTKLIB single-frequency broadcast SPP solution. Create with
+/// `sidereon_solve_rtklib` and release with `sidereon_rtklib_spp_solution_free`.
+pub struct SidereonRtklibSppSolution {
+    inner: sidereon_core::positioning::RtklibSppSolution,
+}
+
+fn rtklib_fault_exclusion_from_c(
+    fn_name: &str,
+    code: u32,
+) -> Result<sidereon_core::positioning::RtklibFaultExclusion, SidereonStatus> {
+    match code {
+        x if x == SidereonRtklibFaultExclusion::Off as u32 => {
+            Ok(sidereon_core::positioning::RtklibFaultExclusion::Off)
+        }
+        x if x == SidereonRtklibFaultExclusion::OnFailure as u32 => {
+            Ok(sidereon_core::positioning::RtklibFaultExclusion::OnFailure)
+        }
+        x if x == SidereonRtklibFaultExclusion::Always as u32 => {
+            Ok(sidereon_core::positioning::RtklibFaultExclusion::Always)
+        }
+        other => {
+            set_last_error(format!("{fn_name}: invalid fault_exclusion {other}"));
+            Err(SidereonStatus::InvalidArgument)
+        }
+    }
+}
+
+fn rtklib_spp_error_value(error: sidereon_core::positioning::RtklibSppError) -> serde_json::Value {
+    use sidereon_core::positioning::RtklibSppError as E;
+    let kind = match error {
+        E::InvalidInput => "invalid_input",
+        E::Singular => "singular",
+        E::IterationLimit => "iteration_limit",
+        E::Gdop => "gdop",
+        _ => "unknown",
+    };
+    json!({"kind": kind, "fields": {}})
+}
+
+fn map_rtklib_spp_error(
+    operation: &str,
+    error: sidereon_core::positioning::RtklibSppError,
+) -> SidereonStatus {
+    let status = match error {
+        sidereon_core::positioning::RtklibSppError::InvalidInput => SidereonStatus::InvalidArgument,
+        _ => SidereonStatus::Solve,
+    };
+    crate::engine_error::record_engine_error(
+        SidereonEngineErrorFamily::RtklibSpp,
+        operation,
+        rtklib_spp_error_value(error),
+    );
+    set_last_error(format!("{operation}: {error}"));
+    status
+}
+
+/// Solve a single-frequency broadcast epoch with RTKLIB's iterative normal equations.
+///
+/// Pass NULL for `options` to use the core default options.
+///
+/// Safety: source is a live handle; inputs points to a readable
+/// SidereonRtklibSppInputs; options is NULL or readable; out_solution points to
+/// disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_rtklib(
+    source: *const SidereonBroadcastEphemeris,
+    inputs: *const SidereonRtklibSppInputs,
+    receive_epoch: SidereonRtklibEpoch,
+    options: *const SidereonRtklibSppOptions,
+    out_solution: *mut *mut SidereonRtklibSppSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_rtklib";
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out_solution,
+            "out_solution",
+            source,
+            "source"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out_solution,
+            "out_solution",
+            inputs,
+            "inputs"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out_solution,
+            "out_solution",
+            options,
+            "options"
+        ));
+        *out_solution = ptr::null_mut();
+        let source = c_try!(require_ref(source, OP, "source"));
+        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
+        let receive_epoch = c_try!(crate::time::rtklib_epoch_from_c(
+            OP,
+            "receive_epoch",
+            receive_epoch
+        ));
+        let core_options = match options.as_ref() {
+            Some(opt) => {
+                let mut value = sidereon_core::positioning::RtklibSppOptions::default();
+                value.elevation_mask_rad = opt.elevation_mask_rad;
+                value.fault_exclusion =
+                    c_try!(rtklib_fault_exclusion_from_c(OP, opt.fault_exclusion));
+                value
+            }
+            None => sidereon_core::positioning::RtklibSppOptions::default(),
+        };
+        let raw_observations = c_try!(require_slice(
+            inputs.observations,
+            inputs.observation_count,
+            OP,
+            "observations"
+        ));
+        c_try!(validate_element_count::<Observation>(
+            OP,
+            "observation_count",
+            raw_observations.len()
+        ));
+        let mut observations = Vec::with_capacity(raw_observations.len());
+        for obs in raw_observations {
+            let satellite_id = c_try!(parse_satellite_token(OP, obs.sat_id));
+            observations.push(Observation {
+                satellite_id,
+                pseudorange_m: obs.pseudorange_m,
+            });
+        }
+        let pseudorange_code = c_try!(pseudorange_code_from_c(OP, inputs.pseudorange_code));
+        let core_inputs = SolveInputs {
+            observations,
+            t_rx_j2000_s: 0.0,
+            t_rx_second_of_day_s: 0.0,
+            day_of_year: 1.0,
+            initial_guess: [
+                inputs.initial_position_m[0],
+                inputs.initial_position_m[1],
+                inputs.initial_position_m[2],
+                0.0,
+            ],
+            corrections: Corrections {
+                ionosphere: inputs.ionosphere,
+                troposphere: inputs.troposphere,
+            },
+            klobuchar: KlobucharCoeffs {
+                alpha: inputs.klobuchar_alpha,
+                beta: inputs.klobuchar_beta,
+            },
+            beidou_klobuchar: None,
+            galileo_nequick: None,
+            sbas_iono: None,
+            glonass_channels: BTreeMap::new(),
+            met: SurfaceMet::default(),
+            pseudorange_code,
+            robust: None,
+            qzss_clock: sidereon_core::positioning::QzssClock::Gps,
+            troposphere_model: sidereon_core::positioning::TroposphereModel::Rtklib,
+        };
+        match sidereon_core::positioning::solve_rtklib(
+            &source.inner,
+            &core_inputs,
+            receive_epoch,
+            core_options,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out_solution, SidereonRtklibSppSolution { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_rtklib_spp_error(OP, err),
+        }
+    })
+}
+
+/// Release an RTKLIB SPP solution handle. Passing NULL is a no-op.
+///
+/// Safety: solution is NULL or a live handle from `sidereon_solve_rtklib`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtklib_spp_solution_free(
+    solution: *mut SidereonRtklibSppSolution,
+) {
+    ffi_boundary("sidereon_rtklib_spp_solution_free", (), || {
+        free_boxed(solution)
+    });
+}
+
+/// Read scalar summary fields from an RTKLIB SPP solution.
+///
+/// Safety: solution is a live handle and out_summary points to disjoint writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtklib_spp_solution_summary(
+    solution: *const SidereonRtklibSppSolution,
+    out_summary: *mut SidereonRtklibSppSummary,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtklib_spp_solution_summary";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_summary, OP, "out_summary"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_summary",
+            solution,
+            "solution"
+        ));
+        let solution = c_try!(require_ref(solution, OP, "solution"));
+        let inner = &solution.inner;
+        *out = SidereonRtklibSppSummary {
+            position_m: inner.position_m,
+            gps_clock_s: inner.gps_clock_s,
+            inter_system_clock_s: inner.inter_system_clock_s,
+            iterations: inner.iterations,
+            chi_square: inner.chi_square,
+            dop: dop_to_c(inner.dop.clone()),
+            has_excluded: inner.excluded.is_some(),
+            excluded: inner
+                .excluded
+                .map(satellite_token)
+                .unwrap_or_else(|| satellite_token_from_text("")),
+            used_satellite_count: inner.used_satellites.len(),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy retained satellite tokens from an RTKLIB SPP solution in observation order.
+/// Uses the variable-length output contract.
+///
+/// Safety: solution is live; out points to capacity SidereonSatelliteToken entries
+/// or is NULL when capacity is 0; all outputs are writable and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtklib_spp_solution_used_satellites(
+    solution: *const SidereonRtklibSppSolution,
+    out: *mut SidereonSatelliteToken,
+    capacity: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtklib_spp_solution_used_satellites";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_handle_copy_counts(
+            OP,
+            out,
+            capacity,
+            out_written,
+            out_required,
+            solution,
+            "solution"
+        ));
+        let solution = c_try!(require_ref(solution, OP, "solution"));
+        let tokens: Vec<SidereonSatelliteToken> = solution
+            .inner
+            .used_satellites
+            .iter()
+            .copied()
+            .map(satellite_token)
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &tokens,
+            out,
+            capacity,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy unweighted pseudorange residuals in metres from an RTKLIB SPP solution.
+/// Uses the variable-length output contract.
+///
+/// Safety: solution is live; out points to capacity doubles or is NULL when
+/// capacity is 0; all outputs are writable and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtklib_spp_solution_residuals_m(
+    solution: *const SidereonRtklibSppSolution,
+    out: *mut f64,
+    capacity: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtklib_spp_solution_residuals_m";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_handle_copy_counts(
+            OP,
+            out,
+            capacity,
+            out_written,
+            out_required,
+            solution,
+            "solution"
+        ));
+        let solution = c_try!(require_ref(solution, OP, "solution"));
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &solution.inner.residuals_m,
+            out,
+            capacity,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy pseudorange variances in square metres from an RTKLIB SPP solution.
+/// Uses the variable-length output contract.
+///
+/// Safety: solution is live; out points to capacity doubles or is NULL when
+/// capacity is 0; all outputs are writable and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtklib_spp_solution_variances_m2(
+    solution: *const SidereonRtklibSppSolution,
+    out: *mut f64,
+    capacity: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtklib_spp_solution_variances_m2";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_handle_copy_counts(
+            OP,
+            out,
+            capacity,
+            out_written,
+            out_required,
+            solution,
+            "solution"
+        ));
+        let solution = c_try!(require_ref(solution, OP, "solution"));
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &solution.inner.variances_m2,
+            out,
+            capacity,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
     use std::mem::MaybeUninit;
     use std::path::PathBuf;
+
+    #[test]
+    fn rtklib_spp_error_maps_all_variants_with_status_and_payload() {
+        use sidereon_core::positioning::RtklibSppError as E;
+        let cases = [
+            (
+                E::InvalidInput,
+                SidereonStatus::InvalidArgument,
+                "invalid_input",
+            ),
+            (E::Singular, SidereonStatus::Solve, "singular"),
+            (E::IterationLimit, SidereonStatus::Solve, "iteration_limit"),
+            (E::Gdop, SidereonStatus::Solve, "gdop"),
+        ];
+        for (err, expected_status, expected_kind) in cases {
+            assert_eq!(
+                rtklib_spp_error_value(err),
+                json!({"kind": expected_kind, "fields": {}})
+            );
+            let status = map_rtklib_spp_error("sidereon_solve_rtklib", err);
+            assert_eq!(status, expected_status);
+        }
+    }
 
     #[test]
     fn rinex_spp_epoch_error_retains_policy_family_and_typed_payload() {

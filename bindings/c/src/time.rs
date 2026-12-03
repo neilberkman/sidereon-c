@@ -8,6 +8,153 @@ pub struct SidereonExactEpochQuery {
     pub(crate) inner: sidereon_core::astro::time::ExactEpochQuery,
 }
 
+/// A continuous epoch with separate integer and fractional seconds for RTKLIB
+/// time arithmetic. Whole seconds are measured from J2000 in the time system
+/// of the source product. Compare fields by value.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonRtklibEpoch {
+    /// Whole seconds since J2000.
+    pub whole_j2000_s: i64,
+    /// Fractional seconds, normally in `[0, 1)` (arithmetic may reach `1.0`).
+    pub fraction_s: f64,
+}
+
+pub(crate) fn rtklib_epoch_to_c(
+    epoch: sidereon_core::astro::time::RtklibEpoch,
+) -> SidereonRtklibEpoch {
+    let (whole_j2000_s, fraction_s) = epoch.parts();
+    SidereonRtklibEpoch {
+        whole_j2000_s,
+        fraction_s,
+    }
+}
+
+pub(crate) fn rtklib_epoch_from_c(
+    fn_name: &str,
+    arg_name: &str,
+    epoch: SidereonRtklibEpoch,
+) -> Result<sidereon_core::astro::time::RtklibEpoch, SidereonStatus> {
+    if let Some(value) =
+        sidereon_core::astro::time::RtklibEpoch::new(epoch.whole_j2000_s, epoch.fraction_s)
+    {
+        return Ok(value);
+    }
+    if epoch.fraction_s == 1.0 {
+        if let Some(next_whole) = epoch.whole_j2000_s.checked_add(1) {
+            if let Some(base) = sidereon_core::astro::time::RtklibEpoch::new(next_whole, 0.0) {
+                if let Some(value) = base.checked_add_seconds(-1.0e-30) {
+                    if value.parts() == (epoch.whole_j2000_s, 1.0) {
+                        return Ok(value);
+                    }
+                }
+            }
+        }
+    }
+    set_last_error(format!(
+        "{fn_name}: invalid {arg_name} fraction_s {}",
+        epoch.fraction_s
+    ));
+    Err(SidereonStatus::InvalidArgument)
+}
+
+/// Construct a SidereonRtklibEpoch from whole J2000 seconds and a fraction in `[0, 1)`.
+///
+/// Safety: out must point to writable SidereonRtklibEpoch storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtklib_epoch_new(
+    whole_j2000_s: i64,
+    fraction_s: f64,
+    out: *mut SidereonRtklibEpoch,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtklib_epoch_new";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonRtklibEpoch::default();
+        let Some(epoch) = sidereon_core::astro::time::RtklibEpoch::new(whole_j2000_s, fraction_s)
+        else {
+            set_last_error(format!("{OP}: fraction_s must be in [0, 1)"));
+            return SidereonStatus::InvalidArgument;
+        };
+        *out = rtklib_epoch_to_c(epoch);
+        SidereonStatus::Ok
+    })
+}
+
+/// Construct a SidereonRtklibEpoch from a civil date and time in a continuous
+/// time scale such as GPST.
+///
+/// Safety: out must point to writable SidereonRtklibEpoch storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtklib_epoch_from_civil(
+    year: i32,
+    month: i32,
+    day: i32,
+    hour: i32,
+    minute: i32,
+    seconds: f64,
+    out: *mut SidereonRtklibEpoch,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtklib_epoch_from_civil";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonRtklibEpoch::default();
+        let Some(epoch) = sidereon_core::astro::time::RtklibEpoch::from_civil(
+            year, month, day, hour, minute, seconds,
+        ) else {
+            set_last_error(format!("{OP}: invalid civil date or time"));
+            return SidereonStatus::InvalidArgument;
+        };
+        *out = rtklib_epoch_to_c(epoch);
+        SidereonStatus::Ok
+    })
+}
+
+/// Add elapsed seconds to an RTKLIB epoch with overflow checking.
+///
+/// Safety: out must point to writable SidereonRtklibEpoch storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtklib_epoch_checked_add_seconds(
+    epoch: SidereonRtklibEpoch,
+    seconds: f64,
+    out: *mut SidereonRtklibEpoch,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtklib_epoch_checked_add_seconds";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonRtklibEpoch::default();
+        let epoch = c_try!(rtklib_epoch_from_c(OP, "epoch", epoch));
+        let Some(added) = epoch.checked_add_seconds(seconds) else {
+            set_last_error(format!(
+                "{OP}: seconds addition overflowed or was non-finite"
+            ));
+            return SidereonStatus::InvalidArgument;
+        };
+        *out = rtklib_epoch_to_c(added);
+        SidereonStatus::Ok
+    })
+}
+
+/// Compute the difference `epoch - earlier` in seconds using RTKLIB's split arithmetic.
+///
+/// Safety: out must point to a writable double.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtklib_epoch_seconds_since(
+    epoch: SidereonRtklibEpoch,
+    earlier: SidereonRtklibEpoch,
+    out: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtklib_epoch_seconds_since";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = 0.0;
+        let epoch = c_try!(rtklib_epoch_from_c(OP, "epoch", epoch));
+        let earlier = c_try!(rtklib_epoch_from_c(OP, "earlier", earlier));
+        *out = epoch.seconds_since(earlier);
+        SidereonStatus::Ok
+    })
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SidereonExactOrdering {
@@ -1296,6 +1443,36 @@ mod tests {
         assert_eq!(
             unsafe { sidereon_data_day_of_year(2023, 2, 29, &mut product_day) },
             SidereonStatus::InvalidArgument
+        );
+    }
+
+    #[test]
+    fn rtklib_epoch_preserves_rounded_unit_fraction_across_ffi() {
+        let mut base = SidereonRtklibEpoch::default();
+        assert_eq!(
+            unsafe { sidereon_rtklib_epoch_new(100, 0.0, &mut base) },
+            SidereonStatus::Ok
+        );
+        let mut near = SidereonRtklibEpoch::default();
+        assert_eq!(
+            unsafe { sidereon_rtklib_epoch_checked_add_seconds(base, -1.0e-30, &mut near) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(near.whole_j2000_s, 99);
+        assert_eq!(near.fraction_s, 1.0);
+        let recovered =
+            rtklib_epoch_from_c("test", "epoch", near).expect("rounded unit fraction accepted");
+        assert_eq!(recovered.parts(), (99, 1.0));
+        assert_eq!(
+            rtklib_epoch_from_c(
+                "test",
+                "epoch",
+                SidereonRtklibEpoch {
+                    whole_j2000_s: i64::MAX,
+                    fraction_s: 1.0,
+                },
+            ),
+            Err(SidereonStatus::InvalidArgument)
         );
     }
 
