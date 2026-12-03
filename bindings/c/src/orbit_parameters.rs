@@ -70,11 +70,12 @@ pub struct SidereonOrbitParameterFitOptions {
     pub propagation_context: *const SidereonPropagationContext,
     /// A-priori standard deviation of a position component, m.
     pub observation_sigma_m: f64,
-    /// Maximum number of Gauss–Newton iterations.
+    /// Maximum Gauss–Newton iterations, including the initial evaluation for normalized QR.
     pub max_iterations: usize,
-    /// Convergence threshold in formal standard deviations.
+    /// Maximum component change in normalized driver coordinates for normalized QR,
+    /// or full-step length in formal standard deviations for column-scaled fits.
     pub convergence_threshold: f64,
-    /// Maximum normal equation condition number.
+    /// Maximum condition number of the scaled normal equations for column-scaled fits.
     pub max_condition_number: f64,
     /// Residual count below which ledger entries are marked low-sample.
     pub min_ledger_samples: usize,
@@ -114,6 +115,13 @@ pub extern "C" fn sidereon_orbit_parameter_fit_options_default() -> SidereonOrbi
 unsafe fn options_from_c(
     operation: &str,
     input: &SidereonOrbitParameterFitOptions,
+) -> Result<OrbitParameterFitOptions, SidereonStatus> {
+    options_v2_from_c(operation, &(*input).into())
+}
+
+unsafe fn options_v2_from_c(
+    operation: &str,
+    input: &SidereonOrbitParameterFitOptionsV2,
 ) -> Result<OrbitParameterFitOptions, SidereonStatus> {
     let mut config = crate::ephemeris::default_state_propagation_config();
     config.force_model = input.force_model;
@@ -157,7 +165,8 @@ unsafe fn options_from_c(
     .collect::<Result<_, _>>()?;
     options.integrator =
         propagation_integrator_from_c(operation, input.integrator_options.integrator)?;
-    options.integrator_options = input.integrator_options.to_core();
+    options.integrator_options = input.integrator_options.to_core(operation)?;
+    options.estimator = estimator_from_c(operation, &input.estimator)?;
     options.propagation_context = force_context_from_c(
         input.propagation_context,
         propagation_context_from_c(&config),
@@ -536,9 +545,9 @@ pub struct SidereonOrbitParameterFitSummary {
     pub residual_stats: SidereonOrbitResidualStats,
     /// Initial guess three-dimensional RMS residual, m.
     pub seed_rms_3d_m: f64,
-    /// Iteration count.
+    /// Iteration count, including the initial evaluation for normalized QR.
     pub iterations: usize,
-    /// Column-scaled normal equation condition number.
+    /// Condition number of the normal equations after scaling to unit diagonal.
     pub condition_number: f64,
     /// First UT1 degradation, if any.
     pub ut1_degraded: SidereonUt1Degradation,
@@ -1001,6 +1010,998 @@ pub unsafe extern "C" fn sidereon_orbit_parameter_fit_correlation(
         let first = c_try!(text_bytes_from_c(OP, first.data, first.len));
         let second = c_try!(text_bytes_from_c(OP, second.data, second.len));
         out.write(fit.inner.correlation(first, second).into());
+        SidereonStatus::Ok
+    })
+}
+
+/// One per-parameter driver scale override for normalized-QR orbit parameter estimation.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonForceParameterScale {
+    /// Parameter name in UTF-8 bytes.
+    pub name: SidereonOrbitParameterName,
+    /// Positive driver scale in the parameter's units.
+    pub scale: f64,
+}
+
+/// Driver scales and factorization thresholds for normalized Gauss–Newton
+/// orbit parameter estimation.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonNormalizedQrOptions {
+    /// Position driver scale in metres.
+    pub position_scale_m: f64,
+    /// Whether `position_tolerance_m` overrides the tolerance derived from `integrator_options.abs_tol`.
+    pub has_position_tolerance_m: bool,
+    /// Cartesian position tolerance in metres for DP853 step control when present.
+    pub position_tolerance_m: f64,
+    /// Absolute threshold on the QR diagonal of the normalized design matrix.
+    pub qr_threshold: f64,
+    /// Absolute threshold on the QR diagonal of the formal normal matrix.
+    pub covariance_threshold: f64,
+    /// Maximum number of evaluations of measurements and their Jacobian.
+    pub max_evaluations: usize,
+    /// Per-parameter scale overrides by name.
+    pub force_parameter_scales: *const SidereonForceParameterScale,
+    /// Number of per-parameter scale overrides.
+    pub force_parameter_scale_count: usize,
+}
+
+/// Default normalized-QR options for orbit parameter estimation.
+#[no_mangle]
+pub extern "C" fn sidereon_normalized_qr_options_default() -> SidereonNormalizedQrOptions {
+    let value = od::NormalizedQrOptions::default();
+    SidereonNormalizedQrOptions {
+        position_scale_m: value.position_scale_m,
+        has_position_tolerance_m: value.position_tolerance_m.is_some(),
+        position_tolerance_m: value.position_tolerance_m.unwrap_or(0.0),
+        qr_threshold: value.qr_threshold,
+        covariance_threshold: value.covariance_threshold,
+        max_evaluations: value.max_evaluations,
+        force_parameter_scales: ptr::null(),
+        force_parameter_scale_count: 0,
+    }
+}
+
+unsafe fn normalized_qr_options_from_c(
+    operation: &str,
+    input: &SidereonNormalizedQrOptions,
+) -> Result<od::NormalizedQrOptions, SidereonStatus> {
+    let mut options = od::NormalizedQrOptions::default();
+    options.position_scale_m = input.position_scale_m;
+    options.position_tolerance_m = input
+        .has_position_tolerance_m
+        .then_some(input.position_tolerance_m);
+    options.qr_threshold = input.qr_threshold;
+    options.covariance_threshold = input.covariance_threshold;
+    options.max_evaluations = input.max_evaluations;
+    let scales = require_slice(
+        input.force_parameter_scales,
+        input.force_parameter_scale_count,
+        operation,
+        "force_parameter_scales",
+    )?;
+    for entry in scales {
+        let name = text_bytes_from_c(operation, entry.name.data, entry.name.len)?.to_owned();
+        match options.force_parameter_scales.entry(name) {
+            std::collections::btree_map::Entry::Vacant(slot) => {
+                slot.insert(entry.scale);
+            }
+            std::collections::btree_map::Entry::Occupied(slot) => {
+                return Err(extra_invalid_arg(
+                    operation,
+                    format_args!("duplicate force parameter scale name: {:?}", slot.key()),
+                ));
+            }
+        }
+    }
+    Ok(options)
+}
+
+/// Compare two normalized-QR option structs by value (including scale maps).
+///
+/// Safety: input pointers and scale arrays are readable; out points to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_normalized_qr_options_equal(
+    left: *const SidereonNormalizedQrOptions,
+    right: *const SidereonNormalizedQrOptions,
+    out: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_normalized_qr_options_equal";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let left = c_try!(normalized_qr_options_from_c(
+            OP,
+            c_try!(require_ref(left, OP, "left"))
+        ));
+        let right = c_try!(normalized_qr_options_from_c(
+            OP,
+            c_try!(require_ref(right, OP, "right"))
+        ));
+        *out = left == right;
+        SidereonStatus::Ok
+    })
+}
+
+/// Estimator algorithm selector for a force-parameter orbit fit.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidereonOrbitParameterEstimatorKind {
+    /// Column-scaled least squares with line search.
+    ColumnScaled = 0,
+    /// Direct Gauss–Newton with normalized drivers and QR factorization.
+    NormalizedQr = 1,
+}
+
+/// Estimator selection and configuration for a force-parameter orbit fit.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonOrbitParameterEstimator {
+    /// Estimator variant as SidereonOrbitParameterEstimatorKind.
+    pub kind: u32,
+    /// Normalized-QR options, read only when kind is NormalizedQr.
+    pub normalized_qr: SidereonNormalizedQrOptions,
+}
+
+/// Default orbit parameter estimator (`NormalizedQr` with default options).
+#[no_mangle]
+pub extern "C" fn sidereon_orbit_parameter_estimator_default() -> SidereonOrbitParameterEstimator {
+    match od::OrbitParameterEstimator::default() {
+        od::OrbitParameterEstimator::ColumnScaled => {
+            sidereon_orbit_parameter_estimator_column_scaled()
+        }
+        od::OrbitParameterEstimator::NormalizedQr(_) | _ => SidereonOrbitParameterEstimator {
+            kind: SidereonOrbitParameterEstimatorKind::NormalizedQr as u32,
+            normalized_qr: sidereon_normalized_qr_options_default(),
+        },
+    }
+}
+
+/// Column-scaled least-squares orbit parameter estimator.
+#[no_mangle]
+pub extern "C" fn sidereon_orbit_parameter_estimator_column_scaled(
+) -> SidereonOrbitParameterEstimator {
+    SidereonOrbitParameterEstimator {
+        kind: SidereonOrbitParameterEstimatorKind::ColumnScaled as u32,
+        normalized_qr: sidereon_normalized_qr_options_default(),
+    }
+}
+
+/// Normalized-QR Gauss–Newton orbit parameter estimator. Pass NULL for
+/// `options` to use core default `NormalizedQrOptions`.
+///
+/// Safety: options is NULL or points to a readable SidereonNormalizedQrOptions.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_orbit_parameter_estimator_normalized_qr(
+    options: *const SidereonNormalizedQrOptions,
+) -> SidereonOrbitParameterEstimator {
+    let normalized_qr = options
+        .as_ref()
+        .copied()
+        .unwrap_or_else(|| sidereon_normalized_qr_options_default());
+    SidereonOrbitParameterEstimator {
+        kind: SidereonOrbitParameterEstimatorKind::NormalizedQr as u32,
+        normalized_qr,
+    }
+}
+
+unsafe fn estimator_from_c(
+    operation: &str,
+    input: &SidereonOrbitParameterEstimator,
+) -> Result<od::OrbitParameterEstimator, SidereonStatus> {
+    match input.kind {
+        x if x == SidereonOrbitParameterEstimatorKind::ColumnScaled as u32 => {
+            Ok(od::OrbitParameterEstimator::ColumnScaled)
+        }
+        x if x == SidereonOrbitParameterEstimatorKind::NormalizedQr as u32 => {
+            Ok(od::OrbitParameterEstimator::NormalizedQr(
+                normalized_qr_options_from_c(operation, &input.normalized_qr)?,
+            ))
+        }
+        other => Err(extra_invalid_arg(
+            operation,
+            format_args!("invalid orbit parameter estimator kind {other}"),
+        )),
+    }
+}
+
+/// Compare two orbit parameter estimators by value.
+///
+/// Safety: input pointers and any scale arrays are readable; out points to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_orbit_parameter_estimator_equal(
+    left: *const SidereonOrbitParameterEstimator,
+    right: *const SidereonOrbitParameterEstimator,
+    out: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_orbit_parameter_estimator_equal";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let left = c_try!(estimator_from_c(OP, c_try!(require_ref(left, OP, "left"))));
+        let right = c_try!(estimator_from_c(
+            OP,
+            c_try!(require_ref(right, OP, "right"))
+        ));
+        *out = left == right;
+        SidereonStatus::Ok
+    })
+}
+
+/// Extended configuration for initial state and force-parameter estimation,
+/// exposing explicit estimator selection and integration method controls.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonOrbitParameterFitOptionsV2 {
+    /// Built-in model as SidereonPropagationForceModel.
+    pub force_model: u32,
+    /// Additive components for a composite, or SRP and EGM96 inputs for phase presets.
+    pub force_components: SidereonForceModelComponents,
+    /// Gravity tide system as SidereonGravityTideSystem.
+    pub gravity_tide_system: u32,
+    /// Optional solar radiation pressure lighting override.
+    pub solar_shadow: *const SidereonRadiationShadowOptions,
+    /// Optional Earth albedo and infrared pressure component.
+    pub earth_radiation_pressure: *const SidereonEarthRadiationPressureOptions,
+    /// Optional central gravity override in km³/s².
+    pub mu_km3_s2: *const f64,
+    /// Optional drag parameters.
+    pub drag: *const SidereonDragParameters,
+    /// Optional space-weather table when drag is enabled.
+    pub space_weather: *const SidereonSpaceWeatherTable,
+    /// Additional force handles in evaluation order.
+    pub additional_forces: *const *const SidereonForceModel,
+    /// Number of additional force handles.
+    pub additional_force_count: usize,
+    /// Force parameter names in estimation order.
+    pub estimated_parameters: *const SidereonOrbitParameterName,
+    /// Number of force parameter names.
+    pub estimated_parameter_count: usize,
+    /// Integrator and step controls. An explicit method overrides the legacy
+    /// RK4 selector and the estimator default.
+    pub integrator_options: SidereonIntegratorOptionsV2,
+    /// Optional propagation context.
+    pub propagation_context: *const SidereonPropagationContext,
+    /// A-priori standard deviation of a position component, m.
+    pub observation_sigma_m: f64,
+    /// Maximum Gauss–Newton iterations, including the initial evaluation for normalized QR.
+    pub max_iterations: usize,
+    /// Maximum component change in normalized driver coordinates for normalized QR,
+    /// or full-step length in formal standard deviations for column-scaled fits.
+    pub convergence_threshold: f64,
+    /// Maximum condition number of the scaled normal equations for column-scaled fits.
+    pub max_condition_number: f64,
+    /// Residual count below which ledger entries are marked low-sample.
+    pub min_ledger_samples: usize,
+    /// Estimator selection and normalized-QR controls.
+    pub estimator: SidereonOrbitParameterEstimator,
+}
+
+impl From<SidereonOrbitParameterFitOptions> for SidereonOrbitParameterFitOptionsV2 {
+    fn from(value: SidereonOrbitParameterFitOptions) -> Self {
+        Self {
+            force_model: value.force_model,
+            force_components: value.force_components,
+            gravity_tide_system: value.gravity_tide_system,
+            solar_shadow: value.solar_shadow,
+            earth_radiation_pressure: value.earth_radiation_pressure,
+            mu_km3_s2: value.mu_km3_s2,
+            drag: value.drag,
+            space_weather: value.space_weather,
+            additional_forces: value.additional_forces,
+            additional_force_count: value.additional_force_count,
+            estimated_parameters: value.estimated_parameters,
+            estimated_parameter_count: value.estimated_parameter_count,
+            propagation_context: value.propagation_context,
+            observation_sigma_m: value.observation_sigma_m,
+            max_iterations: value.max_iterations,
+            convergence_threshold: value.convergence_threshold,
+            max_condition_number: value.max_condition_number,
+            min_ledger_samples: value.min_ledger_samples,
+            integrator_options: SidereonIntegratorOptionsV2::from_core(
+                value.integrator_options.integrator,
+                &value.integrator_options.to_core(),
+            ),
+            estimator: sidereon_orbit_parameter_estimator_default(),
+        }
+    }
+}
+
+/// Default V2 options for estimating the initial state and force parameters.
+#[no_mangle]
+pub extern "C" fn sidereon_orbit_parameter_fit_options_v2_default(
+) -> SidereonOrbitParameterFitOptionsV2 {
+    let value = OrbitParameterFitOptions::default();
+    SidereonOrbitParameterFitOptionsV2 {
+        integrator_options: SidereonIntegratorOptionsV2::from_core(
+            SidereonPropagationIntegrator::Dp54 as u32,
+            &value.integrator_options,
+        ),
+        ..sidereon_orbit_parameter_fit_options_default().into()
+    }
+}
+
+unsafe fn write_fit_v2<T>(
+    operation: &str,
+    out: *mut *mut T,
+    options: *const SidereonOrbitParameterFitOptionsV2,
+    guard: impl FnOnce() -> Result<(), SidereonStatus>,
+    fit: impl FnOnce() -> Result<T, SidereonStatus>,
+) -> SidereonStatus {
+    engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, operation, "out"));
+        c_try!(guard());
+        c_try!(reject_output_overlaps_handle(
+            operation, out, "out", options, "options"
+        ));
+        if let Some(options) = options.as_ref() {
+            c_try!(reject_output_overlaps_handle(
+                operation,
+                out,
+                "out",
+                options.space_weather,
+                "space_weather"
+            ));
+            c_try!(reject_output_overlaps_handle(
+                operation,
+                out,
+                "out",
+                options.propagation_context,
+                "propagation_context"
+            ));
+            if let Some(context) = options.propagation_context.as_ref() {
+                c_try!(reject_output_overlaps_handle(
+                    operation,
+                    out,
+                    "out",
+                    context.de_ephemeris,
+                    "de_ephemeris"
+                ));
+                c_try!(reject_output_overlaps_handle(
+                    operation,
+                    out,
+                    "out",
+                    context.earth_orientation,
+                    "earth_orientation"
+                ));
+            }
+            c_try!(reject_output_overlaps_forces(
+                operation,
+                out,
+                "out",
+                options.additional_forces,
+                options.additional_force_count
+            ));
+        }
+        out.write(ptr::null_mut());
+        let value = c_try!(fit());
+        out.write(Box::into_raw(Box::new(value)));
+        SidereonStatus::Ok
+    })
+}
+
+/// Summary of the unscaled physical formal covariance `(H^T W H)^-1`.
+/// Compare fields by value.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonFormalOrbitParameterCovarianceSummary {
+    /// Whether a finite formal covariance matrix was formed.
+    pub present: bool,
+    /// Matrix dimension (number of parameters), zero when not present.
+    pub dimension: usize,
+    /// Whether an a-posteriori variance factor is defined (`degrees_of_freedom > 0`).
+    pub has_variance_factor: bool,
+    /// A-posteriori variance factor `s0^2` when defined.
+    pub variance_factor: f64,
+    /// Residual degrees of freedom.
+    pub degrees_of_freedom: usize,
+}
+
+/// Owned orbit parameter fit paired with its unscaled physical formal covariance.
+/// Release with `sidereon_formal_orbit_parameter_fit_free`.
+pub struct SidereonFormalOrbitParameterFit {
+    inner: od::FormalOrbitParameterFit,
+    degraded: SidereonUt1Degradation,
+}
+
+/// Fit the initial state and force parameters to inertial position observations
+/// using V2 options (supporting explicit estimator and integration method).
+///
+/// Safety: all input pointers are readable for their declared lengths and
+/// contain live handles. satellite is NUL-terminated. initial_state can be NULL.
+/// samples has count entries. out is disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_inertial_orbit_parameters_v2(
+    samples: *const SidereonInertialPositionSample,
+    count: usize,
+    satellite: *const c_char,
+    initial_state: *const SidereonCartesianState,
+    options: *const SidereonOrbitParameterFitOptionsV2,
+    out: *mut *mut SidereonOrbitParameterFit,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_inertial_orbit_parameters_v2";
+    write_fit_v2(
+        OP,
+        out,
+        options,
+        || Ok(()),
+        || {
+            let satellite = parse_satellite_token(OP, satellite)?;
+            let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
+            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
+            let rows = require_slice(samples, count, OP, "samples")?;
+            let samples = rows
+                .iter()
+                .map(|row| {
+                    Ok(od::InertialPositionSample {
+                        epoch: clock_epoch_from_c(OP, "epoch", &row.epoch)?,
+                        position_gcrf_m: row.position_gcrf_m,
+                    })
+                })
+                .collect::<Result<Vec<_>, SidereonStatus>>()?;
+            let inner =
+                od::fit_inertial_orbit_parameters(&samples, satellite, initial_state, &options)
+                    .map_err(|err| map_parameter_fit_error(OP, err))?;
+            Ok(SidereonOrbitParameterFit {
+                inner,
+                degraded: SidereonUt1Degradation::None,
+            })
+        },
+    )
+}
+
+/// Fit the initial state and force parameters to inertial position observations
+/// using V2 options and an explicit UT1 validity mode.
+///
+/// Safety: all input pointers are readable for their declared lengths and
+/// contain live handles. satellite is NUL-terminated. initial_state can be NULL.
+/// samples has count entries. out is disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_inertial_orbit_parameters_with_validity_v2(
+    samples: *const SidereonInertialPositionSample,
+    count: usize,
+    satellite: *const c_char,
+    initial_state: *const SidereonCartesianState,
+    options: *const SidereonOrbitParameterFitOptionsV2,
+    permissive: bool,
+    out: *mut *mut SidereonOrbitParameterFit,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_inertial_orbit_parameters_with_validity_v2";
+    write_fit_v2(
+        OP,
+        out,
+        options,
+        || Ok(()),
+        || {
+            let satellite = parse_satellite_token(OP, satellite)?;
+            let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
+            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
+            let mode = validity_mode(permissive);
+            let rows = require_slice(samples, count, OP, "samples")?;
+            let samples = rows
+                .iter()
+                .map(|row| {
+                    Ok(od::InertialPositionSample {
+                        epoch: clock_epoch_from_c(OP, "epoch", &row.epoch)?,
+                        position_gcrf_m: row.position_gcrf_m,
+                    })
+                })
+                .collect::<Result<Vec<_>, SidereonStatus>>()?;
+            let fit = od::fit_inertial_orbit_parameters_with_validity(
+                &samples,
+                satellite,
+                initial_state,
+                &options,
+                mode,
+            )
+            .map_err(|err| map_parameter_fit_error(OP, err))?;
+            Ok(SidereonOrbitParameterFit {
+                inner: fit.value,
+                degraded: SidereonUt1Degradation::from_core(fit.degraded),
+            })
+        },
+    )
+}
+
+/// Fit the initial state and force parameters to SP3 positions rotated into GCRF
+/// using V2 options.
+///
+/// Safety: all input pointers are readable for their declared lengths and
+/// contain live handles. satellite is NUL-terminated. initial_state can be NULL.
+/// provider can be NULL to use embedded Earth orientation. out is disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_ecef_orbit_parameters_v2(
+    product: *const SidereonSp3,
+    provider: *const SidereonIers2010EarthOrientationProvider,
+    satellite: *const c_char,
+    initial_state: *const SidereonCartesianState,
+    options: *const SidereonOrbitParameterFitOptionsV2,
+    out: *mut *mut SidereonOrbitParameterFit,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_ecef_orbit_parameters_v2";
+    write_fit_v2(
+        OP,
+        out,
+        options,
+        || {
+            reject_output_overlaps_handle(OP, out, "out", product, "product")?;
+            reject_output_overlaps_handle(OP, out, "out", provider, "provider")
+        },
+        || {
+            let satellite = parse_satellite_token(OP, satellite)?;
+            let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
+            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
+            let product = require_ref(product, OP, "product")?;
+            let embedded = TdbEarthOrientationProvider::new().with_validity(ValidityMode::Strict);
+            let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider = provider
+                .as_ref()
+                .map_or(&embedded as _, |provider| provider.inner.as_ref());
+            let inner = od::fit_sp3_ecef_orbit_parameters(
+                &product.inner,
+                satellite,
+                orientation,
+                initial_state,
+                &options,
+            )
+            .map_err(|err| map_parameter_fit_error(OP, err))?;
+            Ok(SidereonOrbitParameterFit {
+                inner,
+                degraded: SidereonUt1Degradation::None,
+            })
+        },
+    )
+}
+
+/// Fit the initial state and force parameters to SP3 positions rotated into GCRF
+/// using V2 options and an explicit UT1 validity mode.
+///
+/// Safety: all input pointers are readable for their declared lengths and
+/// contain live handles. satellite is NUL-terminated. initial_state can be NULL.
+/// provider can be NULL to use embedded Earth orientation. out is disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_ecef_orbit_parameters_with_validity_v2(
+    product: *const SidereonSp3,
+    provider: *const SidereonIers2010EarthOrientationProvider,
+    satellite: *const c_char,
+    initial_state: *const SidereonCartesianState,
+    options: *const SidereonOrbitParameterFitOptionsV2,
+    permissive: bool,
+    out: *mut *mut SidereonOrbitParameterFit,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_ecef_orbit_parameters_with_validity_v2";
+    write_fit_v2(
+        OP,
+        out,
+        options,
+        || {
+            reject_output_overlaps_handle(OP, out, "out", product, "product")?;
+            reject_output_overlaps_handle(OP, out, "out", provider, "provider")
+        },
+        || {
+            let satellite = parse_satellite_token(OP, satellite)?;
+            let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
+            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
+            let mode = validity_mode(permissive);
+            let product = require_ref(product, OP, "product")?;
+            let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
+            let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider = provider
+                .as_ref()
+                .map_or(&embedded as _, |provider| provider.inner.as_ref());
+            let fit = od::fit_sp3_ecef_orbit_parameters_with_validity(
+                &product.inner,
+                satellite,
+                orientation,
+                initial_state,
+                &options,
+                mode,
+            )
+            .map_err(|err| map_parameter_fit_error(OP, err))?;
+            Ok(SidereonOrbitParameterFit {
+                inner: fit.value,
+                degraded: SidereonUt1Degradation::from_core(fit.degraded),
+            })
+        },
+    )
+}
+
+/// Fit the initial state and force parameters to inertial position observations
+/// and retain both the scaled fit and unscaled physical formal covariance.
+///
+/// Safety: all input pointers are readable for their declared lengths and
+/// contain live handles. satellite is NUL-terminated. initial_state can be NULL.
+/// samples has count entries. out is disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_inertial_orbit_parameters_with_formal_covariance(
+    samples: *const SidereonInertialPositionSample,
+    count: usize,
+    satellite: *const c_char,
+    initial_state: *const SidereonCartesianState,
+    options: *const SidereonOrbitParameterFitOptionsV2,
+    out: *mut *mut SidereonFormalOrbitParameterFit,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_inertial_orbit_parameters_with_formal_covariance";
+    write_fit_v2(
+        OP,
+        out,
+        options,
+        || Ok(()),
+        || {
+            let satellite = parse_satellite_token(OP, satellite)?;
+            let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
+            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
+            let rows = require_slice(samples, count, OP, "samples")?;
+            let samples = rows
+                .iter()
+                .map(|row| {
+                    Ok(od::InertialPositionSample {
+                        epoch: clock_epoch_from_c(OP, "epoch", &row.epoch)?,
+                        position_gcrf_m: row.position_gcrf_m,
+                    })
+                })
+                .collect::<Result<Vec<_>, SidereonStatus>>()?;
+            let inner = od::fit_inertial_orbit_parameters_with_formal_covariance(
+                &samples,
+                satellite,
+                initial_state,
+                &options,
+            )
+            .map_err(|err| map_parameter_fit_error(OP, err))?;
+            Ok(SidereonFormalOrbitParameterFit {
+                inner,
+                degraded: SidereonUt1Degradation::None,
+            })
+        },
+    )
+}
+
+/// Fit the initial state and force parameters to inertial position observations
+/// with formal covariance under an explicit UT1 validity mode.
+///
+/// Safety: all input pointers are readable for their declared lengths and
+/// contain live handles. satellite is NUL-terminated. initial_state can be NULL.
+/// samples has count entries. out is disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_inertial_orbit_parameters_with_formal_covariance_and_validity(
+    samples: *const SidereonInertialPositionSample,
+    count: usize,
+    satellite: *const c_char,
+    initial_state: *const SidereonCartesianState,
+    options: *const SidereonOrbitParameterFitOptionsV2,
+    permissive: bool,
+    out: *mut *mut SidereonFormalOrbitParameterFit,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_inertial_orbit_parameters_with_formal_covariance_and_validity";
+    write_fit_v2(
+        OP,
+        out,
+        options,
+        || Ok(()),
+        || {
+            let satellite = parse_satellite_token(OP, satellite)?;
+            let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
+            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
+            let mode = validity_mode(permissive);
+            let rows = require_slice(samples, count, OP, "samples")?;
+            let samples = rows
+                .iter()
+                .map(|row| {
+                    Ok(od::InertialPositionSample {
+                        epoch: clock_epoch_from_c(OP, "epoch", &row.epoch)?,
+                        position_gcrf_m: row.position_gcrf_m,
+                    })
+                })
+                .collect::<Result<Vec<_>, SidereonStatus>>()?;
+            let fit = od::fit_inertial_orbit_parameters_with_formal_covariance_and_validity(
+                &samples,
+                satellite,
+                initial_state,
+                &options,
+                mode,
+            )
+            .map_err(|err| map_parameter_fit_error(OP, err))?;
+            Ok(SidereonFormalOrbitParameterFit {
+                inner: fit.value,
+                degraded: SidereonUt1Degradation::from_core(fit.degraded),
+            })
+        },
+    )
+}
+
+/// Fit the initial state and force parameters to SP3 positions rotated into GCRF
+/// and retain both the scaled fit and unscaled physical formal covariance.
+///
+/// Safety: all input pointers are readable for their declared lengths and
+/// contain live handles. satellite is NUL-terminated. initial_state can be NULL.
+/// provider can be NULL to use embedded Earth orientation. out is disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_ecef_orbit_parameters_with_formal_covariance(
+    product: *const SidereonSp3,
+    provider: *const SidereonIers2010EarthOrientationProvider,
+    satellite: *const c_char,
+    initial_state: *const SidereonCartesianState,
+    options: *const SidereonOrbitParameterFitOptionsV2,
+    out: *mut *mut SidereonFormalOrbitParameterFit,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_ecef_orbit_parameters_with_formal_covariance";
+    write_fit_v2(
+        OP,
+        out,
+        options,
+        || {
+            reject_output_overlaps_handle(OP, out, "out", product, "product")?;
+            reject_output_overlaps_handle(OP, out, "out", provider, "provider")
+        },
+        || {
+            let satellite = parse_satellite_token(OP, satellite)?;
+            let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
+            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
+            let product = require_ref(product, OP, "product")?;
+            let embedded = TdbEarthOrientationProvider::new().with_validity(ValidityMode::Strict);
+            let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider = provider
+                .as_ref()
+                .map_or(&embedded as _, |provider| provider.inner.as_ref());
+            let inner = od::fit_sp3_ecef_orbit_parameters_with_formal_covariance(
+                &product.inner,
+                satellite,
+                orientation,
+                initial_state,
+                &options,
+            )
+            .map_err(|err| map_parameter_fit_error(OP, err))?;
+            Ok(SidereonFormalOrbitParameterFit {
+                inner,
+                degraded: SidereonUt1Degradation::None,
+            })
+        },
+    )
+}
+
+/// Fit the initial state and force parameters to SP3 positions rotated into GCRF
+/// with formal covariance under an explicit UT1 validity mode.
+///
+/// Safety: all input pointers are readable for their declared lengths and
+/// contain live handles. satellite is NUL-terminated. initial_state can be NULL.
+/// provider can be NULL to use embedded Earth orientation. out is disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_ecef_orbit_parameters_with_formal_covariance_and_validity(
+    product: *const SidereonSp3,
+    provider: *const SidereonIers2010EarthOrientationProvider,
+    satellite: *const c_char,
+    initial_state: *const SidereonCartesianState,
+    options: *const SidereonOrbitParameterFitOptionsV2,
+    permissive: bool,
+    out: *mut *mut SidereonFormalOrbitParameterFit,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_ecef_orbit_parameters_with_formal_covariance_and_validity";
+    write_fit_v2(
+        OP,
+        out,
+        options,
+        || {
+            reject_output_overlaps_handle(OP, out, "out", product, "product")?;
+            reject_output_overlaps_handle(OP, out, "out", provider, "provider")
+        },
+        || {
+            let satellite = parse_satellite_token(OP, satellite)?;
+            let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
+            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
+            let mode = validity_mode(permissive);
+            let product = require_ref(product, OP, "product")?;
+            let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
+            let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider = provider
+                .as_ref()
+                .map_or(&embedded as _, |provider| provider.inner.as_ref());
+            let fit = od::fit_sp3_ecef_orbit_parameters_with_formal_covariance_and_validity(
+                &product.inner,
+                satellite,
+                orientation,
+                initial_state,
+                &options,
+                mode,
+            )
+            .map_err(|err| map_parameter_fit_error(OP, err))?;
+            Ok(SidereonFormalOrbitParameterFit {
+                inner: fit.value,
+                degraded: SidereonUt1Degradation::from_core(fit.degraded),
+            })
+        },
+    )
+}
+
+/// Release a formal orbit parameter fit result. Passing NULL is a no-op.
+///
+/// Safety: fit is NULL or a live owned result.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_free(
+    fit: *mut SidereonFormalOrbitParameterFit,
+) {
+    ffi_boundary("sidereon_formal_orbit_parameter_fit_free", (), || {
+        free_boxed(fit)
+    });
+}
+
+/// Compare two formal orbit parameter fits by value.
+///
+/// Safety: both fits are live and out is disjoint writable result storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_equal(
+    left: *const SidereonFormalOrbitParameterFit,
+    right: *const SidereonFormalOrbitParameterFit,
+    out: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_formal_orbit_parameter_fit_equal";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(OP, out, "out", left, "left"));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", right, "right"
+        ));
+        let left = c_try!(require_ref(left, OP, "left"));
+        let right = c_try!(require_ref(right, OP, "right"));
+        out.write(left.inner == right.inner);
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy the underlying `SidereonOrbitParameterFit` handle from a formal fit.
+/// Release the returned handle with `sidereon_orbit_parameter_fit_free`.
+///
+/// Safety: formal is live and out_fit is disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_fit(
+    formal: *const SidereonFormalOrbitParameterFit,
+    out_fit: *mut *mut SidereonOrbitParameterFit,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_formal_orbit_parameter_fit_fit";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_fit = c_try!(require_out(out_fit, OP, "out_fit"));
+        c_try!(reject_output_overlaps_handle(
+            OP, out_fit, "out_fit", formal, "formal"
+        ));
+        out_fit.write(ptr::null_mut());
+        let formal = c_try!(require_ref(formal, OP, "formal"));
+        out_fit.write(Box::into_raw(Box::new(SidereonOrbitParameterFit {
+            inner: formal.inner.fit.clone(),
+            degraded: formal.degraded,
+        })));
+        SidereonStatus::Ok
+    })
+}
+
+/// Read summary metadata of the unscaled physical formal covariance.
+///
+/// Safety: formal is live and out is disjoint writable result storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_covariance(
+    formal: *const SidereonFormalOrbitParameterFit,
+    out: *mut SidereonFormalOrbitParameterCovarianceSummary,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_formal_orbit_parameter_fit_covariance";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", formal, "formal"
+        ));
+        let formal = c_try!(require_ref(formal, OP, "formal"));
+        out.write(match &formal.inner.formal_covariance {
+            Some(cov) => SidereonFormalOrbitParameterCovarianceSummary {
+                present: true,
+                dimension: cov.matrix.nrows(),
+                has_variance_factor: cov.variance_factor.is_some(),
+                variance_factor: cov.variance_factor.unwrap_or(0.0),
+                degrees_of_freedom: cov.degrees_of_freedom,
+            },
+            None => SidereonFormalOrbitParameterCovarianceSummary::default(),
+        });
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy the unscaled physical formal covariance matrix (when `correlation` is
+/// false) or correlation matrix (when `correlation` is true) in row-major order.
+/// Reports zero required elements when formal covariance is absent.
+///
+/// Safety: formal is live; all outputs are writable and disjoint from each other
+/// and the handle; out has capacity doubles or is NULL when capacity is 0.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_covariance_matrix(
+    formal: *const SidereonFormalOrbitParameterFit,
+    correlation: bool,
+    out: *mut f64,
+    capacity: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_formal_orbit_parameter_fit_covariance_matrix";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_handle_copy_counts(
+            OP,
+            out,
+            capacity,
+            out_written,
+            out_required,
+            formal,
+            "formal"
+        ));
+        let formal = c_try!(require_ref(formal, OP, "formal"));
+        let Some(cov) = &formal.inner.formal_covariance else {
+            c_try!(copy_prefix_to_c(
+                OP,
+                "out",
+                &[] as &[f64],
+                out,
+                capacity,
+                out_written,
+                out_required
+            ));
+            return SidereonStatus::Ok;
+        };
+        let source = if correlation {
+            &cov.correlation
+        } else {
+            &cov.matrix
+        };
+        let n = source.nrows();
+        let mut flat = Vec::with_capacity(n * n);
+        for row in 0..n {
+            for col in 0..n {
+                flat.push(source[(row, col)]);
+            }
+        }
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &flat,
+            out,
+            capacity,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Read the unscaled formal standard deviation of a named parameter.
+///
+/// Safety: formal is live, name bytes are readable and out is disjoint writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_sigma(
+    formal: *const SidereonFormalOrbitParameterFit,
+    name: SidereonOrbitParameterName,
+    out: *mut SidereonOptionalOrbitScalar,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_formal_orbit_parameter_fit_sigma";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", formal, "formal"
+        ));
+        let formal = c_try!(require_ref(formal, OP, "formal"));
+        let name = c_try!(text_bytes_from_c(OP, name.data, name.len));
+        out.write(formal.inner.sigma(name).into());
+        SidereonStatus::Ok
+    })
+}
+
+/// Read the formal correlation between two named parameters.
+///
+/// Safety: formal is live, name bytes are readable and out is disjoint writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_correlation(
+    formal: *const SidereonFormalOrbitParameterFit,
+    first: SidereonOrbitParameterName,
+    second: SidereonOrbitParameterName,
+    out: *mut SidereonOptionalOrbitScalar,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_formal_orbit_parameter_fit_correlation";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", formal, "formal"
+        ));
+        let formal = c_try!(require_ref(formal, OP, "formal"));
+        let first = c_try!(text_bytes_from_c(OP, first.data, first.len));
+        let second = c_try!(text_bytes_from_c(OP, second.data, second.len));
+        out.write(formal.inner.correlation(first, second).into());
         SidereonStatus::Ok
     })
 }

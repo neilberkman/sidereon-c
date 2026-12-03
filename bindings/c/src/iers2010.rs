@@ -235,3 +235,328 @@ pub unsafe extern "C" fn sidereon_iers2010_earth_orientation_provider_orientatio
         SidereonStatus::Ok
     })
 }
+
+/// Evaluate IERS 2010 orientation at a UTC MJD and seconds within that day and
+/// rotate an ITRF position vector in metres into GCRF.
+///
+/// Safety: provider is live; position_itrf_m and out_position_gcrf_m point to
+/// three doubles each; out_position_gcrf_m is disjoint from provider.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iers2010_earth_orientation_provider_itrf_to_gcrf_position_m_at_utc_mjd(
+    provider: *const SidereonIers2010EarthOrientationProvider,
+    mjd_utc: i32,
+    seconds_in_day: f64,
+    position_itrf_m: *const f64,
+    out_position_gcrf_m: *mut f64,
+) -> SidereonStatus {
+    const OP: &str =
+        "sidereon_iers2010_earth_orientation_provider_itrf_to_gcrf_position_m_at_utc_mjd";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out_f64_array::<3>(
+            out_position_gcrf_m,
+            OP,
+            "out_position_gcrf_m"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_position_gcrf_m",
+            provider,
+            "provider"
+        ));
+        *out = [0.0; 3];
+        let provider = c_try!(require_ref(provider, OP, "provider"));
+        let position = c_try!(read_vec3(OP, "position_itrf_m", position_itrf_m));
+        let orientation = c_try!(provider
+            .inner
+            .orientation_at_utc_mjd(mjd_utc, seconds_in_day)
+            .map_err(|err| map_frame_transform_error(OP, err)));
+        let rotated = c_try!(orientation
+            .itrf_to_gcrf_position_m(position)
+            .map_err(|err| map_frame_transform_error(OP, err)));
+        *out = rotated;
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate IERS 2010 orientation at absolute TDB seconds past J2000 and rotate
+/// an ITRF position vector in metres into GCRF.
+///
+/// Safety: provider is live; position_itrf_m and out_position_gcrf_m point to
+/// three doubles each; out_position_gcrf_m is disjoint from provider.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iers2010_earth_orientation_provider_itrf_to_gcrf_position_m_at_tdb_seconds(
+    provider: *const SidereonIers2010EarthOrientationProvider,
+    epoch_tdb_seconds: f64,
+    position_itrf_m: *const f64,
+    out_position_gcrf_m: *mut f64,
+) -> SidereonStatus {
+    use sidereon_core::astro::frames::EarthOrientationProvider;
+    const OP: &str =
+        "sidereon_iers2010_earth_orientation_provider_itrf_to_gcrf_position_m_at_tdb_seconds";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out_f64_array::<3>(
+            out_position_gcrf_m,
+            OP,
+            "out_position_gcrf_m"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_position_gcrf_m",
+            provider,
+            "provider"
+        ));
+        *out = [0.0; 3];
+        let provider = c_try!(require_ref(provider, OP, "provider"));
+        let position = c_try!(read_vec3(OP, "position_itrf_m", position_itrf_m));
+        let orientation = c_try!(provider
+            .inner
+            .orientation_at_tdb_seconds(epoch_tdb_seconds)
+            .map_err(|err| map_frame_transform_error(OP, err)));
+        let rotated = c_try!(orientation
+            .itrf_to_gcrf_position_m(position)
+            .map_err(|err| map_frame_transform_error(OP, err)));
+        *out = rotated;
+        SidereonStatus::Ok
+    })
+}
+
+/// Rotate an ITRF position vector in metres into GCRF using Earth orientation
+/// evaluated from time scales and polar motion in arcseconds.
+///
+/// Safety: ts points to a SidereonTimeScales; position_itrf_m and
+/// out_position_gcrf_m point to three doubles each.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_earth_orientation_itrf_to_gcrf_position_m(
+    ts: *const SidereonTimeScales,
+    xp_arcsec: f64,
+    yp_arcsec: f64,
+    position_itrf_m: *const f64,
+    out_position_gcrf_m: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_earth_orientation_itrf_to_gcrf_position_m";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out_f64_array::<3>(
+            out_position_gcrf_m,
+            OP,
+            "out_position_gcrf_m"
+        ));
+        *out = [0.0; 3];
+        let ts = c_try!(c_try!(require_ref(ts, OP, "ts")).to_core(OP));
+        let pole = c_try!(
+            sidereon_core::astro::frames::transforms::PolarMotion::from_arcseconds(
+                xp_arcsec, yp_arcsec
+            )
+            .map_err(|err| map_frame_transform_error(OP, err))
+        );
+        let position = c_try!(read_vec3(OP, "position_itrf_m", position_itrf_m));
+        let orientation = c_try!(
+            sidereon_core::astro::frames::EarthOrientation::from_time_scales_with_polar_motion(
+                &ts, pole
+            )
+            .map_err(|err| map_frame_transform_error(OP, err))
+        );
+        let rotated = c_try!(orientation
+            .itrf_to_gcrf_position_m(position)
+            .map_err(|err| map_frame_transform_error(OP, err)));
+        *out = rotated;
+        SidereonStatus::Ok
+    })
+}
+
+/// Owned IAU 2006 orientation with separate celestial and terrestrial rotations
+/// through the celestial intermediate reference system (CIRS). Create with
+/// `sidereon_iau2006_rotation_new` or `sidereon_iau2006_rotation_from_utc` and
+/// release with `sidereon_iau2006_rotation_free`.
+pub struct SidereonIau2006Rotation {
+    inner: sidereon_core::astro::frames::iau2006::Iau2006Rotation,
+}
+
+/// Evaluate an IAU 2006 rotation from two-part TT and UT1 Julian dates and
+/// polar motion `[xp, yp]` in radians.
+///
+/// Safety: tt, ut1, and polar_motion_rad each point to two readable doubles;
+/// out points to writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iau2006_rotation_new(
+    tt: *const f64,
+    ut1: *const f64,
+    polar_motion_rad: *const f64,
+    out: *mut *mut SidereonIau2006Rotation,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_iau2006_rotation_new";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = ptr::null_mut();
+        let tt = *c_try!(require_f64_array::<2>(tt, OP, "tt"));
+        let ut1 = *c_try!(require_f64_array::<2>(ut1, OP, "ut1"));
+        let polar_motion_rad = *c_try!(require_f64_array::<2>(
+            polar_motion_rad,
+            OP,
+            "polar_motion_rad"
+        ));
+        let inner = c_try!(sidereon_core::astro::frames::iau2006::Iau2006Rotation::new(
+            tt,
+            ut1,
+            polar_motion_rad
+        )
+        .map_err(|err| map_frame_transform_error(OP, err)));
+        write_boxed_handle(out, SidereonIau2006Rotation { inner });
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate an IAU 2006 rotation from a two-part UTC quasi-Julian date on or
+/// after 1960-01-01 and the bracketing daily IERS EOP records.
+///
+/// Safety: utc points to two readable doubles; before and after point to
+/// readable SidereonIers2010EopSample values; out points to writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iau2006_rotation_from_utc(
+    utc: *const f64,
+    before: *const SidereonIers2010EopSample,
+    after: *const SidereonIers2010EopSample,
+    out: *mut *mut SidereonIau2006Rotation,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_iau2006_rotation_from_utc";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = ptr::null_mut();
+        let utc = *c_try!(require_f64_array::<2>(utc, OP, "utc"));
+        let before = *c_try!(require_ref(before, OP, "before"));
+        let after = *c_try!(require_ref(after, OP, "after"));
+        let inner = c_try!(
+            sidereon_core::astro::frames::iau2006::Iau2006Rotation::from_utc(
+                utc,
+                before.into(),
+                after.into()
+            )
+            .map_err(|err| map_frame_transform_error(OP, err))
+        );
+        write_boxed_handle(out, SidereonIau2006Rotation { inner });
+        SidereonStatus::Ok
+    })
+}
+
+/// Read the 3x3 GCRS-to-CIRS rotation matrix in row-major order.
+///
+/// Safety: rotation is live; out_matrix points to nine writable doubles disjoint from rotation.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iau2006_rotation_gcrs_to_cirs_matrix(
+    rotation: *const SidereonIau2006Rotation,
+    out_matrix: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_iau2006_rotation_gcrs_to_cirs_matrix";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out_f64_array::<9>(out_matrix, OP, "out_matrix"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_matrix",
+            rotation,
+            "rotation"
+        ));
+        *out = [0.0; 9];
+        let rotation = c_try!(require_ref(rotation, OP, "rotation"));
+        let m = rotation.inner.gcrs_to_cirs_matrix();
+        *out = [
+            m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2],
+        ];
+        SidereonStatus::Ok
+    })
+}
+
+/// Read the 3x3 CIRS-to-ITRS rotation matrix in row-major order.
+///
+/// Safety: rotation is live; out_matrix points to nine writable doubles disjoint from rotation.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iau2006_rotation_cirs_to_itrs_matrix(
+    rotation: *const SidereonIau2006Rotation,
+    out_matrix: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_iau2006_rotation_cirs_to_itrs_matrix";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out_f64_array::<9>(out_matrix, OP, "out_matrix"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_matrix",
+            rotation,
+            "rotation"
+        ));
+        *out = [0.0; 9];
+        let rotation = c_try!(require_ref(rotation, OP, "rotation"));
+        let m = rotation.inner.cirs_to_itrs_matrix();
+        *out = [
+            m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2],
+        ];
+        SidereonStatus::Ok
+    })
+}
+
+/// Rotate a GCRS vector into ITRS via CIRS.
+///
+/// Safety: rotation is live; vector and out_vector point to three doubles each;
+/// out_vector is disjoint from rotation.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iau2006_rotation_to_itrs(
+    rotation: *const SidereonIau2006Rotation,
+    vector: *const f64,
+    out_vector: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_iau2006_rotation_to_itrs";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out_f64_array::<3>(out_vector, OP, "out_vector"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_vector",
+            rotation,
+            "rotation"
+        ));
+        *out = [0.0; 3];
+        let rotation = c_try!(require_ref(rotation, OP, "rotation"));
+        let vector = c_try!(read_vec3(OP, "vector", vector));
+        *out = rotation.inner.to_itrs(vector);
+        SidereonStatus::Ok
+    })
+}
+
+/// Rotate an ITRS vector into GCRS via CIRS.
+///
+/// Safety: rotation is live; vector and out_vector point to three doubles each;
+/// out_vector is disjoint from rotation.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iau2006_rotation_to_gcrs(
+    rotation: *const SidereonIau2006Rotation,
+    vector: *const f64,
+    out_vector: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_iau2006_rotation_to_gcrs";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out_f64_array::<3>(out_vector, OP, "out_vector"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_vector",
+            rotation,
+            "rotation"
+        ));
+        *out = [0.0; 3];
+        let rotation = c_try!(require_ref(rotation, OP, "rotation"));
+        let vector = c_try!(read_vec3(OP, "vector", vector));
+        *out = rotation.inner.to_gcrs(vector);
+        SidereonStatus::Ok
+    })
+}
+
+/// Release an IAU 2006 rotation handle. Passing NULL is a no-op.
+///
+/// Safety: rotation is NULL or a live owned handle.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iau2006_rotation_free(rotation: *mut SidereonIau2006Rotation) {
+    ffi_boundary("sidereon_iau2006_rotation_free", (), || {
+        free_boxed(rotation)
+    });
+}

@@ -12,7 +12,8 @@ use sidereon_core::astro::state::CartesianState;
 use sidereon_core::astro::time::model::{Instant, TimeScale};
 use sidereon_core::orbit_determination::{
     fit_inertial_orbit_parameters, fit_sp3_ecef_orbit_parameters, InertialPositionSample,
-    OrbitParameterCovariance, OrbitParameterFitError, OrbitParameterFitOptions,
+    OrbitParameterCovariance, OrbitParameterEstimator, OrbitParameterFitError,
+    OrbitParameterFitOptions,
 };
 use sidereon_core::orbit_scoring::{
     score_orbit, OrbitScoreOptions, PredictedSp3, SisreWeightSelection, SisreWeights,
@@ -70,7 +71,6 @@ fn main() {
     );
     let mut options = OrbitParameterFitOptions::default();
     options.force_model = ForceModelKind::two_body();
-    options.integrator_options = integration_options;
     let satellite: GnssSatelliteId = "G03".parse().unwrap();
     let fit = fit_inertial_orbit_parameters(&samples, satellite, None, &options).unwrap();
     values(
@@ -127,7 +127,10 @@ fn main() {
         }),
     );
 
-    let mut refused = options.clone();
+    let mut column_scaled = options.clone();
+    column_scaled.estimator = OrbitParameterEstimator::ColumnScaled;
+    column_scaled.integrator_options = integration_options;
+    let mut refused = column_scaled.clone();
     refused.max_condition_number = 1.5;
     let error = fit_inertial_orbit_parameters(&samples, satellite, None, &refused).unwrap_err();
     let OrbitParameterFitError::IllConditionedNormalEquations {
@@ -152,7 +155,7 @@ fn main() {
         }),
     );
 
-    refused = options.clone();
+    refused = column_scaled;
     refused.max_iterations = 1;
     let error = fit_inertial_orbit_parameters(&samples, satellite, None, &refused).unwrap_err();
     let OrbitParameterFitError::DidNotConverge {

@@ -53,6 +53,10 @@ fn score_error_value(error: &OrbitScoreError) -> serde_json::Value {
             "frame_transform",
             json!({"cause":crate::frame_catalog::frame_catalog_error_value(cause)}),
         ),
+        E::EarthOrientation(cause) => (
+            "earth_orientation",
+            json!({"cause":crate::orbit_fit::frame_transform_error_value(cause)}),
+        ),
         E::MissingSatellite { product, satellite } => (
             "missing_satellite",
             json!({"product":scored_product_code(*product),"satellite":satellite.to_string()}),
@@ -314,6 +318,25 @@ pub unsafe extern "C" fn sidereon_rtn_components(
             transverse_m: result.transverse_m,
             normal_m: result.normal_m,
         })
+    })
+}
+
+/// Project a position difference onto Orekit's tangential, normal, and
+/// out-of-plane (`TNW`) frame.
+///
+/// Safety: out points to writable result storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tnw_components(
+    difference_m: SidereonVector3,
+    position_m: SidereonVector3,
+    velocity_m_s: SidereonVector3,
+    out: *mut SidereonVector3,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tnw_components";
+    write_score_value(OP, out, || {
+        scoring::tnw_components(difference_m.xyz, position_m.xyz, velocity_m_s.xyz)
+            .map(|xyz| SidereonVector3 { xyz })
+            .map_err(|err| map_score_error(OP, err))
     })
 }
 
@@ -1066,32 +1089,139 @@ pub unsafe extern "C" fn sidereon_score_orbit(
     options: *const SidereonOrbitScoreOptions,
     out: *mut *mut SidereonOrbitScoreReport,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_score_orbit";
-    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
-        let out = c_try!(require_out(out, OP, "out"));
+    score_orbit_from_c(
+        "sidereon_score_orbit",
+        source,
+        reference,
+        satellites,
+        count,
+        options,
+        ScoreReference::Default,
+        out,
+    )
+}
+
+/// Score against a reference SP3 with a supplied IERS 2010 Earth orientation
+/// provider. The inertial triad uses an 11-record Hermite reference in GCRF.
+/// The Earth-fixed triad uses the same finite difference as sidereon_score_orbit.
+///
+/// Safety: source, reference and provider are live. satellites points to count
+/// NUL-terminated tokens. options is readable with live input arrays.
+/// out is disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_score_orbit_with_earth_orientation(
+    source: *const SidereonOrbitSource,
+    reference: *const SidereonSp3,
+    satellites: *const *const c_char,
+    count: usize,
+    options: *const SidereonOrbitScoreOptions,
+    provider: *const SidereonIers2010EarthOrientationProvider,
+    out: *mut *mut SidereonOrbitScoreReport,
+) -> SidereonStatus {
+    score_orbit_from_c(
+        "sidereon_score_orbit_with_earth_orientation",
+        source,
+        reference,
+        satellites,
+        count,
+        options,
+        ScoreReference::EarthOrientation(provider),
+        out,
+    )
+}
+
+/// Score in the Earth-fixed triad using the derivative of an 11-record Hermite
+/// reference interpolant. Set options->triad to SIDEREON_TRIAD_VELOCITY_EARTH_FIXED.
+///
+/// Safety: source and reference are live. satellites points to count
+/// NUL-terminated tokens. options is readable with live input arrays.
+/// out is disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_score_orbit_with_hermite_reference(
+    source: *const SidereonOrbitSource,
+    reference: *const SidereonSp3,
+    satellites: *const *const c_char,
+    count: usize,
+    options: *const SidereonOrbitScoreOptions,
+    out: *mut *mut SidereonOrbitScoreReport,
+) -> SidereonStatus {
+    score_orbit_from_c(
+        "sidereon_score_orbit_with_hermite_reference",
+        source,
+        reference,
+        satellites,
+        count,
+        options,
+        ScoreReference::EarthFixedHermite,
+        out,
+    )
+}
+
+enum ScoreReference {
+    Default,
+    EarthOrientation(*const SidereonIers2010EarthOrientationProvider),
+    EarthFixedHermite,
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn score_orbit_from_c(
+    operation: &str,
+    source: *const SidereonOrbitSource,
+    reference: *const SidereonSp3,
+    satellites: *const *const c_char,
+    count: usize,
+    options: *const SidereonOrbitScoreOptions,
+    mode: ScoreReference,
+    out: *mut *mut SidereonOrbitScoreReport,
+) -> SidereonStatus {
+    engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, operation, "out"));
         c_try!(reject_output_overlaps_handle(
-            OP, out, "out", source, "source"
+            operation, out, "out", source, "source"
         ));
         c_try!(reject_output_overlaps_handle(
-            OP,
+            operation,
             out,
             "out",
             reference,
             "reference"
         ));
+        if let ScoreReference::EarthOrientation(provider) = mode {
+            c_try!(reject_output_overlaps_handle(
+                operation, out, "out", provider, "provider"
+            ));
+        }
         out.write(ptr::null_mut());
-        let source = c_try!(require_ref(source, OP, "source"));
-        let reference = c_try!(require_ref(reference, OP, "reference"));
-        let satellites = c_try!(satellites_from_c_tokens(OP, satellites, count));
+        let source = c_try!(require_ref(source, operation, "source")).source();
+        let reference = &c_try!(require_ref(reference, operation, "reference")).inner;
+        let satellites = c_try!(satellites_from_c_tokens(operation, satellites, count));
         let options = c_try!(score_options_from_c(
-            OP,
-            c_try!(require_ref(options, OP, "options"))
+            operation,
+            c_try!(require_ref(options, operation, "options"))
         ));
-        let inner =
-            c_try!(
-                scoring::score_orbit(source.source(), &reference.inner, &satellites, &options)
-                    .map_err(|err| map_score_error(OP, err))
-            );
+        let result = match mode {
+            ScoreReference::Default => {
+                scoring::score_orbit(source, reference, &satellites, &options)
+            }
+            ScoreReference::EarthOrientation(provider) => {
+                let provider = c_try!(require_ref(provider, operation, "provider"));
+                scoring::score_orbit_with_earth_orientation(
+                    source,
+                    reference,
+                    &satellites,
+                    &options,
+                    &provider.inner,
+                )
+            }
+            ScoreReference::EarthFixedHermite => scoring::score_orbit_with_hermite_reference(
+                source,
+                reference,
+                &satellites,
+                &options,
+                None,
+            ),
+        };
+        let inner = c_try!(result.map_err(|err| map_score_error(operation, err)));
         out.write(Box::into_raw(Box::new(SidereonOrbitScoreReport { inner })));
         SidereonStatus::Ok
     })
@@ -2002,6 +2132,19 @@ mod error_tests {
                 },
                 "non_finite_result",
                 json!({"satellite":"G03"}),
+            ),
+            (
+                E::EarthOrientation(FrameTransformError::InvalidInput {
+                    field: "epoch",
+                    reason: "outside supported range",
+                }),
+                "earth_orientation",
+                json!({
+                    "cause": {
+                        "kind": "invalid_input",
+                        "fields": {"field": "epoch", "reason": "outside supported range"}
+                    }
+                }),
             ),
         ];
         for (error, kind, fields) in cases {

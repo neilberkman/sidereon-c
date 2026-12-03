@@ -94,3 +94,31 @@ pub unsafe extern "C" fn sidereon_observability_tier_label(
         },
     )
 }
+
+/// Compute topocentric azimuth and elevation in radians using RTKLIB's
+/// ECEF-to-ENU rotation and line-of-sight geometry.
+///
+/// Safety: receiver_ecef_m and satellite_ecef_m must each point to three
+/// readable doubles in metres; out_az_el_rad must point to writable
+/// SidereonAzimuthElevationRad storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_azimuth_elevation_rtklib(
+    receiver_ecef_m: *const f64,
+    satellite_ecef_m: *const f64,
+    out_az_el_rad: *mut SidereonAzimuthElevationRad,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_azimuth_elevation_rtklib";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_az_el_rad, OP, "out_az_el_rad"));
+        *out = SidereonAzimuthElevationRad::default();
+        let receiver = c_try!(read_vec3(OP, "receiver_ecef_m", receiver_ecef_m));
+        let satellite = c_try!(read_vec3(OP, "satellite_ecef_m", satellite_ecef_m));
+        let [azimuth_rad, elevation_rad] =
+            sidereon_core::geometry::azimuth_elevation_rtklib(receiver, satellite);
+        *out = SidereonAzimuthElevationRad {
+            azimuth_rad,
+            elevation_rad,
+        };
+        SidereonStatus::Ok
+    })
+}

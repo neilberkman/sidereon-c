@@ -250,12 +250,12 @@ static void estimates(void) {
            options.additional_forces == NULL && options.additional_force_count == 0 &&
            options.estimated_parameters == NULL && options.estimated_parameter_count == 0 &&
            options.propagation_context == NULL && options.observation_sigma_m == 1.0 &&
-           options.max_iterations == 25 && options.convergence_threshold == 1e-3 &&
+           options.max_iterations == 40 && options.convergence_threshold == 1e-3 &&
            options.max_condition_number == 1e12 && options.min_ledger_samples == 3);
     assert(options.integrator_options.integrator == SIDEREON_PROPAGATION_INTEGRATOR_DP54 &&
-           options.integrator_options.abs_tol == 1e-9 && options.integrator_options.rel_tol == 1e-12 &&
-           options.integrator_options.initial_step_s == 60.0 && options.integrator_options.min_step_s == 1e-6 &&
-           options.integrator_options.max_step_s == 3600.0 && options.integrator_options.max_steps == 1000000);
+           options.integrator_options.abs_tol == 1.0e-6 / 1000.0 && options.integrator_options.rel_tol == 1e-12 &&
+           options.integrator_options.initial_step_s == 60.0 && options.integrator_options.min_step_s == 1e-3 &&
+           options.integrator_options.max_step_s == 300.0 && options.integrator_options.max_steps == 1000000);
     options.force_model = SIDEREON_PROPAGATION_FORCE_MODEL_TWO_BODY;
     SidereonOrbitParameterFit *fit = NULL;
     assert(sidereon_fit_inertial_orbit_parameters(samples, 8, "G03", NULL, &options,
@@ -423,21 +423,31 @@ static void estimates(void) {
     sidereon_orbit_parameter_fit_free(fit);
 
     const SidereonEngineErrorFamily family = SIDEREON_ENGINE_ERROR_FAMILY_ORBIT_PARAMETER_FIT;
-    assert(sidereon_fit_inertial_orbit_parameters(samples, 2, "G03", NULL, &with_force, &fit) ==
+    SidereonOrbitParameterFitOptionsV2 col_base = sidereon_orbit_parameter_fit_options_v2_default();
+    col_base.force_model = SIDEREON_PROPAGATION_FORCE_MODEL_TWO_BODY;
+    col_base.integrator_options = sidereon_integrator_options_v2_default();
+    col_base.estimator = sidereon_orbit_parameter_estimator_column_scaled();
+
+    SidereonOrbitParameterFitOptionsV2 col_with_force = col_base;
+    col_with_force.additional_forces = forces;
+    col_with_force.additional_force_count = 1;
+    col_with_force.estimated_parameters = &empirical_name;
+    col_with_force.estimated_parameter_count = 1;
+    assert(sidereon_fit_inertial_orbit_parameters_v2(samples, 2, "G03", NULL, &col_with_force, &fit) ==
            SIDEREON_STATUS_SOLVE);
     retained_error(family, "\"kind\":\"singular_normal_equations\"",
                    "\"fields\":{\"satellite\":\"G03\",\"condition_number\":"
                    "{\"decimal\":\"inf\",\"bits_hex\":\"7ff0000000000000\"},\"weakest\":[]}");
     sidereon_force_model_free(empirical);
 
-    SidereonOrbitParameterFitOptions refused = options;
+    SidereonOrbitParameterFitOptionsV2 refused = col_base;
     refused.max_condition_number = 1.5;
-    assert(sidereon_fit_inertial_orbit_parameters(samples, 8, "G03", NULL, &refused, &fit) ==
+    assert(sidereon_fit_inertial_orbit_parameters_v2(samples, 8, "G03", NULL, &refused, &fit) ==
            SIDEREON_STATUS_SOLVE);
     retained_error(family, ESTIMATE_ERROR_ILL_CONDITIONED, "");
-    refused = options;
+    refused = col_base;
     refused.max_iterations = 1;
-    assert(sidereon_fit_inertial_orbit_parameters(samples, 8, "G03", NULL, &refused, &fit) ==
+    assert(sidereon_fit_inertial_orbit_parameters_v2(samples, 8, "G03", NULL, &refused, &fit) ==
            SIDEREON_STATUS_SOLVE);
     retained_error(family, ESTIMATE_ERROR_DID_NOT_CONVERGE, "");
 
@@ -446,12 +456,12 @@ static void estimates(void) {
                sidereon_radiation_shadow_options_default(), &srp) == SIDEREON_STATUS_OK);
     const SidereonForceModel *radiation[] = {srp};
     const SidereonOrbitParameterName cr = {(const uint8_t *)"srp.cr", 6};
-    refused = options;
+    refused = col_base;
     refused.additional_forces = radiation;
     refused.additional_force_count = 1;
     refused.estimated_parameters = &cr;
     refused.estimated_parameter_count = 1;
-    assert(sidereon_fit_inertial_orbit_parameters(samples, 8, "G03", NULL, &refused, &fit) ==
+    assert(sidereon_fit_inertial_orbit_parameters_v2(samples, 8, "G03", NULL, &refused, &fit) ==
            SIDEREON_STATUS_SOLVE);
     retained_error(family, "\"kind\":\"unobservable_parameter\"",
                    "\"fields\":{\"satellite\":\"G03\",\"name\":\"srp.cr\"}");
@@ -465,8 +475,16 @@ static void estimates(void) {
     const SidereonCartesianState seed = {
         from_bits(ESTIMATE_FIT_INITIAL[6]), {7000.0, 20.0, 30.0}, {0.0, 7.5, 1.0},
     };
+    assert(sidereon_fit_inertial_orbit_parameters_v2(samples, 8, "G03", NULL, &col_base, &fit) ==
+           SIDEREON_STATUS_OK);
+    SidereonOrbitParameterFitSummary col_summary;
+    assert(sidereon_orbit_parameter_fit_summary(fit, &col_summary) == SIDEREON_STATUS_OK);
+    sidereon_orbit_parameter_fit_free(fit);
+    const SidereonCartesianState col_seed = {
+        col_summary.initial_state.epoch_s, {7000.0, 20.0, 30.0}, {0.0, 7.5, 1.0},
+    };
     samples[7].position_gcrf_m[0] = 1e200;
-    assert(sidereon_fit_inertial_orbit_parameters(samples, 8, "G03", &seed, &options, &fit) ==
+    assert(sidereon_fit_inertial_orbit_parameters_v2(samples, 8, "G03", &col_seed, &col_base, &fit) ==
            SIDEREON_STATUS_SOLVE);
     retained_error(family, "\"kind\":\"numerical_failure\"",
                    "\"fields\":{\"satellite\":\"G03\",\"quantity\":\"sum of squared residuals\"}");
@@ -523,26 +541,26 @@ static void estimates(void) {
     }
     sidereon_orbit_parameter_fit_free(fit);
 
-    nested = options;
-    nested.force_model = SIDEREON_PROPAGATION_FORCE_MODEL_COMPOSITE;
-    nested.force_components.has_two_body = false;
+    SidereonOrbitParameterFitOptionsV2 col_nested = col_base;
+    col_nested.force_model = SIDEREON_PROPAGATION_FORCE_MODEL_COMPOSITE;
+    col_nested.force_components.has_two_body = false;
     SidereonCartesianState radial_seed = {
-        from_bits(ESTIMATE_FIT_INITIAL[6]), {7000.0, 0.0, 0.0}, {0.0, 0.0, 0.0},
+        col_summary.initial_state.epoch_s, {7000.0, 0.0, 0.0}, {0.0, 0.0, 0.0},
     };
     SidereonInertialPositionSample radial_samples[] = {
         {samples[0].epoch, {7000000.0, 0.0, 0.0}},
         {samples[1].epoch, {7000000.0, 0.0, 0.0}},
     };
-    assert(sidereon_fit_inertial_orbit_parameters(radial_samples, 2, "G03", &radial_seed,
-                                                  &nested, &fit) == SIDEREON_STATUS_SOLVE);
+    assert(sidereon_fit_inertial_orbit_parameters_v2(radial_samples, 2, "G03", &radial_seed,
+                                                     &col_nested, &fit) == SIDEREON_STATUS_SOLVE);
     retained_error(family, "\"kind\":\"fit\"",
                    "\"fields\":{\"cause\":{\"kind\":\"rtn_frame\",\"fields\":"
                    "{\"satellite\":\"G03\",\"cause\":{\"kind\":\"parallel_position_velocity\",\"fields\":{}}}}}");
     radial_seed.position_km[0] = 0.0;
     radial_samples[0].position_gcrf_m[0] = 0.0;
     radial_samples[1].position_gcrf_m[0] = 0.0;
-    assert(sidereon_fit_inertial_orbit_parameters(radial_samples, 2, "G03", &radial_seed,
-                                                  &nested, &fit) == SIDEREON_STATUS_SOLVE);
+    assert(sidereon_fit_inertial_orbit_parameters_v2(radial_samples, 2, "G03", &radial_seed,
+                                                     &col_nested, &fit) == SIDEREON_STATUS_SOLVE);
     retained_error(family, "\"kind\":\"fit\"",
                    "\"fields\":{\"cause\":{\"kind\":\"rtn_frame\",\"fields\":"
                    "{\"satellite\":\"G03\",\"cause\":{\"kind\":\"zero_position\",\"fields\":{}}}}}");

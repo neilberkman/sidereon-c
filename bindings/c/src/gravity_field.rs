@@ -896,6 +896,61 @@ pub unsafe extern "C" fn sidereon_spherical_harmonic_gravity_body_fixed_potentia
     })
 }
 
+/// Evaluate degree 2 and higher potential (m²/s²) and perturbation acceleration
+/// (m/s²) from a body-fixed position in metres at a TT epoch.
+///
+/// Safety: gravity is live; out_potential_m2_s2 and out_acceleration_m_s2 are
+/// writable and disjoint from each other and from the handle.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_spherical_harmonic_gravity_body_fixed_perturbation_at_si(
+    gravity: *const SidereonSphericalHarmonicGravity,
+    position_m: SidereonVector3,
+    epoch_tt_seconds: f64,
+    out_potential_m2_s2: *mut f64,
+    out_acceleration_m_s2: *mut SidereonVector3,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_spherical_harmonic_gravity_body_fixed_perturbation_at_si";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_potential = c_try!(require_out(out_potential_m2_s2, OP, "out_potential_m2_s2"));
+        let out_accel = c_try!(require_out(
+            out_acceleration_m_s2,
+            OP,
+            "out_acceleration_m_s2"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out_potential,
+            "out_potential_m2_s2",
+            out_accel,
+            "out_acceleration_m_s2"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out_potential,
+            "out_potential_m2_s2",
+            gravity,
+            "gravity"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out_accel,
+            "out_acceleration_m_s2",
+            gravity,
+            "gravity"
+        ));
+        out_potential.write(0.0);
+        out_accel.write(SidereonVector3::default());
+        let gravity = c_try!(require_ref(gravity, OP, "gravity"));
+        let (potential, acceleration) = c_try!(gravity
+            .inner
+            .body_fixed_perturbation_at_si(position_m.xyz, epoch_tt_seconds)
+            .map_err(|err| map_propagation_error(OP, err)));
+        out_potential.write(potential);
+        out_accel.write(SidereonVector3 { xyz: acceleration });
+        SidereonStatus::Ok
+    })
+}
+
 /// Evaluate a harmonic coefficient at an absolute TT epoch.
 ///
 /// Safety: gravity is live and out is writable and disjoint from the handle.

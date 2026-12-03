@@ -617,6 +617,151 @@ pub unsafe extern "C" fn sidereon_propagate_state_with_dense_output(
     })
 }
 
+/// Propagate an ECI Cartesian state at explicit epochs using an explicit
+/// `SidereonIntegrationMethod` (including Dormand–Prince 8(5,3)), environment,
+/// and additional force handles.
+///
+/// Safety: config is readable; epochs_s has epoch_count entries; environment is
+/// NULL or readable with live handles; additional_forces has
+/// additional_force_count live handles; out is disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_propagate_state_with_method(
+    config: *const SidereonStatePropagationConfig,
+    method: u32,
+    epochs_s: *const f64,
+    epoch_count: usize,
+    environment: *const SidereonStatePropagationEnvironment,
+    additional_forces: *const *const SidereonForceModel,
+    additional_force_count: usize,
+    out: *mut *mut SidereonEphemeris,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_propagate_state_with_method";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_propagation_output_overlap(
+            OP,
+            out,
+            "out",
+            config,
+            environment
+        ));
+        c_try!(reject_output_overlaps_forces(
+            OP,
+            out,
+            "out",
+            additional_forces,
+            additional_force_count
+        ));
+        out.write(ptr::null_mut());
+        let config = c_try!(require_ref(config, OP, "config"));
+        let method = c_try!(crate::variational::integration_method_from_c(OP, method));
+        let times = c_try!(times_from_c(OP, epochs_s, epoch_count));
+        let (mut propagator, context) =
+            c_try!(state_propagator_with_environment(OP, config, environment));
+        propagator.options.method = Some(method);
+        let additional_forces = c_try!(additional_forces_from_c(
+            OP,
+            additional_forces,
+            additional_force_count
+        ));
+        let states = c_try!(propagator
+            .ephemeris_with_additional_forces(times, &additional_forces, &context)
+            .map_err(|err| crate::covariance::map_propagation_error(OP, err)));
+        write_boxed_handle(
+            out,
+            SidereonEphemeris {
+                times_s: times.to_vec(),
+                states,
+            },
+        );
+        SidereonStatus::Ok
+    })
+}
+
+/// Propagate to an absolute TDB epoch using an explicit `SidereonIntegrationMethod`
+/// (including Dormand–Prince 8(5,3)) and request continuous dense output.
+///
+/// Safety: config is readable; environment is NULL or readable with live handles;
+/// additional_forces has additional_force_count live handles; out_final_state and
+/// out_dense are writable and disjoint from each other and inputs.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_propagate_state_with_dense_output_and_method(
+    config: *const SidereonStatePropagationConfig,
+    method: u32,
+    target_tdb_j2000_s: f64,
+    environment: *const SidereonStatePropagationEnvironment,
+    additional_forces: *const *const SidereonForceModel,
+    additional_force_count: usize,
+    out_final_state: *mut SidereonCartesianState,
+    out_dense: *mut *mut SidereonDenseOutput,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_propagate_state_with_dense_output_and_method";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_final_state = c_try!(require_out(out_final_state, OP, "out_final_state"));
+        let out_dense = c_try!(require_out(out_dense, OP, "out_dense"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out_dense,
+            "out_dense",
+            out_final_state,
+            "out_final_state"
+        ));
+        c_try!(reject_propagation_output_overlap(
+            OP,
+            out_dense,
+            "out_dense",
+            config,
+            environment
+        ));
+        c_try!(reject_propagation_output_overlap(
+            OP,
+            out_final_state,
+            "out_final_state",
+            config,
+            environment
+        ));
+        c_try!(reject_output_overlaps_forces(
+            OP,
+            out_dense,
+            "out_dense",
+            additional_forces,
+            additional_force_count
+        ));
+        c_try!(reject_output_overlaps_forces(
+            OP,
+            out_final_state,
+            "out_final_state",
+            additional_forces,
+            additional_force_count
+        ));
+        out_dense.write(ptr::null_mut());
+        let config = c_try!(require_ref(config, OP, "config"));
+        let method = c_try!(crate::variational::integration_method_from_c(OP, method));
+        let (mut propagator, context) =
+            c_try!(state_propagator_with_environment(OP, config, environment));
+        propagator.options.method = Some(method);
+        propagator.options.dense_output = true;
+        let additional_forces = c_try!(additional_forces_from_c(
+            OP,
+            additional_forces,
+            additional_force_count
+        ));
+        let result = c_try!(propagator
+            .propagate_to_with_additional_forces(target_tdb_j2000_s, &additional_forces, &context)
+            .map_err(|err| crate::covariance::map_propagation_error(OP, err)));
+        if let Some(dense) = result.dense {
+            write_boxed_handle(
+                out_dense,
+                SidereonDenseOutput {
+                    inner: Arc::new(dense),
+                },
+            );
+        }
+        out_final_state.write(cartesian_state_to_c(&result.final_state));
+        SidereonStatus::Ok
+    })
+}
+
 /// Chronologically ordered coverage in TDB seconds past J2000.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]

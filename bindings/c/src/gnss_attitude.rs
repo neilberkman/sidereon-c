@@ -499,6 +499,20 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_law_galileo_iov(
     })
 }
 
+/// Create Orekit 13.1.10's orbital-rate-dependent Galileo IOV attitude law.
+///
+/// Safety: out points to writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gnss_attitude_law_galileo_iov_yaw_rate(
+    yaw_rate_rad_s: f64,
+    out: *mut *mut SidereonGnssAttitudeLaw,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gnss_attitude_law_galileo_iov_yaw_rate";
+    new_law(OP, out, || {
+        Ok(GnssAttitudeLaw::GalileoIovYawRate { yaw_rate_rad_s })
+    })
+}
+
 /// Create the Cosine yaw turn attitude law.
 ///
 /// Safety: out points to writable handle storage.
@@ -1238,6 +1252,231 @@ pub unsafe extern "C" fn sidereon_orbit_attitude_trajectory_sample(
         });
         SidereonStatus::Ok
     })
+}
+
+/// Turn-timing convention for GNSS yaw attitude evaluation.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SidereonTurnTiming {
+    /// Geometric turn start solved on the trajectory (default of `sidereon_gnss_attitude`).
+    #[default]
+    Geometric = 0,
+    /// Fresh Orekit 13.1.10 provider evaluated at the single requested epoch.
+    OrekitSingleEpoch = 1,
+}
+
+/// Return the core default GNSS attitude turn-timing convention.
+#[no_mangle]
+pub extern "C" fn sidereon_turn_timing_default() -> SidereonTurnTiming {
+    match gnss::TurnTiming::default() {
+        gnss::TurnTiming::Geometric => SidereonTurnTiming::Geometric,
+        gnss::TurnTiming::OrekitSingleEpoch => SidereonTurnTiming::OrekitSingleEpoch,
+        _ => SidereonTurnTiming::Geometric,
+    }
+}
+
+fn turn_timing_from_c(operation: &str, code: u32) -> Result<gnss::TurnTiming, SidereonStatus> {
+    match code {
+        x if x == SidereonTurnTiming::Geometric as u32 => Ok(gnss::TurnTiming::Geometric),
+        x if x == SidereonTurnTiming::OrekitSingleEpoch as u32 => {
+            Ok(gnss::TurnTiming::OrekitSingleEpoch)
+        }
+        other => Err(extra_invalid_arg(
+            operation,
+            format_args!("invalid turn timing {other}"),
+        )),
+    }
+}
+
+/// Satellite body axes and yaw from a GNSS attitude evaluation where nominal yaw
+/// and orbit angle may be absent when undefined. Compare fields by value.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonGnssAttitudeEvaluation {
+    /// Yaw law mode.
+    pub mode: SidereonAttitudeMode,
+    /// Yaw in radians.
+    pub yaw_rad: f64,
+    /// Whether nominal_yaw_rad is defined.
+    pub has_nominal_yaw_rad: bool,
+    /// Nominal yaw in radians when defined.
+    pub nominal_yaw_rad: f64,
+    /// Sun elevation above the orbit plane, radians.
+    pub beta_rad: f64,
+    /// Whether orbit_angle_rad is defined.
+    pub has_orbit_angle_rad: bool,
+    /// In-plane orbit angle in radians when defined.
+    pub orbit_angle_rad: f64,
+    /// Body X unit vector.
+    pub body_x: [f64; 3],
+    /// Body Y unit vector.
+    pub body_y: [f64; 3],
+    /// Body Z unit vector.
+    pub body_z: [f64; 3],
+    /// Whether the DYB frame is defined.
+    pub has_dyb: bool,
+    /// DYB unit vectors when defined.
+    pub dyb: SidereonDybAxes,
+}
+
+fn attitude_evaluation_to_c(
+    operation: &str,
+    value: gnss::GnssAttitudeEvaluation,
+) -> Result<SidereonGnssAttitudeEvaluation, SidereonStatus> {
+    let mode = match value.mode {
+        gnss::AttitudeMode::Nominal => SidereonAttitudeMode::Nominal,
+        gnss::AttitudeMode::NoonTurn => SidereonAttitudeMode::NoonTurn,
+        gnss::AttitudeMode::MidnightTurn => SidereonAttitudeMode::MidnightTurn,
+        gnss::AttitudeMode::Shadow => SidereonAttitudeMode::Shadow,
+        gnss::AttitudeMode::OrbitNormal => SidereonAttitudeMode::OrbitNormal,
+        gnss::AttitudeMode::ModifiedYawSteering => SidereonAttitudeMode::ModifiedYawSteering,
+        _ => return Err(extra_invalid_arg(operation, "unknown GNSS attitude mode")),
+    };
+    Ok(SidereonGnssAttitudeEvaluation {
+        mode,
+        yaw_rad: value.yaw_rad,
+        has_nominal_yaw_rad: value.nominal_yaw_rad.is_some(),
+        nominal_yaw_rad: value.nominal_yaw_rad.unwrap_or_default(),
+        beta_rad: value.beta_rad,
+        has_orbit_angle_rad: value.orbit_angle_rad.is_some(),
+        orbit_angle_rad: value.orbit_angle_rad.unwrap_or_default(),
+        body_x: value.body_x,
+        body_y: value.body_y,
+        body_z: value.body_z,
+        has_dyb: value.dyb.is_some(),
+        dyb: value
+            .dyb
+            .map(|dyb| SidereonDybAxes {
+                d: dyb.d,
+                y: dyb.y,
+                b: dyb.b,
+            })
+            .unwrap_or_default(),
+    })
+}
+
+/// Evaluate a GNSS yaw law along a trajectory at TDB seconds past J2000 with an
+/// explicit turn-timing convention.
+///
+/// Safety: law and trajectory are live and out is disjoint writable result storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gnss_attitude_with_turn_timing(
+    law: *const SidereonGnssAttitudeLaw,
+    trajectory: *const SidereonOrbitAttitudeTrajectory,
+    t_s: f64,
+    timing: u32,
+    out: *mut SidereonGnssAttitudeEvaluation,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gnss_attitude_with_turn_timing";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(OP, out, "out", law, "law"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out",
+            trajectory,
+            "trajectory"
+        ));
+        out.write(SidereonGnssAttitudeEvaluation::default());
+        let law = c_try!(require_ref(law, OP, "law"));
+        let trajectory = c_try!(require_ref(trajectory, OP, "trajectory"));
+        let timing = c_try!(turn_timing_from_c(OP, timing));
+        let orientation = TdbEarthOrientationProvider::new();
+        let value = c_try!(gnss::gnss_attitude_with_turn_timing(
+            &law.inner,
+            &trajectory.core(&orientation),
+            t_s,
+            timing
+        )
+        .map_err(|err| map_attitude_error(OP, err)));
+        out.write(c_try!(attitude_evaluation_to_c(OP, value)));
+        SidereonStatus::Ok
+    })
+}
+
+/// Stateful GNSS attitude provider retaining Orekit 13.1.10's turn-span cache
+/// across calls. Create with `sidereon_orekit_gnss_attitude_provider_new` and
+/// release with `sidereon_orekit_gnss_attitude_provider_free`.
+///
+/// Calling `sidereon_orekit_gnss_attitude_provider_attitude` updates the cache
+/// in place; no other call may use the same handle concurrently.
+pub struct SidereonOrekitGnssAttitudeProvider {
+    inner: gnss::OrekitGnssAttitudeProvider,
+}
+
+/// Create a stateful Orekit GNSS attitude provider with an empty turn cache.
+///
+/// Safety: law is live; out points to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_orekit_gnss_attitude_provider_new(
+    law: *const SidereonGnssAttitudeLaw,
+    out: *mut *mut SidereonOrekitGnssAttitudeProvider,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_orekit_gnss_attitude_provider_new";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(OP, out, "out", law, "law"));
+        *out = ptr::null_mut();
+        let law = c_try!(require_ref(law, OP, "law"));
+        write_boxed_handle(
+            out,
+            SidereonOrekitGnssAttitudeProvider {
+                inner: gnss::OrekitGnssAttitudeProvider::new(law.inner),
+            },
+        );
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate attitude at `t_s` (TDB seconds past J2000), updating the provider's
+/// turn-span cache in place.
+///
+/// Safety: provider is live and exclusively accessible; trajectory is live;
+/// out points to disjoint writable result storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_orekit_gnss_attitude_provider_attitude(
+    provider: *mut SidereonOrekitGnssAttitudeProvider,
+    trajectory: *const SidereonOrbitAttitudeTrajectory,
+    t_s: f64,
+    out: *mut SidereonGnssAttitudeEvaluation,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_orekit_gnss_attitude_provider_attitude";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", provider, "provider"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out",
+            trajectory,
+            "trajectory"
+        ));
+        out.write(SidereonGnssAttitudeEvaluation::default());
+        let provider = c_try!(require_mut(provider, OP, "provider"));
+        let trajectory = c_try!(require_ref(trajectory, OP, "trajectory"));
+        let orientation = TdbEarthOrientationProvider::new();
+        let value = c_try!(provider
+            .inner
+            .attitude(&trajectory.core(&orientation), t_s)
+            .map_err(|err| map_attitude_error(OP, err)));
+        out.write(c_try!(attitude_evaluation_to_c(OP, value)));
+        SidereonStatus::Ok
+    })
+}
+
+/// Release a stateful Orekit GNSS attitude provider. Passing NULL is a no-op.
+///
+/// Safety: provider is NULL or a live owned handle with no concurrent users.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_orekit_gnss_attitude_provider_free(
+    provider: *mut SidereonOrekitGnssAttitudeProvider,
+) {
+    ffi_boundary("sidereon_orekit_gnss_attitude_provider_free", (), || {
+        free_boxed(provider)
+    });
 }
 
 /// Evaluate a GNSS yaw law along a trajectory at TDB seconds past J2000.

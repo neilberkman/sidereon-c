@@ -2784,6 +2784,103 @@ pub unsafe extern "C" fn sidereon_chi2_isf(p: f64, k: usize, out: *mut f64) -> S
     })
 }
 
+/// Compensated extreme-tail inverse chi-square quantile for probability p and k
+/// degrees of freedom. Delegates to sidereon_core::quality::chi2_inv_accurate.
+///
+/// Safety: out must point to a writable double.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_chi2_inv_accurate(
+    p: f64,
+    k: usize,
+    out: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_chi2_inv_accurate";
+    quality_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = 0.0;
+        match sidereon_core::quality::chi2_inv_accurate(p, k) {
+            Ok(v) => {
+                *out = v;
+                SidereonStatus::Ok
+            }
+            Err(err) => map_quality_error(OP, err),
+        }
+    })
+}
+
+/// Compensated extreme-tail chi-square inverse survival quantile for tail
+/// probability q and k degrees of freedom. Delegates to
+/// sidereon_core::quality::chi2_isf_accurate.
+///
+/// Safety: out must point to a writable double.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_chi2_isf_accurate(
+    q: f64,
+    k: usize,
+    out: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_chi2_isf_accurate";
+    quality_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = 0.0;
+        match sidereon_core::quality::chi2_isf_accurate(q, k) {
+            Ok(v) => {
+                *out = v;
+                SidereonStatus::Ok
+            }
+            Err(err) => map_quality_error(OP, err),
+        }
+    })
+}
+
+/// Unguarded Cephes inverse chi-square quantile for probability p and k degrees
+/// of freedom. Delegates to sidereon_core::quality::chi2_inv_cephes.
+///
+/// Safety: out must point to a writable double.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_chi2_inv_cephes(
+    p: f64,
+    k: usize,
+    out: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_chi2_inv_cephes";
+    quality_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = 0.0;
+        match sidereon_core::quality::chi2_inv_cephes(p, k) {
+            Ok(v) => {
+                *out = v;
+                SidereonStatus::Ok
+            }
+            Err(err) => map_quality_error(OP, err),
+        }
+    })
+}
+
+/// Unguarded Cephes chi-square inverse survival quantile for tail probability q
+/// and k degrees of freedom. Delegates to sidereon_core::quality::chi2_isf_cephes.
+///
+/// Safety: out must point to a writable double.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_chi2_isf_cephes(
+    q: f64,
+    k: usize,
+    out: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_chi2_isf_cephes";
+    quality_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = 0.0;
+        match sidereon_core::quality::chi2_isf_cephes(q, k) {
+            Ok(v) => {
+                *out = v;
+                SidereonStatus::Ok
+            }
+            Err(err) => map_quality_error(OP, err),
+        }
+    })
+}
+
 /// Per-satellite measurement sigma (meters) for elevation/C-N0 entries. Writes
 /// one value/present pair per input entry, aligned to entries by index; an entry
 /// whose variance is not computable is reported present=false. Delegates to

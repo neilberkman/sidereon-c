@@ -2747,6 +2747,108 @@ pub unsafe extern "C" fn sidereon_sp3_state_at_epoch_query(
     })
 }
 
+/// Evaluate a GPS-time SP3 product using RTKLIB's 11-point Neville interpolant
+/// in metres, linear clock interpolation, and 1 ms velocity difference.
+///
+/// Safety: sp3 must be a live handle; sat_id must be a NUL-terminated satellite
+/// token; out_state must point to writable SidereonSp3State storage disjoint from sp3.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sp3_position_rtklib(
+    sp3: *const SidereonSp3,
+    sat_id: *const c_char,
+    epoch: SidereonRtklibEpoch,
+    out_state: *mut SidereonSp3State,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_sp3_position_rtklib";
+    sp3_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        let out_state = c_try!(require_out(out_state, FN_NAME, "out_state"));
+        c_try!(reject_output_overlaps_handle(
+            FN_NAME,
+            out_state,
+            "out_state",
+            sp3,
+            "sp3"
+        ));
+        *out_state = empty_sp3_state();
+        let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
+        let sat = c_try!(parse_satellite_token(FN_NAME, sat_id));
+        let epoch = c_try!(crate::time::rtklib_epoch_from_c(FN_NAME, "epoch", epoch));
+        let (whole, frac) = epoch.parts();
+        let state = c_try!(guard_core(
+            || sp3.inner.position_rtklib(sat, epoch),
+            |error| map_sp3_interpolation_error(FN_NAME, whole as f64 + frac, error),
+        ));
+        *out_state = sp3_state_to_c(state);
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate an SP3 transmission epoch and state with RTKLIB's light-time and
+/// clock iteration.
+///
+/// Safety: sp3 must be a live handle; sat_id must be a NUL-terminated satellite
+/// token; out_transmit_epoch and out_state must point to disjoint writable
+/// storage disjoint from sp3.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sp3_transmit_state_rtklib(
+    sp3: *const SidereonSp3,
+    sat_id: *const c_char,
+    receive_epoch: SidereonRtklibEpoch,
+    pseudorange_m: f64,
+    out_transmit_epoch: *mut SidereonRtklibEpoch,
+    out_state: *mut SidereonSp3State,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_sp3_transmit_state_rtklib";
+    sp3_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        let out_transmit_epoch = c_try!(require_out(
+            out_transmit_epoch,
+            FN_NAME,
+            "out_transmit_epoch"
+        ));
+        let out_state = c_try!(require_out(out_state, FN_NAME, "out_state"));
+        c_try!(reject_output_overlaps_handle(
+            FN_NAME,
+            out_transmit_epoch,
+            "out_transmit_epoch",
+            out_state,
+            "out_state"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            FN_NAME,
+            out_transmit_epoch,
+            "out_transmit_epoch",
+            sp3,
+            "sp3"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            FN_NAME,
+            out_state,
+            "out_state",
+            sp3,
+            "sp3"
+        ));
+        *out_transmit_epoch = SidereonRtklibEpoch::default();
+        *out_state = empty_sp3_state();
+        let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
+        let sat = c_try!(parse_satellite_token(FN_NAME, sat_id));
+        let receive_epoch = c_try!(crate::time::rtklib_epoch_from_c(
+            FN_NAME,
+            "receive_epoch",
+            receive_epoch
+        ));
+        let (whole, frac) = receive_epoch.parts();
+        let (tx_epoch, state) = c_try!(guard_core(
+            || sp3
+                .inner
+                .transmit_state_rtklib(sat, receive_epoch, pseudorange_m),
+            |error| map_sp3_interpolation_error(FN_NAME, whole as f64 + frac, error),
+        ));
+        *out_transmit_epoch = crate::time::rtklib_epoch_to_c(tx_epoch);
+        *out_state = sp3_state_to_c(state);
+        SidereonStatus::Ok
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_sp3_source_state_at_epoch_queries(
     sp3: *const SidereonSp3,

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use sidereon_core::astro::attitude::gnss as gnss_att;
 use sidereon_core::astro::bodies::{sun_moon_gcrs, sun_moon_gcrs_at};
 use sidereon_core::astro::de::{DeBody, DeEphemeris};
 use sidereon_core::astro::events::eclipse::EarthShadowModel;
@@ -114,6 +115,8 @@ fn analytic() {
 
     let eh = EcksteinHechlerPropagator::new(&initial, &gravity, eh_options).unwrap();
     let bl = BrouwerLyddanePropagator::new(&initial, &gravity, 0.0, bl_options).unwrap();
+    values("EH_PROP_MEAN", circular(eh.mean_elements()));
+    values("BL_PROP_MEAN", keplerian(bl.mean_elements()));
     let epochs = [epoch + 120.0, epoch - 60.0];
     values(
         "EH_EPHEMERIS",
@@ -509,6 +512,41 @@ fn propagation_with_forces() {
     );
 }
 
+fn gnss_constants() {
+    values(
+        "GNSS_CONSTANTS",
+        [
+            gnss_att::GPS_IIR_DEFAULT_YAW_RATE_RAD_S,
+            gnss_att::GPS_IIA_DEFAULT_YAW_BIAS_RAD,
+            gnss_att::GPS_IIF_DEFAULT_YAW_RATE_RAD_S,
+            gnss_att::GPS_IIF_DEFAULT_YAW_BIAS_RAD,
+            gnss_att::GPS_SHADOW_LIMIT_RAD,
+            gnss_att::GLONASS_M_DEFAULT_YAW_RATE_RAD_S,
+            gnss_att::GLONASS_M_SHADOW_LIMIT_RAD,
+            gnss_att::GALILEO_IOV_BETA_X_RAD,
+            gnss_att::GALILEO_IOV_BETA_Y_RAD,
+            gnss_att::GPS_III_BETA_X_RAD,
+            gnss_att::GPS_III_BETA_Y_RAD,
+            gnss_att::BEIDOU3_SECM_BETA0_RAD,
+            gnss_att::BEIDOU2_YS_TO_ON_BETA_RAD,
+            gnss_att::BEIDOU2_ON_TO_YS_BETA_RAD,
+            sidereon_core::astro::constants::astro::IAU_2015_SOLAR_RADIUS_KM,
+            sidereon_core::orbit_scoring::DEFAULT_VELOCITY_HALF_STEP_S,
+            sidereon_core::orbit_scoring::MIN_VELOCITY_HALF_STEP_S,
+            gnss_att::GALILEO_FOC_TURN.beta_limit_rad,
+            gnss_att::GALILEO_FOC_TURN.start_angle_rad,
+            gnss_att::GALILEO_FOC_TURN.period_s,
+            gnss_att::BEIDOU3_CAST_MEO_TURN.beta_limit_rad,
+            gnss_att::BEIDOU3_CAST_MEO_TURN.start_angle_rad,
+            gnss_att::BEIDOU3_CAST_MEO_TURN.period_s,
+            gnss_att::BEIDOU3_CAST_IGSO_TURN.beta_limit_rad,
+            gnss_att::BEIDOU3_CAST_IGSO_TURN.start_angle_rad,
+            gnss_att::BEIDOU3_CAST_IGSO_TURN.period_s,
+            gnss_att::gps_iia_default_yaw_rate_rad_s(1).unwrap(),
+        ],
+    );
+}
+
 fn main() {
     println!("/* sidereon-core revision {} */", CORE_REVISION.trim());
     println!("#ifndef {GUARD}\n#define {GUARD}\n#include <stdint.h>\n");
@@ -517,5 +555,6 @@ fn main() {
     forces();
     frames_and_gravity();
     propagation_with_forces();
+    gnss_constants();
     header_end(GUARD);
 }

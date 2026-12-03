@@ -165,6 +165,50 @@ pub unsafe extern "C" fn sidereon_dop_with_convention(
     )
 }
 
+/// A satellite topocentric azimuth and elevation pair in radians. Compare fields by value.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonAzimuthElevationRad {
+    /// Azimuth clockwise from north, radians.
+    pub azimuth_rad: f64,
+    /// Elevation above the local horizon, radians.
+    pub elevation_rad: f64,
+}
+
+/// Compute single-clock ENU dilution-of-precision scalars using RTKLIB's
+/// design matrix and scaled-pivot LU inversion. Returns all zeros when fewer
+/// than four satellites pass the elevation mask or when the normal matrix is
+/// singular.
+///
+/// Safety: azimuth_elevation_rad points to count readable entries (or is NULL
+/// when count is 0); out_dop points to writable SidereonDop storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_dop_rtklib(
+    azimuth_elevation_rad: *const SidereonAzimuthElevationRad,
+    count: usize,
+    elevation_mask_rad: f64,
+    out_dop: *mut SidereonDop,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_dop_rtklib";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_dop = c_try!(require_uninit_out(out_dop, OP, "out_dop"));
+        out_dop.write(empty_dop());
+        let rows = c_try!(require_slice(
+            azimuth_elevation_rad,
+            count,
+            OP,
+            "azimuth_elevation_rad"
+        ));
+        let pairs: Vec<[f64; 2]> = rows
+            .iter()
+            .map(|row| [row.azimuth_rad, row.elevation_rad])
+            .collect();
+        let dop = sidereon_core::geometry::dop_rtklib(&pairs, elevation_mask_rad);
+        out_dop.write(dop_to_c(dop));
+        SidereonStatus::Ok
+    })
+}
+
 fn enu_convention_from_c(
     fn_name: &str,
     arg_name: &str,
