@@ -38,7 +38,7 @@ use sidereon_core::astro::time::scales::TimeScales;
 use sidereon_core::astro::time::{j2000_seconds, Instant, RtklibEpoch, TimeScale};
 use sidereon_core::ephemeris::{BroadcastEphemeris, Sp3};
 use sidereon_core::frame::Wgs84Geodetic;
-use sidereon_core::geometry::{azimuth_elevation_rtklib, dop_rtklib, LineOfSight};
+use sidereon_core::geometry::{dop_rtklib, try_azimuth_elevation_rtklib, LineOfSight};
 use sidereon_core::orbit::{
     fit_gcrs_trust_region, position_velocity_gcrs_at_offset, CalendarEpoch, Elements, Model,
 };
@@ -348,7 +348,7 @@ fn rtklib_section() {
     ];
     let azels: Vec<[f64; 2]> = sat_positions
         .iter()
-        .map(|&sat| azimuth_elevation_rtklib(receiver, sat))
+        .map(|&sat| try_azimuth_elevation_rtklib(receiver, sat).unwrap())
         .collect();
     emit_u64_array("RTK_AZEL", azels.iter().flat_map(|pair| *pair));
     let dop_0 = dop_rtklib(&azels, 0.0);
@@ -513,12 +513,17 @@ fn araim_section() {
         p_emt: 1.0e-5,
     };
 
-    for (label, alg) in [
-        ("ARAIM_CONS", AraimAlgorithm::Conservative),
-        ("ARAIM_AFP", AraimAlgorithm::AddFirstPass),
+    let limited = IntegrityAllocation {
+        max_fault_order: 0,
+        ..allocation
+    };
+    for (label, alg, allocation) in [
+        ("ARAIM_CONS", AraimAlgorithm::Conservative, &allocation),
+        ("ARAIM_AFP", AraimAlgorithm::AddFirstPass, &allocation),
+        ("ARAIM_AUTO", AraimAlgorithm::MaastAutomatic, &limited),
     ] {
-        let detailed = araim_detailed(&geometry, &ism, &allocation, alg).unwrap();
-        let simple = araim_with_algorithm(&geometry, &ism, &allocation, alg).unwrap();
+        let detailed = araim_detailed(&geometry, &ism, allocation, alg).unwrap();
+        let simple = araim_with_algorithm(&geometry, &ism, allocation, alg).unwrap();
         assert_eq!(detailed.result, simple);
         emit_u64_array(
             label,
@@ -545,6 +550,11 @@ fn araim_section() {
             .collect();
         emit_u32_array(&format!("{label}_STATUSES"), &codes);
     }
+    let default_limited = sidereon_core::araim::araim(&geometry, &ism, &limited).unwrap();
+    println!(
+        "#define REF_ARAIM_LIMITED_MODE_COUNT {}",
+        default_limited.fault_modes.len()
+    );
 
     let small_geometry = AraimGeometry {
         rows: geometry.rows[..5].to_vec(),
@@ -1216,6 +1226,24 @@ fn fits_and_reduced_orbit_section() {
         "#define REF_INERTIAL_FORMAL_DOF {}",
         formal_cov.degrees_of_freedom
     );
+    println!(
+        "#define REF_INERTIAL_FORMAL_EVALUATIONS {}",
+        formal_fit.evaluations.unwrap()
+    );
+    let mut column_opts = OrbitParameterFitOptions::default();
+    column_opts.force_model = ForceModelKind::two_body();
+    column_opts.estimator = OrbitParameterEstimator::ColumnScaled;
+    let column_formal = fit_inertial_orbit_parameters_with_formal_covariance(
+        &samples,
+        "G01".parse().unwrap(),
+        None,
+        &column_opts,
+    )
+    .unwrap();
+    println!(
+        "#define REF_COLUMN_SCALED_HAS_EVALUATIONS {}",
+        u32::from(column_formal.evaluations.is_some())
+    );
 
     let zero_dof = fit_inertial_orbit_parameters_with_formal_covariance(
         &samples[..2],
@@ -1274,6 +1302,10 @@ fn fits_and_reduced_orbit_section() {
     .unwrap();
     let sp3_cov = sp3_formal.formal_covariance.as_ref().unwrap();
     println!("#define REF_SP3_FORMAL_DOF {}", sp3_cov.degrees_of_freedom);
+    println!(
+        "#define REF_SP3_FORMAL_EVALUATIONS {}",
+        sp3_formal.evaluations.unwrap()
+    );
     emit_u64_array(
         "SP3_FORMAL_SCALARS",
         [

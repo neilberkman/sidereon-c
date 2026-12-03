@@ -75,9 +75,9 @@
 #include <stdlib.h>
 
 #define SIDEREON_VERSION_MAJOR 4
-#define SIDEREON_VERSION_MINOR 2
+#define SIDEREON_VERSION_MINOR 3
 #define SIDEREON_VERSION_PATCH 0
-#define SIDEREON_VERSION_STRING "4.2.0"
+#define SIDEREON_VERSION_STRING "4.3.0"
 
 #define ANALYSIS_CENTER_C_BYTES 32
 
@@ -428,13 +428,18 @@ typedef enum SidereonAntexErrorKind {
  */
 typedef enum SidereonAraimAlgorithm {
     /**
-     * MAAST 0.4 baseline MHSS (the default of `sidereon_araim`).
+     * MAAST 0.4 baseline MHSS up to the supplied max_fault_order (default).
      */
     SIDEREON_ARAIM_ALGORITHM_CONSERVATIVE = 0,
     /**
      * First-pass ADD v3.0 equations with Brent bracketed search.
      */
     SIDEREON_ARAIM_ALGORITHM_ADD_FIRST_PASS = 1,
+    /**
+     * MAAST 0.4 with fault order derived from event probabilities and the
+     * unmonitored-risk threshold.
+     */
+    SIDEREON_ARAIM_ALGORITHM_MAAST_AUTOMATIC = 2,
 } SidereonAraimAlgorithm;
 
 /**
@@ -15531,7 +15536,7 @@ typedef struct SidereonOrbitParameterFitOptions {
      */
     double observation_sigma_m;
     /**
-     * Maximum Gauss–Newton iterations, including the initial evaluation for normalized QR.
+     * Maximum number of Gauss–Newton steps.
      */
     size_t max_iterations;
     /**
@@ -15732,7 +15737,8 @@ typedef struct SidereonOrbitParameterFitOptionsV2 {
      */
     double observation_sigma_m;
     /**
-     * Maximum Gauss–Newton iterations, including the initial evaluation for normalized QR.
+     * Maximum number of Gauss–Newton steps. The normalized-QR evaluation limit
+     * also counts the seed evaluation.
      */
     size_t max_iterations;
     /**
@@ -16071,6 +16077,20 @@ typedef struct SidereonFormalOrbitParameterCovarianceSummary {
      */
     size_t degrees_of_freedom;
 } SidereonFormalOrbitParameterCovarianceSummary;
+
+/**
+ * Optional orbit-parameter fit count.
+ */
+typedef struct SidereonOptionalOrbitCount {
+    /**
+     * Whether the count is available.
+     */
+    bool present;
+    /**
+     * Count, or zero when absent.
+     */
+    size_t value;
+} SidereonOptionalOrbitCount;
 
 /**
  * Helmert parameters in published table units.
@@ -20356,7 +20376,8 @@ typedef struct SidereonOrbitParameterFitSummary {
      */
     double seed_rms_3d_m;
     /**
-     * Iteration count, including the initial evaluation for normalized QR.
+     * Number of Gauss–Newton steps. See sidereon_formal_orbit_parameter_fit_evaluations
+     * for the normalized-QR evaluation count.
      */
     size_t iterations;
     /**
@@ -33431,6 +33452,7 @@ enum SidereonStatus sidereon_antex_skipped_records(const struct SidereonAntex *a
 /**
  * Run the ARAIM multi-hypothesis protection-level solve. HPL, VPL, EMT, and
  * accuracy sigma outputs are meters and are read from the result summary.
+ * The default MAAST solver honors the allocation's max_fault_order.
  *
  * Safety: geometry, ism, allocation, and out_result must point to their
  * documented storage.
@@ -33607,6 +33629,7 @@ enum SidereonStatus sidereon_atmosphere_nrlmsise00(const struct SidereonAtmosphe
 /**
  * Compute topocentric azimuth and elevation in radians using RTKLIB's
  * ECEF-to-ENU rotation and line-of-sight geometry.
+ * Undefined angles are returned as NaNs.
  *
  * Safety: receiver_ecef_m and satellite_ecef_m must each point to three
  * readable doubles in metres; out_az_el_rad must point to writable
@@ -40094,6 +40117,15 @@ enum SidereonStatus sidereon_formal_orbit_parameter_fit_covariance_matrix(const 
 enum SidereonStatus sidereon_formal_orbit_parameter_fit_equal(const struct SidereonFormalOrbitParameterFit *left,
                                                               const struct SidereonFormalOrbitParameterFit *right,
                                                               bool *out);
+
+/**
+ * Read the number of measurement and Jacobian evaluations, including the seed,
+ * for a normalized-QR fit. The count is absent for column-scaled fits.
+ *
+ * Safety: formal is live and out is disjoint writable result storage.
+ */
+enum SidereonStatus sidereon_formal_orbit_parameter_fit_evaluations(const struct SidereonFormalOrbitParameterFit *formal,
+                                                                    struct SidereonOptionalOrbitCount *out);
 
 /**
  * Copy the underlying `SidereonOrbitParameterFit` handle from a formal fit.
@@ -55797,7 +55829,8 @@ enum SidereonStatus sidereon_score_orbit(const struct SidereonOrbitSource *sourc
 
 /**
  * Score against a reference SP3 with a supplied IERS 2010 Earth orientation
- * provider. The inertial triad uses an 11-record Hermite reference in GCRF.
+ * provider. The inertial triad uses a Hermite reference through up to 11
+ * records in GCRF.
  * The Earth-fixed triad uses the same finite difference as sidereon_score_orbit.
  *
  * Safety: source, reference and provider are live. satellites points to count
@@ -55813,8 +55846,8 @@ enum SidereonStatus sidereon_score_orbit_with_earth_orientation(const struct Sid
                                                                 struct SidereonOrbitScoreReport **out);
 
 /**
- * Score in the Earth-fixed triad using the derivative of an 11-record Hermite
- * reference interpolant. Set options->triad to SIDEREON_TRIAD_VELOCITY_EARTH_FIXED.
+ * Score in the Earth-fixed triad with a Hermite reference derivative through
+ * up to 11 records. Set options->triad to SIDEREON_TRIAD_VELOCITY_EARTH_FIXED.
  *
  * Safety: source and reference are live. satellites points to count
  * NUL-terminated tokens. options is readable with live input arrays.
@@ -63407,6 +63440,18 @@ enum SidereonStatus sidereon_true_to_eccentric_anomaly(double true_anomaly_rad,
 enum SidereonStatus sidereon_true_to_mean_anomaly(double true_anomaly_rad,
                                                   double eccentricity,
                                                   double *out);
+
+/**
+ * Compute RTKLIB topocentric azimuth and elevation in radians. Non-finite
+ * coordinates and undefined angles report a typed DOP error.
+ *
+ * Safety: receiver_ecef_m and satellite_ecef_m must each point to three
+ * readable doubles in metres; out_az_el_rad must point to disjoint writable
+ * SidereonAzimuthElevationRad storage.
+ */
+enum SidereonStatus sidereon_try_azimuth_elevation_rtklib(const double *receiver_ecef_m,
+                                                          const double *satellite_ecef_m,
+                                                          struct SidereonAzimuthElevationRad *out_az_el_rad);
 
 /**
  * Convert TDB seconds past J2000 to TT seconds past J2000.

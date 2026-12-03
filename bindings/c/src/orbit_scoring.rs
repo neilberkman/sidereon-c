@@ -1102,7 +1102,8 @@ pub unsafe extern "C" fn sidereon_score_orbit(
 }
 
 /// Score against a reference SP3 with a supplied IERS 2010 Earth orientation
-/// provider. The inertial triad uses an 11-record Hermite reference in GCRF.
+/// provider. The inertial triad uses a Hermite reference through up to 11
+/// records in GCRF.
 /// The Earth-fixed triad uses the same finite difference as sidereon_score_orbit.
 ///
 /// Safety: source, reference and provider are live. satellites points to count
@@ -1130,8 +1131,8 @@ pub unsafe extern "C" fn sidereon_score_orbit_with_earth_orientation(
     )
 }
 
-/// Score in the Earth-fixed triad using the derivative of an 11-record Hermite
-/// reference interpolant. Set options->triad to SIDEREON_TRIAD_VELOCITY_EARTH_FIXED.
+/// Score in the Earth-fixed triad with a Hermite reference derivative through
+/// up to 11 records. Set options->triad to SIDEREON_TRIAD_VELOCITY_EARTH_FIXED.
 ///
 /// Safety: source and reference are live. satellites points to count
 /// NUL-terminated tokens. options is readable with live input arrays.
