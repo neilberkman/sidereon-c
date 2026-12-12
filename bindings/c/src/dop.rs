@@ -192,21 +192,145 @@ pub unsafe extern "C" fn sidereon_dop_rtklib(
     const OP: &str = "sidereon_dop_rtklib";
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_dop = c_try!(require_uninit_out(out_dop, OP, "out_dop"));
+        let pairs = azimuth_elevation_pairs(OP, azimuth_elevation_rad, count);
         out_dop.write(empty_dop());
-        let rows = c_try!(require_slice(
-            azimuth_elevation_rad,
-            count,
-            OP,
-            "azimuth_elevation_rad"
-        ));
-        let pairs: Vec<[f64; 2]> = rows
-            .iter()
-            .map(|row| [row.azimuth_rad, row.elevation_rad])
-            .collect();
+        let pairs = c_try!(pairs);
         let dop = sidereon_core::geometry::dop_rtklib(&pairs, elevation_mask_rad);
         out_dop.write(dop_to_c(dop));
         SidereonStatus::Ok
     })
+}
+
+pub(crate) unsafe fn azimuth_elevation_pairs(
+    op: &str,
+    rows: *const SidereonAzimuthElevationRad,
+    count: usize,
+) -> Result<Vec<[f64; 2]>, SidereonStatus> {
+    Ok(require_slice(rows, count, op, "azimuth_elevation_rad")?
+        .iter()
+        .map(|row| [row.azimuth_rad, row.elevation_rad])
+        .collect())
+}
+
+// Check independence of east, north, up and clock before accepting the
+// inverse of the normal matrix. At zenith every azimuth is the same ray.
+fn full_rank_geometry(pairs: &[[f64; 2]], mask: f64) -> bool {
+    use crate::exact_rank::{full_column_rank, scale, scaled};
+    use nalgebra::DMatrix;
+    use num_bigint::BigInt;
+    use std::collections::HashMap;
+    use std::f64::consts::{FRAC_PI_2, PI};
+
+    let visible = pairs
+        .iter()
+        .take(SIDEREON_RTKLIB_MAXSAT)
+        .filter(|[_, el]| *el > 0.0 && *el >= mask);
+    let Some(&[_, reference_el]) = visible.clone().next() else {
+        return false;
+    };
+    let angle_shift = scale(visible.clone().map(|p| p[0]).chain([FRAC_PI_2]));
+    let quarter = scaled(FRAC_PI_2, angle_shift);
+    let half = &quarter * 2_u8;
+    let turn = &half * 2_u8;
+    let mut bearings = HashMap::new();
+    let rows: Vec<_> = visible
+        .map(|&[az, el]| {
+            // Subtract one reference ray's height from the up column. The
+            // sine difference retains distinct elevations near the zenith
+            // even when their separately rounded sines coincide.
+            let middle = 0.5 * el + 0.5 * reference_el;
+            let cos_middle = if el <= FRAC_PI_2 && reference_el <= FRAC_PI_2 {
+                (0.5 * (FRAC_PI_2 - el) + 0.5 * (FRAC_PI_2 - reference_el)).sin()
+            } else {
+                middle.cos()
+            };
+            let up = (2.0 * ((el - reference_el) * 0.5).sin()) * cos_middle;
+            if el == FRAC_PI_2 {
+                return [0.0, 0.0, up, 0.0];
+            }
+            // Equivalent azimuths share a direction. Opposite azimuths
+            // share its exact negation. Reduce the binary angles as integers
+            // so nearby directions cannot round to the same meridian.
+            let bearing = (scaled(az, angle_shift) % &turn + &turn) % &turn;
+            let sign = if bearing >= half { -1.0 } else { 1.0 };
+            let meridian = bearing % &half;
+            let (sin_az, cos_az) = *bearings.entry(meridian.clone()).or_insert_with(|| {
+                if meridian == BigInt::ZERO {
+                    (0.0, 1.0)
+                } else if meridian == quarter {
+                    (1.0, 0.0)
+                } else {
+                    let (sin, cos) = (az % (2.0 * PI)).sin_cos();
+                    (sign * sin, sign * cos)
+                }
+            });
+            [sign * sin_az, sign * cos_az, up, el.cos()]
+        })
+        .collect();
+    let shift = scale(rows.iter().flatten().copied());
+    let design = DMatrix::from_fn(rows.len(), 4, |i, j| match j {
+        0 | 1 => scaled(rows[i][j], shift) * scaled(rows[i][3], shift),
+        2 => scaled(rows[i][2], shift),
+        _ => BigInt::from(1),
+    });
+    full_column_rank(design)
+}
+
+/// Compute RTKLIB DOP with typed errors for invalid angles, too few satellites
+/// and singular geometry. See SIDEREON_ENGINE_ERROR_FAMILY_DOP.
+///
+/// Safety: supply count readable pairs and writable out_dop storage.
+/// The result may overlap the input pairs.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_try_dop_rtklib(
+    azimuth_elevation_rad: *const SidereonAzimuthElevationRad,
+    count: usize,
+    elevation_mask_rad: f64,
+    out_dop: *mut SidereonDop,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_try_dop_rtklib";
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_dop, OP, "out_dop"));
+        let pairs = azimuth_elevation_pairs(OP, azimuth_elevation_rad, count);
+        out.write(empty_dop());
+        let pairs = c_try!(pairs);
+        match sidereon::dop::try_dop_rtklib(&pairs, elevation_mask_rad) {
+            Ok(_) if !full_rank_geometry(&pairs, elevation_mask_rad) => {
+                map_dop_error(OP, DopError::Singular)
+            }
+            Ok(value) => {
+                out.write(dop_to_c(value));
+                SidereonStatus::Ok
+            }
+            Err(err) => map_dop_error(OP, err),
+        }
+    })
+}
+
+#[test]
+fn checked_rtklib_geometry_reports_undefined_dop() {
+    let pairs = [[0.0, 0.2], [1.4, 0.4], [3.0, 0.6], [4.7, 0.9], [0.2, 1.3]];
+    let rows = pairs.map(|[azimuth_rad, elevation_rad]| SidereonAzimuthElevationRad {
+        azimuth_rad,
+        elevation_rad,
+    });
+    let expected = sidereon::dop::try_dop_rtklib(&pairs, 0.0).unwrap();
+    let mut d = empty_dop();
+    let check = |n, mask, out| unsafe { sidereon_try_dop_rtklib(rows.as_ptr(), n, mask, out) };
+    assert_eq!(check(5, 0.0, &mut d), SidereonStatus::Ok);
+    assert_eq!(
+        [d.gdop, d.pdop, d.hdop, d.vdop, d.tdop].map(f64::to_bits),
+        [
+            expected.gdop,
+            expected.pdop,
+            expected.hdop,
+            expected.vdop,
+            expected.tdop
+        ]
+        .map(f64::to_bits)
+    );
+    assert_eq!(check(3, 0.0, &mut d), SidereonStatus::Solve);
+    assert_eq!(check(5, f64::NAN, &mut d), SidereonStatus::InvalidArgument);
 }
 
 fn enu_convention_from_c(
@@ -232,6 +356,157 @@ fn enu_convention_from_c(
 mod dop_engine_error_tests {
     use super::*;
     use crate::engine_error::{clear_engine_error, snapshot_engine_error_for_test};
+
+    #[test]
+    fn checked_dop_rejects_three_distinct_directions() {
+        let pairs = [[0.0, 0.2], [1.4, 0.4], [3.0, 0.6], [3.0, 0.6], [4.7, 0.1]];
+        let rows = pairs.map(|[azimuth_rad, elevation_rad]| SidereonAzimuthElevationRad {
+            azimuth_rad,
+            elevation_rad,
+        });
+        let mut out = empty_dop();
+        for (count, mask) in [(4, 0.0), (5, 0.2)] {
+            assert_eq!(
+                unsafe { sidereon_try_dop_rtklib(rows.as_ptr(), count, mask, &mut out) },
+                SidereonStatus::Solve
+            );
+            assert_error(
+                "sidereon_try_dop_rtklib",
+                serde_json::json!({"kind":"singular","fields":{}}),
+                "sidereon_try_dop_rtklib: singular or ill-conditioned geometry: no finite DOP",
+            );
+        }
+        assert_eq!(
+            unsafe { sidereon_try_dop_rtklib(rows.as_ptr(), rows.len(), 0.0, &mut out) },
+            SidereonStatus::Ok
+        );
+        let expected = sidereon::dop::try_dop_rtklib(&pairs, 0.0).unwrap();
+        assert_eq!(out.gdop.to_bits(), expected.gdop.to_bits());
+    }
+
+    #[test]
+    fn checked_dop_rejects_dependent_columns_and_zenith_duplicates() {
+        use std::f64::consts::FRAC_PI_2;
+        for pairs in [
+            [[0.0, 1.2], [1.4, 1.2], [3.0, 1.2], [4.7, 1.2]],
+            [[0.0, 0.2], [1.4, 0.4], [3.0, FRAC_PI_2], [0.6, FRAC_PI_2]],
+            [[0.7, 0.2], [0.7, 0.4], [0.7, 0.6], [0.7, 1.2]],
+        ] {
+            let rows = pairs.map(|[azimuth_rad, elevation_rad]| SidereonAzimuthElevationRad {
+                azimuth_rad,
+                elevation_rad,
+            });
+            let mut out = empty_dop();
+            assert_eq!(
+                unsafe { sidereon_try_dop_rtklib(rows.as_ptr(), rows.len(), 0.0, &mut out) },
+                SidereonStatus::Solve,
+                "{pairs:?}"
+            );
+            assert_error(
+                "sidereon_try_dop_rtklib",
+                serde_json::json!({"kind":"singular","fields":{}}),
+                "sidereon_try_dop_rtklib: singular or ill-conditioned geometry: no finite DOP",
+            );
+            let mut extended = pairs.to_vec();
+            extended.push([2.3, 0.8]);
+            assert!(full_rank_geometry(&extended, 0.0));
+        }
+    }
+
+    #[test]
+    fn checked_dop_rejects_wrapped_and_opposite_bearings() {
+        use std::f64::consts::{FRAC_PI_4, TAU};
+        for pairs in [
+            [
+                [FRAC_PI_4, 0.2],
+                [5.0 * FRAC_PI_4, 0.4],
+                [FRAC_PI_4, 0.6],
+                [5.0 * FRAC_PI_4, 1.2],
+            ],
+            [[0.0, 0.2], [1.4, 0.4], [1.0, 0.6], [1.0 - TAU, 0.6]],
+        ] {
+            let rows = pairs.map(|[azimuth_rad, elevation_rad]| SidereonAzimuthElevationRad {
+                azimuth_rad,
+                elevation_rad,
+            });
+            let mut out = empty_dop();
+            assert_eq!(
+                unsafe { sidereon_try_dop_rtklib(rows.as_ptr(), rows.len(), 0.0, &mut out) },
+                SidereonStatus::Solve,
+                "{pairs:?}"
+            );
+            assert_error(
+                "sidereon_try_dop_rtklib",
+                serde_json::json!({"kind":"singular","fields":{}}),
+                "sidereon_try_dop_rtklib: singular or ill-conditioned geometry: no finite DOP",
+            );
+        }
+    }
+
+    #[test]
+    fn checked_dop_preserves_distinct_elevations_with_equal_sines() {
+        let elevation = 1.41_f64;
+        let higher = f64::from_bits(elevation.to_bits() + 1);
+        let pairs = [
+            [0.0, elevation],
+            [1.4, elevation],
+            [3.0, elevation],
+            [4.7, higher],
+        ];
+        let expected = sidereon::dop::try_dop_rtklib(&pairs, 0.0).unwrap();
+        let rows = pairs.map(|[azimuth_rad, elevation_rad]| SidereonAzimuthElevationRad {
+            azimuth_rad,
+            elevation_rad,
+        });
+        let mut out = empty_dop();
+        assert_eq!(
+            unsafe { sidereon_try_dop_rtklib(rows.as_ptr(), rows.len(), 0.0, &mut out) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            [out.gdop, out.pdop, out.hdop, out.vdop, out.tdop].map(f64::to_bits),
+            [
+                expected.gdop,
+                expected.pdop,
+                expected.hdop,
+                expected.vdop,
+                expected.tdop
+            ]
+            .map(f64::to_bits)
+        );
+    }
+
+    #[test]
+    fn checked_dop_can_reuse_pair_storage() {
+        union Storage {
+            rows: [SidereonAzimuthElevationRad; 5],
+            dop: SidereonDop,
+        }
+        let pairs = [[0.0, 0.2], [1.4, 0.4], [3.0, 0.6], [4.7, 0.9], [0.2, 1.3]];
+        let rows = pairs.map(|[azimuth_rad, elevation_rad]| SidereonAzimuthElevationRad {
+            azimuth_rad,
+            elevation_rad,
+        });
+        let expected = sidereon::dop::try_dop_rtklib(&pairs, 0.0).unwrap();
+        let bits = |d: SidereonDop| [d.gdop, d.pdop, d.hdop, d.vdop, d.tdop].map(f64::to_bits);
+        let expected = bits(dop_to_c(expected));
+        for compute in [sidereon_try_dop_rtklib, sidereon_dop_rtklib] {
+            let mut storage = Storage { rows };
+            let actual = unsafe {
+                assert_eq!(
+                    compute(
+                        (&raw const storage.rows).cast(),
+                        pairs.len(),
+                        0.0,
+                        &raw mut storage.dop,
+                    ),
+                    SidereonStatus::Ok
+                );
+                storage.dop
+            };
+            assert_eq!(bits(actual), expected);
+        }
+    }
 
     fn receiver() -> SidereonGeodetic {
         SidereonGeodetic {

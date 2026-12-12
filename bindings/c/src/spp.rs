@@ -2766,14 +2766,20 @@ unsafe fn rinex_spp_options_from_c(
     obs: &SidereonRinexObs,
     options: *const SidereonRinexSppOptions,
 ) -> Result<RinexSppOptions, SidereonStatus> {
-    let mut out = RinexSppOptions::default_for(&obs.inner).map_err(|err| {
+    let out = RinexSppOptions::default_for(&obs.inner).map_err(|err| {
         set_last_error(format!("{fn_name}: {err}"));
         SidereonStatus::InvalidArgument
     })?;
     if options.is_null() {
         return Ok(out);
     }
-    let options = &*options;
+    Ok(apply_rinex_spp_options(out, &*options))
+}
+
+fn apply_rinex_spp_options(
+    mut out: RinexSppOptions,
+    options: &SidereonRinexSppOptions,
+) -> RinexSppOptions {
     out.corrections = Corrections {
         ionosphere: options.ionosphere,
         troposphere: options.troposphere,
@@ -2796,7 +2802,7 @@ unsafe fn rinex_spp_options_from_c(
         robust.outer_tol_m = options.robust.outer_tol_m;
         out.robust = Some(robust);
     }
-    Ok(out)
+    out
 }
 
 fn rinex_spp_solve_inputs_to_c_row(
@@ -2920,7 +2926,9 @@ fn map_rinex_spp_error(fn_name: &str, err: RinexSppError) -> SidereonStatus {
         RinexSppError::Observation(CoreError::Ut1OutsideCoverage(_)) => {
             SidereonStatus::Ut1OutsideCoverage
         }
-        RinexSppError::Observation(_) | RinexSppError::MissingApproxPosition => {
+        RinexSppError::Observation(_)
+        | RinexSppError::MissingApproxPosition
+        | RinexSppError::MissingGalileoNequickCoefficients { .. } => {
             SidereonStatus::InvalidArgument
         }
         // `RinexSppError` is non-exhaustive: a failure a later engine adds
@@ -5856,5 +5864,674 @@ mod tests {
 
         drop(obs0);
         drop(obs1);
+    }
+}
+
+/// Ionosphere correction for Galileo pseudoranges in assembled epochs.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonGalileoIonosphereModel {
+    /// Apply GPS broadcast Klobuchar coefficients.
+    GpsKlobuchar = 0,
+    /// Use JRC NeQuick-G. Corrected Galileo measurements require GAL coefficients.
+    NequickG = 1,
+}
+
+/// Model choices for RINEX and RTCM assembly. Initialize with
+/// sidereon_rinex_spp_options_v2_default.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonRinexSppOptionsV2 {
+    pub base: SidereonRinexSppOptions,
+    pub models: SidereonSppModelOptions,
+    /// SidereonGalileoIonosphereModel code.
+    pub galileo_ionosphere: u32,
+}
+
+#[no_mangle]
+pub extern "C" fn sidereon_rinex_spp_options_v2_default() -> SidereonRinexSppOptionsV2 {
+    SidereonRinexSppOptionsV2 {
+        base: default_rinex_spp_options(),
+        models: SidereonSppModelOptions {
+            qzss_clock: SidereonQzssClock::Gps as u32,
+            troposphere_model: SidereonTroposphereModel::Rtklib as u32,
+        },
+        galileo_ionosphere: SidereonGalileoIonosphereModel::GpsKlobuchar as u32,
+    }
+}
+
+unsafe fn spp_assembly_options(
+    op: &str,
+    obs: Option<&SidereonRinexObs>,
+    options: *const SidereonRinexSppOptionsV2,
+) -> Result<RinexSppOptions, SidereonStatus> {
+    use sidereon::positioning::GalileoIonosphereModel;
+    let default = match obs {
+        Some(file) => RinexSppOptions::default_for(&file.inner),
+        None => RinexSignalPolicy::default_for(3.05)
+            .map(RinexSppOptions::new)
+            .map_err(RinexSppError::Observation),
+    }
+    .map_err(|err| extra_invalid_arg(op, err))?;
+    let Some(raw) = options.as_ref() else {
+        return Ok(default);
+    };
+    let mut opts = apply_rinex_spp_options(default, &raw.base);
+    (opts.qzss_clock, opts.troposphere_model) = spp_model_options_from_c(op, &raw.models)?;
+    let model = match raw.galileo_ionosphere {
+        x if x == SidereonGalileoIonosphereModel::GpsKlobuchar as u32 => {
+            GalileoIonosphereModel::GpsKlobuchar
+        }
+        x if x == SidereonGalileoIonosphereModel::NequickG as u32 => {
+            GalileoIonosphereModel::NequickG
+        }
+        _ => return Err(extra_invalid_arg(op, "invalid Galileo ionosphere model")),
+    };
+    Ok(opts.with_galileo_ionosphere(model))
+}
+
+// The handle slot may overlap caller-owned options, policy or epoch mappings.
+// Finish reading them before writing either the result or a null handle.
+unsafe fn spp_handle<T>(
+    op: &'static str,
+    out: *mut *mut T,
+    name: &'static str,
+    make: impl FnOnce() -> Result<T, SidereonStatus>,
+) -> SidereonStatus {
+    crate::engine_error::engine_error_operation_boundary(op, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, op, name));
+        match make() {
+            Ok(value) => {
+                write_boxed_handle(out, value);
+                SidereonStatus::Ok
+            }
+            Err(status) => {
+                out.write(ptr::null_mut());
+                status
+            }
+        }
+    })
+}
+
+/// Assemble RINEX epochs with Galileo model selection. Release the result
+/// with sidereon_rinex_spp_inputs_free.
+///
+/// Safety: handles must be live, options readable or NULL, and output writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_spp_inputs_from_rinex_obs_v2(
+    obs: *const SidereonRinexObs,
+    broadcast: *const SidereonBroadcastEphemeris,
+    options: *const SidereonRinexSppOptionsV2,
+    out_inputs: *mut *mut SidereonRinexSppInputs,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_spp_inputs_from_rinex_obs_v2";
+    spp_handle(OP, out_inputs, "out_inputs", || {
+        let obs = require_ref(obs, OP, "obs")?;
+        let nav = require_ref(broadcast, OP, "broadcast")?;
+        let opts = spp_assembly_options(OP, Some(obs), options)?;
+        sidereon::spp_inputs_from_rinex_obs(&obs.inner, nav.inner.as_ref(), &opts)
+            .map(SidereonRinexSppInputs::from_core)
+            .map_err(|err| map_rinex_spp_error(OP, err))
+    })
+}
+
+/// Solve RINEX epochs with Galileo model selection. Release the result
+/// with sidereon_rinex_spp_solutions_free.
+///
+/// Safety: handles must be live, options and policy readable or NULL, and output writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_v2(
+    broadcast: *const SidereonBroadcastEphemeris,
+    obs: *const SidereonRinexObs,
+    options: *const SidereonRinexSppOptionsV2,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    out_solutions: *mut *mut SidereonRinexSppSolutions,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_spp_from_rinex_obs_v2";
+    spp_handle(OP, out_solutions, "out_solutions", || {
+        let obs = require_ref(obs, OP, "obs")?;
+        let nav = require_ref(broadcast, OP, "broadcast")?;
+        let opts = spp_assembly_options(OP, Some(obs), options)?;
+        let policy = match policy.as_ref() {
+            None => SolvePolicy::default(),
+            Some(raw) => crate::solve::solve_policy_from_c(OP, raw)?,
+        };
+        sidereon::solve_spp_from_rinex_obs(
+            nav.inner.as_ref(),
+            &obs.inner,
+            &opts,
+            with_geodetic,
+            policy,
+        )
+        .map(|inner| SidereonRinexSppSolutions { inner })
+        .map_err(|err| map_rinex_spp_error(OP, err))
+    })
+}
+
+/// Map one MSM constellation and raw epoch tag to a UTC label and receive time.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonRtcmSppEpochTime {
+    /// SidereonGnssSystem code.
+    pub system: u32,
+    pub epoch_time: u32,
+    pub t_rx_j2000_s: f64,
+    pub epoch: SidereonCalendarEpoch,
+}
+
+/// Assemble MSM messages using RINEX 3.05 signal priorities. Only mapped
+/// (system, epoch_time) groups are included. Release with sidereon_rinex_spp_inputs_free.
+///
+/// Safety: supply live handles, time_count readable mappings, readable options
+/// or NULL for defaults, and writable output.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_spp_inputs_from_rtcm_msm(
+    messages: *const SidereonRtcmMessages,
+    broadcast: *const SidereonBroadcastEphemeris,
+    options: *const SidereonRinexSppOptionsV2,
+    times: *const SidereonRtcmSppEpochTime,
+    time_count: usize,
+    out_inputs: *mut *mut SidereonRinexSppInputs,
+) -> SidereonStatus {
+    use sidereon::rinex::observations::ObsEpochTime;
+    const OP: &str = "sidereon_spp_inputs_from_rtcm_msm";
+    spp_handle(OP, out_inputs, "out_inputs", || {
+        let nav = require_ref(broadcast, OP, "broadcast")?;
+        let messages = require_ref(messages, OP, "messages")?;
+        let opts = spp_assembly_options(OP, None, options)?;
+        let mut epochs = BTreeMap::new();
+        for row in require_slice(times, time_count, OP, "times")? {
+            let system = gnss_system_from_c_code(OP, "system", row.system)?;
+            let e = row.epoch;
+            if !row.t_rx_j2000_s.is_finite() {
+                return Err(extra_invalid_arg(OP, "invalid MSM receive time"));
+            }
+            CoreTimeScales::from_utc(e.year, e.month, e.day, e.hour, e.minute, e.second)
+                .map_err(|err| extra_invalid_arg(OP, err))?;
+            let civil = ObsEpochTime {
+                year: e.year,
+                month: e.month as u8,
+                day: e.day as u8,
+                hour: e.hour as u8,
+                minute: e.minute as u8,
+                second: e.second,
+            };
+            if epochs
+                .insert((system, row.epoch_time), (row.t_rx_j2000_s, civil))
+                .is_some()
+            {
+                return Err(extra_invalid_arg(OP, "duplicate MSM epoch mapping"));
+            }
+        }
+        let msm: Vec<_> = messages
+            .messages
+            .iter()
+            .filter_map(|m| match m {
+                RtcmMessage::Msm(msg) => Some(msg.clone()),
+                _ => None,
+            })
+            .collect();
+        let rows = sidereon::spp_inputs_from_rtcm_msm(&msm, nav.inner.as_ref(), &opts, |s, t| {
+            epochs.get(&(s, t)).copied()
+        })
+        .map_err(|err| map_rinex_spp_error(OP, err))?;
+        let inner = rows
+            .into_iter()
+            .map(|r| RinexSppEpochInputs {
+                epoch_index: r.epoch_index,
+                epoch: r.epoch,
+                inputs: r.inputs,
+            })
+            .collect();
+        Ok(SidereonRinexSppInputs::from_core(inner))
+    })
+}
+
+/// Read the optional NeQuick-G coefficients retained for an assembled epoch.
+/// The legacy SidereonSppInputsV2 view omits these coefficients.
+///
+/// Safety: inputs must be live and out writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rinex_spp_inputs_galileo_nequick(
+    inputs: *const SidereonRinexSppInputs,
+    index: usize,
+    out: *mut SidereonGalileoNequickCoeffs,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rinex_spp_inputs_galileo_nequick";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        out.write(SidereonGalileoNequickCoeffs {
+            present: false,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+        });
+        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
+        let row = c_try!(rinex_spp_input_at(OP, &inputs.inner, index));
+        if let Some(c) = row.inputs.galileo_nequick {
+            out.write(SidereonGalileoNequickCoeffs {
+                present: true,
+                ai0: c.ai0,
+                ai1: c.ai1,
+                ai2: c.ai2,
+            });
+        }
+        SidereonStatus::Ok
+    })
+}
+
+/// Solve assembled RINEX or MSM epochs with all selected corrections, including
+/// per-epoch GAL coefficients. Release with sidereon_rinex_spp_solutions_free.
+///
+/// Safety: handles must be live, policy readable or NULL, and output writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rinex_spp_inputs_solve(
+    inputs: *const SidereonRinexSppInputs,
+    broadcast: *const SidereonBroadcastEphemeris,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    out_solutions: *mut *mut SidereonRinexSppSolutions,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rinex_spp_inputs_solve";
+    spp_handle(OP, out_solutions, "out_solutions", || {
+        let nav = require_ref(broadcast, OP, "broadcast")?;
+        let rows = &require_ref(inputs, OP, "inputs")?.inner;
+        let policy = match policy.as_ref() {
+            None => SolvePolicy::default(),
+            Some(raw) => crate::solve::solve_policy_from_c(OP, raw)?,
+        };
+        let epochs = rows.iter().map(|e| e.inputs.clone()).collect::<Vec<_>>();
+        let solutions = sidereon::positioning::solve_spp_batch_serial(
+            nav.inner.as_ref(),
+            &epochs,
+            with_geodetic,
+            policy,
+        );
+        let inner = rows
+            .iter()
+            .zip(solutions)
+            .map(|(row, solution)| RinexSppEpochSolution {
+                epoch_index: row.epoch_index,
+                epoch: row.epoch,
+                solution,
+            })
+            .collect();
+        Ok(SidereonRinexSppSolutions { inner })
+    })
+}
+
+#[cfg(test)]
+mod galileo_tests {
+    use super::*;
+    use sidereon::positioning::GalileoIonosphereModel;
+
+    const NAV: &str = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+
+    union Storage {
+        options: SidereonRinexSppOptionsV2,
+        policy: SidereonSppSolvePolicy,
+        time: SidereonRtcmSppEpochTime,
+        inputs: *mut SidereonRinexSppInputs,
+        results: *mut SidereonRinexSppSolutions,
+    }
+
+    unsafe fn navigation(nav: &str) -> *mut SidereonBroadcastEphemeris {
+        let mut handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_broadcast_ephemeris_parse_nav(nav.as_ptr(), nav.len(), &mut handle),
+            SidereonStatus::Ok
+        );
+        handle
+    }
+
+    unsafe fn check_coefficients(
+        inputs: *const SidereonRinexSppInputs,
+        expected: Option<GalileoNequickCoeffs>,
+    ) {
+        let mut out = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_rinex_spp_inputs_galileo_nequick(inputs, 0, out.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let got = out.assume_init();
+        assert_eq!(got.present, expected.is_some());
+        if let Some(c) = expected {
+            assert_eq!(
+                [got.ai0, got.ai1, got.ai2].map(f64::to_bits),
+                [c.ai0, c.ai1, c.ai2].map(f64::to_bits)
+            );
+        }
+    }
+
+    fn first_epoch() -> SidereonRinexObs {
+        let text =
+            include_str!("../tests/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx");
+        let end = text
+            .match_indices("\n>")
+            .nth(1)
+            .map_or(text.len(), |(i, _)| i + 1);
+        SidereonRinexObs {
+            inner: RinexObs::parse(&text[..end]).unwrap(),
+        }
+    }
+
+    #[test]
+    fn rinex_solves_apply_overlapping_policy() {
+        let obs = first_epoch();
+        let mut policy = default_solve_policy();
+        policy.validation.min_plausible_radius_m = 6000000.0;
+        policy.validation.max_plausible_radius_m = 6000001.0;
+        unsafe {
+            let nav = navigation(NAV);
+            let mut inputs = ptr::null_mut();
+            assert_eq!(
+                sidereon_spp_inputs_from_rinex_obs_v2(&obs, nav, ptr::null(), &mut inputs),
+                SidereonStatus::Ok
+            );
+            for assembled in [true, false] {
+                let mut storage = Storage { policy };
+                let policy_ptr = &raw const storage.policy;
+                let out = &raw mut storage.results;
+                let status = if assembled {
+                    sidereon_rinex_spp_inputs_solve(inputs, nav, false, policy_ptr, out)
+                } else {
+                    sidereon_solve_spp_from_rinex_obs_v2(
+                        nav,
+                        &obs,
+                        ptr::null(),
+                        false,
+                        policy_ptr,
+                        out,
+                    )
+                };
+                assert_eq!(status, SidereonStatus::Ok);
+                assert!((&(*storage.results).inner)[0].solution.is_err());
+                sidereon_rinex_spp_solutions_free(storage.results);
+            }
+            sidereon_rinex_spp_inputs_free(inputs);
+            sidereon_broadcast_ephemeris_free(nav);
+        }
+    }
+
+    #[test]
+    fn galileo_rinex_preserves_coefficients_and_solution() {
+        let obs = first_epoch();
+        let mut opts = sidereon_rinex_spp_options_v2_default();
+        unsafe {
+            let broadcast = navigation(NAV);
+            let source = (*broadcast).inner.as_ref();
+            let mut inputs = ptr::null_mut();
+            let mut results = ptr::null_mut();
+            assert_eq!(
+                sidereon_spp_inputs_from_rinex_obs_v2(&obs, broadcast, &opts, &mut inputs),
+                SidereonStatus::Ok
+            );
+            check_coefficients(inputs, None);
+            sidereon_rinex_spp_inputs_free(inputs);
+            opts.galileo_ionosphere = SidereonGalileoIonosphereModel::NequickG as u32;
+            let reference = RinexSppOptions::default_for(&obs.inner)
+                .unwrap()
+                .with_galileo_ionosphere(GalileoIonosphereModel::NequickG);
+            let expected = sidereon::solve_spp_from_rinex_obs(
+                source,
+                &obs.inner,
+                &reference,
+                false,
+                SolvePolicy::default(),
+            )
+            .unwrap();
+            let clock = expected[0].solution.as_ref().unwrap().rx_clock_s.to_bits();
+            assert_eq!(
+                sidereon_spp_inputs_from_rinex_obs_v2(&obs, broadcast, &opts, &mut inputs),
+                SidereonStatus::Ok
+            );
+            check_coefficients(inputs, Some(source.iono_corrections().galileo.unwrap()));
+            assert_eq!(
+                sidereon_rinex_spp_inputs_solve(
+                    inputs,
+                    broadcast,
+                    false,
+                    ptr::null(),
+                    &mut results
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                (&(*results).inner)[0]
+                    .solution
+                    .as_ref()
+                    .unwrap()
+                    .rx_clock_s
+                    .to_bits(),
+                clock
+            );
+            sidereon_rinex_spp_solutions_free(results);
+            sidereon_rinex_spp_inputs_free(inputs);
+            assert_eq!(
+                sidereon_solve_spp_from_rinex_obs_v2(
+                    broadcast,
+                    &obs,
+                    &opts,
+                    false,
+                    ptr::null(),
+                    &mut results
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                (&(*results).inner)[0]
+                    .solution
+                    .as_ref()
+                    .unwrap()
+                    .rx_clock_s
+                    .to_bits(),
+                clock
+            );
+            sidereon_rinex_spp_solutions_free(results);
+            sidereon_broadcast_ephemeris_free(broadcast);
+
+            let stripped = NAV
+                .lines()
+                .filter(|line| !line.starts_with("GAL "))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let missing = navigation(&stripped);
+            let mut storage = Storage { options: opts };
+            assert_eq!(
+                sidereon_spp_inputs_from_rinex_obs_v2(
+                    &obs,
+                    missing,
+                    &raw const storage.options,
+                    &raw mut storage.inputs
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(storage.inputs.is_null());
+            let (_, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+            let error: serde_json::Value = serde_json::from_str(&payload).unwrap();
+            assert_eq!(
+                error["error"]["kind"],
+                "missing_galileo_nequick_coefficients"
+            );
+            assert_eq!(
+                error["error"]["fields"]["epoch_index"],
+                expected[0].epoch_index
+            );
+            storage.options = opts;
+            assert_eq!(
+                sidereon_solve_spp_from_rinex_obs_v2(
+                    missing,
+                    &obs,
+                    &raw const storage.options,
+                    false,
+                    ptr::null(),
+                    &raw mut storage.results
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(storage.results.is_null());
+            opts.base.ionosphere = false;
+            assert_eq!(
+                sidereon_spp_inputs_from_rinex_obs_v2(&obs, missing, &opts, &mut inputs),
+                SidereonStatus::Ok
+            );
+            check_coefficients(inputs, None);
+            sidereon_rinex_spp_inputs_free(inputs);
+            sidereon_broadcast_ephemeris_free(missing);
+        }
+    }
+
+    #[test]
+    fn msm_epoch_mapping_keeps_galileo_model_and_range() {
+        let msg = RtcmMsmMessage {
+            message_number: 1094,
+            system: GnssSystem::Galileo,
+            kind: RtcmMsmKind::Msm4,
+            header: core_rtcm::MsmHeader {
+                reference_station_id: 1,
+                epoch_time: 12345,
+                multiple_message: false,
+                iods: 0,
+                reserved: 0,
+                clock_steering: 0,
+                external_clock: 0,
+                divergence_free_smoothing: false,
+                smoothing_interval: 0,
+            },
+            signal_mask: 0x4000_0000,
+            satellites: vec![RtcmMsmSatellite {
+                id: 1,
+                rough_range_ms: Some(85),
+                rough_range_mod1: 350,
+                extended_info: None,
+                rough_phase_range_rate_m_s: None,
+            }],
+            signals: vec![RtcmMsmSignal {
+                satellite_id: 1,
+                signal_id: 2,
+                fine_pseudorange: Some(13),
+                lock_time_indicator: Some(0),
+                half_cycle_ambiguity: Some(false),
+                cnr: Some(0),
+                fine_phase_range: Some(0),
+                fine_phase_range_rate: None,
+            }],
+            trailing_bits: Vec::new(),
+        };
+        let messages = SidereonRtcmMessages {
+            messages: vec![RtcmMessage::Msm(msg.clone())],
+        };
+        let time = SidereonRtcmSppEpochTime {
+            system: SidereonGnssSystem::Galileo as u32,
+            epoch_time: 12345,
+            t_rx_j2000_s: 646315212.345,
+            epoch: SidereonCalendarEpoch {
+                year: 2020,
+                month: 6,
+                day: 25,
+                hour: 0,
+                minute: 0,
+                second: 12.345,
+            },
+        };
+        let mut opts = sidereon_rinex_spp_options_v2_default();
+        opts.galileo_ionosphere = SidereonGalileoIonosphereModel::NequickG as u32;
+        let reference = RinexSppOptions::new(RinexSignalPolicy::default_for(3.05).unwrap())
+            .with_galileo_ionosphere(GalileoIonosphereModel::NequickG);
+        unsafe {
+            let nav = navigation(NAV);
+            let expected = sidereon::spp_inputs_from_rtcm_msm(
+                &[msg],
+                (*nav).inner.as_ref(),
+                &reference,
+                |_, _| {
+                    Some((
+                        time.t_rx_j2000_s,
+                        sidereon::rinex::observations::ObsEpochTime {
+                            year: 2020,
+                            month: 6,
+                            day: 25,
+                            hour: 0,
+                            minute: 0,
+                            second: 12.345,
+                        },
+                    ))
+                },
+            )
+            .unwrap();
+            for reuse_time in [true, false] {
+                let mut storage = if reuse_time {
+                    Storage { time }
+                } else {
+                    Storage { options: opts }
+                };
+                let mapping = if reuse_time {
+                    &raw const storage.time
+                } else {
+                    &time
+                };
+                let options = if reuse_time {
+                    &opts
+                } else {
+                    &raw const storage.options
+                };
+                assert_eq!(
+                    sidereon_spp_inputs_from_rtcm_msm(
+                        &messages,
+                        nav,
+                        options,
+                        mapping,
+                        1,
+                        &raw mut storage.inputs
+                    ),
+                    SidereonStatus::Ok
+                );
+                let out = storage.inputs;
+                assert_eq!((*out).inner.len(), expected.len());
+                check_coefficients(out, Some(expected[0].inputs.galileo_nequick.unwrap()));
+                let got = &(&(*out).inner)[0].inputs;
+                assert_eq!(
+                    got.observations[0].pseudorange_m.to_bits(),
+                    expected[0].inputs.observations[0].pseudorange_m.to_bits()
+                );
+                sidereon_rinex_spp_inputs_free(out);
+            }
+            let mut out = ptr::null_mut();
+            for (year, month, day, hour, minute, valid) in [
+                (2016, 12, 31, 23, 59, true),
+                (2020, 6, 25, 0, 0, false),
+                (2020, 6, 25, 23, 59, false),
+            ] {
+                let row = SidereonRtcmSppEpochTime {
+                    epoch: SidereonCalendarEpoch {
+                        year,
+                        month,
+                        day,
+                        hour,
+                        minute,
+                        second: 60.0,
+                    },
+                    ..time
+                };
+                let status =
+                    sidereon_spp_inputs_from_rtcm_msm(&messages, nav, &opts, &row, 1, &mut out);
+                if valid {
+                    assert_eq!(status, SidereonStatus::Ok);
+                    assert_eq!(
+                        (&(*out).inner)[0].epoch.second.to_bits(),
+                        60.0_f64.to_bits()
+                    );
+                    sidereon_rinex_spp_inputs_free(out);
+                } else {
+                    assert_eq!(status, SidereonStatus::InvalidArgument);
+                    assert!(out.is_null());
+                }
+            }
+            sidereon_broadcast_ephemeris_free(nav);
+        }
     }
 }

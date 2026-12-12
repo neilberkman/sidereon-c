@@ -3922,3 +3922,68 @@ mod tests {
         }
     }
 }
+
+/// IERS ARG2 displacement in ECEF metres from eleven ocean loading constituents.
+/// The default ocean loading function uses HARDISP.
+///
+/// Safety: station_ecef_m and out_m each address three doubles. Supply a readable BLQ.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ocean_tide_loading_arg2(
+    station_ecef_m: *const f64,
+    year: i32,
+    month: i32,
+    day: i32,
+    fhr: f64,
+    blq: *const SidereonOceanLoadingBlq,
+    out_m: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ocean_tide_loading_arg2";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out_f64_array::<3>(out_m, OP, "out_m"));
+        let station = c_try!(read_vec3(OP, "station_ecef_m", station_ecef_m));
+        let blq = c_try!(require_ref(blq, OP, "blq"));
+        let loading = sidereon::tides::OceanLoadingBlq {
+            amplitude_m: blq.amplitude_m,
+            phase_deg: blq.phase_deg,
+        };
+        out.write([0.0; 3]);
+        match sidereon::tides::ocean_tide_loading_arg2(&station, year, month, day, fhr, &loading) {
+            Ok(delta) => {
+                out.write(delta);
+                SidereonStatus::Ok
+            }
+            Err(err) => crate::tides::station_tide_error(OP, err),
+        }
+    })
+}
+
+#[test]
+fn arg2_displacement_matches_all_components() {
+    let station = [4075578.0, 931852.0, 4801570.0];
+    let blq = SidereonOceanLoadingBlq {
+        amplitude_m: [[0.01; 11], [0.003; 11], [0.002; 11]],
+        phase_deg: [[12.0; 11], [60.0; 11], [95.0; 11]],
+    };
+    let loading = sidereon::tides::OceanLoadingBlq {
+        amplitude_m: blq.amplitude_m,
+        phase_deg: blq.phase_deg,
+    };
+    let expected =
+        sidereon::tides::ocean_tide_loading_arg2(&station, 2020, 6, 25, 3.25, &loading).unwrap();
+    let mut out = [0.0; 3];
+    assert_eq!(
+        unsafe {
+            sidereon_ocean_tide_loading_arg2(
+                station.as_ptr(),
+                2020,
+                6,
+                25,
+                3.25,
+                &blq,
+                out.as_mut_ptr(),
+            )
+        },
+        SidereonStatus::Ok
+    );
+    assert_eq!(out.map(f64::to_bits), expected.map(f64::to_bits));
+}

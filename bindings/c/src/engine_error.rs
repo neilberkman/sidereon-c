@@ -185,6 +185,12 @@ pub enum SidereonEngineErrorFamily {
     OrbitScore = 87,
     /// RTKLIB single-frequency broadcast SPP solve failure.
     RtklibSpp = 88,
+    /// Linearized PPP measurement update.
+    PppFilter = 89,
+    /// Stateful relative positioning.
+    Relpos = 90,
+    /// UTC and TAI conversion.
+    TimeCoverage = 91,
     /// A family introduced by a later library version.
     Unknown = 999,
 }
@@ -315,6 +321,9 @@ impl SidereonEngineErrorFamily {
             Self::OrbitParameterFit => "orbit_parameter_fit",
             Self::OrbitScore => "orbit_score",
             Self::RtklibSpp => "rtklib_spp",
+            Self::PppFilter => "ppp_filter",
+            Self::Relpos => "relpos",
+            Self::TimeCoverage => "time_coverage",
             Self::Unknown => "unknown",
         }
     }
@@ -3315,6 +3324,10 @@ pub(crate) fn rinex_spp_error_value(error: &sidereon_core::positioning::RinexSpp
     match error {
         E::Observation(cause) => rtk_node("observation", json!({"cause": core_error_value(cause)})),
         E::MissingApproxPosition => rtk_node("missing_approx_position", json!({})),
+        E::MissingGalileoNequickCoefficients { epoch_index } => rtk_node(
+            "missing_galileo_nequick_coefficients",
+            json!({"epoch_index": epoch_index}),
+        ),
         _ => rtk_node("unknown", json!({"message": error.to_string()})),
     }
 }

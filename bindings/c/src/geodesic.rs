@@ -110,3 +110,145 @@ fn map_geodesic_error(
     set_last_error(format!("{fn_name}: {err}"));
     SidereonStatus::InvalidArgument
 }
+
+/// WGS84 direct geodesic with differential quantities.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy, Default)]
+pub struct SidereonGeodesicDirectDetailedResult {
+    /// Destination latitude in degrees.
+    pub lat2_deg: f64,
+    /// Destination longitude in degrees.
+    pub lon2_deg: f64,
+    /// Forward azimuth at the destination in degrees.
+    pub azi2_deg: f64,
+    /// Geodesic distance in metres.
+    pub s12_m: f64,
+    /// Auxiliary arc in degrees.
+    pub a12_deg: f64,
+    /// Reduced length in metres.
+    pub m12_m: f64,
+    /// Geodesic scale from point one to point two.
+    pub scale12: f64,
+    /// Geodesic scale from point two to point one.
+    pub scale21: f64,
+}
+
+/// Solve the WGS84 direct problem including the auxiliary arc, reduced length and scales.
+///
+/// Safety: out_result must point to writable result storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_direct_detailed(
+    lat1_deg: f64,
+    lon1_deg: f64,
+    azi1_deg: f64,
+    distance_m: f64,
+    out_result: *mut SidereonGeodesicDirectDetailedResult,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geodesic_direct_detailed";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_result, OP, "out_result"));
+        out.write(SidereonGeodesicDirectDetailedResult::default());
+        match sidereon::geodesic_direct_detailed(lat1_deg, lon1_deg, azi1_deg, distance_m) {
+            Ok(value) => {
+                out.write(SidereonGeodesicDirectDetailedResult {
+                    lat2_deg: value.lat2_deg,
+                    lon2_deg: value.lon2_deg,
+                    azi2_deg: value.azi2_deg,
+                    s12_m: value.s12_m,
+                    a12_deg: value.a12_deg,
+                    m12_m: value.m12_m,
+                    scale12: value.scale12,
+                    scale21: value.scale21,
+                });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_geodesic_error(OP, err),
+        }
+    })
+}
+
+/// WGS84 inverse geodesic with differential quantities.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy, Default)]
+pub struct SidereonGeodesicInverseDetailedResult {
+    /// Geodesic distance in metres.
+    pub s12_m: f64,
+    /// Initial azimuth in degrees.
+    pub azi1_deg: f64,
+    /// Forward azimuth at the destination in degrees.
+    pub azi2_deg: f64,
+    /// Auxiliary arc in degrees.
+    pub a12_deg: f64,
+    /// Reduced length in metres.
+    pub m12_m: f64,
+    /// Geodesic scale from point one to point two.
+    pub scale12: f64,
+    /// Geodesic scale from point two to point one.
+    pub scale21: f64,
+}
+
+/// Solve the WGS84 inverse problem including the auxiliary arc, reduced length and scales.
+///
+/// Safety: out_result must point to writable result storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_inverse_detailed(
+    lat1_deg: f64,
+    lon1_deg: f64,
+    lat2_deg: f64,
+    lon2_deg: f64,
+    out_result: *mut SidereonGeodesicInverseDetailedResult,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geodesic_inverse_detailed";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_result, OP, "out_result"));
+        out.write(SidereonGeodesicInverseDetailedResult::default());
+        match sidereon::geodesic_inverse_detailed(lat1_deg, lon1_deg, lat2_deg, lon2_deg) {
+            Ok(value) => {
+                out.write(SidereonGeodesicInverseDetailedResult {
+                    s12_m: value.s12_m,
+                    azi1_deg: value.azi1_deg,
+                    azi2_deg: value.azi2_deg,
+                    a12_deg: value.a12_deg,
+                    m12_m: value.m12_m,
+                    scale12: value.scale12,
+                    scale21: value.scale21,
+                });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_geodesic_error(OP, err),
+        }
+    })
+}
+
+#[test]
+fn detailed_geodesics_preserve_endpoints_and_scales() {
+    let mut result = SidereonGeodesicDirectDetailedResult::default();
+    let expected = sidereon::geodesic_direct_detailed(48.0, -0.0, -180.0, 123456.7).unwrap();
+    assert_eq!(
+        unsafe { sidereon_geodesic_direct_detailed(48.0, -0.0, -180.0, 123456.7, &mut result) },
+        SidereonStatus::Ok
+    );
+    assert_eq!(result.lat2_deg.to_bits(), expected.lat2_deg.to_bits());
+    assert_eq!(result.lon2_deg.to_bits(), expected.lon2_deg.to_bits());
+    assert_eq!(result.azi2_deg.to_bits(), expected.azi2_deg.to_bits());
+    assert_eq!(result.s12_m.to_bits(), expected.s12_m.to_bits());
+    assert_eq!(result.a12_deg.to_bits(), expected.a12_deg.to_bits());
+    assert_eq!(result.m12_m.to_bits(), expected.m12_m.to_bits());
+    assert_eq!(result.scale12.to_bits(), expected.scale12.to_bits());
+    assert_eq!(result.scale21.to_bits(), expected.scale21.to_bits());
+    let mut result = SidereonGeodesicInverseDetailedResult::default();
+    let expected = sidereon::geodesic_inverse_detailed(48.0, -0.0, -48.0, 179.9999).unwrap();
+    assert_eq!(
+        unsafe { sidereon_geodesic_inverse_detailed(48.0, -0.0, -48.0, 179.9999, &mut result) },
+        SidereonStatus::Ok
+    );
+    assert_eq!(result.s12_m.to_bits(), expected.s12_m.to_bits());
+    assert_eq!(result.azi1_deg.to_bits(), expected.azi1_deg.to_bits());
+    assert_eq!(result.azi2_deg.to_bits(), expected.azi2_deg.to_bits());
+    assert_eq!(result.a12_deg.to_bits(), expected.a12_deg.to_bits());
+    assert_eq!(result.m12_m.to_bits(), expected.m12_m.to_bits());
+    assert_eq!(result.scale12.to_bits(), expected.scale12.to_bits());
+    assert_eq!(result.scale21.to_bits(), expected.scale21.to_bits());
+}
