@@ -1,6 +1,6 @@
 # sidereon (C)
 
-Version 4.3.0 uses the published `sidereon` and `sidereon-core` 4.3.0 APIs.
+The engine revision is recorded in `tests/CORE_REVISION`.
 
 A C-ABI binding over the Sidereon GNSS positioning engine. It is a thin interface
 in the C idiom: opaque handles, integer status codes, and caller-allocated output
@@ -217,7 +217,21 @@ legacy `sidereon_sp3_load` remains the permissive general parser; use
 `sidereon_sp3_declared_epoch_count` and
 `sidereon_sp3_declared_start_j2000_seconds` to inspect its line-1 evidence.
 
-SP3 products and precise sources carry a validated interpolation policy: consecutive node intervals exceeding `gap_threshold_factor` times nominal spacing are treated as coverage gaps that position interpolation will not span. The default is 1.5 (`DEFAULT_GAP_THRESHOLD_FACTOR`). Values `<= 0.0` select this default, while values `<= 1.0`, `NaN`, or infinity fail with `SIDEREON_STATUS_INVALID_ARGUMENT`. Use `sidereon_sp3_load_with_gap_threshold_factor` or `sidereon_sp3_load_exact_with_gap_threshold_factor` to configure products, `sidereon_sp3_gap_threshold_factor` to read the current factor, `sidereon_sp3_check_continuity_with_gap_threshold_factor` and `sidereon_sp3_continuity_verdict_json_with_gap_threshold_factor` for continuity checks with an explicit policy, `sidereon_precise_ephemeris_samples_from_samples_with_gap_threshold_factor` and `sidereon_precise_ephemeris_interpolant_from_samples_with_gap_threshold_factor` (with their corresponding `_gap_threshold_factor` getters) for sample-backed sources, and `sidereon_precise_interpolant_artifact_gap_threshold_factor` to inspect an artifact's header.
+SP3 products, samples and stored interpolants use eleven-node orbit
+interpolation. A complete stencil may span a gap in the product epoch
+axis. For individual satellite arcs, intervals exceeding
+`gap_threshold_factor` times the nominal spacing split the arc. A query
+inside such a gap must be within one nominal spacing of an edge.
+Parsed SP3 products and version 3 stores interpolate clocks linearly.
+Sample-backed sources and version 1 and 2 stores use cubic clock splines.
+
+Set the factor with `sidereon_sp3_load_with_gap_threshold_factor` or
+`sidereon_sp3_load_exact_with_gap_threshold_factor` and read it with
+`sidereon_sp3_gap_threshold_factor`. Nonpositive values select the default
+of 1.5. Positive values must be finite and greater than 1.0. The same
+policy applies to the `_with_gap_threshold_factor` variants of continuity
+checks and sample constructors. Inspect a stored factor with
+`sidereon_precise_interpolant_artifact_gap_threshold_factor`.
 
 The data catalog also exposes `sidereon_data_product_solution_class`,
 `sidereon_data_default_sample_for_date`, `sidereon_data_supported_samples`, and
@@ -1396,11 +1410,10 @@ reference point, for one) rounds each operation separately, as Rust does.
 
 ## Reference data
 
-Generated reference values use the published `sidereon-core =4.3.0` crate.
-The source revision is recorded in `tests/CORE_REVISION`. CSPICE reference
+Generated reference values use the revision in `tests/CORE_REVISION`. CSPICE reference
 states are independent reference data.
 
-## 4.3.0 API
+## Numerical API
 
 | Area | Entry points and behavior |
 | --- | --- |
@@ -1423,10 +1436,15 @@ and `max_iterations` defaults to 40.
 `SidereonOptionalOrbitCount` holding Orekit's evaluation count, including the
 seed, for normalized-QR fits. The count is absent for column-scaled fits.
 
-For either estimator, set `integrator_options.has_method` to true to use
+Initialized propagation settings use `SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC`.
+Select `SIDEREON_PROPAGATION_INTEGRATOR_DP54` (0) for DP54 propagation.
+The default `SIDEREON_INTEGRATION_METHOD_AUTOMATIC` uses DP853 for adaptive
+state and variational propagation, RK4 for fixed steps, and the estimator
+default for fits. For either estimator, set `integrator_options.has_method` to true to use
 `integrator_options.method`. Otherwise, the legacy `integrator` value
 `SIDEREON_PROPAGATION_INTEGRATOR_RK4` selects RK4, and
-`SIDEREON_PROPAGATION_INTEGRATOR_DP54` selects the estimator default
+`SIDEREON_PROPAGATION_INTEGRATOR_DP54` and
+`SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC` select the estimator default
 (DP853 for normalized QR or DP54 for column-scaled).
 To select the 4.2.0 algorithm, use the column-scaled estimator,
 `sidereon_integrator_options_v2_default()`, and `max_iterations = 25`.

@@ -26,6 +26,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef M_PI
+#define M_PI (acos(-1.0))
+#endif
+
 #include "sidereon.h"
 
 #include "broadcast_fixture.h"

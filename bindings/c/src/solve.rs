@@ -3490,7 +3490,7 @@ mod tests {
     }
 
     #[test]
-    fn trls_producer_resets_and_refuses_insufficient_rows() {
+    fn trls_accepts_wide_systems_and_reports_invalid_lengths() {
         use crate::engine_error::{
             clear_engine_error, sidereon_last_engine_error_info,
             sidereon_last_engine_error_payload, SidereonEngineErrorFamily, SidereonEngineErrorInfo,
@@ -3548,8 +3548,25 @@ mod tests {
             assert_eq!(info.family, SidereonEngineErrorFamily::None);
             assert_eq!(info.payload_len, 0);
 
-            // 3. Insufficient rows failure records Trls family error with exact fields
             let mut out_sol = ptr::null_mut();
+            let input = data_problem_from_c("linear", &problem).unwrap();
+            let expected = core_solve_data_problem(&input).unwrap();
+            assert_eq!(
+                sidereon_solve_data_problem(&problem, &mut out_sol),
+                SidereonStatus::Ok
+            );
+            let actual = &(*out_sol).inner;
+            assert_eq!(actual.cost.to_bits(), expected.cost.to_bits());
+            assert_eq!(
+                actual.x.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                expected.x.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+            );
+            sidereon_trls_solution_free(out_sol);
+
+            let problem = SidereonDataProblem {
+                a_len: 1,
+                ..problem
+            };
             let status = sidereon_solve_data_problem(&problem, &mut out_sol);
             assert_eq!(status, SidereonStatus::InvalidArgument);
             assert!(out_sol.is_null());
@@ -3577,11 +3594,10 @@ mod tests {
             assert_eq!(payload["schema_version"], 1);
             assert_eq!(payload["family"], "trls");
             assert_eq!(payload["operation"], "sidereon_solve_data_problem");
-            assert_eq!(payload["error"]["kind"], "insufficient_rows");
-            assert_eq!(payload["error"]["fields"]["m"], 1);
-            assert_eq!(payload["error"]["fields"]["n"], 2);
+            assert_eq!(payload["error"]["kind"], "invalid_slice_length");
+            assert_eq!(payload["error"]["fields"]["expected"], a.len());
+            assert_eq!(payload["error"]["fields"]["got"], problem.a_len);
 
-            // 4. Test drop_one path
             let mut out_report = ptr::null_mut();
             let status = sidereon_solve_data_problem_drop_one(&problem, &mut out_report);
             assert_eq!(status, SidereonStatus::InvalidArgument);

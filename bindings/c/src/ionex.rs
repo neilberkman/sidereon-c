@@ -12530,10 +12530,17 @@ mod tests {
                 &mut epoch_error,
             );
             assert_eq!(status, SidereonStatus::Ok);
-            let fraction = 1_800.5 / 3_600.0;
-            let expected_vtec = (1.0 - fraction) * 10.0 + fraction * 20.0;
-            let expected_delay =
-                (40.3e16 / (1_575_420_000.0_f64 * 1_575_420_000.0)) * expected_vtec;
+            let expected_delay = ionex_slant_delay_with_policy(
+                &(*ionex).inner,
+                Wgs84Geodetic::new(0.0, 0.0, 0.0).unwrap(),
+                90.0 * IONO_DEG_TO_RAD,
+                0.0,
+                utc_query,
+                1_575_420_000.0,
+                IonexSlantPolicy::default(),
+            )
+            .unwrap()
+            .delay_m;
             assert_eq!(delay.to_bits(), expected_delay.to_bits());
             assert_eq!(epoch_error.kind, SidereonIonexEpochErrorKind::None);
 

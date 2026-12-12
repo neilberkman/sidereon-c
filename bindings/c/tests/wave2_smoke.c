@@ -109,9 +109,9 @@ static int test_geodesic(const char *path) {
                    "geodesic inverse") != 0) {
         return 1;
     }
-    if (!same_bits(inv.distance_m, W5_WAVE2_GEODESIC_INVERSE_DISTANCE_M_BITS) ||
-        !same_bits(inv.initial_azimuth_deg, W5_WAVE2_GEODESIC_INVERSE_INITIAL_AZIMUTH_DEG_BITS) ||
-        !same_bits(inv.final_azimuth_deg, W5_WAVE2_GEODESIC_INVERSE_FINAL_AZIMUTH_DEG_BITS)) {
+    if (!same_bits(inv.distance_m, W5_GEODESY_GEODESIC_INVERSE_DISTANCE_M_BITS) ||
+        !same_bits(inv.initial_azimuth_deg, W5_GEODESY_GEODESIC_INVERSE_INITIAL_AZIMUTH_DEG_BITS) ||
+        !same_bits(inv.final_azimuth_deg, W5_GEODESY_GEODESIC_INVERSE_FINAL_AZIMUTH_DEG_BITS)) {
         return fail("geodesic inverse differs from the engine's result");
     }
     /* The GeographicLib reference values are the row's own fields
@@ -130,9 +130,9 @@ static int test_geodesic(const char *path) {
                    "geodesic direct") != 0) {
         return 1;
     }
-    if (!same_bits(direct.latitude_deg, W5_WAVE2_GEODESIC_DIRECT_LATITUDE_DEG_BITS) ||
-        !same_bits(direct.longitude_deg, W5_WAVE2_GEODESIC_DIRECT_LONGITUDE_DEG_BITS) ||
-        !same_bits(direct.final_azimuth_deg, W5_WAVE2_GEODESIC_DIRECT_FINAL_AZIMUTH_DEG_BITS)) {
+    if (!same_bits(direct.latitude_deg, W5_GEODESY_GEODESIC_DIRECT_LATITUDE_DEG_BITS) ||
+        !same_bits(direct.longitude_deg, W5_GEODESY_GEODESIC_DIRECT_LONGITUDE_DEG_BITS) ||
+        !same_bits(direct.final_azimuth_deg, W5_GEODESY_GEODESIC_DIRECT_FINAL_AZIMUTH_DEG_BITS)) {
         return fail("geodesic direct differs from the engine's result");
     }
     if (!close_abs(direct.latitude_deg, lat2, 2.0e-13) ||
@@ -161,8 +161,8 @@ static int test_frame_catalog(void) {
                    "frame catalog entry") != 0) {
         return 1;
     }
-    if (!same_bits(transform.reference_epoch_year, W5_WAVE2_FRAME_ENTRY_REFERENCE_EPOCH_YEAR_BITS) ||
-        (transform.provenance[0] != 0) != W5_WAVE2_FRAME_ENTRY_HAS_PROVENANCE) {
+    if (!same_bits(transform.reference_epoch_year, W5_GEODESY_FRAME_ENTRY_REFERENCE_EPOCH_YEAR_BITS) ||
+        (transform.provenance[0] != 0) != W5_GEODESY_FRAME_ENTRY_HAS_PROVENANCE) {
         return fail("frame catalog entry metadata");
     }
 
@@ -179,13 +179,13 @@ static int test_frame_catalog(void) {
         return 1;
     }
     for (size_t i = 0; i < 3; i++) {
-        if (!same_bits(out.position.position_m[i], W5_WAVE2_FRAME_TRANSFORM_POSITION_M_BITS[i]) ||
+        if (!same_bits(out.position.position_m[i], W5_GEODESY_FRAME_TRANSFORM_POSITION_M_BITS[i]) ||
             !same_bits(out.velocity.velocity_m_per_year[i],
-                       W5_WAVE2_FRAME_TRANSFORM_VELOCITY_M_PER_YEAR_BITS[i])) {
+                       W5_GEODESY_FRAME_TRANSFORM_VELOCITY_M_PER_YEAR_BITS[i])) {
             return fail("frame catalog transform value");
         }
     }
-    if (out.has_velocity != W5_WAVE2_FRAME_TRANSFORM_HAS_VELOCITY) {
+    if (out.has_velocity != W5_GEODESY_FRAME_TRANSFORM_HAS_VELOCITY) {
         return fail("frame catalog velocity presence");
     }
     return 0;
@@ -222,7 +222,7 @@ static int test_egm2008(const char *path) {
     /* -32.163558372373 m is PROJ's value at this point, the reference
      * sidereon-core's geoid tests hold the EGM2008 reader to
      * (src/geoid.rs, PROJ_EGM2008_FIXTURES); the pin is the engine's own. */
-    if (!same_bits(undulation, W5_WAVE2_EGM2008_UNDULATION_M_BITS) ||
+    if (!same_bits(undulation, W5_GEODESY_EGM2008_UNDULATION_M_BITS) ||
         !close_abs(undulation, -32.163558372373, 1.0e-9)) {
         fprintf(stderr, "FAIL: EGM2008 undulation %.17g\n", undulation);
         return 1;
@@ -284,7 +284,7 @@ static int test_tdm(const char *path) {
         sidereon_tdm_free(tdm);
         return 1;
     }
-    if (segments != W5_WAVE2_TDM_SEGMENT_COUNT || records != W5_WAVE2_TDM_RECORD_COUNT) {
+    if (segments != W5_GEODESY_TDM_SEGMENT_COUNT || records != W5_GEODESY_TDM_RECORD_COUNT) {
         sidereon_tdm_free(tdm);
         return fail("TDM counts");
     }
@@ -314,7 +314,7 @@ static int test_tdm(const char *path) {
      * (fixtures/tdm/annex_e_18.kvn line 19). */
     if (written != records || required != records ||
         strcmp(tdm_records[0].keyword, "TRANSMIT_PHASE_CT_1") != 0 ||
-        tdm_records[0].observable != W5_WAVE2_TDM_FIRST_OBSERVABLE) {
+        tdm_records[0].observable != W5_GEODESY_TDM_FIRST_OBSERVABLE) {
         free(tdm_records);
         sidereon_tdm_free(tdm);
         return fail("TDM first record");
@@ -392,11 +392,11 @@ static int test_ecef_fit(const char *path) {
         sidereon_sp3_free(sp3);
         return 1;
     }
-    if (written != W5_WAVE2_ECEF_FIT_COUNT || required != W5_WAVE2_ECEF_FIT_COUNT) {
+    if (written != W5_GEODESY_ECEF_FIT_COUNT || required != W5_GEODESY_ECEF_FIT_COUNT) {
         sidereon_sp3_free(sp3);
         return fail("ECEF fit report count");
     }
-    if (fit.covariance.kind != W5_WAVE2_ECEF_FIT_COVARIANCE_KIND) {
+    if (fit.covariance.kind != W5_GEODESY_ECEF_FIT_COVARIANCE_KIND) {
         sidereon_sp3_free(sp3);
         return fail("ECEF fit covariance tag");
     }
@@ -441,7 +441,7 @@ static int test_decay_latch(void) {
     /* Every outcome below is the engine's for the same calls
      * (Satellite::propagate_with_decay_latch, tests/valgen bin w5_wave2). */
     if ((sidereon_tle_propagate_with_decay_latch(tle, 1450.0, latch, &state) ==
-         SIDEREON_STATUS_OK) != W5_WAVE2_DECAY_EMPTY_1450_OK) {
+         SIDEREON_STATUS_OK) != W5_GEODESY_DECAY_EMPTY_1450_OK) {
         sidereon_sgp4_decay_latch_free(latch);
         sidereon_tle_free(tle);
         return fail("empty latch later raw state");
@@ -452,7 +452,7 @@ static int test_decay_latch(void) {
         return 1;
     }
     if ((sidereon_tle_propagate_with_decay_latch(tle, 1440.0, latch, &state) ==
-         SIDEREON_STATUS_OK) != W5_WAVE2_DECAY_1440_OK) {
+         SIDEREON_STATUS_OK) != W5_GEODESY_DECAY_1440_OK) {
         sidereon_sgp4_decay_latch_free(latch);
         sidereon_tle_free(tle);
         return fail("decay latch first failure");
@@ -466,14 +466,14 @@ static int test_decay_latch(void) {
         sidereon_tle_free(tle);
         return 1;
     }
-    if (has_epoch != W5_WAVE2_DECAY_HAS_FIRST_FAILING_EPOCH ||
-        !same_bits(first_epoch, W5_WAVE2_DECAY_FIRST_FAILING_EPOCH_MIN_BITS)) {
+    if (has_epoch != W5_GEODESY_DECAY_HAS_FIRST_FAILING_EPOCH ||
+        !same_bits(first_epoch, W5_GEODESY_DECAY_FIRST_FAILING_EPOCH_MIN_BITS)) {
         sidereon_sgp4_decay_latch_free(latch);
         sidereon_tle_free(tle);
         return fail("decay latch first epoch value");
     }
     if ((sidereon_tle_propagate_with_decay_latch(tle, 1450.0, latch, &state) ==
-         SIDEREON_STATUS_OK) != W5_WAVE2_DECAY_AFTER_1450_OK) {
+         SIDEREON_STATUS_OK) != W5_GEODESY_DECAY_AFTER_1450_OK) {
         sidereon_sgp4_decay_latch_free(latch);
         sidereon_tle_free(tle);
         return fail("decay latch later epoch");
@@ -494,9 +494,9 @@ static int test_tropo_and_eclipse(void) {
      * reports a refusal as INVALID_ARGUMENT and classifies an elevation
      * below the minimum as LOW_ELEVATION (src/tropo.rs,
      * classify_tropo_mapping_error). */
-    if (W5_WAVE2_TROPO_LOW_ELEVATION_OK || status != SIDEREON_STATUS_INVALID_ARGUMENT ||
+    if (W5_GEODESY_TROPO_LOW_ELEVATION_OK || status != SIDEREON_STATUS_INVALID_ARGUMENT ||
         error.kind != SIDEREON_TROPO_MAPPING_ERROR_KIND_LOW_ELEVATION ||
-        !same_bits(error.min_elevation_rad, W5_WAVE2_TROPO_MIN_ELEVATION_RAD_BITS)) {
+        !same_bits(error.min_elevation_rad, W5_GEODESY_TROPO_MIN_ELEVATION_RAD_BITS)) {
         return fail("troposphere low elevation typed error");
     }
 
@@ -515,9 +515,9 @@ static int test_tropo_and_eclipse(void) {
                    "oblate eclipse fraction") != 0) {
         return 1;
     }
-    if (!same_bits(legacy, W5_WAVE2_ECLIPSE_LEGACY_BITS) ||
-        !same_bits(spherical, W5_WAVE2_ECLIPSE_SPHERICAL_BITS) ||
-        !same_bits(oblate, W5_WAVE2_ECLIPSE_OBLATE_BITS) || legacy != spherical) {
+    if (!same_bits(legacy, W5_GEODESY_ECLIPSE_LEGACY_BITS) ||
+        !same_bits(spherical, W5_GEODESY_ECLIPSE_SPHERICAL_BITS) ||
+        !same_bits(oblate, W5_GEODESY_ECLIPSE_OBLATE_BITS) || legacy != spherical) {
         return fail("eclipse model fractions");
     }
     return 0;
@@ -530,8 +530,8 @@ static int test_reliability_components(void) {
         return 1;
     }
     /* Core evaluates inverse-normal tails without forming 1 - p; araim_oracles.json pins lambda, whose square root is delta. */
-    if (!same_bits(constants.delta0, W5_WAVE2_WTEST_DELTA0_BITS) ||
-        !same_bits(constants.lambda0, W5_WAVE2_WTEST_LAMBDA0_BITS)) {
+    if (!same_bits(constants.delta0, W5_GEODESY_WTEST_DELTA0_BITS) ||
+        !same_bits(constants.lambda0, W5_GEODESY_WTEST_LAMBDA0_BITS)) {
         return fail("w-test core constants");
     }
     return 0;

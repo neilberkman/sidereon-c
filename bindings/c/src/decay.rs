@@ -156,7 +156,7 @@ fn default_decay_config() -> SidereonDecayConfig {
     let core = DecayConfig::new(drag);
     SidereonDecayConfig {
         force_model: SidereonPropagationForceModel::TwoBodyJ2 as u32,
-        integrator: SidereonPropagationIntegrator::Dp54 as u32,
+        integrator: SidereonPropagationIntegrator::Automatic as u32,
         abs_tol: core.options.abs_tol,
         rel_tol: core.options.rel_tol,
         initial_step_s: core.options.initial_step,
@@ -180,6 +180,7 @@ fn decay_config_from_c(
 ) -> Result<DecayConfig, SidereonStatus> {
     let drag = drag_parameters_from_c(fn_name, config.drag)?;
     let mut options = IntegratorOptions::default();
+    options.method = propagation_method(config.integrator);
     options.abs_tol = config.abs_tol;
     options.rel_tol = config.rel_tol;
     options.initial_step = config.initial_step_s;

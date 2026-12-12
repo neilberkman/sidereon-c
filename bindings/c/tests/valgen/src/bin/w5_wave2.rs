@@ -25,7 +25,7 @@ const GUARD: &str = "SIDEREON_W5_WAVE2_PINS_H";
 
 fn main() {
     header_start("w5_wave2", GUARD);
-    let p = Pins::new("W5_WAVE2");
+    let p = Pins::new("W5_GEODESY");
 
     // Geodesic inverse and direct on the one GeographicLib test row the
     // program reads (fixtures/geodesic/geodtest_one.dat).

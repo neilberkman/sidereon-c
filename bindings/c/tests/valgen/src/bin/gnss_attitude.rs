@@ -226,6 +226,7 @@ fn main() {
     );
 
     let mut options = IntegratorOptions::default();
+    options.method = None;
     options.dense_output = true;
     let numerical = StatePropagator::new(
         epoch,

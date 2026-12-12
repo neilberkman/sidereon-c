@@ -1,5 +1,6 @@
 #include "ppp_fixture.h"
 #include "sidereon.h"
+#include "smoke_a_ppp_pins.h"
 
 #include <assert.h>
 #include <stdbool.h>
@@ -273,11 +274,11 @@ int main(int argc, char **argv) {
     assert(sidereon_ppp_float_solution_residuals(float_solution, float_residuals, output_required,
                                                  &output_written,
                                                  &output_required) == SIDEREON_STATUS_OK);
-    assert(bits(float_posterior) == UINT64_C(0x40ac13b508520b65));
-    assert(bits(decorrelation) == UINT64_C(0x4058dff24728af16));
-    assert(output_written == 1282);
-    assert(bits(float_residuals[0].code_weight) == UINT64_C(0x3ff0000000000000));
-    assert(bits(float_residuals[0].phase_weight) == UINT64_C(0x4059000000000000));
+    assert(bits(float_posterior) == SMOKE_A_PPP_FLOAT_POSTERIOR);
+    assert(bits(decorrelation) == SMOKE_A_PPP_DECORRELATION);
+    assert(output_written == SMOKE_A_PPP_FLOAT_RESIDUAL_COUNT);
+    assert(bits(float_residuals[0].code_weight) == SMOKE_A_PPP_CODE_WEIGHT);
+    assert(bits(float_residuals[0].phase_weight) == SMOKE_A_PPP_PHASE_WEIGHT);
     free(float_residuals);
     assert(sidereon_ppp_float_solution_residual_ionosphere(float_solution, NULL, 0, &output_written,
                                                            &output_required) == SIDEREON_STATUS_OK);
@@ -308,8 +309,8 @@ int main(int argc, char **argv) {
     assert(sidereon_ppp_float_solution_residual_ionosphere(ionosphere_float_solution, ionosphere,
                                                            output_required, &output_written,
                                                            &output_required) == SIDEREON_STATUS_OK);
-    assert(output_written == 12);
-    assert(bits(ionosphere[0].value_m) == UINT64_C(0xc0a2d39c42e31c7a));
+    assert(output_written == SMOKE_A_PPP_IONO_COUNT);
+    assert(bits(ionosphere[0].value_m) == SMOKE_A_PPP_FIRST_IONO);
     free(ionosphere);
 
     struct SidereonPppFloatConfigV2 epoch_v2 = float_v2;
@@ -324,14 +325,8 @@ int main(int argc, char **argv) {
     double epoch_position[3];
     assert(sidereon_ppp_float_solution_position(epoch_solution, epoch_position, 3) ==
            SIDEREON_STATUS_OK);
-    static const uint64_t expected_epoch_position[3] = {
-        UINT64_C(0x414b544e74870998), UINT64_C(0x412040e0b9b37caf), UINT64_C(0x4153f620b2ff23c7)};
     for (size_t axis = 0; axis < 3; ++axis) {
-        if (bits(epoch_position[axis]) != expected_epoch_position[axis]) {
-            fprintf(stderr, "epoch_position[%zu] = UINT64_C(0x%016llx)\n", axis,
-                    (unsigned long long)bits(epoch_position[axis]));
-            return 2;
-        }
+        assert(bits(epoch_position[axis]) == SMOKE_A_PPP_EPOCH_POSITION[axis]);
     }
     assert(sidereon_ppp_float_solution_equal(float_solution, epoch_solution, &equal) ==
            SIDEREON_STATUS_OK);
@@ -395,7 +390,7 @@ int main(int argc, char **argv) {
     double fixed_posterior = 0.0;
     assert(sidereon_ppp_fixed_solution_posterior_variance_factor(
                fixed_solution, &fixed_posterior) == SIDEREON_STATUS_OK);
-    assert(bits(fixed_posterior) == UINT64_C(0x40abf2ae09d2fd4b));
+    assert(bits(fixed_posterior) == SMOKE_A_PPP_FIXED_POSTERIOR);
     assert(sidereon_ppp_fixed_solution_residual_ionosphere(fixed_solution, NULL, 0, &output_written,
                                                            &output_required) == SIDEREON_STATUS_OK);
     assert(output_required == 0);
@@ -461,18 +456,9 @@ int main(int argc, char **argv) {
                &required) == SIDEREON_STATUS_OK);
     assert(sidereon_ppp_ambiguity_search_covariance_inverse_cycles(
                NULL, inverse, 1, &written, &required) == SIDEREON_STATUS_NULL_POINTER);
-    static const uint64_t expected_cycle0 = UINT64_C(0x402d3a503df72a82);
-    static const uint64_t expected_covariance0 = UINT64_C(0x3fb1d49bd8be8c8e);
-    static const uint64_t expected_inverse0 = UINT64_C(0x40c17c34b60c4572);
-    if (bits(cycles[0].value_cycles) != expected_cycle0 ||
-        bits(covariance[0]) != expected_covariance0 || bits(inverse[0]) != expected_inverse0) {
-        fprintf(stderr,
-                "search literals: cycle UINT64_C(0x%016llx), covariance UINT64_C(0x%016llx), "
-                "inverse UINT64_C(0x%016llx)\n",
-                (unsigned long long)bits(cycles[0].value_cycles),
-                (unsigned long long)bits(covariance[0]), (unsigned long long)bits(inverse[0]));
-        return 3;
-    }
+    assert(bits(cycles[0].value_cycles) == SMOKE_A_PPP_FIRST_CYCLE);
+    assert(bits(covariance[0]) == SMOKE_A_PPP_FIRST_COVARIANCE);
+    assert(bits(inverse[0]) == SMOKE_A_PPP_FIRST_INVERSE);
     sidereon_ppp_ambiguity_search_free(search);
     sidereon_ppp_ambiguity_search_free(search2);
     sidereon_ppp_ambiguity_search_free(unequal_search);

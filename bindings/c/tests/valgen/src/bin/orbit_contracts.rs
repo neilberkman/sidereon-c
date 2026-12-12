@@ -491,11 +491,14 @@ fn propagation_with_forces() {
         fixed.into_iter().flat_map(state),
     );
 
+    let sampled_options = propagator.options;
+    propagator.options.method = None;
     propagator.options.dense_output = true;
     let dense = propagator
         .propagate_to_with_additional_forces(epochs[1], &forces, &ctx)
         .unwrap();
     values("PROPAGATION_DENSE_FORCES", state(dense.final_state));
+    propagator.options = sampled_options;
 
     let table = parse_csv(&read(&format!(
         "{}/space_weather/SW-All-20260702-trim.csv",

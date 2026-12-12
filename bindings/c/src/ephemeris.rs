@@ -33,10 +33,12 @@ pub enum SidereonPropagationForceModel {
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SidereonPropagationIntegrator {
-    /// Dormand-Prince 5(4) adaptive integrator.
+    /// Adaptive Dormand-Prince 5(4) propagation.
     Dp54 = 0,
     /// Fixed-step fourth-order Runge-Kutta integrator.
     Rk4 = 1,
+    /// Default adaptive propagation uses DP853. Continuous output uses DP54.
+    Automatic = 2,
 }
 
 #[repr(C)]
@@ -377,7 +379,7 @@ pub(crate) fn default_state_propagation_config() -> SidereonStatePropagationConf
         position_km: [0.0; 3],
         velocity_km_s: [0.0; 3],
         force_model: SidereonPropagationForceModel::TwoBody as u32,
-        integrator: SidereonPropagationIntegrator::Dp54 as u32,
+        integrator: SidereonPropagationIntegrator::Automatic as u32,
         abs_tol: options.abs_tol,
         rel_tol: options.rel_tol,
         initial_step_s: options.initial_step,
@@ -600,6 +602,8 @@ pub unsafe extern "C" fn sidereon_propagate_state_with_dense_output(
             additional_forces,
             additional_force_count
         ));
+        // Continuous interpolation requires DP54. Leave fixed steps on RK4.
+        propagator.options.method = None;
         propagator.options.dense_output = true;
         let result = c_try!(propagator
             .propagate_to_with_additional_forces(target_tdb_j2000_s, &additional_forces, &context)
@@ -816,6 +820,48 @@ mod tests {
         SidereonEngineErrorFamily, SidereonEngineErrorInfo,
     };
     use std::ptr;
+
+    #[test]
+    fn explicit_dp54_preserves_code_zero() {
+        let mut config = default_state_propagation_config();
+        config.position_km = [7000.0, 0.0, 0.0];
+        config.velocity_km_s = [0.0, 7.5, 0.5];
+        let sample = |cfg: &SidereonStatePropagationConfig,
+                      method: Option<SidereonIntegrationMethod>| unsafe {
+            let mut out = ptr::null_mut();
+            let status = match method {
+                Some(method) => sidereon_propagate_state_with_method(
+                    cfg,
+                    method as u32,
+                    &300.0,
+                    1,
+                    ptr::null(),
+                    ptr::null(),
+                    0,
+                    &mut out,
+                ),
+                None => sidereon_propagate_state(cfg, &300.0, 1, &mut out),
+            };
+            assert_eq!(status, SidereonStatus::Ok);
+            let state = (&(*out).states)[0];
+            sidereon_ephemeris_free(out);
+            (
+                state.position_km.map(f64::to_bits),
+                state.velocity_km_s.map(f64::to_bits),
+            )
+        };
+        let dp853 = sample(&config, Some(SidereonIntegrationMethod::DormandPrince853));
+        let dp54 = sample(&config, Some(SidereonIntegrationMethod::DormandPrince54));
+        assert_ne!(dp54, dp853);
+        assert_eq!(sample(&config, None), dp853);
+        assert_eq!(SidereonPropagationIntegrator::Dp54 as u32, 0);
+        config.integrator = 0;
+        assert_eq!(sample(&config, None), dp54);
+        assert_eq!(
+            sample(&config, Some(SidereonIntegrationMethod::Automatic)),
+            dp853
+        );
+    }
 
     fn assert_retained_error(expected_family: SidereonEngineErrorFamily, expected_payload: &[u8]) {
         let mut info = SidereonEngineErrorInfo {

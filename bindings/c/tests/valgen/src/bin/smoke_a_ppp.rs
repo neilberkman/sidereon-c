@@ -12,9 +12,9 @@ use sidereon_core::atmosphere::troposphere::Met;
 use sidereon_core::ephemeris::{Sp3, Sp3InterpolationOptions};
 use sidereon_core::ppp_corrections::CivilDateTime;
 use sidereon_core::precise_positioning::{
-    solve_fixed_from_float, solve_float_epochs, FixedAmbiguityOptions, FixedSolveConfig,
-    FloatEpoch, FloatObservation, FloatSolveConfig, FloatSolveOptions, FloatState,
-    MeasurementWeights, PcvSample, RangeCorrections, ReceiverAntennaFrequency,
+    solve_fixed_from_float, solve_float_epoch, solve_float_epochs, FixedAmbiguityOptions,
+    FixedSolveConfig, FloatEpoch, FloatObservation, FloatSolveConfig, FloatSolveOptions,
+    FloatState, MeasurementWeights, PcvSample, RangeCorrections, ReceiverAntennaFrequency,
     ReceiverAntennaOptions, TropoMapping, TroposphereOptions, VmfSiteSample, VmfSiteSeries,
 };
 use sidereon_core::GnssSatelliteId;
@@ -530,6 +530,68 @@ fn main() {
     def_bits(
         "SMOKE_A_PPP_FIXED_INTEGER_SECOND_BEST_SCORE_BITS",
         fixed.integer.integer_second_best_score.unwrap_or(0.0),
+    );
+
+    comment("PPP lookup and single-epoch solutions without a receiver antenna.");
+    let mut lookup_config = float_config(&fixture, TropoMapping::Niell);
+    lookup_config.corrections.receiver_antenna = None;
+    let lookup = solve_float_epochs(
+        &sp3,
+        &epochs,
+        initial_state(&fixture),
+        lookup_config.clone(),
+    )
+    .expect("lookup float solve");
+    def_bits(
+        "SMOKE_A_PPP_FLOAT_POSTERIOR",
+        lookup.posterior_variance_factor,
+    );
+    def_bits(
+        "SMOKE_A_PPP_DECORRELATION",
+        lookup.temporal_correlation.decorrelation_time_epochs,
+    );
+    def_bits("SMOKE_A_PPP_CODE_WEIGHT", lookup.residuals_m[0].code_weight);
+    def_bits(
+        "SMOKE_A_PPP_PHASE_WEIGHT",
+        lookup.residuals_m[0].phase_weight,
+    );
+    let mut fixed_lookup_config = fixed_config(&fixture);
+    fixed_lookup_config.corrections.receiver_antenna = None;
+    let resolved = solve_fixed_from_float(&sp3, &epochs, lookup, fixed_lookup_config)
+        .expect("lookup fixed solve");
+    def_bits(
+        "SMOKE_A_PPP_FIXED_POSTERIOR",
+        resolved.posterior_variance_factor,
+    );
+    let search = &resolved.integer.ambiguity_search;
+    def_bits(
+        "SMOKE_A_PPP_FIRST_CYCLE",
+        search.float_cycles[&search.order[0]],
+    );
+    def_bits(
+        "SMOKE_A_PPP_FIRST_COVARIANCE",
+        search.covariance_cycles[0][0],
+    );
+    def_bits(
+        "SMOKE_A_PPP_FIRST_INVERSE",
+        search.covariance_inverse_cycles[0][0],
+    );
+    let mut seed = initial_state(&fixture);
+    seed.clocks_m.truncate(1);
+    let single = solve_float_epoch(&sp3, epochs[0].clone(), seed, lookup_config.clone())
+        .expect("single epoch");
+    def_bits_array("SMOKE_A_PPP_EPOCH_POSITION", &single.position_m);
+    lookup_config.estimate_residual_ionosphere = true;
+    let iono = solve_float_epochs(&sp3, &epochs, initial_state(&fixture), lookup_config)
+        .expect("residual ionosphere");
+    def_usize("SMOKE_A_PPP_IONO_COUNT", iono.residual_ionosphere_m.len());
+    def_bits(
+        "SMOKE_A_PPP_FIRST_IONO",
+        *iono
+            .residual_ionosphere_m
+            .values()
+            .next()
+            .expect("estimate"),
     );
 
     comment("The same float solve with the smoke's VMF1 site series.");

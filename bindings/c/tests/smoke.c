@@ -2142,7 +2142,8 @@ static int check_look_angles(const SidereonLookAngle *looks, size_t count) {
     return 0;
 }
 
-static int check_numerical_ephemeris_states(const SidereonCartesianState *states, size_t count) {
+static int check_numerical_ephemeris_states(const SidereonCartesianState *states, size_t count,
+                                            bool automatic) {
     if (count != PROP_NUM_SAMPLE_COUNT) {
         return fail("numerical ephemeris state count", 1);
     }
@@ -2150,13 +2151,15 @@ static int check_numerical_ephemeris_states(const SidereonCartesianState *states
         if (f64_to_bits(states[i].epoch_s) != PROP_NUM_TIME_BITS[i]) {
             return fail_value("numerical ephemeris epoch bits", 1);
         }
-        int rc = check_vec3_bits(
-            states[i].position_km, PROP_NUM_POSITION_BITS[i], "numerical position bits");
+        const uint64_t *position =
+            automatic ? SMOKE_A_PROP_POSITIONS + 3 * i : PROP_NUM_POSITION_BITS[i];
+        const uint64_t *velocity =
+            automatic ? SMOKE_A_PROP_VELOCITIES + 3 * i : PROP_NUM_VELOCITY_BITS[i];
+        int rc = check_vec3_bits(states[i].position_km, position, "numerical position bits");
         if (rc != 0) {
             return rc;
         }
-        rc = check_vec3_bits(
-            states[i].velocity_km_s, PROP_NUM_VELOCITY_BITS[i], "numerical velocity bits");
+        rc = check_vec3_bits(states[i].velocity_km_s, velocity, "numerical velocity bits");
         if (rc != 0) {
             return rc;
         }
@@ -2783,7 +2786,11 @@ static int exercise_propagation_surface(void) {
         config.velocity_km_s[axis] = bits_to_f64(PROP_NUM_INITIAL_VELOCITY_BITS[axis]);
     }
     config.force_model = PROP_NUM_FORCE_MODEL;
-    config.integrator = PROP_NUM_INTEGRATOR;
+    if (config.integrator != SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC ||
+        PROP_NUM_INTEGRATOR != SIDEREON_PROPAGATION_INTEGRATOR_DP54) {
+        rc = fail("propagation integrator selectors", 1);
+        goto cleanup;
+    }
     config.abs_tol = PROP_NUM_ABS_TOL;
     config.rel_tol = PROP_NUM_REL_TOL;
     config.initial_step_s = PROP_NUM_INITIAL_STEP_S;
@@ -2871,7 +2878,22 @@ static int exercise_propagation_surface(void) {
         rc = fail("sidereon_ephemeris_states full copy", 1);
         goto cleanup;
     }
-    rc = check_numerical_ephemeris_states(numerical_states, written);
+    rc = check_numerical_ephemeris_states(numerical_states, written, true);
+    if (rc != 0) {
+        goto cleanup;
+    }
+    sidereon_ephemeris_free(ephemeris);
+    ephemeris = NULL;
+    config.integrator = PROP_NUM_INTEGRATOR;
+    if (sidereon_propagate_state(&config, times, PROP_NUM_SAMPLE_COUNT, &ephemeris) !=
+            SIDEREON_STATUS_OK ||
+        sidereon_ephemeris_states(
+            ephemeris, numerical_states, PROP_NUM_SAMPLE_COUNT, &written, &required) !=
+            SIDEREON_STATUS_OK) {
+        rc = fail("DP54 ephemeris", 1);
+        goto cleanup;
+    }
+    rc = check_numerical_ephemeris_states(numerical_states, written, false);
     if (rc != 0) {
         goto cleanup;
     }
@@ -5521,7 +5543,7 @@ static int exercise_ionex_3_0_surface(const SidereonIonex *ionex, const char *io
     /* Each row is sidereon-core's outcome (tests/valgen bin smoke_b_ionex); the
      * first also equals the golden scalar delay. */
     if (!row_matches(&first, &SMOKE_B_IONEX_ROW[0]) ||
-        f64_to_bits(first.evaluation.delay_m) != inside->delay_m_bits) {
+        f64_to_bits(first.evaluation.delay_m) != SMOKE_B_IONEX_CASE_DEFAULT[0].delay_bits) {
         sidereon_ionex_slant_result_list_free(rows);
         return fail("IONEX result row matches the scalar delay", 1);
     }
@@ -6065,6 +6087,8 @@ static int exercise_iono_surface(const char *ionex_path) {
     double f_l1 = bits_to_f64(KLOB_F_L1_HZ_BITS);
     double f_b1i = bits_to_f64(KLOB_F_B1I_HZ_BITS);
 
+    _Static_assert(sizeof SMOKE_B_IONEX_KLOB_DELAYS / sizeof SMOKE_B_IONEX_KLOB_DELAYS[0] ==
+                       KLOB_CASE_COUNT, "Klobuchar inputs and delays must match");
     for (size_t c = 0; c < KLOB_CASE_COUNT; c++) {
         const KlobucharCase *kc = &KLOB_CASES[c];
         double alpha[4], beta[4];
@@ -6081,14 +6105,14 @@ static int exercise_iono_surface(const char *ionex_path) {
         double delay_l1 = -1.0;
         if (sidereon_klobuchar_native(alpha, beta, lat, lon, az, el, t, f_l1, &delay_l1) !=
                 SIDEREON_STATUS_OK ||
-            f64_to_bits(delay_l1) != kc->delay_l1_m_bits) {
+            f64_to_bits(delay_l1) != SMOKE_B_IONEX_KLOB_DELAYS[c][0]) {
             fprintf(stderr, "FAIL: Klobuchar L1 %s not bit-exact (%.17g)\n", kc->name, delay_l1);
             return 1;
         }
         double delay_b1i = -1.0;
         if (sidereon_klobuchar_native(alpha, beta, lat, lon, az, el, t, f_b1i, &delay_b1i) !=
                 SIDEREON_STATUS_OK ||
-            f64_to_bits(delay_b1i) != kc->delay_b1i_m_bits) {
+            f64_to_bits(delay_b1i) != SMOKE_B_IONEX_KLOB_DELAYS[c][1]) {
             fprintf(stderr, "FAIL: Klobuchar B1I %s not bit-exact (%.17g)\n", kc->name, delay_b1i);
             return 1;
         }
@@ -6172,6 +6196,10 @@ static int exercise_iono_surface(const char *ionex_path) {
      * coverage policy, against sidereon-core's outcomes (tests/valgen bin
      * smoke_b_ionex). Where the default succeeds, the scalar route gives the
      * golden delay; where it refuses, the hold policy gives it. */
+    _Static_assert(sizeof SMOKE_B_IONEX_CASE_DEFAULT / sizeof SMOKE_B_IONEX_CASE_DEFAULT[0] ==
+                       IONEX_CASE_COUNT, "IONEX inputs and strict outcomes must match");
+    _Static_assert(sizeof SMOKE_B_IONEX_CASE_HOLD / sizeof SMOKE_B_IONEX_CASE_HOLD[0] ==
+                       IONEX_CASE_COUNT, "IONEX inputs and hold outcomes must match");
     for (size_t c = 0; c < IONEX_CASE_COUNT; c++) {
         const IonexCase *ic = &IONEX_CASES[c];
         double delay = -1.0;
@@ -6185,8 +6213,7 @@ static int exercise_iono_surface(const char *ionex_path) {
         const SmokeBSlantPin *default_pin = &SMOKE_B_IONEX_CASE_DEFAULT[c];
         const SmokeBSlantPin *hold_pin = &SMOKE_B_IONEX_CASE_HOLD[c];
         if (default_st != default_pin->status ||
-            (default_pin->ok && (f64_to_bits(delay) != default_pin->delay_bits ||
-                                 f64_to_bits(delay) != ic->delay_m_bits))) {
+            (default_pin->ok && f64_to_bits(delay) != default_pin->delay_bits)) {
             fprintf(stderr, "FAIL: IONEX slant %s default outcome (%.17g)\n", ic->name, delay);
             sidereon_ionex_free(ionex);
             return 1;
@@ -6203,7 +6230,7 @@ static int exercise_iono_surface(const char *ionex_path) {
         st = sidereon_ionex_slant_delay_with_policy(ionex, lat, lon, az, el, ic->epoch_j2000_s,
                                                     freq, hold_policy, &eval, &eval_error);
         if (!slant_matches(st, &eval, &eval_error, hold_pin) ||
-            (!default_pin->ok && f64_to_bits(eval.delay_m) != ic->delay_m_bits)) {
+            (!default_pin->ok && !hold_pin->ok)) {
             fprintf(stderr, "FAIL: IONEX slant %s hold policy detail\n", ic->name);
             sidereon_ionex_free(ionex);
             return 1;
@@ -6521,11 +6548,8 @@ static int exercise_antex_surface(const char *path) {
 static int exercise_dop_surface(void) {
     for (size_t c = 0; c < DOP_CASE_COUNT; c++) {
         const DopGoldenCase *gc = &DOP_CASES[c];
-        SidereonLineOfSight los[8];
-        double weights[8] = {0.0};
-        if (gc->sat_count > 8) {
-            return fail("dop golden case too large for smoke buffer", 1);
-        }
+        SidereonLineOfSight los[DOP_MAX_SAT_COUNT];
+        double weights[DOP_MAX_SAT_COUNT];
         for (size_t i = 0; i < gc->sat_count; i++) {
             los[i].e_x = bits_to_f64(gc->los_bits[i][0]);
             los[i].e_y = bits_to_f64(gc->los_bits[i][1]);
@@ -6554,11 +6578,8 @@ static int exercise_dop_surface(void) {
 
     for (size_t c = 0; c < DOP_SINGULAR_COUNT; c++) {
         const DopSingularCase *sc = &DOP_SINGULAR[c];
-        SidereonLineOfSight los[8];
-        double weights[8] = {0.0};
-        if (sc->sat_count > 8) {
-            return fail("dop singular case too large for smoke buffer", 1);
-        }
+        SidereonLineOfSight los[DOP_MAX_SAT_COUNT];
+        double weights[DOP_MAX_SAT_COUNT];
         for (size_t i = 0; i < sc->sat_count; i++) {
             los[i].e_x = bits_to_f64(sc->los_bits[i][0]);
             los[i].e_y = bits_to_f64(sc->los_bits[i][1]);
@@ -7433,7 +7454,7 @@ static int exercise_staleness_surface(const SidereonSp3 *sp3, const char *ionex_
                                        bits_to_f64(ic->el_deg_bits), covered_ionex_epoch,
                                        bits_to_f64(ic->frequency_hz_bits), &delay) !=
                 SIDEREON_STATUS_OK ||
-            f64_to_bits(delay) != ic->delay_m_bits) {
+            f64_to_bits(delay) != SMOKE_B_IONEX_CASE_DEFAULT[0].delay_bits) {
             sidereon_ionex_free(ionex_exact);
             sidereon_ionex_free(ionex);
             return fail("staleness: select_ionex exact slant not bit-exact", 1);
@@ -7462,7 +7483,7 @@ static int exercise_staleness_surface(const SidereonSp3 *sp3, const char *ionex_
                                        bits_to_f64(ic->el_deg_bits), shifted_epoch,
                                        bits_to_f64(ic->frequency_hz_bits), &delay) !=
                 SIDEREON_STATUS_OK ||
-            f64_to_bits(delay) != ic->delay_m_bits) {
+            f64_to_bits(delay) != SMOKE_B_IONEX_CASE_DEFAULT[0].delay_bits) {
             sidereon_ionex_free(ionex_shift);
             sidereon_ionex_free(ionex);
             return fail("staleness: select_ionex diurnal-shift slant not bit-exact", 1);

@@ -102,6 +102,8 @@ def main():
     for idx, case in enumerate(singular):
         emit_geometry(f"DOP_SING_{idx}", case)
 
+    max_sats = max(len(case["inputs"]["los_ecef"]) for case in cases + singular)
+    w(f"#define DOP_MAX_SAT_COUNT {max_sats}")
     w(f"#define DOP_CASE_COUNT {len(cases)}")
     w("static const DopGoldenCase DOP_CASES[DOP_CASE_COUNT] = {")
     for idx, case in enumerate(cases):

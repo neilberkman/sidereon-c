@@ -108,7 +108,77 @@ pub unsafe extern "C" fn sidereon_last_geoid_error(
 /// A loaded geoid undulation grid. Opaque to C. Create with a
 /// sidereon_geoid_grid_* constructor; release with sidereon_geoid_grid_free.
 pub struct SidereonGeoidGrid {
-    pub(crate) inner: GeoidGrid,
+    inner: GeoidGrid,
+    scaled: Option<ScaledGeoidGrid>,
+}
+
+struct ScaledGeoidGrid {
+    grid: GeoidGrid,
+    min: f64,
+    max: f64,
+}
+
+impl ScaledGeoidGrid {
+    fn for_samples(
+        samples: impl Iterator<Item = f64>,
+        build_scaled: impl FnOnce() -> Result<GeoidGrid, GeoidError>,
+    ) -> Result<Option<Self>, GeoidError> {
+        let (min, max) = samples.fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), value| {
+            (min.min(value), max.max(value))
+        });
+        // A convex sum of samples below this bound has room for rounding.
+        if min >= -f64::MAX / 2.0 && max <= f64::MAX / 2.0 {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            grid: build_scaled()?,
+            min,
+            max,
+        }))
+    }
+}
+
+fn scaled_geoid_from_text(text: &str) -> Result<Option<ScaledGeoidGrid>, GeoidError> {
+    use std::fmt::Write;
+
+    // The grid has already been validated. Preserve the header tokens and
+    // let the same parser build the grid with rescaled samples.
+    let tokens = || {
+        text.lines()
+            .flat_map(|line| line.split('#').next().unwrap_or("").split_whitespace())
+    };
+    let samples = || tokens().skip(6).map(|token| token.parse::<f64>().unwrap());
+    ScaledGeoidGrid::for_samples(samples(), || {
+        let mut scaled = tokens().take(6).collect::<Vec<_>>().join(" ");
+        for value in samples() {
+            write!(scaled, " {}", value * 0.25).unwrap();
+        }
+        GeoidGrid::from_text(&scaled)
+    })
+}
+
+impl SidereonGeoidGrid {
+    fn from_bounded_grid(inner: GeoidGrid) -> Self {
+        Self {
+            inner,
+            scaled: None,
+        }
+    }
+
+    fn recover_undulation(&self, value: f64, evaluate: impl FnOnce(&GeoidGrid) -> f64) -> f64 {
+        match &self.scaled {
+            Some(scaled) if !value.is_finite() => {
+                // A bilinear average is bounded by its samples. Clamp any
+                // rounding overshoot at the finite endpoints after rescaling.
+                (4.0 * evaluate(&scaled.grid)).clamp(scaled.min, scaled.max)
+            }
+            _ => value,
+        }
+    }
+
+    fn undulation(&self, evaluate: impl Fn(&GeoidGrid) -> f64) -> f64 {
+        self.recover_undulation(evaluate(&self.inner), evaluate)
+    }
 }
 
 /// EGM2008 raster grid spacing selector.
@@ -181,6 +251,14 @@ pub struct SidereonEgm2008RasterWindow {
     pub n_lon: usize,
 }
 
+fn checked_geoid_value(operation: &str, value: f64) -> Result<f64, SidereonStatus> {
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(extra_invalid_arg(operation, "non-finite geoid result"))
+    }
+}
+
 /// Geoid undulation N (metres above the WGS84 ellipsoid) at a geodetic position
 /// in radians, from the coarse built-in global grid. Delegates to
 /// sidereon_core::geoid::geoid_undulation.
@@ -198,7 +276,10 @@ pub unsafe extern "C" fn sidereon_geoid_undulation(
             "sidereon_geoid_undulation",
             "out_undulation_m"
         ));
-        *out = geoid_undulation(lat_rad, lon_rad);
+        *out = c_try!(checked_geoid_value(
+            "sidereon_geoid_undulation",
+            geoid_undulation(lat_rad, lon_rad)
+        ));
         SidereonStatus::Ok
     })
 }
@@ -224,7 +305,10 @@ pub unsafe extern "C" fn sidereon_orthometric_height_m(
                 "sidereon_orthometric_height_m",
                 "out_height_m"
             ));
-            *out = orthometric_height_m(ellipsoidal_height_m_in, lat_rad, lon_rad);
+            *out = c_try!(checked_geoid_value(
+                "sidereon_orthometric_height_m",
+                orthometric_height_m(ellipsoidal_height_m_in, lat_rad, lon_rad)
+            ));
             SidereonStatus::Ok
         },
     )
@@ -251,7 +335,10 @@ pub unsafe extern "C" fn sidereon_ellipsoidal_height_m(
                 "sidereon_ellipsoidal_height_m",
                 "out_height_m"
             ));
-            *out = ellipsoidal_height_m(orthometric_height_m_in, lat_rad, lon_rad);
+            *out = c_try!(checked_geoid_value(
+                "sidereon_ellipsoidal_height_m",
+                ellipsoidal_height_m(orthometric_height_m_in, lat_rad, lon_rad)
+            ));
             SidereonStatus::Ok
         },
     )
@@ -295,13 +382,11 @@ pub unsafe extern "C" fn sidereon_geoid_grid_from_text(
                     return SidereonStatus::InvalidToken;
                 }
             };
-            match GeoidGrid::from_text(text) {
-                Ok(inner) => {
-                    write_boxed_handle(out_grid, SidereonGeoidGrid { inner });
-                    SidereonStatus::Ok
-                }
-                Err(err) => map_geoid_error("sidereon_geoid_grid_from_text", err),
-            }
+            let map_error = |err| map_geoid_error("sidereon_geoid_grid_from_text", err);
+            let inner = c_try!(GeoidGrid::from_text(text).map_err(map_error));
+            let scaled = c_try!(scaled_geoid_from_text(text).map_err(map_error));
+            write_boxed_handle(out_grid, SidereonGeoidGrid { inner, scaled });
+            SidereonStatus::Ok
         },
     )
 }
@@ -337,7 +422,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_from_proj_egm96_gtx(
             ));
             match GeoidGrid::from_proj_egm96_gtx(bytes) {
                 Ok(inner) => {
-                    write_boxed_handle(out_grid, SidereonGeoidGrid { inner });
+                    write_boxed_handle(out_grid, SidereonGeoidGrid::from_bounded_grid(inner));
                     SidereonStatus::Ok
                 }
                 Err(err) => map_geoid_error("sidereon_geoid_grid_from_proj_egm96_gtx", err),
@@ -375,21 +460,25 @@ pub unsafe extern "C" fn sidereon_geoid_grid_new(
             "sidereon_geoid_grid_new",
             "values_m"
         ));
-        match GeoidGrid::new(
-            lat_min_deg,
-            lon_min_deg,
-            dlat_deg,
-            dlon_deg,
-            n_lat,
-            n_lon,
-            values.to_vec(),
-        ) {
-            Ok(inner) => {
-                write_boxed_handle(out_grid, SidereonGeoidGrid { inner });
-                SidereonStatus::Ok
-            }
-            Err(err) => map_geoid_error("sidereon_geoid_grid_new", err),
-        }
+        let make_grid = |samples| {
+            GeoidGrid::new(
+                lat_min_deg,
+                lon_min_deg,
+                dlat_deg,
+                dlon_deg,
+                n_lat,
+                n_lon,
+                samples,
+            )
+        };
+        let map_error = |err| map_geoid_error("sidereon_geoid_grid_new", err);
+        let inner = c_try!(make_grid(values.to_vec()).map_err(map_error));
+        let scaled = c_try!(ScaledGeoidGrid::for_samples(values.iter().copied(), || {
+            make_grid(values.iter().map(|v| v * 0.25).collect())
+        })
+        .map_err(map_error));
+        write_boxed_handle(out_grid, SidereonGeoidGrid { inner, scaled });
+        SidereonStatus::Ok
     })
 }
 
@@ -419,7 +508,10 @@ pub unsafe extern "C" fn sidereon_geoid_grid_undulation_deg(
                 "sidereon_geoid_grid_undulation_deg",
                 "grid"
             ));
-            *out = grid.inner.undulation_deg(lat_deg, lon_deg);
+            *out = c_try!(checked_geoid_value(
+                "sidereon_geoid_grid_undulation_deg",
+                grid.undulation(|grid| grid.undulation_deg(lat_deg, lon_deg))
+            ));
             SidereonStatus::Ok
         },
     )
@@ -451,7 +543,10 @@ pub unsafe extern "C" fn sidereon_geoid_grid_undulation_rad(
                 "sidereon_geoid_grid_undulation_rad",
                 "grid"
             ));
-            *out = grid.inner.undulation_rad(lat_rad, lon_rad);
+            *out = c_try!(checked_geoid_value(
+                "sidereon_geoid_grid_undulation_rad",
+                grid.undulation(|grid| grid.undulation_rad(lat_rad, lon_rad))
+            ));
             SidereonStatus::Ok
         },
     )
@@ -500,7 +595,15 @@ pub unsafe extern "C" fn sidereon_geoid_grid_undulation_proj_rad(
             ));
             match grid.inner.undulation_proj_rad(lat_rad, lon_rad, arithmetic) {
                 Ok(value) => {
-                    *out = value;
+                    let value = grid.recover_undulation(value, |scaled| {
+                        scaled
+                            .undulation_proj_rad(lat_rad, lon_rad, arithmetic)
+                            .unwrap_or(f64::NAN)
+                    });
+                    *out = c_try!(checked_geoid_value(
+                        "sidereon_geoid_grid_undulation_proj_rad",
+                        value
+                    ));
                     SidereonStatus::Ok
                 }
                 Err(err) => map_proj_vgridshift_error(
@@ -637,7 +740,10 @@ pub unsafe extern "C" fn sidereon_egm96_undulation(
 ) -> SidereonStatus {
     ffi_boundary("sidereon_egm96_undulation", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_egm96_undulation", "out"));
-        *out = core_egm96_undulation(lat_rad, lon_rad);
+        *out = c_try!(checked_geoid_value(
+            "sidereon_egm96_undulation",
+            core_egm96_undulation(lat_rad, lon_rad)
+        ));
         SidereonStatus::Ok
     })
 }
@@ -664,7 +770,10 @@ pub unsafe extern "C" fn sidereon_egm96_orthometric_height_m(
                 "sidereon_egm96_orthometric_height_m",
                 "out"
             ));
-            *out = core_egm96_orthometric_height_m(ellipsoidal_height_m, lat_rad, lon_rad);
+            *out = c_try!(checked_geoid_value(
+                "sidereon_egm96_orthometric_height_m",
+                core_egm96_orthometric_height_m(ellipsoidal_height_m, lat_rad, lon_rad)
+            ));
             SidereonStatus::Ok
         },
     )
@@ -692,7 +801,10 @@ pub unsafe extern "C" fn sidereon_egm96_ellipsoidal_height_m(
                 "sidereon_egm96_ellipsoidal_height_m",
                 "out"
             ));
-            *out = core_egm96_ellipsoidal_height_m(orthometric_height_m, lat_rad, lon_rad);
+            *out = c_try!(checked_geoid_value(
+                "sidereon_egm96_ellipsoidal_height_m",
+                core_egm96_ellipsoidal_height_m(orthometric_height_m, lat_rad, lon_rad)
+            ));
             SidereonStatus::Ok
         },
     )
@@ -720,16 +832,13 @@ pub unsafe extern "C" fn sidereon_geoid_undulations_rad(
         "sidereon_geoid_undulations_rad",
         SidereonStatus::Panic,
         || {
+            let points = geoid_points_from_c("sidereon_geoid_undulations_rad", points, point_count);
             c_try!(init_copy_counts(
                 "sidereon_geoid_undulations_rad",
                 out_written,
                 out_required
             ));
-            let points = c_try!(geoid_points_from_c(
-                "sidereon_geoid_undulations_rad",
-                points,
-                point_count
-            ));
+            let points = c_try!(points);
             let values = sidereon_core::geoid::geoid_undulations_rad(&points);
             copy_geoid_values(
                 "sidereon_geoid_undulations_rad",
@@ -756,16 +865,13 @@ pub unsafe extern "C" fn sidereon_geoid_undulations_deg(
         "sidereon_geoid_undulations_deg",
         SidereonStatus::Panic,
         || {
+            let points = geoid_points_from_c("sidereon_geoid_undulations_deg", points, point_count);
             c_try!(init_copy_counts(
                 "sidereon_geoid_undulations_deg",
                 out_written,
                 out_required
             ));
-            let points = c_try!(geoid_points_from_c(
-                "sidereon_geoid_undulations_deg",
-                points,
-                point_count
-            ));
+            let points = c_try!(points);
             let values = sidereon_core::geoid::geoid_undulations_deg(&points);
             copy_geoid_values(
                 "sidereon_geoid_undulations_deg",
@@ -792,16 +898,13 @@ pub unsafe extern "C" fn sidereon_egm96_undulations_rad(
         "sidereon_egm96_undulations_rad",
         SidereonStatus::Panic,
         || {
+            let points = geoid_points_from_c("sidereon_egm96_undulations_rad", points, point_count);
             c_try!(init_copy_counts(
                 "sidereon_egm96_undulations_rad",
                 out_written,
                 out_required
             ));
-            let points = c_try!(geoid_points_from_c(
-                "sidereon_egm96_undulations_rad",
-                points,
-                point_count
-            ));
+            let points = c_try!(points);
             let values = sidereon_core::geoid::egm96_undulations_rad(&points);
             copy_geoid_values(
                 "sidereon_egm96_undulations_rad",
@@ -828,16 +931,13 @@ pub unsafe extern "C" fn sidereon_egm96_undulations_deg(
         "sidereon_egm96_undulations_deg",
         SidereonStatus::Panic,
         || {
+            let points = geoid_points_from_c("sidereon_egm96_undulations_deg", points, point_count);
             c_try!(init_copy_counts(
                 "sidereon_egm96_undulations_deg",
                 out_written,
                 out_required
             ));
-            let points = c_try!(geoid_points_from_c(
-                "sidereon_egm96_undulations_deg",
-                points,
-                point_count
-            ));
+            let points = c_try!(points);
             let values = sidereon_core::geoid::egm96_undulations_deg(&points);
             copy_geoid_values(
                 "sidereon_egm96_undulations_deg",
@@ -876,7 +976,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_from_egm96_dac(
             ));
             match GeoidGrid::from_egm96_dac(bytes) {
                 Ok(inner) => {
-                    write_boxed_handle(out_grid, SidereonGeoidGrid { inner });
+                    write_boxed_handle(out_grid, SidereonGeoidGrid::from_bounded_grid(inner));
                     SidereonStatus::Ok
                 }
                 Err(err) => map_geoid_error("sidereon_geoid_grid_from_egm96_dac", err),
@@ -920,7 +1020,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_from_egm2008_raster(
             ));
             match GeoidGrid::from_egm2008_raster(bytes, spacing) {
                 Ok(inner) => {
-                    write_boxed_handle(out_grid, SidereonGeoidGrid { inner });
+                    write_boxed_handle(out_grid, SidereonGeoidGrid::from_bounded_grid(inner));
                     SidereonStatus::Ok
                 }
                 Err(err) => map_geoid_error("sidereon_geoid_grid_from_egm2008_raster", err),
@@ -968,7 +1068,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_from_egm2008_raster_window(
             ));
             match GeoidGrid::from_egm2008_raster_window(bytes, window) {
                 Ok(inner) => {
-                    write_boxed_handle(out_grid, SidereonGeoidGrid { inner });
+                    write_boxed_handle(out_grid, SidereonGeoidGrid::from_bounded_grid(inner));
                     SidereonStatus::Ok
                 }
                 Err(err) => map_geoid_error("sidereon_geoid_grid_from_egm2008_raster_window", err),
@@ -991,6 +1091,8 @@ pub unsafe extern "C" fn sidereon_geoid_grid_undulations_rad(
         "sidereon_geoid_grid_undulations_rad",
         SidereonStatus::Panic,
         || {
+            let points =
+                geoid_points_from_c("sidereon_geoid_grid_undulations_rad", points, point_count);
             c_try!(init_copy_counts(
                 "sidereon_geoid_grid_undulations_rad",
                 out_written,
@@ -1001,12 +1103,11 @@ pub unsafe extern "C" fn sidereon_geoid_grid_undulations_rad(
                 "sidereon_geoid_grid_undulations_rad",
                 "grid"
             ));
-            let points = c_try!(geoid_points_from_c(
-                "sidereon_geoid_grid_undulations_rad",
-                points,
-                point_count
-            ));
-            let values = grid.inner.undulations_rad(&points);
+            let points = c_try!(points);
+            let values: Vec<_> = points
+                .iter()
+                .map(|&(lat, lon)| grid.undulation(|inner| inner.undulation_rad(lat, lon)))
+                .collect();
             copy_geoid_values(
                 "sidereon_geoid_grid_undulations_rad",
                 &values,
@@ -1033,6 +1134,8 @@ pub unsafe extern "C" fn sidereon_geoid_grid_undulations_deg(
         "sidereon_geoid_grid_undulations_deg",
         SidereonStatus::Panic,
         || {
+            let points =
+                geoid_points_from_c("sidereon_geoid_grid_undulations_deg", points, point_count);
             c_try!(init_copy_counts(
                 "sidereon_geoid_grid_undulations_deg",
                 out_written,
@@ -1043,12 +1146,11 @@ pub unsafe extern "C" fn sidereon_geoid_grid_undulations_deg(
                 "sidereon_geoid_grid_undulations_deg",
                 "grid"
             ));
-            let points = c_try!(geoid_points_from_c(
-                "sidereon_geoid_grid_undulations_deg",
-                points,
-                point_count
-            ));
-            let values = grid.inner.undulations_deg(&points);
+            let points = c_try!(points);
+            let values: Vec<_> = points
+                .iter()
+                .map(|&(lat, lon)| grid.undulation(|inner| inner.undulation_deg(lat, lon)))
+                .collect();
             copy_geoid_values(
                 "sidereon_geoid_grid_undulations_deg",
                 &values,
@@ -1083,9 +1185,11 @@ pub unsafe extern "C" fn sidereon_geoid_grid_orthometric_height_rad(
                 "sidereon_geoid_grid_orthometric_height_rad",
                 "grid"
             ));
-            *out = grid
-                .inner
-                .orthometric_height_rad(ellipsoidal_height_m, lat_rad, lon_rad);
+            *out = c_try!(checked_geoid_value(
+                "sidereon_geoid_grid_orthometric_height_rad",
+                ellipsoidal_height_m
+                    - grid.undulation(|inner| inner.undulation_rad(lat_rad, lon_rad))
+            ));
             SidereonStatus::Ok
         },
     )
@@ -1113,9 +1217,22 @@ pub unsafe extern "C" fn sidereon_geoid_grid_ellipsoidal_height_rad(
                 "sidereon_geoid_grid_ellipsoidal_height_rad",
                 "grid"
             ));
-            *out = grid
+            let value = grid
                 .inner
                 .ellipsoidal_height_rad(orthometric_height_m, lat_rad, lon_rad);
+            let height = if value.is_finite() {
+                value
+            } else {
+                let undulation = grid.recover_undulation(
+                    grid.inner.ellipsoidal_height_rad(0.0, lat_rad, lon_rad),
+                    |scaled| scaled.ellipsoidal_height_rad(0.0, lat_rad, lon_rad),
+                );
+                orthometric_height_m + undulation
+            };
+            *out = c_try!(checked_geoid_value(
+                "sidereon_geoid_grid_ellipsoidal_height_rad",
+                height
+            ));
             SidereonStatus::Ok
         },
     )
@@ -1235,6 +1352,9 @@ unsafe fn copy_geoid_values(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    if values.iter().any(|value| !value.is_finite()) {
+        return extra_invalid_arg(fn_name, "non-finite geoid result");
+    }
     c_try!(copy_prefix_to_c(
         fn_name,
         "out",
@@ -1250,6 +1370,247 @@ unsafe fn copy_geoid_values(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn geoid_batch_counts_can_reuse_point_storage() {
+        union Storage {
+            point: SidereonGeoidPoint,
+            count: usize,
+        }
+        let mut grid = ptr::null_mut();
+        let values = [1.0, 2.0, 3.0, 4.0];
+        unsafe {
+            assert_eq!(
+                sidereon_geoid_grid_new(0.0, 0.0, 90.0, 90.0, 2, 2, values.as_ptr(), 4, &mut grid),
+                SidereonStatus::Ok
+            );
+        }
+        type Batch = unsafe extern "C" fn(
+            *const SidereonGeoidPoint,
+            usize,
+            *mut f64,
+            usize,
+            *mut usize,
+            *mut usize,
+        ) -> SidereonStatus;
+        let batch: [Batch; 4] = [
+            sidereon_geoid_undulations_rad,
+            sidereon_geoid_undulations_deg,
+            sidereon_egm96_undulations_rad,
+            sidereon_egm96_undulations_deg,
+        ];
+        let built_in = batch.map(|f| move |p, o, w, r| unsafe { f(p, 1, o, 1, w, r) });
+        let grid_batch = [
+            sidereon_geoid_grid_undulations_rad,
+            sidereon_geoid_grid_undulations_deg,
+        ];
+        let loaded = grid_batch.map(|f| move |p, o, w, r| unsafe { f(grid, p, 1, o, 1, w, r) });
+        let check = |compute: &dyn Fn(
+            *const SidereonGeoidPoint,
+            *mut f64,
+            *mut usize,
+            *mut usize,
+        ) -> SidereonStatus,
+                     lat| {
+            let point = SidereonGeoidPoint {
+                latitude: lat,
+                longitude: 0.0,
+            };
+            let mut expected = 0.0_f64;
+            let (mut written, mut required) = (1, 1);
+            let status = compute(&point, &mut expected, &mut written, &mut required);
+            for aliases_written in [true, false] {
+                let mut storage = Storage { point };
+                let mut count = 1;
+                let mut actual = 0.0_f64;
+                let alias = &raw mut storage.count;
+                let (w, r) = if aliases_written {
+                    (alias, &raw mut count)
+                } else {
+                    (&raw mut count, alias)
+                };
+                assert_eq!(compute(&raw const storage.point, &mut actual, w, r), status);
+                assert_eq!(actual.to_bits(), expected.to_bits());
+                assert_eq!((unsafe { storage.count }, count), (written, required));
+            }
+        };
+        for latitude in [0.6, f64::INFINITY] {
+            for compute in &built_in {
+                check(compute, latitude);
+            }
+            for compute in &loaded {
+                check(compute, latitude);
+            }
+        }
+        unsafe { sidereon_geoid_grid_free(grid) };
+    }
+
+    #[test]
+    fn geoid_grid_recovers_finite_extreme_interpolation() {
+        unsafe {
+            for peak in [f64::MAX, -f64::MAX] {
+                let mut grid = ptr::null_mut();
+                let values = [peak; 4];
+                assert_eq!(
+                    sidereon_geoid_grid_new(
+                        0.0,
+                        0.0,
+                        1.0,
+                        1.0,
+                        2,
+                        2,
+                        values.as_ptr(),
+                        4,
+                        &mut grid
+                    ),
+                    SidereonStatus::Ok
+                );
+                let deg = 0.2_f64;
+                let rad = deg.to_radians();
+                let mut out = 0.0_f64;
+                for (coord, scalar, batch) in [
+                    (
+                        deg,
+                        sidereon_geoid_grid_undulation_deg as unsafe extern "C" fn(_, _, _, _) -> _,
+                        sidereon_geoid_grid_undulations_deg
+                            as unsafe extern "C" fn(_, _, _, _, _, _, _) -> _,
+                    ),
+                    (
+                        rad,
+                        sidereon_geoid_grid_undulation_rad,
+                        sidereon_geoid_grid_undulations_rad,
+                    ),
+                ] {
+                    assert_eq!(scalar(grid, coord, coord, &mut out), SidereonStatus::Ok);
+                    // Bilinear weights sum to one, so a constant grid stays constant.
+                    assert_eq!(out.to_bits(), peak.to_bits());
+                    let point = SidereonGeoidPoint {
+                        latitude: coord,
+                        longitude: coord,
+                    };
+                    let (mut written, mut required) = (0, 0);
+                    assert_eq!(
+                        batch(grid, &point, 1, &mut out, 1, &mut written, &mut required),
+                        SidereonStatus::Ok
+                    );
+                    assert_eq!((written, required), (1, 1));
+                    assert_eq!(out.to_bits(), peak.to_bits());
+                }
+                assert_eq!(
+                    sidereon_geoid_grid_orthometric_height_rad(grid, 0.0, rad, rad, &mut out),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(out.to_bits(), (-peak).to_bits());
+                assert_eq!(
+                    sidereon_geoid_grid_ellipsoidal_height_rad(grid, 0.0, rad, rad, &mut out),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(out.to_bits(), peak.to_bits());
+                let mut error = proj_vgridshift_no_error();
+                assert_eq!(
+                    sidereon_geoid_grid_undulation_proj_rad(
+                        grid,
+                        rad,
+                        rad,
+                        SidereonProjVgridshiftArithmetic::SeparateMultiplyAdd as u32,
+                        &mut error,
+                        &mut out,
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(out.to_bits(), peak.to_bits());
+                sidereon_geoid_grid_free(grid);
+
+                let text =
+                    format!("0 0 1 1 2 2 # origin and dimensions\n{peak} {peak}\n{peak} {peak}");
+                assert_eq!(
+                    sidereon_geoid_grid_from_text(text.as_ptr(), text.len(), &mut grid),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(
+                    sidereon_geoid_grid_undulation_rad(grid, rad, rad, &mut out),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(out.to_bits(), peak.to_bits());
+                sidereon_geoid_grid_free(grid);
+            }
+        }
+    }
+
+    #[test]
+    fn geoid_grid_and_batch_reject_nonfinite_coordinates() {
+        let mut grid = ptr::null_mut();
+        let mut out = 0.0;
+        let bad = f64::INFINITY;
+        let points = [SidereonGeoidPoint {
+            latitude: bad,
+            longitude: 0.0,
+        }];
+        let (mut written, mut required) = (1, 1);
+        unsafe {
+            assert_eq!(
+                sidereon_geoid_grid_new(0.0, 0.0, 1.0, 1.0, 2, 2, [1.0; 4].as_ptr(), 4, &mut grid),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_geoid_grid_undulation_deg(grid, bad, 0.0, &mut out),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(
+                sidereon_geoid_grid_orthometric_height_rad(grid, 100.0, bad, 0.0, &mut out),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(
+                sidereon_geoid_grid_undulations_deg(
+                    grid,
+                    points.as_ptr(),
+                    1,
+                    &mut out,
+                    1,
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!((written, required), (0, 0));
+            sidereon_geoid_grid_free(grid);
+        }
+    }
+
+    #[test]
+    fn geoid_rejects_nonfinite_coordinates() {
+        let mut out = 0.0;
+        for bad in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            for (lat, lon) in [(bad, 0.0), (0.0, bad)] {
+                for lookup in [sidereon_geoid_undulation, sidereon_egm96_undulation] {
+                    assert_eq!(
+                        unsafe { lookup(lat, lon, &mut out) },
+                        SidereonStatus::InvalidArgument
+                    );
+                }
+                for convert in [
+                    sidereon_orthometric_height_m,
+                    sidereon_ellipsoidal_height_m,
+                    sidereon_egm96_orthometric_height_m,
+                    sidereon_egm96_ellipsoidal_height_m,
+                ] {
+                    assert_eq!(
+                        unsafe { convert(100.0, lat, lon, &mut out) },
+                        SidereonStatus::InvalidArgument
+                    );
+                    assert_eq!(
+                        unsafe { convert(bad, 0.0, 0.0, &mut out) },
+                        SidereonStatus::InvalidArgument
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            unsafe { sidereon_geoid_undulation(2.0, 0.0, &mut out) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(out.to_bits(), geoid_undulation(2.0, 0.0).to_bits());
+    }
 
     fn synthetic_proj_egm96_gtx() -> Vec<u8> {
         const ROWS: usize = 721;

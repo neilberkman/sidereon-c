@@ -5,12 +5,15 @@
 // smoke's station, window and options. The inputs are read from
 // prop_fixture.h, which the smoke passes to the C routes.
 
+#[path = "../smoke_b_shared.rs"]
+mod shared;
 #[path = "smoke_a_support/mod.rs"]
 mod support;
 
 use sidereon_core::astro::passes::{
     find_passes_for_satellite, GroundStation, PassFinderOptions, UtcInstant,
 };
+use sidereon_core::astro::propagator::{ForceModelKind, IntegratorKind, StatePropagator};
 use sidereon_core::astro::sgp4::{OpsMode, Satellite};
 use sidereon_core::astro::tle::{parse_with_policy, TlePolicy};
 use support::*;
@@ -122,5 +125,39 @@ fn main() {
     def_usize("SMOKE_A_PROP_PASS_COUNT", passes.len());
     let max_elevation: Vec<f64> = passes.iter().map(|pass| pass.max_elevation_deg).collect();
     def_bits_array("SMOKE_A_PROP_PASS_MAX_ELEVATION_BITS", &max_elevation);
+    comment("Automatic propagation of the two-body J2 arc at the same sample times as DP54.");
+    assert_eq!(define_i64(&header, "PROP_NUM_FORCE_MODEL"), 1);
+    assert_eq!(define_i64(&header, "PROP_NUM_INTEGRATOR"), 0);
+    let input = |name| shared::header_f64s("prop_fixture.h", name);
+    let mut arc = StatePropagator::new(
+        input("PROP_NUM_EPOCH_S_BITS")[0],
+        input("PROP_NUM_INITIAL_POSITION_BITS").try_into().unwrap(),
+        input("PROP_NUM_INITIAL_VELOCITY_BITS").try_into().unwrap(),
+        ForceModelKind::two_body_j2(),
+        IntegratorKind::Dp54,
+    );
+    arc.options.abs_tol = define_f64(&header, "PROP_NUM_ABS_TOL");
+    arc.options.rel_tol = define_f64(&header, "PROP_NUM_REL_TOL");
+    arc.options.initial_step = define_f64(&header, "PROP_NUM_INITIAL_STEP_S");
+    arc.options.min_step = define_f64(&header, "PROP_NUM_MIN_STEP_S");
+    arc.options.max_step = define_f64(&header, "PROP_NUM_MAX_STEP_S");
+    arc.options.max_steps = define_i64(&header, "PROP_NUM_MAX_STEPS")
+        .try_into()
+        .unwrap();
+    let states = arc.ephemeris(&input("PROP_NUM_TIME_BITS")).expect("J2 arc");
+    def_bits_array(
+        "SMOKE_A_PROP_POSITIONS",
+        &states
+            .iter()
+            .flat_map(|s| s.position_array())
+            .collect::<Vec<_>>(),
+    );
+    def_bits_array(
+        "SMOKE_A_PROP_VELOCITIES",
+        &states
+            .iter()
+            .flat_map(|s| s.velocity_array())
+            .collect::<Vec<_>>(),
+    );
     header_end(GUARD);
 }

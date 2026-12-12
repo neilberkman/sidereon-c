@@ -112,13 +112,13 @@ fn anomalies() {
     let e_anom = anomaly::mean_to_eccentric(mean, ecc).expect("M->E");
     f("E_ANOM_BITS", e_anom);
     f(
-        "MEAN_ROUND_BITS",
+        "RECOVERED_MEAN_BITS",
         anomaly::eccentric_to_mean(e_anom, ecc).expect("E->M"),
     );
     let true_anom = anomaly::eccentric_to_true(e_anom, ecc).expect("E->nu");
     f("TRUE_ANOM_BITS", true_anom);
     f(
-        "TRUE_ROUND_BITS",
+        "RECOVERED_ECCENTRIC_BITS",
         anomaly::true_to_eccentric(true_anom, ecc).expect("nu->E"),
     );
     let solved = anomaly::solve_kepler(mean, ecc).expect("Kepler");
