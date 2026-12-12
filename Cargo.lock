@@ -464,6 +464,7 @@ name = "sidereon-c"
 version = "4.3.0"
 dependencies = [
  "nalgebra",
+ "num-bigint",
  "serde",
  "serde_json",
  "sidereon",

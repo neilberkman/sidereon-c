@@ -1415,6 +1415,34 @@ states are independent reference data.
 
 ## Numerical API
 
+The checked geometry function `sidereon_try_dop_rtklib` distinguishes invalid
+angles, too few satellites and singular geometry. Equal elevations leave
+height and clock inseparable, and all azimuths at zenith describe one
+direction. Ocean loading defaults to
+HARDISP. Use `sidereon_ocean_tide_loading_arg2` for ARG2.
+`sidereon_geodesic_direct_detailed` and `sidereon_geodesic_inverse_detailed`
+include auxiliary arc, reduced length and both geodesic scales.
+`sidereon_try_find_leap_seconds`, `sidereon_utc_to_tai_jd` and
+`sidereon_tai_to_utc_jd` require UTC on or after 1960-01-01. The two-part
+conversions also require UTC and the inverse estimates to be at most
+JD 1,000,000,000. Both parts count toward these limits.
+
+Use `sidereon_ppp_filter_update` for column-major measurement updates.
+If the innovation covariance is singular, the call returns
+`SIDEREON_STATUS_SOLVE` and leaves both the state and covariance unchanged.
+For static or kinematic baselines, configure `sidereon_relpos_options_default()`
+with dynamics off, GLONASS mode Off or On and a base position. Call
+`sidereon_rtklib_relpos_update` once per epoch on a `sidereon_rtklib_relpos_new`
+handle. Read the solution, float state and column-major covariance before
+the next update. Release with `sidereon_rtklib_relpos_free`.
+
+`SidereonRinexSppOptionsV2.galileo_ionosphere` selects GPS Klobuchar (default)
+or NeQuick-G for the V2 RINEX assembly and solve functions and
+`sidereon_spp_inputs_from_rtcm_msm`. Supply a UTC label and J2000 receive
+time per MSM constellation and epoch tag. Use
+`sidereon_rinex_spp_inputs_galileo_nequick` to read the retained coefficients
+and `sidereon_rinex_spp_inputs_solve` to apply them.
+
 | Area | Entry points and behavior |
 | --- | --- |
 | RTKLIB epochs, SP3, SPP, geometry, tides | `SidereonRtklibEpoch` (`sidereon_rtklib_epoch_{new,from_civil,checked_add_seconds,seconds_since}`), `sidereon_sp3_{position,transmit_state}_rtklib`, `sidereon_solve_rtklib` (`SidereonRtklibSppOptions`, `SidereonRtklibFaultExclusion`, `SidereonRtklibSppInputs`, `SidereonRtklibSppSolution` accessors, `SIDEREON_ENGINE_ERROR_FAMILY_RTKLIB_SPP`), `sidereon_azimuth_elevation_rtklib`, `sidereon_try_azimuth_elevation_rtklib` with typed DOP errors, `sidereon_dop_rtklib`, `sidereon_ocean_tide_loading_rtklib`. |

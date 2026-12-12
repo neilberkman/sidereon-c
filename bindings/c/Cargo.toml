@@ -31,3 +31,5 @@ trust-region-least-squares = { git = "https://github.com/neilberkman/sidereon", 
 # modeling math, it only marshals the caller's row-major buffer into the matrix
 # type the core entry points require.
 nalgebra = "0.33"
+# Exact rank checks for measurement designs and innovation covariances.
+num-bigint = "0.4"

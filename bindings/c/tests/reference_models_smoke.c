@@ -415,6 +415,12 @@ static void test_rtklib(const char *sp3_path, const char *nav_path) {
     exact(dop0.hdop, REF_RTK_DOP0[2]);
     exact(dop0.vdop, REF_RTK_DOP0[3]);
     exact(dop0.tdop, REF_RTK_DOP0[4]);
+    SidereonDop checked;
+    assert(sidereon_try_dop_rtklib(azels, 6, 0.0, &checked) == SIDEREON_STATUS_OK);
+    exact(checked.gdop, REF_RTK_DOP0[0]);
+    assert(sidereon_try_dop_rtklib(azels, 3, 0.0, &checked) == SIDEREON_STATUS_SOLVE);
+    expect_error(SIDEREON_ENGINE_ERROR_FAMILY_DOP, "dop", "sidereon_try_dop_rtklib",
+                 "too_few_satellites", "{}");
     assert(sidereon_dop_rtklib(azels, 6, 10.0 * 3.14159265358979323846 / 180.0, &dop10) ==
            SIDEREON_STATUS_OK);
     exact(dop10.gdop, REF_RTK_DOP10[0]);
@@ -440,6 +446,11 @@ static void test_rtklib(const char *sp3_path, const char *nav_path) {
     assert(sidereon_ocean_tide_loading_rtklib(receiver, 2024, 6, 15, 12.5, &blq, disp) ==
            SIDEREON_STATUS_OK);
     vec3_exact(disp, REF_RTK_OCEAN_TIDE);
+    assert(sidereon_ocean_tide_loading(receiver, 2024, 6, 15, 12.5, &blq, disp) ==
+           SIDEREON_STATUS_OK);
+    vec3_exact(disp, REF_RTK_OCEAN_TIDE);
+    assert(sidereon_ocean_tide_loading_arg2(receiver, 2024, 6, 15, 12.5, &blq, disp) ==
+           SIDEREON_STATUS_OK);
     assert(sidereon_ocean_tide_loading_rtklib(receiver, 1969, 6, 15, 12.5, &blq, disp) ==
            SIDEREON_STATUS_INVALID_ARGUMENT);
     SidereonStationTideError tide_err;
@@ -1784,8 +1795,56 @@ static void test_fits_and_reduced_orbit(const char *sp3_path) {
                    "out_position_m overlaps out_velocity_m_s");
 }
 
+static void test_epoch_updates(void) {
+    SidereonRelposOptions opts = sidereon_relpos_options_default();
+    SidereonRtklibRelpos *filter = NULL;
+    assert(sidereon_rtklib_relpos_new(&opts, &filter) == SIDEREON_STATUS_INVALID_ARGUMENT);
+    assert(filter == NULL);
+    opts.dynamics = false;
+    opts.glonass_ambiguity_mode = SIDEREON_RELPOS_GLONASS_AMBIGUITY_MODE_OFF;
+    opts.base_ecef_m[0] = 6378137.0;
+    assert(sidereon_rtklib_relpos_new(&opts, &filter) == SIDEREON_STATUS_OK);
+    SidereonRelposEpoch epoch = {0};
+    bool solved = true;
+    assert(sidereon_rtklib_relpos_update(filter, &epoch, &solved) == SIDEREON_STATUS_OK);
+    assert(!solved);
+    SidereonRelposSolution solution;
+    assert(sidereon_rtklib_relpos_solution(filter, &solution) == SIDEREON_STATUS_OK);
+    assert(solution.status == SIDEREON_RELPOS_STATUS_NONE);
+    size_t written, required;
+    assert(sidereon_rtklib_relpos_state(filter, NULL, 0, &written, &required) == SIDEREON_STATUS_OK);
+    assert(written == 0 && required == 3 + opts.frequencies * SIDEREON_RTKLIB_MAXSAT);
+    sidereon_rtklib_relpos_free(filter);
+
+    double state = 1.0, covariance = 2.0;
+    const double zero = 0.0;
+    assert(sidereon_ppp_filter_update(&state, 1, &covariance, 1, &zero, 1, &zero, 1, &zero, 1) ==
+           SIDEREON_STATUS_SOLVE);
+    assert(state == 1.0 && covariance == 2.0);
+    expect_error(SIDEREON_ENGINE_ERROR_FAMILY_PPP_FILTER, "ppp_filter",
+                 "sidereon_ppp_filter_update", "singular_innovation", "{}");
+    assert(sidereon_ppp_filter_update(NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0) ==
+           SIDEREON_STATUS_OK);
+
+    SidereonRinexSppOptionsV2 spp = sidereon_rinex_spp_options_v2_default();
+    assert(spp.galileo_ionosphere == SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR);
+    double tai[2], utc[2], offset;
+    assert(sidereon_try_find_leap_seconds(2457754.5, &offset) == SIDEREON_STATUS_OK);
+    assert(sidereon_utc_to_tai_jd(2457754.5, 0.0, tai) == SIDEREON_STATUS_OK);
+    assert(sidereon_tai_to_utc_jd(tai[0], tai[1], utc) == SIDEREON_STATUS_OK);
+    assert(utc[0] == 2457754.5 && utc[1] == 0.0);
+
+    SidereonGeodesicInverseDetailedResult inverse;
+    SidereonGeodesicDirectDetailedResult direct;
+    assert(sidereon_geodesic_inverse_detailed(30, 10, -30, -170, &inverse) == SIDEREON_STATUS_OK);
+    assert(sidereon_geodesic_direct_detailed(30, 10, inverse.azi1_deg, inverse.s12_m, &direct) ==
+           SIDEREON_STATUS_OK);
+    exact(direct.s12_m, bits_of(inverse.s12_m));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 3);
+    test_epoch_updates();
     test_rtklib(argv[1], argv[2]);
     test_araim();
     test_chi2();

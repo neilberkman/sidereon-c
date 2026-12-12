@@ -654,9 +654,32 @@ position and velocity evaluation.
   `SidereonRtklibSppOptions`, `SidereonRtklibFaultExclusion`, and
   `SidereonRtklibSppSolution` accessors with `SIDEREON_ENGINE_ERROR_FAMILY_RTKLIB_SPP`),
   azimuth/elevation and DOP (`sidereon_azimuth_elevation_rtklib`,
-  `sidereon_try_azimuth_elevation_rtklib`, `sidereon_dop_rtklib`), and HARDISP
-  ocean tide loading (`sidereon_ocean_tide_loading_rtklib`). The checked
-  azimuth/elevation function returns a typed DOP error for undefined angles.
+  `sidereon_try_azimuth_elevation_rtklib`, `sidereon_dop_rtklib`, and
+  `sidereon_try_dop_rtklib`). The checked functions report undefined angles
+  and geometry as typed DOP errors. `sidereon_ocean_tide_loading` uses
+  HARDISP. Select `sidereon_ocean_tide_loading_arg2` for the eleven
+  IERS constituents.
+- **Relative positioning.** Start with `sidereon_relpos_options_default()`,
+  disable dynamics, set the base ECEF position and select GLONASS ambiguity
+  mode Off or On. Keep one `sidereon_rtklib_relpos_new` handle per baseline.
+  Pass rover observations followed by base observations to
+  `sidereon_rtklib_relpos_update`, each group ordered by
+  `sidereon_rtklib_satellite_number`. Read the relative status, ratio and
+  fixed state with `sidereon_rtklib_relpos_solution`. The update flag
+  describes the rover fix alone. Release with `sidereon_rtklib_relpos_free`.
+- **PPP measurement update.** `sidereon_ppp_filter_update` takes column-major
+  covariance, design and noise matrices. It updates the float state and
+  covariance in place and preserves both on failure.
+- **Galileo corrections.** `sidereon_rinex_spp_options_v2_default()` selects
+  GPS Klobuchar. Set `galileo_ionosphere` to
+  `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` for
+  `sidereon_spp_inputs_from_rinex_obs_v2`, `sidereon_solve_spp_from_rinex_obs_v2`
+  or `sidereon_spp_inputs_from_rtcm_msm`. Corrected Galileo measurements
+  require GAL coefficients. `sidereon_rinex_spp_inputs_solve` retains the
+  selected model for each epoch.
+- **UTC and TAI.** `sidereon_try_find_leap_seconds` returns TAI minus UTC from
+  1960 onward. `sidereon_utc_to_tai_jd` and `sidereon_tai_to_utc_jd` preserve
+  the order of the two date parts, including during a leap second.
 - **ARAIM solver selection and mode statuses.** `sidereon_araim_with_algorithm`
   and `sidereon_araim_detailed` accept `SidereonAraimAlgorithm` (`CONSERVATIVE`
   by default, `MAAST_AUTOMATIC`, or `ADD_FIRST_PASS`). The default MAAST
@@ -729,7 +752,9 @@ position and velocity evaluation.
   detection, and network motion fields, repeating-geometry (sidereal)
   filtering, geodesic direct and inverse problems (Karney), an epoch-aware
   terrestrial frame catalog (ITRF/ETRF Helmert sets), and EGM2008 geoid grids
-  alongside EGM96.
+  alongside EGM96. `sidereon_geodesic_direct_detailed` and
+  `sidereon_geodesic_inverse_detailed` also return auxiliary arc, reduced
+  length and geodesic scales in both directions.
 - **GNSS corrections and biases.** SBAS message decode and corrected solving,
   SSR orbit / clock / bias corrections from RTCM SSR or Galileo HAS, RTCM 3
   broadcast ephemeris decode for GPS (1019), GLONASS (1020), Galileo
