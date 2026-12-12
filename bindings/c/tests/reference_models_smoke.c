@@ -1373,11 +1373,9 @@ static void test_fits_and_reduced_orbit(const char *sp3_path) {
     sidereon_orbit_attitude_trajectory_free(dense_traj);
     sidereon_dense_output_free(dense);
 
-    /* Variational V2 with DP853 and invalid method refusal. */
+    /* Automatic adaptive propagation uses DP853. */
     SidereonIntegratorOptionsV2 v2_opts = sidereon_integrator_options_v2_default();
-    assert(!v2_opts.has_method);
-    v2_opts.has_method = true;
-    v2_opts.method = SIDEREON_INTEGRATION_METHOD_DORMAND_PRINCE853;
+    assert(v2_opts.has_method && v2_opts.method == SIDEREON_INTEGRATION_METHOD_AUTOMATIC);
     SidereonForceModel *tb = NULL;
     assert(sidereon_two_body_gravity_new(398600.4418, &tb) == SIDEREON_STATUS_OK);
     const SidereonVariationalEpoch var_eps[2] = {{0.0, 0.0}, {300.0, 300.0}};
@@ -1386,15 +1384,19 @@ static void test_fits_and_reduced_orbit(const char *sp3_path) {
         .sensitivity_parameters = NULL, .sensitivity_count = 0,
     };
     SidereonCartesianState initial = {.epoch_s = 0.0, .position_km = {7000.0, 0.0, 0.0}, .velocity_km_s = {0.0, 7.5, 0.5}};
-    SidereonVariationalTrajectory *vtraj = NULL;
-    assert(sidereon_propagate_variational_v2(initial, var_eps, 2, var_eq, v2_opts, NULL, &vtraj) ==
-           SIDEREON_STATUS_OK);
-    SidereonVariationalState vstate;
-    assert(sidereon_variational_trajectory_state(vtraj, 1, &vstate) == SIDEREON_STATUS_OK);
-    vec3_exact(vstate.state.position_km, REF_DP853_VAR_STATE);
-    vec3_exact(vstate.state.velocity_km_s, REF_DP853_VAR_STATE + 3);
-    for (size_t i = 0; i < 36; ++i) exact(vstate.state_transition[i], REF_DP853_VAR_STM[i]);
-    sidereon_variational_trajectory_free(vtraj);
+    const uint32_t adaptive[] = {v2_opts.method, SIDEREON_INTEGRATION_METHOD_DORMAND_PRINCE853};
+    for (size_t i = 0; i < sizeof adaptive / sizeof adaptive[0]; ++i) {
+        v2_opts.method = adaptive[i];
+        SidereonVariationalTrajectory *vtraj = NULL;
+        assert(sidereon_propagate_variational_v2(initial, var_eps, 2, var_eq, v2_opts, NULL, &vtraj) ==
+               SIDEREON_STATUS_OK);
+        SidereonVariationalState vstate;
+        assert(sidereon_variational_trajectory_state(vtraj, 1, &vstate) == SIDEREON_STATUS_OK);
+        vec3_exact(vstate.state.position_km, REF_DP853_VAR_STATE);
+        vec3_exact(vstate.state.velocity_km_s, REF_DP853_VAR_STATE + 3);
+        for (size_t j = 0; j < 36; ++j) exact(vstate.state_transition[j], REF_DP853_VAR_STM[j]);
+        sidereon_variational_trajectory_free(vtraj);
+    }
 
     /* Invalid method code refusal. */
     assert(sidereon_propagate_state_with_method(&cfg, 99, ep300, 1, NULL, NULL, 0, &ephem) ==

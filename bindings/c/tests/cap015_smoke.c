@@ -115,9 +115,7 @@ static int test_error_metrics(void) {
     if (!same_bits(ellipse.semi_major_m, W5_CAP015_ISO_ELLIPSE_SEMI_MAJOR_M_BITS) ||
         !same_bits(ellipse.semi_minor_m, W5_CAP015_ISO_ELLIPSE_SEMI_MINOR_M_BITS) ||
         !same_bits(ellipse.orientation_rad, W5_CAP015_ISO_ELLIPSE_ORIENTATION_RAD_BITS) ||
-        !close_rel(ellipse.semi_major_m, sigma, 1.0e-12) ||
-        !close_rel(ellipse.semi_minor_m, sigma, 1.0e-12) ||
-        !close_abs(ellipse.orientation_rad, 0.0, 1.0e-12)) {
+        ellipse.semi_major_m != sigma || ellipse.semi_minor_m != sigma) {
         return fail("isotropic ellipse");
     }
 

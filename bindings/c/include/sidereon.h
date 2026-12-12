@@ -5332,13 +5332,17 @@ typedef enum SidereonPropagationForceModel {
  */
 typedef enum SidereonPropagationIntegrator {
     /**
-     * Dormand-Prince 5(4) adaptive integrator.
+     * Adaptive Dormand-Prince 5(4) propagation.
      */
     SIDEREON_PROPAGATION_INTEGRATOR_DP54 = 0,
     /**
      * Fixed-step fourth-order Runge-Kutta integrator.
      */
     SIDEREON_PROPAGATION_INTEGRATOR_RK4 = 1,
+    /**
+     * Default adaptive propagation uses DP853. Continuous output uses DP54.
+     */
+    SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC = 2,
 } SidereonPropagationIntegrator;
 
 typedef enum SidereonGravityTideSystem {
@@ -7968,6 +7972,10 @@ typedef enum SidereonIntegrationMethod {
      * Adaptive Dormand-Prince 8(5,3) with automatic initial step selection.
      */
     SIDEREON_INTEGRATION_METHOD_DORMAND_PRINCE853 = 2,
+    /**
+     * Use DP853 for adaptive propagation, RK4 for fixed steps, or the fit default.
+     */
+    SIDEREON_INTEGRATION_METHOD_AUTOMATIC = 3,
 } SidereonIntegrationMethod;
 
 /**
@@ -15561,7 +15569,7 @@ typedef struct SidereonOrbitParameterFitOptions {
 typedef struct SidereonIntegratorOptionsV2 {
     /**
      * Fallback SidereonPropagationIntegrator when has_method is false. For
-     * fits, Dp54 selects the estimator default and Rk4 selects RK4.
+     * fits, Dp54 and Automatic select the estimator default and Rk4 selects RK4.
      */
     uint32_t integrator;
     /**
@@ -20804,7 +20812,8 @@ typedef struct SidereonPassFinderOptions {
      */
     double step_seconds;
     /**
-     * Bisection time tolerance in seconds.
+     * Zero selects orbital-period sampling with 0.5 s refinement. A positive
+     * tolerance selects dense sampling with bisection to this many seconds.
      */
     double time_tolerance_s;
 } SidereonPassFinderOptions;
@@ -42526,7 +42535,7 @@ enum SidereonStatus sidereon_instant_from_utc_civil(int32_t year,
                                                     double *out_j2000_seconds);
 
 /**
- * Default numerical integration options with Dormand–Prince 5(4).
+ * Default numerical integration options with automatic method selection.
  */
 struct SidereonIntegratorOptions sidereon_integrator_options_default(void);
 

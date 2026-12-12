@@ -1,6 +1,6 @@
 # sidereon (C)
 
-Version 4.3.0 uses the published `sidereon` and `sidereon-core` 4.3.0 APIs.
+The engine revision is recorded in `bindings/c/tests/CORE_REVISION`.
 
 GNSS and astrodynamics for C. Propagate satellites, predict passes, solve
 precise positions (SPP / RTK / PPP), and work with coordinate frames, time, and
@@ -201,9 +201,16 @@ line-1 evidence used by exact validation.
 
 ### SP3 interpolation policy and gap threshold factor
 
-SP3 products and precise-ephemeris sources carry a validated interpolation policy controlling coverage gaps: consecutive node intervals exceeding `gap_threshold_factor` times the nominal spacing are treated as coverage gaps that position interpolation will not span.
+By default, SP3 products, samples and stored interpolants use RTKLIB's eleven-node
+orbit interpolation in metres. A complete stencil can span an irregular
+interval, and queries can extend up to 900 seconds past either end. A
+non-default gap factor selects contiguous arcs. Parsed SP3 products and
+version 3 stores interpolate clocks linearly. Sample-backed sources and
+version 1 and 2 stores use cubic clock splines within each arc.
 
-The core default is 1.5 (`DEFAULT_GAP_THRESHOLD_FACTOR`). Entry points accepting an explicit factor use `<= 0.0` to select this default; any positive factor must be finite and `> 1.0` (values `<= 1.0`, `NaN`, or `Infinity` return `SIDEREON_STATUS_INVALID_ARGUMENT`).
+Nonpositive factors select the default of 1.5 (`DEFAULT_GAP_THRESHOLD_FACTOR`).
+Positive factors must be finite and greater than 1.0. Invalid values,
+including NaN, return `SIDEREON_STATUS_INVALID_ARGUMENT`.
 
 - **SP3 loading**: `sidereon_sp3_load_with_gap_threshold_factor` and `sidereon_sp3_load_exact_with_gap_threshold_factor` configure the loaded product's interpolation policy. The standard `sidereon_sp3_load` and `sidereon_sp3_load_exact` delegate using the core default.
 - **Product policy queries**: `sidereon_sp3_gap_threshold_factor` writes the product's effective factor to a caller-supplied `double *`.
@@ -488,6 +495,13 @@ NULL and a zero count for an empty array. Use `sidereon_propagate_variational`
 for state transitions and selected parameter sensitivities. Matrices are
 returned in row-major order.
 
+Initialized propagation settings use `SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC`.
+Select `SIDEREON_PROPAGATION_INTEGRATOR_DP54` (0) for DP54 propagation.
+The default `SIDEREON_INTEGRATION_METHOD_AUTOMATIC` chooses DP853 for
+adaptive state and variational propagation, RK4 for fixed steps, and the
+estimator default for orbit fits. For continuous interpolation, use
+`sidereon_propagate_state_with_dense_output` or select DP54 explicitly.
+
 The released state and covariance ephemeris functions reject nonpositive
 initial steps and simultaneous zonal and spherical-harmonic gravity with
 `SIDEREON_STATUS_INVALID_ARGUMENT`, even for an empty epoch list.
@@ -599,8 +613,9 @@ counts Gauss–Newton steps, and `max_iterations` defaults to 40.
 
 Both estimators honor an explicit `SidereonIntegratorOptionsV2.method`
 when `has_method` is true. Otherwise, `integrator = SIDEREON_PROPAGATION_INTEGRATOR_RK4`
-selects RK4. The other fallback value, `SIDEREON_PROPAGATION_INTEGRATOR_DP54`,
-selects the estimator's default (DP853 for normalized QR and DP54 for
+selects RK4. Both `SIDEREON_PROPAGATION_INTEGRATOR_DP54` and
+`SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC` select the estimator's
+default (DP853 for normalized QR and DP54 for
 column-scaled). The V2 fit options embed `SidereonIntegratorOptionsV2` and
 carry a `SidereonOrbitParameterEstimator` with the normalized-QR controls.
 To select the 4.2.0 algorithm, use the column-scaled estimator, integrator

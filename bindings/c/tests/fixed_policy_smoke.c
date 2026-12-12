@@ -155,17 +155,17 @@ static void test_covariance(void) {
 
     SidereonCartesianState state = {0, {7000, 1000, 2000}, {-1, 7.2, 2}};
     SidereonCovarianceMatrix6 rtn = {{{0}}};
-    SidereonCovarianceMatrix6 round_trip = {{{0}}};
+    SidereonCovarianceMatrix6 recovered_eci = {{{0}}};
     check_status(sidereon_covariance6_eci_to_rtn(&covariance, &state, &rtn),
                  SIDEREON_STATUS_OK,
                  "covariance ECI to RTN");
-    check_status(sidereon_covariance6_rtn_to_eci(&rtn, &state, &round_trip),
+    check_status(sidereon_covariance6_rtn_to_eci(&rtn, &state, &recovered_eci),
                  SIDEREON_STATUS_OK,
                  "covariance RTN to ECI");
     check_condition(matrix_is(&rtn, W6_FP_RTN_BITS), "covariance ECI to RTN value");
-    check_condition(matrix_is(&round_trip, W6_FP_RTN_ROUND_TRIP_BITS),
+    check_condition(matrix_is(&recovered_eci, W6_FP_RECOVERED_ECI_BITS),
                     "covariance RTN to ECI value");
-    check_condition(matrix_close(&round_trip, &covariance, 1.0e-12),
+    check_condition(matrix_close(&recovered_eci, &covariance, 1.0e-12),
                     "covariance transform round trip");
     SidereonCartesianState invalid_state = {0, {0, 0, 0}, {1, 0, 0}};
     check_status(sidereon_covariance6_eci_to_rtn(&covariance, &invalid_state, &rtn),

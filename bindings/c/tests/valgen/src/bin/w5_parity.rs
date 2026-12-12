@@ -39,7 +39,7 @@ fn observables(p: &Pins, name: &str, o: &PredictedObservables) {
 
 fn main() {
     header_start("w5_parity", GUARD);
-    let p = Pins::new("W5_PARITY");
+    let p = Pins::new("W5_PREDICT");
 
     let sp3 = Sp3::parse(&read_bytes(&tests_path(
         "fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3",
@@ -60,7 +60,7 @@ fn main() {
     p.int("VISIBLE_COUNT", rows.len() as i128);
     let tokens: Vec<String> = rows.iter().map(|r| r.satellite.to_string()).collect();
     println!(
-        "static const char *const W5_PARITY_VISIBLE_SATELLITES[{}] = {{ {} }};",
+        "static const char *const W5_PREDICT_VISIBLE_SATELLITES[{}] = {{ {} }};",
         tokens.len().max(1),
         if tokens.is_empty() {
             "\"\"".to_string()

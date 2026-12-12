@@ -195,22 +195,22 @@ static void test_anomaly_and_equinoctial(void) {
     double ecc = 0.1;
     double mean = 0.75;
     double e_anom = 0.0;
-    double mean_round = 0.0;
+    double recovered_mean = 0.0;
     double true_anom = 0.0;
-    double true_round = 0.0;
+    double recovered_eccentric = 0.0;
     SidereonKeplerSolution solved;
     check(sidereon_mean_to_eccentric_anomaly(mean, ecc, &e_anom) == SIDEREON_STATUS_OK,
           "mean to eccentric anomaly");
     check_bits(e_anom, W4_PB_E_ANOM_BITS, "eccentric anomaly");
-    check(sidereon_eccentric_to_mean_anomaly(e_anom, ecc, &mean_round) == SIDEREON_STATUS_OK,
+    check(sidereon_eccentric_to_mean_anomaly(e_anom, ecc, &recovered_mean) == SIDEREON_STATUS_OK,
           "eccentric to mean anomaly");
-    check_bits(mean_round, W4_PB_MEAN_ROUND_BITS, "anomaly mean roundtrip");
+    check_bits(recovered_mean, W4_PB_RECOVERED_MEAN_BITS, "recovered mean anomaly");
     check(sidereon_eccentric_to_true_anomaly(e_anom, ecc, &true_anom) == SIDEREON_STATUS_OK,
           "eccentric to true anomaly");
-    check(sidereon_true_to_eccentric_anomaly(true_anom, ecc, &true_round) == SIDEREON_STATUS_OK,
+    check(sidereon_true_to_eccentric_anomaly(true_anom, ecc, &recovered_eccentric) == SIDEREON_STATUS_OK,
           "true to eccentric anomaly");
     check_bits(true_anom, W4_PB_TRUE_ANOM_BITS, "true anomaly");
-    check_bits(true_round, W4_PB_TRUE_ROUND_BITS, "anomaly eccentric roundtrip");
+    check_bits(recovered_eccentric, W4_PB_RECOVERED_ECCENTRIC_BITS, "recovered eccentric anomaly");
     check(sidereon_solve_kepler(mean, ecc, &solved) == SIDEREON_STATUS_OK &&
               solved.iterations == W4_PB_KEPLER_ITERATIONS,
           "solve kepler");

@@ -1254,7 +1254,7 @@ static int exercise_tca(void) {
         popts.secondary_covariance0[i][i] = 1.0e-2;
     }
     popts.force_model = 1; /* two-body + J2 */
-    popts.integrator = 0;  /* DP54 */
+    popts.integrator = SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC;
     popts.abs_tol = 1.0e-9;
     popts.rel_tol = 1.0e-9;
     popts.initial_step_s = 1.0;

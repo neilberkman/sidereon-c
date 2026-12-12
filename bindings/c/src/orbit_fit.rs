@@ -397,7 +397,7 @@ pub unsafe extern "C" fn sidereon_orbit_fit_options_init(
                 mu_km3_s2_enabled: false,
                 mu_km3_s2: MU_EARTH,
                 integrator: match defaults.integrator {
-                    IntegratorKind::Dp54 => SidereonPropagationIntegrator::Dp54 as u32,
+                    IntegratorKind::Dp54 => SidereonPropagationIntegrator::Automatic as u32,
                     IntegratorKind::Rk4 => SidereonPropagationIntegrator::Rk4 as u32,
                 },
                 abs_tol: defaults.integrator_options.abs_tol,
@@ -1037,6 +1037,7 @@ unsafe fn orbit_fit_options_from_c(
         None
     };
     let mut integrator_options = IntegratorOptions::default();
+    integrator_options.method = propagation_method(options.integrator);
     integrator_options.abs_tol = options.abs_tol;
     integrator_options.rel_tol = options.rel_tol;
     integrator_options.initial_step = options.initial_step_s;
@@ -1095,7 +1096,7 @@ fn default_orbit_fit_options_c() -> SidereonOrbitFitOptions {
         mu_km3_s2_enabled: false,
         mu_km3_s2: MU_EARTH,
         integrator: match defaults.integrator {
-            IntegratorKind::Dp54 => SidereonPropagationIntegrator::Dp54 as u32,
+            IntegratorKind::Dp54 => SidereonPropagationIntegrator::Automatic as u32,
             IntegratorKind::Rk4 => SidereonPropagationIntegrator::Rk4 as u32,
         },
         abs_tol: defaults.integrator_options.abs_tol,

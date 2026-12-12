@@ -16,6 +16,8 @@ pub enum SidereonIntegrationMethod {
     DormandPrince54 = 1,
     /// Adaptive Dormand-Prince 8(5,3) with automatic initial step selection.
     DormandPrince853 = 2,
+    /// Use DP853 for adaptive propagation, RK4 for fixed steps, or the fit default.
+    Automatic = 3,
 }
 
 pub(crate) fn integration_method_from_c(
@@ -23,6 +25,7 @@ pub(crate) fn integration_method_from_c(
     code: u32,
 ) -> Result<IntegrationMethod, SidereonStatus> {
     match code {
+        x if x == SidereonIntegrationMethod::Automatic as u32 => Ok(IntegrationMethod::Automatic),
         x if x == SidereonIntegrationMethod::RungeKutta4 as u32 => {
             Ok(IntegrationMethod::RungeKutta4)
         }
@@ -41,6 +44,7 @@ pub(crate) fn integration_method_from_c(
 
 pub(crate) fn integration_method_to_c(method: IntegrationMethod) -> u32 {
     match method {
+        IntegrationMethod::Automatic => SidereonIntegrationMethod::Automatic as u32,
         IntegrationMethod::RungeKutta4 => SidereonIntegrationMethod::RungeKutta4 as u32,
         IntegrationMethod::DormandPrince54 => SidereonIntegrationMethod::DormandPrince54 as u32,
         IntegrationMethod::DormandPrince853 => SidereonIntegrationMethod::DormandPrince853 as u32,
@@ -83,6 +87,7 @@ impl SidereonIntegratorOptions {
 
     pub(crate) fn to_core(self) -> IntegratorOptions {
         let mut options = IntegratorOptions::default();
+        options.method = propagation_method(self.integrator);
         options.abs_tol = self.abs_tol;
         options.rel_tol = self.rel_tol;
         options.initial_step = self.initial_step_s;
@@ -94,11 +99,11 @@ impl SidereonIntegratorOptions {
     }
 }
 
-/// Default numerical integration options with Dormand–Prince 5(4).
+/// Default numerical integration options with automatic method selection.
 #[no_mangle]
 pub extern "C" fn sidereon_integrator_options_default() -> SidereonIntegratorOptions {
     SidereonIntegratorOptions::from_core(
-        SidereonPropagationIntegrator::Dp54 as u32,
+        SidereonPropagationIntegrator::Automatic as u32,
         &IntegratorOptions::default(),
     )
 }
@@ -109,7 +114,7 @@ pub extern "C" fn sidereon_integrator_options_default() -> SidereonIntegratorOpt
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SidereonIntegratorOptionsV2 {
     /// Fallback SidereonPropagationIntegrator when has_method is false. For
-    /// fits, Dp54 selects the estimator default and Rk4 selects RK4.
+    /// fits, Dp54 and Automatic select the estimator default and Rk4 selects RK4.
     pub integrator: u32,
     /// Whether `method` overrides the fallback integrator. Both fit estimators
     /// honor an explicit method.
@@ -160,7 +165,7 @@ impl SidereonIntegratorOptionsV2 {
         options.method = if self.has_method {
             Some(integration_method_from_c(operation, self.method)?)
         } else {
-            None
+            propagation_method(self.integrator)
         };
         Ok(options)
     }

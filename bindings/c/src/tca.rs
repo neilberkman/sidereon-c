@@ -943,6 +943,7 @@ unsafe fn sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_im
             extra_invalid_arg(operation, format!("secondary_covariance0: {err:?}"))
         }));
         let mut integrator_options = IntegratorOptions::default();
+        integrator_options.method = propagation_method(pc_options.integrator);
         integrator_options.abs_tol = pc_options.abs_tol;
         integrator_options.rel_tol = pc_options.rel_tol;
         integrator_options.initial_step = pc_options.initial_step_s;

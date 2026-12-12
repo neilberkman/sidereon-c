@@ -93,7 +93,7 @@ use sidereon_core::astro::opm::{self as core_opm, Opm};
 use sidereon_core::astro::propagator::decay::{
     estimate_decay, DecayConfig, DecayError, DecayEstimate,
 };
-use sidereon_core::astro::propagator::StatePropagator;
+use sidereon_core::astro::propagator::{IntegrationMethod, StatePropagator};
 use sidereon_core::astro::time::civil::j2000_seconds_from_split;
 use sidereon_core::astro::time::gnss::{
     seconds_of_week_from_calendar, week_and_seconds_of_week, week_epoch_julian_day_number,
@@ -1989,10 +1989,7 @@ unsafe fn build_spp_solve_inputs(
             beta: inputs.klobuchar_beta,
         },
         beidou_klobuchar,
-        // This legacy SPP input does not carry broadcast Galileo NeQuick-G
-        // coefficients; the standalone broadcast route exposes them. Galileo
-        // therefore keeps the Klobuchar fallback and existing zero-Galileo
-        // goldens stay bit-identical.
+        // Without GAL coefficients Galileo uses the GPS Klobuchar model.
         galileo_nequick: None,
         sbas_iono: None,
         glonass_channels,
@@ -2695,12 +2692,22 @@ fn propagation_force_model_kind_from_c(
     }
 }
 
+// None lets the original selectors choose their own integrator. Automatic
+// shares the adaptive kind with DP54 but requests the default method.
+fn propagation_method(integrator: u32) -> Option<IntegrationMethod> {
+    (integrator == SidereonPropagationIntegrator::Automatic as u32)
+        .then_some(IntegrationMethod::Automatic)
+}
+
 fn propagation_integrator_from_c(
     fn_name: &str,
     integrator: u32,
 ) -> Result<IntegratorKind, SidereonStatus> {
     match integrator {
         value if value == SidereonPropagationIntegrator::Dp54 as u32 => Ok(IntegratorKind::Dp54),
+        value if value == SidereonPropagationIntegrator::Automatic as u32 => {
+            Ok(IntegratorKind::Dp54)
+        }
         value if value == SidereonPropagationIntegrator::Rk4 as u32 => Ok(IntegratorKind::Rk4),
         _ => {
             set_last_error(format!("{fn_name}: invalid integrator selector"));
@@ -2782,6 +2789,7 @@ fn build_state_propagator_from_c(
         propagation_force_model_kind_from_c(fn_name, config, tide_system, legacy_gravity_check)?;
     let integrator = propagation_integrator_from_c(fn_name, config.integrator)?;
     let mut options = IntegratorOptions::default();
+    options.method = propagation_method(config.integrator);
     options.abs_tol = config.abs_tol;
     options.rel_tol = config.rel_tol;
     options.initial_step = config.initial_step_s;
@@ -2973,9 +2981,9 @@ fn pass_finder_options_from_c(
         ));
         return Err(SidereonStatus::InvalidArgument);
     }
-    if !options.time_tolerance_s.is_finite() || options.time_tolerance_s <= 0.0 {
+    if !options.time_tolerance_s.is_finite() || options.time_tolerance_s < 0.0 {
         set_last_error(format!(
-            "{fn_name}: time_tolerance_s must be positive and finite"
+            "{fn_name}: time_tolerance_s must be nonnegative and finite"
         ));
         return Err(SidereonStatus::InvalidArgument);
     }

@@ -74,7 +74,7 @@ fn main() {
     comment("eci_to_rtn_covariance6 and back with rtn_to_eci_covariance6.");
     def_matrix("W6_FP_RTN_BITS", &rtn);
     def_matrix(
-        "W6_FP_RTN_ROUND_TRIP_BITS",
+        "W6_FP_RECOVERED_ECI_BITS",
         &rtn_to_eci_covariance6(&rtn, &state).expect("RTN to ECI"),
     );
     let zero_state = CartesianState::new(0.0, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);

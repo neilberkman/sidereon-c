@@ -67,14 +67,14 @@ fn proj_error(p: &Pins, name: &str, result: &Result<f64, ProjVgridshiftError>) {
         &variant,
     );
     println!(
-        "#define W5_CAPROUND_{name}_COORDINATE SIDEREON_PROJ_VGRIDSHIFT_COORDINATE_{}",
+        "#define W5_MODELS_{name}_COORDINATE SIDEREON_PROJ_VGRIDSHIFT_COORDINATE_{}",
         field.to_ascii_uppercase()
     );
 }
 
 fn main() {
     header_start("w5_capround", GUARD);
-    let p = Pins::new("W5_CAPROUND");
+    let p = Pins::new("W5_MODELS");
 
     // NeQuick-G.
     let eval = GalileoNequickEval {

@@ -679,7 +679,8 @@ pub struct SidereonPassFinderOptions {
     pub elevation_mask_deg: f64,
     /// Dense sampling step in seconds.
     pub step_seconds: f64,
-    /// Bisection time tolerance in seconds.
+    /// Zero selects orbital-period sampling with 0.5 s refinement. A positive
+    /// tolerance selects dense sampling with bisection to this many seconds.
     pub time_tolerance_s: f64,
 }
 
