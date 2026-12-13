@@ -1,4 +1,4 @@
-/* sidereon-core revision 20529ba8876c72672ce2072beb7d92b654489a12 */
+/* sidereon-core revision acf40d9bde05cb7f02484c0178839f543071ef49 */
 #ifndef SIDEREON_GNSS_ATTITUDE_PINS_H
 #define SIDEREON_GNSS_ATTITUDE_PINS_H
 #include <stdint.h>

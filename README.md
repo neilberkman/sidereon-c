@@ -759,7 +759,8 @@ position and velocity evaluation.
   SSR orbit / clock / bias corrections from RTCM SSR or Galileo HAS, RTCM 3
   broadcast ephemeris decode for GPS (1019), GLONASS (1020), Galileo
   (1045/1046), BeiDou (1042), and QZSS (1044), each real-data validated,
-  Bias-SINEX DCB and OSB products, and DGNSS pseudorange corrections.
+  RTCM 1020 conversion to a GLONASS broadcast record, Bias-SINEX DCB and
+  OSB products, and DGNSS pseudorange corrections.
 - **GNSS measurements.** Carrier-phase combinations (wide-lane, narrow-lane,
   Melbourne-Wubbena, ionosphere-free), cycle-slip detection, carrier smoothing,
   Doppler, and C/A-code generation, correlation, and acquisition search.

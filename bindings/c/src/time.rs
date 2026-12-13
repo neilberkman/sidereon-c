@@ -2378,39 +2378,6 @@ pub unsafe extern "C" fn sidereon_try_find_leap_seconds(
     })
 }
 
-const FIRST_UTC_JD: f64 = 2_436_934.5;
-
-// FastTwoSum puts any pair in a common order for exact comparisons at a limit.
-fn normalized_jd([a, b]: [f64; 2]) -> [f64; 2] {
-    let (big, small) = if a.abs() >= b.abs() { (a, b) } else { (b, a) };
-    let sum = big + small;
-    [sum, small - (sum - big)]
-}
-
-fn check_split_jd(
-    parts: [f64; 2],
-    first: [f64; 2],
-    field: &'static str,
-) -> Result<[f64; 2], sidereon::astro::time::CoverageError> {
-    use sidereon::astro::time::{CoverageError, TimeScaleInputErrorKind};
-    const LAST_JD: f64 = 1e9;
-    let [a, b] = parts;
-    if !a.is_finite() || !b.is_finite() {
-        return Err(CoverageError::InvalidInput {
-            field,
-            kind: TimeScaleInputErrorKind::NonFinite,
-        });
-    }
-    let date = normalized_jd(parts);
-    if date < normalized_jd(first) || date > [LAST_JD, 0.0] {
-        return Err(CoverageError::InvalidInput {
-            field,
-            kind: TimeScaleInputErrorKind::OutOfRange,
-        });
-    }
-    Ok(parts)
-}
-
 /// Convert a two-part UTC quasi-Julian date to TAI, preserving part order.
 ///
 /// Safety: out_jd must point to two writable doubles.
@@ -2424,9 +2391,7 @@ pub unsafe extern "C" fn sidereon_utc_to_tai_jd(
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out_f64_array::<2>(out_jd, OP, "out_jd"));
         out.write([0.0; 2]);
-        match check_split_jd([part1, part2], [FIRST_UTC_JD, 0.0], "utc_jd")
-            .and_then(sidereon::astro::time::utc_to_tai_jd)
-        {
+        match sidereon::astro::time::utc_to_tai_jd([part1, part2]) {
             Ok(parts) => {
                 out.write(parts);
                 SidereonStatus::Ok
@@ -2449,13 +2414,7 @@ pub unsafe extern "C" fn sidereon_tai_to_utc_jd(
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out_f64_array::<2>(out_jd, OP, "out_jd"));
         out.write([0.0; 2]);
-        // The inverse iteration can move an earlier instant past UTC midnight.
-        // Test the input against midnight expressed in TAI before iterating.
-        match sidereon::astro::time::utc_to_tai_jd([FIRST_UTC_JD, 0.0])
-            .and_then(|first| check_split_jd([part1, part2], first, "tai_jd"))
-            .and_then(sidereon::astro::time::tai_to_utc_jd)
-            .and_then(|utc| check_split_jd(utc, [FIRST_UTC_JD, 0.0], "tai_jd"))
-        {
+        match sidereon::astro::time::tai_to_utc_jd([part1, part2]) {
             Ok(parts) => {
                 out.write(parts);
                 SidereonStatus::Ok
@@ -2466,66 +2425,62 @@ pub unsafe extern "C" fn sidereon_tai_to_utc_jd(
 }
 
 #[test]
-fn split_dates_enforce_coverage_below_one_ulp() {
-    use crate::engine_error::{snapshot_engine_error_for_test, SidereonEngineErrorFamily};
-    let mut out = [0.0; 2];
-    for (limit, delta) in [(2_436_934.5, -2.0_f64.powi(-56)), (1e9, 2.0_f64.powi(-25))] {
-        for [a, b] in [[limit, delta], [delta, limit]] {
-            assert_eq!(a + b, limit);
-            assert_eq!(
-                unsafe { sidereon_utc_to_tai_jd(a, b, out.as_mut_ptr()) },
-                SidereonStatus::InvalidArgument
-            );
-            assert_eq!(out, [0.0; 2]);
-            let (info, payload) = snapshot_engine_error_for_test().unwrap();
-            assert_eq!(info.family, SidereonEngineErrorFamily::TimeCoverage);
-            let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
-            assert_eq!(detail["error"]["fields"]["kind"], "out_of_range");
-            assert_eq!(detail["error"]["fields"]["field"], "utc_jd");
-        }
-        for [a, b] in [[limit, 0.0], [limit, -delta], [-delta, limit]] {
-            let expected = sidereon::astro::time::utc_to_tai_jd([a, b]).unwrap();
-            assert_eq!(
-                unsafe { sidereon_utc_to_tai_jd(a, b, out.as_mut_ptr()) },
-                SidereonStatus::Ok
-            );
-            assert_eq!(out.map(f64::to_bits), expected.map(f64::to_bits));
-        }
-    }
-    assert_eq!(
-        unsafe { sidereon_tai_to_utc_jd(1e9, 2.0_f64.powi(-25), out.as_mut_ptr()) },
-        SidereonStatus::InvalidArgument
-    );
-}
-
-#[test]
-fn inverse_checks_first_tai_instant_in_both_orders() {
+fn split_dates_follow_core_at_coverage_limits() {
     use crate::engine_error::{snapshot_engine_error_for_test, SidereonEngineErrorFamily};
     use sidereon::astro::time as scales;
-    let [day, offset] = scales::utc_to_tai_jd([FIRST_UTC_JD, 0.0]).unwrap();
-    let mut out = [1.0; 2];
-    for earlier in [offset - 2.0_f64.powi(-54), offset.next_down()] {
-        for [a, b] in [[day, earlier], [earlier, day]] {
-            assert_eq!(
-                unsafe { sidereon_tai_to_utc_jd(a, b, out.as_mut_ptr()) },
-                SidereonStatus::InvalidArgument
-            );
-            assert_eq!(out, [0.0; 2]);
-            let (info, payload) = snapshot_engine_error_for_test().unwrap();
-            assert_eq!(info.family, SidereonEngineErrorFamily::TimeCoverage);
-            let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
-            assert_eq!(detail["error"]["fields"]["kind"], "out_of_range");
-            assert_eq!(detail["error"]["fields"]["field"], "tai_jd");
-        }
-    }
-    for t in [offset, offset.next_up()] {
-        for [a, b] in [[day, t], [t, day]] {
-            let expected = scales::tai_to_utc_jd([a, b]).unwrap();
-            assert_eq!(
-                unsafe { sidereon_tai_to_utc_jd(a, b, out.as_mut_ptr()) },
-                SidereonStatus::Ok
-            );
-            assert_eq!(out.map(f64::to_bits), expected.map(f64::to_bits));
+
+    let utc_start = 2_436_934.5;
+    let [tai_day, tai_offset] = scales::utc_to_tai_jd([utc_start, 0.0]).unwrap();
+    let mut out = [0.0; 2];
+    for ([day, part], convert, reference, field) in [
+        (
+            [utc_start, -2.0_f64.powi(-56)],
+            sidereon_utc_to_tai_jd as unsafe extern "C" fn(_, _, _) -> _,
+            scales::utc_to_tai_jd as fn(_) -> _,
+            "utc_jd",
+        ),
+        (
+            [1e9, 2.0_f64.powi(-25)],
+            sidereon_utc_to_tai_jd,
+            scales::utc_to_tai_jd,
+            "utc_jd",
+        ),
+        (
+            [tai_day, tai_offset - 2.0_f64.powi(-54)],
+            sidereon_tai_to_utc_jd,
+            scales::tai_to_utc_jd,
+            "tai_jd",
+        ),
+        (
+            [tai_day, tai_offset.next_up()],
+            sidereon_tai_to_utc_jd,
+            scales::tai_to_utc_jd,
+            "tai_jd",
+        ),
+        (
+            [1e9, 1.0],
+            sidereon_tai_to_utc_jd,
+            scales::tai_to_utc_jd,
+            "tai_jd",
+        ),
+    ] {
+        for [a, b] in [[day, part], [part, day]] {
+            let status = unsafe { convert(a, b, out.as_mut_ptr()) };
+            match reference([a, b]) {
+                Ok(expected) => {
+                    assert_eq!(status, SidereonStatus::Ok);
+                    assert_eq!(out.map(f64::to_bits), expected.map(f64::to_bits));
+                }
+                Err(err) => {
+                    assert_eq!(status, SidereonStatus::InvalidArgument, "{err}");
+                    assert_eq!(out.map(f64::to_bits), [0; 2]);
+                    let (info, payload) = snapshot_engine_error_for_test().unwrap();
+                    assert_eq!(info.family, SidereonEngineErrorFamily::TimeCoverage);
+                    let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                    assert_eq!(detail["error"]["fields"]["kind"], "out_of_range");
+                    assert_eq!(detail["error"]["fields"]["field"], field);
+                }
+            }
         }
     }
 }

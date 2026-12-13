@@ -1969,7 +1969,7 @@ pub struct SidereonStatedNavFields {
     pub orbit7_field4: f64,
 }
 
-/// One GLONASS RINEX state-vector broadcast record.
+/// One GLONASS state-vector broadcast record.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonGlonassRecord {

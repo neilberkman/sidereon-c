@@ -764,7 +764,6 @@ mod engine_error;
 mod ephemeris;
 mod error_metrics;
 mod estimation;
-mod exact_rank;
 mod fde;
 mod force;
 mod force_models;
