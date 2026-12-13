@@ -42854,7 +42854,8 @@ enum SidereonStatus sidereon_instant_from_utc_civil(int32_t year,
 struct SidereonIntegratorOptions sidereon_integrator_options_default(void);
 
 /**
- * Default V2 numerical integration options matching core `IntegratorOptions::default()`.
+ * Default V2 numerical integration options select Automatic through
+ * `integrator` and leave the explicit method override unset.
  */
 struct SidereonIntegratorOptionsV2 sidereon_integrator_options_v2_default(void);
 

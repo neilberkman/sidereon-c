@@ -1385,8 +1385,7 @@ static void test_fits_and_reduced_orbit(const char *sp3_path) {
     sidereon_dense_output_free(dense);
 
     /* Automatic adaptive propagation uses DP853. */
-    SidereonIntegratorOptionsV2 v2_opts = sidereon_integrator_options_v2_default();
-    assert(v2_opts.has_method && v2_opts.method == SIDEREON_INTEGRATION_METHOD_AUTOMATIC);
+    const SidereonIntegratorOptionsV2 v2_default = sidereon_integrator_options_v2_default();
     SidereonForceModel *tb = NULL;
     assert(sidereon_two_body_gravity_new(398600.4418, &tb) == SIDEREON_STATUS_OK);
     const SidereonVariationalEpoch var_eps[2] = {{0.0, 0.0}, {300.0, 300.0}};
@@ -1395,11 +1394,13 @@ static void test_fits_and_reduced_orbit(const char *sp3_path) {
         .sensitivity_parameters = NULL, .sensitivity_count = 0,
     };
     SidereonCartesianState initial = {.epoch_s = 0.0, .position_km = {7000.0, 0.0, 0.0}, .velocity_km_s = {0.0, 7.5, 0.5}};
-    const uint32_t adaptive[] = {v2_opts.method, SIDEREON_INTEGRATION_METHOD_DORMAND_PRINCE853};
+    SidereonIntegratorOptionsV2 v2_explicit_dp853 = v2_default;
+    v2_explicit_dp853.has_method = true;
+    v2_explicit_dp853.method = SIDEREON_INTEGRATION_METHOD_DORMAND_PRINCE853;
+    const SidereonIntegratorOptionsV2 adaptive[] = {v2_default, v2_explicit_dp853};
     for (size_t i = 0; i < sizeof adaptive / sizeof adaptive[0]; ++i) {
-        v2_opts.method = adaptive[i];
         SidereonVariationalTrajectory *vtraj = NULL;
-        assert(sidereon_propagate_variational_v2(initial, var_eps, 2, var_eq, v2_opts, NULL, &vtraj) ==
+        assert(sidereon_propagate_variational_v2(initial, var_eps, 2, var_eq, adaptive[i], NULL, &vtraj) ==
                SIDEREON_STATUS_OK);
         SidereonVariationalState vstate;
         assert(sidereon_variational_trajectory_state(vtraj, 1, &vstate) == SIDEREON_STATUS_OK);
@@ -1408,6 +1409,31 @@ static void test_fits_and_reduced_orbit(const char *sp3_path) {
         for (size_t j = 0; j < 36; ++j) exact(vstate.state_transition[j], REF_DP853_VAR_STM[j]);
         sidereon_variational_trajectory_free(vtraj);
     }
+
+    SidereonIntegratorOptionsV2 v2_dp54 = v2_default;
+    v2_dp54.integrator = SIDEREON_PROPAGATION_INTEGRATOR_DP54;
+    SidereonIntegratorOptionsV2 v2_explicit_dp54 = v2_default;
+    v2_explicit_dp54.has_method = true;
+    v2_explicit_dp54.method = SIDEREON_INTEGRATION_METHOD_DORMAND_PRINCE54;
+    SidereonVariationalTrajectory *legacy_dp54 = NULL, *explicit_dp54 = NULL;
+    assert(sidereon_propagate_variational_v2(initial, var_eps, 2, var_eq, v2_dp54, NULL,
+                                            &legacy_dp54) == SIDEREON_STATUS_OK);
+    assert(sidereon_propagate_variational_v2(initial, var_eps, 2, var_eq, v2_explicit_dp54, NULL,
+                                            &explicit_dp54) == SIDEREON_STATUS_OK);
+    SidereonVariationalState legacy_state, explicit_state;
+    assert(sidereon_variational_trajectory_state(legacy_dp54, 1, &legacy_state) == SIDEREON_STATUS_OK);
+    assert(sidereon_variational_trajectory_state(explicit_dp54, 1, &explicit_state) == SIDEREON_STATUS_OK);
+    assert(bits_of(legacy_state.state.position_km[0]) != REF_DP853_VAR_STATE[0]);
+    for (size_t j = 0; j < 3; ++j) {
+        exact(legacy_state.state.position_km[j], bits_of(explicit_state.state.position_km[j]));
+        exact(legacy_state.state.velocity_km_s[j], bits_of(explicit_state.state.velocity_km_s[j]));
+    }
+    for (size_t j = 0; j < 36; ++j) {
+        exact(legacy_state.state_transition[j], bits_of(explicit_state.state_transition[j]));
+    }
+    assert(!v2_default.has_method && v2_default.integrator == SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC);
+    sidereon_variational_trajectory_free(legacy_dp54);
+    sidereon_variational_trajectory_free(explicit_dp54);
 
     /* Invalid method code refusal. */
     assert(sidereon_propagate_state_with_method(&cfg, 99, ep300, 1, NULL, NULL, 0, &ephem) ==

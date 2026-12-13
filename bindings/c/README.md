@@ -1475,6 +1475,9 @@ seed, for normalized-QR fits. The count is absent for column-scaled fits.
 
 Initialized propagation settings use `SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC`.
 Select `SIDEREON_PROPAGATION_INTEGRATOR_DP54` (0) for DP54 propagation.
+The V2 integration initializer sets `integrator` to Automatic and leaves
+`has_method` false, so assigning a different `integrator` selects that method
+for variational propagation.
 The default `SIDEREON_INTEGRATION_METHOD_AUTOMATIC` uses DP853 for adaptive
 state and variational propagation, RK4 for fixed steps, and the estimator
 default for fits. For either estimator, set `integrator_options.has_method` to true to use
