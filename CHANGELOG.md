@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Initialized adaptive state and variational propagation use automatic integration, which selects Dormand–Prince 8(5,3). Explicit Dormand–Prince 5(4) and RK4 selections retain their methods.
+- SP3 orbit interpolation uses RTKLIB's eleven-node `pephpos` recipe. A complete stencil can span a gap in the product epoch axis, and default interpolation permits extrapolation up to 900 seconds at either endpoint. Parsed products and version 3 stores interpolate clocks linearly.
+- Skyfield 1.54 station and range-rate arithmetic determines default Doppler ratios and frequency shifts.
+- Broadcast Klobuchar and IONEX delays follow RTKLIB demo5 arithmetic. IONEX uses receiver height in the pierce point and obliquity factor.
+
+### Fixed
+
+- Enforce UTC and TAI coverage limits using both parts of a split Julian date, including dates that round onto a limit when added.
+
 ## [4.3.0] - 2026-12-03
 
 ### Added

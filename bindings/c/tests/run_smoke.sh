@@ -124,7 +124,8 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
 echo "== running smoke program =="
 "${out}" "${sp3_path}" "${sp3_surface_path}" "${ppp_sp3_path}" "${spk_path}" "${antex_path}" \
     "${ionex_path}" "${esbc_crx_path}" "${esbc_rnx_path}" "${algo_crx_path}" "${algo_rnx_path}" \
-    "${nav_path}" "${precise_sp3_path}" "${prior_sp3_path}"
+    "${nav_path}" "${precise_sp3_path}" "${prior_sp3_path}" \
+    "${local_core_fixtures}/ionex/COD0OPSFIN_20240010000_01D_01H_GIM_trim.INX"
 
 echo "== compiling data_distribution_smoke program =="
 data_distribution_out="${target_dir}/data_distribution_smoke"

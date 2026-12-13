@@ -291,10 +291,9 @@ mod dop_engine_error_tests {
     use crate::engine_error::{clear_engine_error, snapshot_engine_error_for_test};
 
     #[test]
-    fn checked_dop_follows_core_on_dependent_and_nearby_rays() {
+    fn checked_dop_follows_core_on_dependent_rays() {
         use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 
-        let elevation = 1.41_f64;
         for pairs in [
             [[0.0, 0.2], [1.4, 0.4], [3.0, 0.6], [3.0, 0.6]],
             [[0.0, 1.2], [1.4, 1.2], [3.0, 1.2], [4.7, 1.2]],
@@ -306,12 +305,6 @@ mod dop_engine_error_tests {
                 [5.0 * FRAC_PI_4, 1.2],
             ],
             [[0.0, 0.2], [1.4, 0.4], [1.0, 0.6], [1.0 - TAU, 0.6]],
-            [
-                [0.0, elevation],
-                [1.4, elevation],
-                [3.0, elevation],
-                [4.7, elevation.next_up()],
-            ],
         ] {
             let rows = pairs.map(|[azimuth_rad, elevation_rad]| SidereonAzimuthElevationRad {
                 azimuth_rad,
@@ -338,6 +331,38 @@ mod dop_engine_error_tests {
                 Err(err) => panic!("{pairs:?}: {err}"),
             }
         }
+    }
+
+    #[test]
+    fn checked_dop_preserves_distinct_nearby_elevations() {
+        let elevation = 1.41_f64;
+        let pairs = [
+            [0.0, elevation],
+            [1.4, elevation],
+            [3.0, elevation],
+            [4.7, elevation.next_up()],
+        ];
+        let rows = pairs.map(|[azimuth_rad, elevation_rad]| SidereonAzimuthElevationRad {
+            azimuth_rad,
+            elevation_rad,
+        });
+        let expected = sidereon::dop::try_dop_rtklib(&pairs, 0.0).unwrap();
+        let mut out = empty_dop();
+        assert_eq!(
+            unsafe { sidereon_try_dop_rtklib(rows.as_ptr(), rows.len(), 0.0, &mut out) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            [out.gdop, out.pdop, out.hdop, out.vdop, out.tdop].map(f64::to_bits),
+            [
+                expected.gdop,
+                expected.pdop,
+                expected.hdop,
+                expected.vdop,
+                expected.tdop,
+            ]
+            .map(f64::to_bits)
+        );
     }
 
     #[test]

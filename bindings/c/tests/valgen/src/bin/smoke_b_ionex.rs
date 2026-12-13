@@ -410,36 +410,7 @@ fn ionex_cases() -> Vec<IonexCase> {
 // ---- sections --------------------------------------------------------------
 
 fn iono_surface(ionex: &Ionex) {
-    let golden: serde_json::Value = serde_json::from_str(&read(&format!(
-        "{}/klobuchar_golden.json",
-        valgen::core_fixtures()
-    )))
-    .expect("Klobuchar inputs");
-    let number = |v: &serde_json::Value| hex_float(v.as_str().expect("hex float"));
-    let f_l1 = number(&golden["constants"]["f_l1"]);
-    let f_b1i = number(&golden["constants"]["f_b1i"]);
-    println!("static const uint64_t {P}_KLOB_DELAYS[][2] = {{");
-    for case in golden["cases"].as_array().expect("Klobuchar cases") {
-        let i = &case["inputs"];
-        let params = KlobucharParams {
-            alpha: std::array::from_fn(|k| number(&i["alpha"][k])),
-            beta: std::array::from_fn(|k| number(&i["beta"][k])),
-        };
-        let delay = |frequency| {
-            klobuchar_native(
-                &params,
-                number(&i["lat_deg"]),
-                number(&i["lon_deg"]),
-                number(&i["az_deg"]),
-                number(&i["el_deg"]),
-                number(&i["t_gps_s"]),
-                frequency,
-            )
-            .expect("native delay")
-        };
-        println!("    {{ {}, {} }},", bits(delay(f_l1)), bits(delay(f_b1i)));
-    }
-    println!("}};");
+    let f_l1 = header_f64s("iono_fixture.h", "KLOB_F_L1_HZ_BITS")[0];
 
     // Klobuchar with zero coefficients at a second-of-day of 1e9.
     let params = KlobucharParams {
