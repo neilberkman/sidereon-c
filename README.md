@@ -205,7 +205,9 @@ By default, SP3 products, samples and stored interpolants use RTKLIB's eleven-no
 orbit interpolation in metres. A complete stencil can span an irregular
 interval, and queries can extend up to 900 seconds past either end. A
 non-default gap factor selects contiguous arcs. Parsed SP3 products and
-version 3 stores interpolate clocks linearly. Sample-backed sources and
+mapped product stores interpolate clocks linearly. UTC and GLONASS products
+use version 5 to retain chronological spacing across leap boundaries.
+Sample-backed sources and
 version 1 and 2 stores use cubic clock splines within each arc.
 
 Nonpositive factors select the default of 1.5 (`DEFAULT_GAP_THRESHOLD_FACTOR`).

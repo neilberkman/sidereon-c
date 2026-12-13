@@ -6023,8 +6023,9 @@ pub struct SidereonRtcmSppEpochTime {
     pub epoch: SidereonCalendarEpoch,
 }
 
-/// Assemble MSM messages using RINEX 3.05 signal priorities. Only mapped
-/// (system, epoch_time) groups are included. Release with sidereon_rinex_spp_inputs_free.
+/// Assemble MSM messages using RINEX 3.05 signal priorities. Mapped messages
+/// are grouped by reference station, system, and epoch tag in stream order.
+/// Release with sidereon_rinex_spp_inputs_free.
 ///
 /// Safety: supply live handles, time_count readable mappings, readable options
 /// or NULL for defaults, and writable output.
@@ -6167,7 +6168,7 @@ pub unsafe extern "C" fn sidereon_rinex_spp_inputs_solve(
 #[cfg(test)]
 mod galileo_tests {
     use super::*;
-    use sidereon::positioning::GalileoIonosphereModel;
+    use sidereon::positioning::{GalileoIonosphereModel, SolvePolicyError, SppError};
 
     const NAV: &str = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
 
@@ -6385,14 +6386,13 @@ mod galileo_tests {
         }
     }
 
-    #[test]
-    fn msm_epoch_mapping_keeps_galileo_model_and_range() {
-        let msg = RtcmMsmMessage {
+    fn galileo_msm(station: u16, satellite: u8) -> RtcmMsmMessage {
+        RtcmMsmMessage {
             message_number: 1094,
             system: GnssSystem::Galileo,
             kind: RtcmMsmKind::Msm4,
             header: core_rtcm::MsmHeader {
-                reference_station_id: 1,
+                reference_station_id: station,
                 epoch_time: 12345,
                 multiple_message: false,
                 iods: 0,
@@ -6404,14 +6404,14 @@ mod galileo_tests {
             },
             signal_mask: 0x4000_0000,
             satellites: vec![RtcmMsmSatellite {
-                id: 1,
+                id: satellite,
                 rough_range_ms: Some(85),
                 rough_range_mod1: 350,
                 extended_info: None,
                 rough_phase_range_rate_m_s: None,
             }],
             signals: vec![RtcmMsmSignal {
-                satellite_id: 1,
+                satellite_id: satellite,
                 signal_id: 2,
                 fine_pseudorange: Some(13),
                 lock_time_indicator: Some(0),
@@ -6421,7 +6421,55 @@ mod galileo_tests {
                 fine_phase_range_rate: None,
             }],
             trailing_bits: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn msm_keeps_receivers_separate() {
+        let messages = SidereonRtcmMessages {
+            messages: vec![
+                RtcmMessage::Msm(galileo_msm(2, 2)),
+                RtcmMessage::Msm(galileo_msm(1, 1)),
+            ],
         };
+        let time = SidereonRtcmSppEpochTime {
+            system: SidereonGnssSystem::Galileo as u32,
+            epoch_time: 12345,
+            t_rx_j2000_s: 646315212.345,
+            epoch: SidereonCalendarEpoch {
+                year: 2020,
+                month: 6,
+                day: 25,
+                hour: 0,
+                minute: 0,
+                second: 12.345,
+            },
+        };
+        unsafe {
+            let nav = navigation(NAV);
+            let mut out = ptr::null_mut();
+            assert_eq!(
+                sidereon_spp_inputs_from_rtcm_msm(&messages, nav, ptr::null(), &time, 1, &mut out),
+                SidereonStatus::Ok
+            );
+            let rows = &(*out).inner;
+            assert_eq!(rows.len(), 2);
+            for (i, (row, satellite)) in rows.iter().zip(["E02", "E01"]).enumerate() {
+                assert_eq!(row.epoch_index, i);
+                assert_eq!(row.inputs.observations.len(), 1);
+                assert_eq!(
+                    row.inputs.observations[0].satellite_id,
+                    satellite.parse().unwrap()
+                );
+            }
+            sidereon_rinex_spp_inputs_free(out);
+            sidereon_broadcast_ephemeris_free(nav);
+        }
+    }
+
+    #[test]
+    fn msm_epoch_mapping_keeps_galileo_model_and_range() {
+        let msg = galileo_msm(1, 1);
         let messages = SidereonRtcmMessages {
             messages: vec![RtcmMessage::Msm(msg.clone())],
         };
@@ -6501,10 +6549,11 @@ mod galileo_tests {
                 sidereon_rinex_spp_inputs_free(out);
             }
             let mut out = ptr::null_mut();
-            for (year, month, day, hour, minute, valid) in [
-                (2016, 12, 31, 23, 59, true),
-                (2020, 6, 25, 0, 0, false),
-                (2020, 6, 25, 23, 59, false),
+            for (year, month, day, hour, minute, second, valid) in [
+                (2016, 12, 31, 23, 59, 60.0, true),
+                (2020, 6, 25, 23, 59, 60.0_f64.next_down(), true),
+                (2020, 6, 25, 0, 0, 60.0, false),
+                (2020, 6, 25, 23, 59, 60.0, false),
             ] {
                 let row = SidereonRtcmSppEpochTime {
                     epoch: SidereonCalendarEpoch {
@@ -6513,7 +6562,7 @@ mod galileo_tests {
                         day,
                         hour,
                         minute,
-                        second: 60.0,
+                        second,
                     },
                     ..time
                 };
@@ -6521,10 +6570,34 @@ mod galileo_tests {
                     sidereon_spp_inputs_from_rtcm_msm(&messages, nav, &opts, &row, 1, &mut out);
                 if valid {
                     assert_eq!(status, SidereonStatus::Ok);
+                    let input = &(&(*out).inner)[0];
+                    assert_eq!(input.epoch.second.to_bits(), second.to_bits());
                     assert_eq!(
-                        (&(*out).inner)[0].epoch.second.to_bits(),
-                        60.0_f64.to_bits()
+                        input.inputs.t_rx_j2000_s.to_bits(),
+                        row.t_rx_j2000_s.to_bits()
                     );
+                    assert_eq!(
+                        input.inputs.t_rx_second_of_day_s.to_bits(),
+                        86400.0_f64.next_down().to_bits()
+                    );
+                    let mut solutions = ptr::null_mut();
+                    assert_eq!(
+                        sidereon_rinex_spp_inputs_solve(
+                            out,
+                            nav,
+                            false,
+                            ptr::null(),
+                            &mut solutions
+                        ),
+                        SidereonStatus::Ok
+                    );
+                    let solution = &(&(*solutions).inner)[0];
+                    assert_eq!(solution.epoch.second.to_bits(), second.to_bits());
+                    assert!(matches!(
+                        solution.solution,
+                        Err(SolvePolicyError::Solve(SppError::TooFewSatellites { .. }))
+                    ));
+                    sidereon_rinex_spp_solutions_free(solutions);
                     sidereon_rinex_spp_inputs_free(out);
                 } else {
                     assert_eq!(status, SidereonStatus::InvalidArgument);

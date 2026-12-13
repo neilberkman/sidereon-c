@@ -60455,8 +60455,9 @@ enum SidereonStatus sidereon_spp_inputs_from_rinex_obs_with_models(const struct 
                                                                    struct SidereonRinexSppInputs **out_inputs);
 
 /**
- * Assemble MSM messages using RINEX 3.05 signal priorities. Only mapped
- * (system, epoch_time) groups are included. Release with sidereon_rinex_spp_inputs_free.
+ * Assemble MSM messages using RINEX 3.05 signal priorities. Mapped messages
+ * are grouped by reference station, system, and epoch tag in stream order.
+ * Release with sidereon_rinex_spp_inputs_free.
  *
  * Safety: supply live handles, time_count readable mappings, readable options
  * or NULL for defaults, and writable output.

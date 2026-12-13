@@ -1352,14 +1352,13 @@ mod tests {
     }
 
     #[test]
-    fn geoid_grid_follows_core_at_extreme_sample_values() {
+    fn constant_geoid_grid_preserves_finite_extreme_samples() {
         let mut grid = ptr::null_mut();
-        let coord = 0.2_f64.to_radians();
+        let degrees = 0.2_f64;
+        let radians = degrees.to_radians();
         for value in [f64::MAX, -f64::MAX] {
             let values = [value; 4];
-            let expected = GeoidGrid::new(0.0, 0.0, 1.0, 1.0, 2, 2, values.to_vec())
-                .unwrap()
-                .undulation_rad(coord, coord);
+            let core = GeoidGrid::new(0.0, 0.0, 1.0, 1.0, 2, 2, values.to_vec()).unwrap();
             let mut out = 0.0;
             unsafe {
                 assert_eq!(
@@ -1376,14 +1375,71 @@ mod tests {
                     ),
                     SidereonStatus::Ok
                 );
-                let status = sidereon_geoid_grid_undulation_rad(grid, coord, coord, &mut out);
-                sidereon_geoid_grid_free(grid);
-                if expected.is_finite() {
-                    assert_eq!(status, SidereonStatus::Ok);
-                    assert_eq!(out.to_bits(), expected.to_bits());
-                } else {
-                    assert_eq!(status, SidereonStatus::InvalidArgument);
+                for (scalar, batch, coord) in [
+                    (
+                        sidereon_geoid_grid_undulation_rad as unsafe extern "C" fn(_, _, _, _) -> _,
+                        sidereon_geoid_grid_undulations_rad
+                            as unsafe extern "C" fn(_, _, _, _, _, _, _) -> _,
+                        radians,
+                    ),
+                    (
+                        sidereon_geoid_grid_undulation_deg,
+                        sidereon_geoid_grid_undulations_deg,
+                        degrees,
+                    ),
+                ] {
+                    assert_eq!(scalar(grid, coord, coord, &mut out), SidereonStatus::Ok);
+                    assert_eq!(out.to_bits(), value.to_bits());
+                    let point = SidereonGeoidPoint {
+                        latitude: coord,
+                        longitude: coord,
+                    };
+                    let (mut written, mut required) = (0, 0);
+                    assert_eq!(
+                        batch(grid, &point, 1, &mut out, 1, &mut written, &mut required),
+                        SidereonStatus::Ok
+                    );
+                    assert_eq!((written, required), (1, 1));
+                    assert_eq!(out.to_bits(), value.to_bits());
                 }
+                let mut error = proj_vgridshift_no_error();
+                for arithmetic in [
+                    SidereonProjVgridshiftArithmetic::SeparateMultiplyAdd,
+                    SidereonProjVgridshiftArithmetic::FusedMultiplyAdd,
+                ] {
+                    let recipe =
+                        proj_vgridshift_arithmetic_from_c("geoid", arithmetic as u32).unwrap();
+                    let expected = core.undulation_proj_rad(radians, radians, recipe).unwrap();
+                    assert_eq!(
+                        sidereon_geoid_grid_undulation_proj_rad(
+                            grid,
+                            radians,
+                            radians,
+                            arithmetic as u32,
+                            &mut error,
+                            &mut out
+                        ),
+                        SidereonStatus::Ok
+                    );
+                    assert_eq!(error.kind, SidereonProjVgridshiftErrorKind::None as u32);
+                    assert_eq!(out.to_bits(), expected.to_bits());
+                    assert!(out.is_finite());
+                }
+                assert_eq!(
+                    sidereon_geoid_grid_orthometric_height_rad(
+                        grid, 0.0, radians, radians, &mut out
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(out.to_bits(), (-value).to_bits());
+                assert_eq!(
+                    sidereon_geoid_grid_ellipsoidal_height_rad(
+                        grid, 0.0, radians, radians, &mut out
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(out.to_bits(), value.to_bits());
+                sidereon_geoid_grid_free(grid);
             }
         }
     }

@@ -1,4 +1,4 @@
-/* sidereon-core revision acf40d9bde05cb7f02484c0178839f543071ef49 */
+/* sidereon-core revision cb192e33bae1625df8818aca83bce5dac69d7dfb */
 /* RTKLIB demo5 75a2e56275485b21a67bd35bc94bbeb8936e1a74 ionmodel, pntpos and iontec, libm 0.2.16
  * -std=gnu99 -O2 -ffp-contract=off -fno-fast-math -ffunction-sections -fdata-sections -DORACLE_MATH_TAN -include portable-math/math.h */
 #ifndef SIDEREON_IONO_FIXTURE_H
@@ -274,6 +274,7 @@ static const IonexCase IONEX_CASES[IONEX_CASE_COUNT] = {
         .delay_m_bits = UINT64_C(0x4011410735dc2532),
         .coverage_error = SIDEREON_IONEX_COVERAGE_ERROR_KIND_NONE,
     },
+    /* Regression lock: Latitude hold at the edge cell with the original ray obliquity. */
     {
         .name = "low_el_lat_clamp",
         .lat_deg_bits = UINT64_C(0x4054000000000000),

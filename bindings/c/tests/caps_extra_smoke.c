@@ -14,11 +14,10 @@
  *
  * Structural and closed-form numeric checks (covariance entries, Hessian trace,
  * integer-exact moments, geoid round-trip, leap-second steps) run everywhere.
- * The bit-exact-vs-SciPy parity of the trust-region solver and the normality
- * statistics is pinned to linux-x86_64: there, if a host LAPACK is wired through
- * the environment, the host-LAPACK backend is exercised; the committed
- * scipy-fixture comparison is the engine's own concern at release.
+ * SciPy supplies the default trust-region and Shapiro–Wilk reference results.
+ * Linux x86-64 also exercises the optional host LAPACK backend when configured.
  */
+#include <float.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -59,8 +58,7 @@ static double bits_to_f64(uint64_t bits) {
     return value;
 }
 
-/* Exact agreement with a pinned engine value (tests/valgen, bin
- * w5_caps_extra). */
+/* Exact agreement with the fixture's binary64 value. */
 static int same_bits(double got, uint64_t want) {
     uint64_t bits;
     memcpy(&bits, &got, sizeof bits);
@@ -149,10 +147,16 @@ static int exercise_trls(void) {
         sidereon_trls_solution_free(sol);
         return fail("trls: x copy", 1);
     }
-    /* The engine's minimizer; the closed form is exactly [1, 2]. */
+    /* SciPy TRF with contracted Netlib is bit-exact for the default solver.
+     * The separate Netlib build can differ by up to two binary64 epsilons in
+     * either coefficient of this linear system. Each residual carries at most
+     * three times the coefficient bound plus four epsilons for the sum. */
+    const double coefficient_bound = 2.0 * DBL_EPSILON;
+    const double residual_bound = 3.0 * coefficient_bound + 4.0 * DBL_EPSILON;
     if (!same_bits(x[0], W5_CAPS_EXTRA_TRLS_X_BITS[0]) ||
-        !same_bits(x[1], W5_CAPS_EXTRA_TRLS_X_BITS[1]) || !approx(x[0], 1.0, 1e-6) ||
-        !approx(x[1], 2.0, 1e-6)) {
+        !same_bits(x[1], W5_CAPS_EXTRA_TRLS_X_BITS[1]) ||
+        !approx(x[0], bits_to_f64(W5_CAPS_EXTRA_TRLS_SEPARATE_X_BITS[0]), coefficient_bound) ||
+        !approx(x[1], bits_to_f64(W5_CAPS_EXTRA_TRLS_SEPARATE_X_BITS[1]), coefficient_bound)) {
         sidereon_trls_solution_free(sol);
         return fail("trls: linear minimizer", 1);
     }
@@ -169,13 +173,18 @@ static int exercise_trls(void) {
         return fail("trls: residuals/gradient/jacobian", 1);
     }
     for (size_t i = 0; i < 3; ++i) {
-        if (!same_bits(residuals[i], W5_CAPS_EXTRA_TRLS_RESIDUALS_BITS[i])) {
+        if (!same_bits(residuals[i], W5_CAPS_EXTRA_TRLS_RESIDUALS_BITS[i]) ||
+            !approx(residuals[i], bits_to_f64(W5_CAPS_EXTRA_TRLS_SEPARATE_RESIDUALS_BITS[i]),
+                    residual_bound)) {
             sidereon_trls_solution_free(sol);
             return fail("trls: residuals", 1);
         }
     }
-    /* The consistent system fits exactly, so the cost (and every residual) is ~0. */
-    if (!same_bits(summary.cost, W5_CAPS_EXTRA_TRLS_COST_BITS) || !approx(summary.cost, 0.0, 1e-12)) {
+    /* Cost is half the squared norm of the three residuals. For the separate
+     * build each residual magnitude is at most residual_bound. */
+    const double cost_bound = 4.5 * residual_bound * residual_bound;
+    if (!same_bits(summary.cost, W5_CAPS_EXTRA_TRLS_COST_BITS) ||
+        !approx(summary.cost, bits_to_f64(W5_CAPS_EXTRA_TRLS_SEPARATE_COST_BITS), cost_bound)) {
         sidereon_trls_solution_free(sol);
         return fail("trls: consistent-fit cost", 1);
     }

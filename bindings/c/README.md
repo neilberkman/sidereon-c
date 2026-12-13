@@ -222,7 +222,8 @@ interpolation. A complete stencil may span a gap in the product epoch
 axis. For individual satellite arcs, intervals exceeding
 `gap_threshold_factor` times the nominal spacing split the arc. A query
 inside such a gap must be within one nominal spacing of an edge.
-Parsed SP3 products and version 3 stores interpolate clocks linearly.
+Parsed SP3 products and their mapped stores interpolate clocks linearly.
+UTC and GLONASS products use version 5 for leap-aware interpolation.
 Sample-backed sources and version 1 and 2 stores use cubic clock splines.
 
 Set the factor with `sidereon_sp3_load_with_gap_threshold_factor` or
@@ -1413,8 +1414,8 @@ reference point, for one) rounds each operation separately, as Rust does.
 Generated reference values use the revision in `tests/CORE_REVISION`.
 The smoke checks pin Klobuchar and IONEX delays to RTKLIB demo5, a default
 J2 propagation arc to Orekit 13.1.10 and Hipparchus 4.0.3, and Doppler
-range rates and shifts to Skyfield 1.54. CSPICE supplies independent
-ephemeris states.
+range rates and shifts to Skyfield 1.54. SciPy supplies trust-region and
+Shapiro–Wilk reference results, and CSPICE supplies ephemeris states.
 
 ## Numerical API
 
@@ -1427,8 +1428,9 @@ HARDISP. Use `sidereon_ocean_tide_loading_arg2` for ARG2.
 include auxiliary arc, reduced length and both geodesic scales.
 `sidereon_try_find_leap_seconds`, `sidereon_utc_to_tai_jd` and
 `sidereon_tai_to_utc_jd` require UTC on or after 1960-01-01. The two-part
-conversions also require UTC and the inverse estimates to be at most
-JD 1,000,000,000. Both parts count toward these limits.
+conversions check UTC through JD 1,000,000,000 using both parts. The inverse
+also limits the binary64 sum of the initial TAI date and each UTC estimate
+to JD 1,000,000,000.
 
 Use `sidereon_ppp_filter_update` for column-major measurement updates.
 If the innovation covariance is singular, the call returns
@@ -1442,7 +1444,8 @@ the next update. Release with `sidereon_rtklib_relpos_free`.
 `SidereonRinexSppOptionsV2.galileo_ionosphere` selects GPS Klobuchar (default)
 or NeQuick-G for the V2 RINEX assembly and solve functions and
 `sidereon_spp_inputs_from_rtcm_msm`. Supply a UTC label and J2000 receive
-time per MSM constellation and epoch tag. Use
+time per MSM constellation and epoch tag. Assembly groups messages by
+reference station, constellation and tag in stream order. Use
 `sidereon_rinex_spp_inputs_galileo_nequick` to read the retained coefficients
 and `sidereon_rinex_spp_inputs_solve` to apply them.
 

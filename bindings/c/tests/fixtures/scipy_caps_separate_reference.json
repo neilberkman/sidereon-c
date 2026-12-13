@@ -1,0 +1,69 @@
+{
+  "reference": {
+    "libc": "glibc 2.44",
+    "linear_algebra": {
+      "artifact_sha256": {
+        "backend": "31e89798eeba569dbca9bdb285c8fec6339132e96a00cea585559c0c910cd64c",
+        "blas": "9e54cacbbbe77b0e91c5f4bde71ae1edbc2b069ffab5978c3de024184a9a1107",
+        "cblas": "72ae8a436cf082f251af3a2453b647ce9df0908fe6fe49f504840a289adacc4e",
+        "dispatcher": "41682f8394f1fd0d0c4c78d8fcdd88812d5a9fbfe0c4a7bdac9d0b46a1e4b5de",
+        "lapack": "bc63287a692ed0ee5587e961b89616382d447ca46c204c62b5ccc7deb97bb46c"
+      },
+      "contraction": false,
+      "lapack": "3.12.1",
+      "lapack_runtime_version": "3.12.0",
+      "name": "netlib",
+      "source_sha256": "2ca6407a001a474d4d4d35f3a61550156050c48016d949f0da0529c0aa052422"
+    },
+    "numpy": "2.5.5",
+    "portable_math_shim": {
+      "crate": "geometry-oracle-math",
+      "libm_version": "0.2.16",
+      "source_sha256": "7bdb716915dc84dee6f0bb8d5714ac330caee18c29bd864cb5ef4d920886cf46"
+    },
+    "scipy": "1.18.0",
+    "shapiro_wilk": {
+      "algorithm": "AS R94",
+      "artifact_sha256": "bf0a6ffd113a332cced9cb7c30f97d4dba862b9ab041b8ec51028caa778b6f45",
+      "contraction": false,
+      "routine": "swilk",
+      "source_sha256": "09cebe2adbe24ad0871401ce2343d440cdd8d34304a97ba74e5692f1451dbbf6",
+      "source_version": "1.18.0"
+    },
+    "solver": "SciPy least_squares, trf, 2-point, ftol=xtol=1e-8, gtol=1e-10"
+  },
+  "shapiro_wilk": [
+    "3fed55107898e93b",
+    "3fd9cd3406114a25"
+  ],
+  "trls_cost": [
+    "0x39c5000000000000"
+  ],
+  "trls_drop_cost_delta": [
+    "0xb9c5000000000000",
+    "0xb9c5000000000000",
+    "0xb9c4c00000000000"
+  ],
+  "trls_drop_x": [
+    "0x3ff0000000000002",
+    "0x3ffffffffffffffe",
+    "0x3ff0000000000000",
+    "0x4000000000000000",
+    "0x3feffffffffffffe",
+    "0x4000000000000000"
+  ],
+  "trls_polynomial_x": [
+    "0x3feffffffffffffc",
+    "0x3ffffffffffffffe"
+  ],
+  "trls_residuals": [
+    "0xbcc0000000000000",
+    "0xbcd0000000000000",
+    "0xbce0000000000000"
+  ],
+  "trls_success": true,
+  "trls_x": [
+    "0x3feffffffffffffc",
+    "0x3ffffffffffffffe"
+  ]
+}
