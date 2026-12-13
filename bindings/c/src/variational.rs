@@ -171,12 +171,15 @@ impl SidereonIntegratorOptionsV2 {
     }
 }
 
-/// Default V2 numerical integration options matching core `IntegratorOptions::default()`.
+/// Default V2 numerical integration options select Automatic through
+/// `integrator` and leave the explicit method override unset.
 #[no_mangle]
 pub extern "C" fn sidereon_integrator_options_v2_default() -> SidereonIntegratorOptionsV2 {
+    let mut options = IntegratorOptions::default();
+    options.method = None;
     SidereonIntegratorOptionsV2::from_core(
-        SidereonPropagationIntegrator::Dp54 as u32,
-        &IntegratorOptions::default(),
+        SidereonPropagationIntegrator::Automatic as u32,
+        &options,
     )
 }
 
