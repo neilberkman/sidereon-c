@@ -2379,7 +2379,7 @@ pub unsafe extern "C" fn sidereon_try_find_leap_seconds(
 }
 
 const FIRST_UTC_JD: f64 = 2_436_934.5;
-const LAST_JD: f64 = 1e9;
+const LAST_UTC_JD: f64 = 1e9;
 
 // Keep the rounding residual so a date just outside coverage stays outside.
 fn split_jd_sum([a, b]: [f64; 2]) -> [f64; 2] {
@@ -2396,6 +2396,7 @@ fn split_jd_sum([a, b]: [f64; 2]) -> [f64; 2] {
 fn check_split_jd(
     parts: [f64; 2],
     first: [f64; 2],
+    last: [f64; 2],
     field: &'static str,
 ) -> Result<(), sidereon::astro::time::CoverageError> {
     use sidereon::astro::time::{CoverageError, TimeScaleInputErrorKind};
@@ -2406,7 +2407,7 @@ fn check_split_jd(
         });
     }
     let date = split_jd_sum(parts);
-    if date < split_jd_sum(first) || date > [LAST_JD, 0.0] {
+    if date < split_jd_sum(first) || date > split_jd_sum(last) {
         return Err(CoverageError::InvalidInput {
             field,
             kind: TimeScaleInputErrorKind::OutOfRange,
@@ -2429,7 +2430,7 @@ pub unsafe extern "C" fn sidereon_utc_to_tai_jd(
         let out = c_try!(require_out_f64_array::<2>(out_jd, OP, "out_jd"));
         out.write([0.0; 2]);
         let parts = [part1, part2];
-        match check_split_jd(parts, [FIRST_UTC_JD, 0.0], "utc_jd")
+        match check_split_jd(parts, [FIRST_UTC_JD, 0.0], [LAST_UTC_JD, 0.0], "utc_jd")
             .and_then(|()| sidereon::astro::time::utc_to_tai_jd(parts))
         {
             Ok(parts) => {
@@ -2457,14 +2458,16 @@ pub unsafe extern "C" fn sidereon_tai_to_utc_jd(
         use sidereon::astro::time::{tai_to_utc_jd, utc_to_tai_jd};
 
         let parts = [part1, part2];
-        // Check before iterating: the inverse can place earlier instants after midnight.
-        match utc_to_tai_jd([FIRST_UTC_JD, 0.0])
-            .and_then(|first| check_split_jd(parts, first, "tai_jd"))
-            .and_then(|()| tai_to_utc_jd(parts))
-            .and_then(|utc| {
-                check_split_jd(utc, [FIRST_UTC_JD, 0.0], "tai_jd")?;
-                Ok(utc)
-            }) {
+        let first = [FIRST_UTC_JD, 0.0];
+        let last = [LAST_UTC_JD, 0.0];
+        // Compare the inputs in TAI before iteration can change their day.
+        let result = (|| {
+            check_split_jd(parts, utc_to_tai_jd(first)?, utc_to_tai_jd(last)?, "tai_jd")?;
+            let utc = tai_to_utc_jd(parts)?;
+            check_split_jd(utc, first, last, "tai_jd")?;
+            Ok(utc)
+        })();
+        match result {
             Ok(parts) => {
                 out.write(parts);
                 SidereonStatus::Ok
@@ -2501,10 +2504,22 @@ fn split_dates_enforce_coverage_below_one_ulp() {
             assert_eq!(out.map(f64::to_bits), expected.map(f64::to_bits));
         }
     }
-    assert_eq!(
-        unsafe { sidereon_tai_to_utc_jd(1e9, 2.0_f64.powi(-25), out.as_mut_ptr()) },
-        SidereonStatus::InvalidArgument
-    );
+}
+
+#[test]
+fn inverse_accepts_tai_above_last_utc_jd_within_core_coverage() {
+    let offset = 2.0_f64.powi(-25);
+    for [a, b] in [[LAST_UTC_JD, offset], [offset, LAST_UTC_JD]] {
+        assert_eq!(a + b, LAST_UTC_JD);
+        let expected = sidereon::astro::time::tai_to_utc_jd([a, b]).unwrap();
+        assert!(split_jd_sum(expected) < [LAST_UTC_JD, 0.0]);
+        let mut out = [0.0; 2];
+        assert_eq!(
+            unsafe { sidereon_tai_to_utc_jd(a, b, out.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(out.map(f64::to_bits), expected.map(f64::to_bits));
+    }
 }
 
 #[test]
