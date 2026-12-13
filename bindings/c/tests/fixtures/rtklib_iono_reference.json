@@ -1,0 +1,70 @@
+{
+  "rtklib": "75a2e56275485b21a67bd35bc94bbeb8936e1a74",
+  "libm": "0.2.16",
+  "compiler_flags": "-std=gnu99 -O2 -ffp-contract=off -fno-fast-math -ffunction-sections -fdata-sections -DORACLE_MATH_TAN -include portable-math/math.h",
+  "ionex_product_sha256": "f50c2c22dd4b30af15c265e9509f5023ccb727e73ef0a9f788d9fbe1953fc39c",
+  "klobuchar_b1i_m": {
+    "zenith_midlat_day": "0x1.2455488ef75bap+1",
+    "low_el_midlat_day": "0x1.0a0bfa1658476p+3",
+    "low_el_mask_5deg": "0x1.df1acb0665091p+3",
+    "clamp_lat_pos": "0x1.d4204057dce2dp+1",
+    "clamp_lat_neg": "0x1.a9341d5e47cd9p+1",
+    "night_floor": "0x1.595c8c77531a2p+1",
+    "time_wrap_high": "0x1.81f855a6ad19ap+2",
+    "time_wrap_low": "0x1.cd5831a9ee59ap+2",
+    "amp_clamp": "0x1.eb235eb470f29p+0",
+    "equator_noon": "0x1.57e4f0b62ce68p+2",
+    "antimeridian_lon": "0x1.7e73b69600ffcp+1"
+  },
+  "ionex": {
+    "interior_l1": {
+      "coverage": "NONE",
+      "delay_m": "0x1.788254ae08284p+1"
+    },
+    "interior_l2": {
+      "coverage": "NONE",
+      "delay_m": "0x1.360b774bc13dfp+2"
+    },
+    "interior_l5": {
+      "coverage": "NONE",
+      "delay_m": "0x1.51975f892b745p+2"
+    },
+    "epoch_coincident": {
+      "coverage": "NONE",
+      "delay_m": "0x1.33ff22a448b8ep+1"
+    },
+    "epoch_last_map": {
+      "coverage": "NONE",
+      "delay_m": "0x1.1bf156788af17p+2"
+    },
+    "epoch_before_hold": {
+      "coverage": "EPOCH_BEFORE_FIRST_MAP",
+      "delay_m": "0x1.33ff22a448b8ep+1"
+    },
+    "epoch_after_hold": {
+      "coverage": "EPOCH_AFTER_LAST_MAP",
+      "delay_m": "0x1.1bf156788af17p+2"
+    },
+    "lon_wrap_seam": {
+      "coverage": "NONE",
+      "delay_m": "0x1.13fa3c9bde53fp+2"
+    },
+    "lon_wrap_negative": {
+      "coverage": "NONE",
+      "delay_m": "0x1.1410735dc2532p+2"
+    },
+    "low_el_lat_clamp": {
+      "coverage": "LATITUDE_OUT_OF_RANGE",
+      "delay_m": "0x1.9b7128731a53dp+2"
+    },
+    "south_mid": {
+      "coverage": "NONE",
+      "delay_m": "0x1.f492eb5dee898p+1"
+    },
+    "equator_node": {
+      "coverage": "NONE",
+      "delay_m": "0x1.916c3ce302c20p+1"
+    }
+  },
+  "ionex_fractional_delay_bits": "40037c8b1f574798"
+}

@@ -12530,18 +12530,15 @@ mod tests {
                 &mut epoch_error,
             );
             assert_eq!(status, SidereonStatus::Ok);
-            let expected_delay = ionex_slant_delay_with_policy(
-                &(*ionex).inner,
-                Wgs84Geodetic::new(0.0, 0.0, 0.0).unwrap(),
-                90.0 * IONO_DEG_TO_RAD,
-                0.0,
-                utc_query,
-                1_575_420_000.0,
-                IonexSlantPolicy::default(),
+            let reference: serde_json::Value =
+                serde_json::from_str(include_str!("../tests/fixtures/rtklib_iono_reference.json"))
+                    .unwrap();
+            let expected_bits = u64::from_str_radix(
+                reference["ionex_fractional_delay_bits"].as_str().unwrap(),
+                16,
             )
-            .unwrap()
-            .delay_m;
-            assert_eq!(delay.to_bits(), expected_delay.to_bits());
+            .unwrap();
+            assert_eq!(delay.to_bits(), expected_bits);
             assert_eq!(epoch_error.kind, SidereonIonexEpochErrorKind::None);
 
             let mut gpst_delay = f64::NAN;

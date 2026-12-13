@@ -5544,7 +5544,7 @@ static int exercise_ionex_3_0_surface(const SidereonIonex *ionex, const char *io
     /* Each row is sidereon-core's outcome (tests/valgen bin smoke_b_ionex); the
      * first also equals the golden scalar delay. */
     if (!row_matches(&first, &SMOKE_B_IONEX_ROW[0]) ||
-        f64_to_bits(first.evaluation.delay_m) != SMOKE_B_IONEX_CASE_DEFAULT[0].delay_bits) {
+        f64_to_bits(first.evaluation.delay_m) != inside->delay_m_bits) {
         sidereon_ionex_slant_result_list_free(rows);
         return fail("IONEX result row matches the scalar delay", 1);
     }
@@ -6109,12 +6109,9 @@ static int exercise_iono_surface(const char *ionex_path) {
             return 1;
         }
         double delay_b1i = -1.0;
-        /* RTKLIB pntpos scales the L1 result by the squared frequency ratio. */
-        const double ratio = f_l1 / f_b1i;
-        const double expected_b1i = bits_to_f64(kc->delay_l1_m_bits) * (ratio * ratio);
         if (sidereon_klobuchar_native(alpha, beta, lat, lon, az, el, t, f_b1i, &delay_b1i) !=
                 SIDEREON_STATUS_OK ||
-            f64_to_bits(delay_b1i) != f64_to_bits(expected_b1i)) {
+            f64_to_bits(delay_b1i) != kc->delay_b1i_m_bits) {
             fprintf(stderr, "FAIL: Klobuchar B1I %s not bit-exact (%.17g)\n", kc->name, delay_b1i);
             return 1;
         }
@@ -6194,16 +6191,24 @@ static int exercise_iono_surface(const char *ionex_path) {
     SidereonIonexSlantPolicy hold_policy =
         sidereon_ionex_slant_policy_from_coverage(SIDEREON_IONEX_COVERAGE_POLICY_HOLD);
 
-    /* Every golden case under the strict default policy and under the hold
-     * coverage policy, against sidereon-core's outcomes (tests/valgen bin
-     * smoke_b_ionex). Where the default succeeds, the scalar route gives the
-     * golden delay; where it refuses, the hold policy gives it. */
-    _Static_assert(sizeof SMOKE_B_IONEX_CASE_DEFAULT / sizeof SMOKE_B_IONEX_CASE_DEFAULT[0] ==
-                       IONEX_CASE_COUNT, "IONEX inputs and strict outcomes must match");
-    _Static_assert(sizeof SMOKE_B_IONEX_CASE_HOLD / sizeof SMOKE_B_IONEX_CASE_HOLD[0] ==
-                       IONEX_CASE_COUNT, "IONEX inputs and hold outcomes must match");
     for (size_t c = 0; c < IONEX_CASE_COUNT; c++) {
         const IonexCase *ic = &IONEX_CASES[c];
+        const bool held = ic->coverage_error != SIDEREON_IONEX_COVERAGE_ERROR_KIND_NONE;
+        const SmokeBSlantPin hold_pin = {
+            .ok = true,
+            .status = SIDEREON_STATUS_OK,
+            .delay_bits = ic->delay_m_bits,
+            .is_valid = !held,
+            .has_held = held,
+            .coverage_error = ic->coverage_error,
+            .has_assumed_mapping = true,
+            .assumed_mapping = SIDEREON_IONEX_ASSUMED_MAPPING_KIND_ABSENT,
+        };
+        const SmokeBSlantPin default_pin = held ? (SmokeBSlantPin){
+            .status = SIDEREON_STATUS_SOLVE,
+            .error_kind = SIDEREON_IONEX_SLANT_ERROR_KIND_OUT_OF_COVERAGE,
+            .error_coverage = ic->coverage_error,
+        } : hold_pin;
         double delay = -1.0;
         const double lat = bits_to_f64(ic->lat_deg_bits);
         const double lon = bits_to_f64(ic->lon_deg_bits);
@@ -6212,10 +6217,8 @@ static int exercise_iono_surface(const char *ionex_path) {
         const double freq = bits_to_f64(ic->frequency_hz_bits);
         SidereonStatus default_st =
             sidereon_ionex_slant_delay(ionex, lat, lon, az, el, ic->epoch_j2000_s, freq, &delay);
-        const SmokeBSlantPin *default_pin = &SMOKE_B_IONEX_CASE_DEFAULT[c];
-        const SmokeBSlantPin *hold_pin = &SMOKE_B_IONEX_CASE_HOLD[c];
-        if (default_st != default_pin->status ||
-            (default_pin->ok && f64_to_bits(delay) != default_pin->delay_bits)) {
+        if (default_st != default_pin.status ||
+            (!held && f64_to_bits(delay) != ic->delay_m_bits)) {
             fprintf(stderr, "FAIL: IONEX slant %s default outcome (%.17g)\n", ic->name, delay);
             sidereon_ionex_free(ionex);
             return 1;
@@ -6224,15 +6227,14 @@ static int exercise_iono_surface(const char *ionex_path) {
         SidereonIonexSlantError eval_error;
         SidereonStatus st = sidereon_ionex_slant_delay_with_policy(
             ionex, lat, lon, az, el, ic->epoch_j2000_s, freq, default_policy, &eval, &eval_error);
-        if (!slant_matches(st, &eval, &eval_error, default_pin)) {
+        if (!slant_matches(st, &eval, &eval_error, &default_pin)) {
             fprintf(stderr, "FAIL: IONEX slant %s default policy detail\n", ic->name);
             sidereon_ionex_free(ionex);
             return 1;
         }
         st = sidereon_ionex_slant_delay_with_policy(ionex, lat, lon, az, el, ic->epoch_j2000_s,
                                                     freq, hold_policy, &eval, &eval_error);
-        if (!slant_matches(st, &eval, &eval_error, hold_pin) ||
-            (!default_pin->ok && !hold_pin->ok)) {
+        if (!slant_matches(st, &eval, &eval_error, &hold_pin)) {
             fprintf(stderr, "FAIL: IONEX slant %s hold policy detail\n", ic->name);
             sidereon_ionex_free(ionex);
             return 1;
@@ -7456,7 +7458,7 @@ static int exercise_staleness_surface(const SidereonSp3 *sp3, const char *ionex_
                                        bits_to_f64(ic->el_deg_bits), covered_ionex_epoch,
                                        bits_to_f64(ic->frequency_hz_bits), &delay) !=
                 SIDEREON_STATUS_OK ||
-            f64_to_bits(delay) != SMOKE_B_IONEX_CASE_DEFAULT[0].delay_bits) {
+            f64_to_bits(delay) != ic->delay_m_bits) {
             sidereon_ionex_free(ionex_exact);
             sidereon_ionex_free(ionex);
             return fail("staleness: select_ionex exact slant not bit-exact", 1);
@@ -7485,7 +7487,7 @@ static int exercise_staleness_surface(const SidereonSp3 *sp3, const char *ionex_
                                        bits_to_f64(ic->el_deg_bits), shifted_epoch,
                                        bits_to_f64(ic->frequency_hz_bits), &delay) !=
                 SIDEREON_STATUS_OK ||
-            f64_to_bits(delay) != SMOKE_B_IONEX_CASE_DEFAULT[0].delay_bits) {
+            f64_to_bits(delay) != ic->delay_m_bits) {
             sidereon_ionex_free(ionex_shift);
             sidereon_ionex_free(ionex);
             return fail("staleness: select_ionex diurnal-shift slant not bit-exact", 1);
