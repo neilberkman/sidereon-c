@@ -50,19 +50,6 @@ typedef struct {
     SidereonIonexMappingFunctionKind mapping_function;
 } SmokeBSlantPin;
 
-static const uint64_t SMOKE_B_IONEX_KLOB_DELAYS[][2] = {
-    { UINT64_C(0x4001f0aca5af4b36), UINT64_C(0x4002455488ef75ba) },
-    { UINT64_C(0x402053b47600845f), UINT64_C(0x4020a0bfa1658476) },
-    { UINT64_C(0x402d66eea426da89), UINT64_C(0x402df1acb0665091) },
-    { UINT64_C(0x400cba73de8c38a8), UINT64_C(0x400d4204057dce2d) },
-    { UINT64_C(0x400a181fb3d48686), UINT64_C(0x400a9341d5e47cd9) },
-    { UINT64_C(0x400531c5ac9335d6), UINT64_C(0x400595c8c77531a2) },
-    { UINT64_C(0x4017afbfc41c4134), UINT64_C(0x40181f855a6ad19a) },
-    { UINT64_C(0x401c4fe9b0eccc6b), UINT64_C(0x401cd5831a9ee59a) },
-    { UINT64_C(0x3ffe23fbc6e1b8b8), UINT64_C(0x3ffeb235eb470f29) },
-    { UINT64_C(0x40151ab8b5f03004), UINT64_C(0x40157e4f0b62ce68) },
-    { UINT64_C(0x4007787aa1ecc628), UINT64_C(0x4007e73b69600ffc) },
-};
 #define SMOKE_B_IONEX_KLOB_T1E9_OK false
 #define SMOKE_B_IONEX_KLOB_T1E9_STATUS SIDEREON_STATUS_INVALID_ARGUMENT
 #define SMOKE_B_IONEX_EPOCH_COUNT ((size_t)2)

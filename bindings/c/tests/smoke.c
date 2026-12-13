@@ -22,6 +22,7 @@
 #include "constellation_fixture.h"
 #include "dop_fixture.h"
 #include "iono_fixture.h"
+#include "numerical_reference.h"
 #include "rinex_fixture.h"
 #include "velocity_fixture.h"
 #include "ppp_fixture.h"
@@ -6087,8 +6088,6 @@ static int exercise_iono_surface(const char *ionex_path) {
     double f_l1 = bits_to_f64(KLOB_F_L1_HZ_BITS);
     double f_b1i = bits_to_f64(KLOB_F_B1I_HZ_BITS);
 
-    _Static_assert(sizeof SMOKE_B_IONEX_KLOB_DELAYS / sizeof SMOKE_B_IONEX_KLOB_DELAYS[0] ==
-                       KLOB_CASE_COUNT, "Klobuchar inputs and delays must match");
     for (size_t c = 0; c < KLOB_CASE_COUNT; c++) {
         const KlobucharCase *kc = &KLOB_CASES[c];
         double alpha[4], beta[4];
@@ -6105,14 +6104,17 @@ static int exercise_iono_surface(const char *ionex_path) {
         double delay_l1 = -1.0;
         if (sidereon_klobuchar_native(alpha, beta, lat, lon, az, el, t, f_l1, &delay_l1) !=
                 SIDEREON_STATUS_OK ||
-            f64_to_bits(delay_l1) != SMOKE_B_IONEX_KLOB_DELAYS[c][0]) {
+            f64_to_bits(delay_l1) != kc->delay_l1_m_bits) {
             fprintf(stderr, "FAIL: Klobuchar L1 %s not bit-exact (%.17g)\n", kc->name, delay_l1);
             return 1;
         }
         double delay_b1i = -1.0;
+        /* RTKLIB pntpos scales the L1 result by the squared frequency ratio. */
+        const double ratio = f_l1 / f_b1i;
+        const double expected_b1i = bits_to_f64(kc->delay_l1_m_bits) * (ratio * ratio);
         if (sidereon_klobuchar_native(alpha, beta, lat, lon, az, el, t, f_b1i, &delay_b1i) !=
                 SIDEREON_STATUS_OK ||
-            f64_to_bits(delay_b1i) != SMOKE_B_IONEX_KLOB_DELAYS[c][1]) {
+            f64_to_bits(delay_b1i) != f64_to_bits(expected_b1i)) {
             fprintf(stderr, "FAIL: Klobuchar B1I %s not bit-exact (%.17g)\n", kc->name, delay_b1i);
             return 1;
         }
@@ -8395,14 +8397,122 @@ static int exercise_tle_file_surface(void) {
     return 0;
 }
 
+static int check_rtklib_ionex(const char *path) {
+    size_t len;
+    uint8_t *bytes = read_file(path, &len);
+    if (!bytes) {
+        return fail("read RTKLIB IONEX reference product", 1);
+    }
+    SidereonIonex *ionex = NULL;
+    SidereonStatus status = sidereon_ionex_parse(bytes, len, &ionex);
+    free(bytes);
+    if (status != SIDEREON_STATUS_OK) {
+        return fail("parse RTKLIB IONEX reference product", 1);
+    }
+    const size_t count = sizeof IONEX_REFERENCE / sizeof IONEX_REFERENCE[0];
+    for (size_t i = 0; i < count; i++) {
+        const RtklibIonexReference *row = &IONEX_REFERENCE[i];
+        const double *angles = row->angles_deg;
+        const SidereonClockEpoch epoch = {
+            .scale = SIDEREON_TIME_SCALE_UTC,
+            .representation = SIDEREON_RINEX_CLOCK_INSTANT_REPRESENTATION_NANOS,
+            .nanos_low = row->utc_nanos,
+        };
+        for (size_t f = 0; f < sizeof IONEX_REFERENCE_FREQUENCIES / sizeof(double); f++) {
+            double delay;
+            status = sidereon_ionex_slant_delay_at_instant(
+                ionex, angles[0], angles[1], angles[2], angles[3], &epoch,
+                IONEX_REFERENCE_FREQUENCIES[f], &delay, NULL);
+            if (status != SIDEREON_STATUS_OK || f64_to_bits(delay) != row->delay_bits[f]) {
+                fprintf(stderr, "RTKLIB iontec sample %zu, frequency %zu, status %d, delay %.17g\n",
+                        i, f, status, delay);
+                sidereon_ionex_free(ionex);
+                return fail("RTKLIB iontec delay bits", 1);
+            }
+        }
+    }
+    sidereon_ionex_free(ionex);
+    return 0;
+}
+
+static int check_orekit_j2_arc(void) {
+    SidereonStatePropagationConfig config;
+    if (sidereon_state_propagation_config_init(&config) != SIDEREON_STATUS_OK) {
+        return fail("initialize Orekit J2 reference arc", 1);
+    }
+    config.force_model = SIDEREON_PROPAGATION_FORCE_MODEL_TWO_BODY_J2;
+    config.epoch_s = OREKIT_J2_ARC[0].tdb_s;
+    memcpy(config.position_km, OREKIT_J2_POSITION, sizeof config.position_km);
+    memcpy(config.velocity_km_s, OREKIT_J2_VELOCITY, sizeof config.velocity_km_s);
+    enum { COUNT = sizeof OREKIT_J2_ARC / sizeof OREKIT_J2_ARC[0] };
+    double times[COUNT];
+    for (size_t i = 0; i < COUNT; i++) {
+        times[i] = OREKIT_J2_ARC[i].tdb_s;
+    }
+    SidereonEphemeris *arc = NULL;
+    if (sidereon_propagate_state(&config, times, COUNT, &arc) != SIDEREON_STATUS_OK) {
+        return fail("propagate Orekit J2 reference arc", 1);
+    }
+    SidereonCartesianState states[COUNT];
+    size_t written, required;
+    SidereonStatus status = sidereon_ephemeris_states(arc, states, COUNT, &written, &required);
+    sidereon_ephemeris_free(arc);
+    if (status != SIDEREON_STATUS_OK || written != COUNT || required != COUNT) {
+        return fail("read Orekit J2 reference arc", 1);
+    }
+    for (size_t i = 0; i < COUNT; i++) {
+        if (check_vec3_bits(states[i].position_km, OREKIT_J2_ARC[i].position_bits,
+                            "Orekit DP853 position") ||
+            check_vec3_bits(states[i].velocity_km_s, OREKIT_J2_ARC[i].velocity_bits,
+                            "Orekit DP853 velocity")) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int check_skyfield_doppler(void) {
+    const size_t count = sizeof SKYFIELD_DOPPLER / sizeof SKYFIELD_DOPPLER[0];
+    for (size_t i = 0; i < count; i++) {
+        const SkyfieldDopplerReference *row = &SKYFIELD_DOPPLER[i];
+        const double *station = row->station;
+        SidereonTimeScales scales;
+        if (sidereon_timescales_from_utc(row->year, row->month, row->day, row->hour,
+                                       row->minute, row->second, &scales) != SIDEREON_STATUS_OK) {
+            return fail("Skyfield reference UTC", 1);
+        }
+        SidereonDopplerRangeRate rate;
+        SidereonDopplerShift shift;
+        if (sidereon_doppler_range_rate_and_ratio(row->position, row->velocity, station[0],
+                                                  station[1], station[2], &scales, &rate) !=
+                SIDEREON_STATUS_OK ||
+            sidereon_doppler_shift(row->position, row->velocity, station[0], station[1],
+                                   station[2], &scales, row->frequency, &shift) !=
+                SIDEREON_STATUS_OK ||
+            f64_to_bits(rate.range_rate_km_s) != row->range_rate_bits ||
+            f64_to_bits(rate.doppler_ratio) != row->ratio_bits ||
+            f64_to_bits(shift.range_rate_km_s) != row->range_rate_bits ||
+            f64_to_bits(shift.doppler_ratio) != row->ratio_bits ||
+            f64_to_bits(shift.doppler_hz) != row->shift_bits) {
+            fprintf(stderr, "Skyfield Doppler sample %zu\n", i);
+            return fail("Skyfield Doppler bits", 1);
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    if (argc < 14) {
+    if (argc < 15) {
         fprintf(stderr,
                 "usage: %s <%s> <%s> <%s> <%s> <%s> <%s> <esbc.crx> <esbc.rnx> <algo.crx> "
-                "<algo.rnx> <%s> <%s> <%s>\n",
+                "<algo.rnx> <%s> <%s> <%s> <reference.INX>\n",
                 argv[0], SPP_SP3_FILE, SP3_SURFACE_FILE, PPP_SP3_FILE, SPK_KERNEL_FILE, ANTEX_FILE,
                 IONEX_FILE, BC_NAV_FILE, BC_PRECISE_SP3_FILE, BC_PRIOR_SP3_FILE);
         return 2;
+    }
+
+    if (check_rtklib_ionex(argv[14]) || check_orekit_j2_arc() || check_skyfield_doppler()) {
+        return 1;
     }
 
     sidereon_sp3_free(NULL);

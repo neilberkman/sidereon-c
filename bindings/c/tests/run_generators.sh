@@ -46,7 +46,7 @@ cargo test --locked --quiet --lib ppp_fixture_parity::write_ppp_esbc_expected --
 
 echo "== Python transcribers =="
 for script in gen_fixture_header gen_dop_fixture_header gen_antex_fixture_header gen_constellation_fixture_header \
-    gen_iono_fixture_header gen_prop_fixture_header gen_ppp_fixture_header; do
+    gen_iono_fixture_header gen_numerical_reference_header gen_prop_fixture_header gen_ppp_fixture_header; do
     python3 "tests/${script}.py" > /dev/null
 done
 cat "${scratch}/generation-context.json"

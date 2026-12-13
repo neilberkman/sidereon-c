@@ -1410,8 +1410,11 @@ reference point, for one) rounds each operation separately, as Rust does.
 
 ## Reference data
 
-Generated reference values use the revision in `tests/CORE_REVISION`. CSPICE reference
-states are independent reference data.
+Generated reference values use the revision in `tests/CORE_REVISION`.
+The smoke checks pin Klobuchar and IONEX delays to RTKLIB demo5, a default
+J2 propagation arc to Orekit 13.1.10 and Hipparchus 4.0.3, and Doppler
+range rates and shifts to Skyfield 1.54. CSPICE supplies independent
+ephemeris states.
 
 ## Numerical API
 
