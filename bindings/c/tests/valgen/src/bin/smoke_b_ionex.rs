@@ -440,37 +440,6 @@ fn iono_surface(ionex: &Ionex) {
         ionex.lon_nodes_deg().len(),
     );
 
-    let cases = ionex_cases();
-    let strict = IonexSlantPolicy::default();
-    let hold = IonexSlantPolicy::default().with_coverage(IonexCoveragePolicy::Hold);
-    let mut default_pins = Vec::new();
-    let mut hold_pins = Vec::new();
-    for c in &cases {
-        let run = |p| {
-            slant_with_policy(
-                ionex,
-                c.lat,
-                c.lon,
-                c.az,
-                c.el,
-                c.epoch_s,
-                c.frequency_hz,
-                p,
-            )
-        };
-        default_pins.push(slant_pin(&run(strict)));
-        hold_pins.push(slant_pin(&run(hold)));
-    }
-    println!("/* Every IONEX golden case under the strict default policy and under the");
-    println!(" * hold coverage policy. */");
-    println!(
-        "static const SmokeBSlantPin {P}_CASE_DEFAULT[] = {{\n    {}\n}};",
-        default_pins.join(",\n    ")
-    );
-    println!(
-        "static const SmokeBSlantPin {P}_CASE_HOLD[] = {{\n    {}\n}};",
-        hold_pins.join(",\n    ")
-    );
     println!();
 }
 

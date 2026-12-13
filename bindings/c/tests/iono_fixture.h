@@ -1,6 +1,6 @@
 /* sidereon-core revision acf40d9bde05cb7f02484c0178839f543071ef49 */
-/* rtklibexplorer/RTKLIB demo5 75a2e56275485b21a67bd35bc94bbeb8936e1a74 ionmodel, libm 0.2.16
- * -std=gnu99 -O2 -ffp-contract=off -fno-fast-math -ffunction-sections -fdata-sections -include portable-math/math.h */
+/* RTKLIB demo5 75a2e56275485b21a67bd35bc94bbeb8936e1a74 ionmodel, pntpos and iontec, libm 0.2.16
+ * -std=gnu99 -O2 -ffp-contract=off -fno-fast-math -ffunction-sections -fdata-sections -DORACLE_MATH_TAN -include portable-math/math.h */
 #ifndef SIDEREON_IONO_FIXTURE_H
 #define SIDEREON_IONO_FIXTURE_H
 
@@ -20,6 +20,7 @@ typedef struct {
     uint64_t el_deg_bits;
     uint64_t t_gps_s_bits;
     uint64_t delay_l1_m_bits;
+    uint64_t delay_b1i_m_bits;
 } KlobucharCase;
 
 #define KLOB_CASE_COUNT 11
@@ -34,6 +35,7 @@ static const KlobucharCase KLOB_CASES[KLOB_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4055400000000000),
         .t_gps_s_bits = UINT64_C(0x40e89c0000000000),
         .delay_l1_m_bits = UINT64_C(0x4001f0aca5af4b36),
+        .delay_b1i_m_bits = UINT64_C(0x4002455488ef75ba),
     },
     {
         .name = "low_el_midlat_day",
@@ -45,6 +47,7 @@ static const KlobucharCase KLOB_CASES[KLOB_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x401c000000000000),
         .t_gps_s_bits = UINT64_C(0x40e89c0000000000),
         .delay_l1_m_bits = UINT64_C(0x402053b47600845f),
+        .delay_b1i_m_bits = UINT64_C(0x4020a0bfa1658476),
     },
     {
         .name = "low_el_mask_5deg",
@@ -56,6 +59,7 @@ static const KlobucharCase KLOB_CASES[KLOB_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4014000000000000),
         .t_gps_s_bits = UINT64_C(0x40e5180000000000),
         .delay_l1_m_bits = UINT64_C(0x402d66eea426da89),
+        .delay_b1i_m_bits = UINT64_C(0x402df1acb0665091),
     },
     {
         .name = "clamp_lat_pos",
@@ -67,6 +71,7 @@ static const KlobucharCase KLOB_CASES[KLOB_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4034000000000000),
         .t_gps_s_bits = UINT64_C(0x40e3880000000000),
         .delay_l1_m_bits = UINT64_C(0x400cba73de8c38a8),
+        .delay_b1i_m_bits = UINT64_C(0x400d4204057dce2d),
     },
     {
         .name = "clamp_lat_neg",
@@ -78,6 +83,7 @@ static const KlobucharCase KLOB_CASES[KLOB_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4034000000000000),
         .t_gps_s_bits = UINT64_C(0x40e3880000000000),
         .delay_l1_m_bits = UINT64_C(0x400a181fb3d48686),
+        .delay_b1i_m_bits = UINT64_C(0x400a9341d5e47cd9),
     },
     {
         .name = "night_floor",
@@ -89,6 +95,7 @@ static const KlobucharCase KLOB_CASES[KLOB_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x403e000000000000),
         .t_gps_s_bits = UINT64_C(0x40bc200000000000),
         .delay_l1_m_bits = UINT64_C(0x400531c5ac9335d6),
+        .delay_b1i_m_bits = UINT64_C(0x400595c8c77531a2),
     },
     {
         .name = "time_wrap_high",
@@ -100,6 +107,7 @@ static const KlobucharCase KLOB_CASES[KLOB_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4044000000000000),
         .t_gps_s_bits = UINT64_C(0x40f3880000000000),
         .delay_l1_m_bits = UINT64_C(0x4017afbfc41c4134),
+        .delay_b1i_m_bits = UINT64_C(0x40181f855a6ad19a),
     },
     {
         .name = "time_wrap_low",
@@ -111,6 +119,7 @@ static const KlobucharCase KLOB_CASES[KLOB_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4044000000000000),
         .t_gps_s_bits = UINT64_C(0x407f400000000000),
         .delay_l1_m_bits = UINT64_C(0x401c4fe9b0eccc6b),
+        .delay_b1i_m_bits = UINT64_C(0x401cd5831a9ee59a),
     },
     {
         .name = "amp_clamp",
@@ -122,6 +131,7 @@ static const KlobucharCase KLOB_CASES[KLOB_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4049000000000000),
         .t_gps_s_bits = UINT64_C(0x40e89c0000000000),
         .delay_l1_m_bits = UINT64_C(0x3ffe23fbc6e1b8b8),
+        .delay_b1i_m_bits = UINT64_C(0x3ffeb235eb470f29),
     },
     {
         .name = "equator_noon",
@@ -133,6 +143,7 @@ static const KlobucharCase KLOB_CASES[KLOB_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x404e000000000000),
         .t_gps_s_bits = UINT64_C(0x40e89c0000000000),
         .delay_l1_m_bits = UINT64_C(0x40151ab8b5f03004),
+        .delay_b1i_m_bits = UINT64_C(0x40157e4f0b62ce68),
     },
     {
         .name = "antimeridian_lon",
@@ -144,6 +155,7 @@ static const KlobucharCase KLOB_CASES[KLOB_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4039000000000000),
         .t_gps_s_bits = UINT64_C(0x40ed4c0000000000),
         .delay_l1_m_bits = UINT64_C(0x4007787aa1ecc628),
+        .delay_b1i_m_bits = UINT64_C(0x4007e73b69600ffc),
     },
 };
 
@@ -157,6 +169,8 @@ typedef struct {
     uint64_t el_deg_bits;
     int64_t epoch_j2000_s;
     uint64_t frequency_hz_bits;
+    uint64_t delay_m_bits;
+    SidereonIonexCoverageErrorKind coverage_error;
 } IonexCase;
 
 #define IONEX_CASE_COUNT 12
@@ -169,6 +183,8 @@ static const IonexCase IONEX_CASES[IONEX_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x404e000000000000),
         .epoch_j2000_s = INT64_C(646232400),
         .frequency_hz_bits = UINT64_C(0x41d779c018000000),
+        .delay_m_bits = UINT64_C(0x400788254ae08284),
+        .coverage_error = SIDEREON_IONEX_COVERAGE_ERROR_KIND_NONE,
     },
     {
         .name = "interior_l2",
@@ -178,6 +194,8 @@ static const IonexCase IONEX_CASES[IONEX_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x404e000000000000),
         .epoch_j2000_s = INT64_C(646232400),
         .frequency_hz_bits = UINT64_C(0x41d24aec20000000),
+        .delay_m_bits = UINT64_C(0x401360b774bc13df),
+        .coverage_error = SIDEREON_IONEX_COVERAGE_ERROR_KIND_NONE,
     },
     {
         .name = "interior_l5",
@@ -187,6 +205,8 @@ static const IonexCase IONEX_CASES[IONEX_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x404e000000000000),
         .epoch_j2000_s = INT64_C(646232400),
         .frequency_hz_bits = UINT64_C(0x41d187ccf4000000),
+        .delay_m_bits = UINT64_C(0x40151975f892b745),
+        .coverage_error = SIDEREON_IONEX_COVERAGE_ERROR_KIND_NONE,
     },
     {
         .name = "epoch_coincident",
@@ -196,6 +216,8 @@ static const IonexCase IONEX_CASES[IONEX_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4049000000000000),
         .epoch_j2000_s = INT64_C(646228800),
         .frequency_hz_bits = UINT64_C(0x41d779c018000000),
+        .delay_m_bits = UINT64_C(0x40033ff22a448b8e),
+        .coverage_error = SIDEREON_IONEX_COVERAGE_ERROR_KIND_NONE,
     },
     {
         .name = "epoch_last_map",
@@ -205,6 +227,8 @@ static const IonexCase IONEX_CASES[IONEX_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4049000000000000),
         .epoch_j2000_s = INT64_C(646236000),
         .frequency_hz_bits = UINT64_C(0x41d779c018000000),
+        .delay_m_bits = UINT64_C(0x4011bf156788af17),
+        .coverage_error = SIDEREON_IONEX_COVERAGE_ERROR_KIND_NONE,
     },
     {
         .name = "epoch_before_hold",
@@ -214,6 +238,8 @@ static const IonexCase IONEX_CASES[IONEX_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4049000000000000),
         .epoch_j2000_s = INT64_C(646227000),
         .frequency_hz_bits = UINT64_C(0x41d779c018000000),
+        .delay_m_bits = UINT64_C(0x40033ff22a448b8e),
+        .coverage_error = SIDEREON_IONEX_COVERAGE_ERROR_KIND_EPOCH_BEFORE_FIRST_MAP,
     },
     {
         .name = "epoch_after_hold",
@@ -223,6 +249,8 @@ static const IonexCase IONEX_CASES[IONEX_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4049000000000000),
         .epoch_j2000_s = INT64_C(646237800),
         .frequency_hz_bits = UINT64_C(0x41d779c018000000),
+        .delay_m_bits = UINT64_C(0x4011bf156788af17),
+        .coverage_error = SIDEREON_IONEX_COVERAGE_ERROR_KIND_EPOCH_AFTER_LAST_MAP,
     },
     {
         .name = "lon_wrap_seam",
@@ -232,6 +260,8 @@ static const IonexCase IONEX_CASES[IONEX_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4044000000000000),
         .epoch_j2000_s = INT64_C(646232400),
         .frequency_hz_bits = UINT64_C(0x41d779c018000000),
+        .delay_m_bits = UINT64_C(0x40113fa3c9bde53f),
+        .coverage_error = SIDEREON_IONEX_COVERAGE_ERROR_KIND_NONE,
     },
     {
         .name = "lon_wrap_negative",
@@ -241,6 +271,8 @@ static const IonexCase IONEX_CASES[IONEX_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4044000000000000),
         .epoch_j2000_s = INT64_C(646232400),
         .frequency_hz_bits = UINT64_C(0x41d779c018000000),
+        .delay_m_bits = UINT64_C(0x4011410735dc2532),
+        .coverage_error = SIDEREON_IONEX_COVERAGE_ERROR_KIND_NONE,
     },
     {
         .name = "low_el_lat_clamp",
@@ -250,6 +282,8 @@ static const IonexCase IONEX_CASES[IONEX_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4020000000000000),
         .epoch_j2000_s = INT64_C(646232400),
         .frequency_hz_bits = UINT64_C(0x41d779c018000000),
+        .delay_m_bits = UINT64_C(0x4019b7128731a53d),
+        .coverage_error = SIDEREON_IONEX_COVERAGE_ERROR_KIND_LATITUDE_OUT_OF_RANGE,
     },
     {
         .name = "south_mid",
@@ -259,6 +293,8 @@ static const IonexCase IONEX_CASES[IONEX_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x404b800000000000),
         .epoch_j2000_s = INT64_C(646232400),
         .frequency_hz_bits = UINT64_C(0x41d779c018000000),
+        .delay_m_bits = UINT64_C(0x400f492eb5dee898),
+        .coverage_error = SIDEREON_IONEX_COVERAGE_ERROR_KIND_NONE,
     },
     {
         .name = "equator_node",
@@ -268,6 +304,8 @@ static const IonexCase IONEX_CASES[IONEX_CASE_COUNT] = {
         .el_deg_bits = UINT64_C(0x4051800000000000),
         .epoch_j2000_s = INT64_C(646232400),
         .frequency_hz_bits = UINT64_C(0x41d779c018000000),
+        .delay_m_bits = UINT64_C(0x400916c3ce302c20),
+        .coverage_error = SIDEREON_IONEX_COVERAGE_ERROR_KIND_NONE,
     },
 };
 
