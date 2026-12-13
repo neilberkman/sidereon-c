@@ -32,9 +32,8 @@ def build_oracle(rtk, math, work):
     carrier, = re.findall(r"^\s+(dion\*=SQR\(FREQL1/freq\);)$", pntpos, re.M)
     (work / "pntpos_frequency.inc").write_text(f"{square}\n#define RTKLIB_SCALE_IONOSPHERE {carrier}\n")
 
-    # For Hold latitude, evaluate the edge cell with the original ray's
-    # obliquity. Bit 2 is local to the reference and leaves iontec unchanged
-    # when clear.
+    # The latitude hold regression lock uses the edge cell with the original
+    # ray's obliquity. RTKLIB itself rejects that ray.
     ionex = (rtk / "ionex.c").read_text()
     before = "        if (!interptec(tec,i,posp,&vtec,&rms)) return 0;"
     assert ionex.count(before) == 1
@@ -125,6 +124,8 @@ def map_reference(binary, fixtures, work):
         if bool(int(rtklib_ok)) != strict_ok:
             raise ValueError(f"Unexpected RTKLIB coverage for {case['name']}")
         result[case["name"]] = {"coverage": error, "delay_m": float.fromhex(delay).hex()}
+        if error == "LATITUDE_OUT_OF_RANGE":
+            result[case["name"]]["regression_lock"] = "Latitude hold at the edge cell with the original ray obliquity"
     return hashlib.sha256(path.read_bytes()).hexdigest(), result
 
 

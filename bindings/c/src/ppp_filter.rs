@@ -87,7 +87,7 @@ fn filter_error(op: &str, err: PppFilterError) -> SidereonStatus {
 }
 
 #[test]
-fn ppp_update_follows_core_for_rank_deficient_innovations() {
+fn singular_innovation_preserves_prior_bits() {
     use crate::engine_error::snapshot_engine_error_for_test;
 
     let innovation = [1.0, 2.0];
@@ -104,7 +104,6 @@ fn ppp_update_follows_core_for_rank_deficient_innovations() {
         (vec![1.0], vec![2.0], vec![0.0; 2], [0.0; 4]),
     ] {
         let (mut x, mut p) = (state.clone(), covariance.clone());
-        let (mut expected_x, mut expected_p) = (state, covariance);
         let status = unsafe {
             sidereon_ppp_filter_update(
                 x.as_mut_ptr(),
@@ -119,26 +118,18 @@ fn ppp_update_follows_core_for_rank_deficient_innovations() {
                 noise.len(),
             )
         };
-        match ppp_filter_update(
-            &mut expected_x,
-            &mut expected_p,
-            &design,
-            &innovation,
-            &noise,
-        ) {
-            Ok(()) => assert_eq!(status, SidereonStatus::Ok),
-            Err(PppFilterError::SingularInnovation) => {
-                assert_eq!(status, SidereonStatus::Solve);
-                let (info, payload) = snapshot_engine_error_for_test().unwrap();
-                assert_eq!(info.family, SidereonEngineErrorFamily::PppFilter);
-                let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
-                assert_eq!(detail["error"]["kind"], "singular_innovation");
-            }
-            Err(err) => panic!("{err}"),
-        }
+        assert_eq!(
+            status,
+            SidereonStatus::Solve,
+            "prior {state:?}, noise {noise:?}"
+        );
+        let (info, payload) = snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::PppFilter);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "singular_innovation");
         let bits = |values: &[f64]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
-        assert_eq!(bits(&x), bits(&expected_x));
-        assert_eq!(bits(&p), bits(&expected_p));
+        assert_eq!(bits(&x), bits(&state));
+        assert_eq!(bits(&p), bits(&covariance));
     }
 }
 

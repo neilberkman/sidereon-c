@@ -291,7 +291,7 @@ mod dop_engine_error_tests {
     use crate::engine_error::{clear_engine_error, snapshot_engine_error_for_test};
 
     #[test]
-    fn checked_dop_follows_core_on_dependent_rays() {
+    fn checked_dop_rejects_dependent_rays() {
         use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 
         for pairs in [
@@ -314,22 +314,13 @@ mod dop_engine_error_tests {
             let status =
                 unsafe { sidereon_try_dop_rtklib(rows.as_ptr(), rows.len(), 0.0, &mut out) };
             let bits = |d: SidereonDop| [d.gdop, d.pdop, d.hdop, d.vdop, d.tdop].map(f64::to_bits);
-            match sidereon::dop::try_dop_rtklib(&pairs, 0.0) {
-                Ok(expected) => {
-                    assert_eq!(status, SidereonStatus::Ok, "{pairs:?}");
-                    assert_eq!(bits(out), bits(dop_to_c(expected)));
-                }
-                Err(DopError::Singular) => {
-                    assert_eq!(status, SidereonStatus::Solve, "{pairs:?}");
-                    assert_eq!(bits(out), bits(empty_dop()));
-                    assert_error(
-                        "sidereon_try_dop_rtklib",
-                        serde_json::json!({"kind":"singular","fields":{}}),
-                        "sidereon_try_dop_rtklib: singular or ill-conditioned geometry: no finite DOP",
-                    );
-                }
-                Err(err) => panic!("{pairs:?}: {err}"),
-            }
+            assert_eq!(status, SidereonStatus::Solve, "{pairs:?}");
+            assert_eq!(bits(out), bits(empty_dop()));
+            assert_error(
+                "sidereon_try_dop_rtklib",
+                serde_json::json!({"kind":"singular","fields":{}}),
+                "sidereon_try_dop_rtklib: singular or ill-conditioned geometry: no finite DOP",
+            );
         }
     }
 

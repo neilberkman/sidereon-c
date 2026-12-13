@@ -1,9 +1,6 @@
-//! tests/w5_caps_extra_pins.h: sidereon-core's results for the inputs
-//! caps_extra_smoke.c passes (error ellipse, DOP conventions, residual
-//! statistics, batch prediction, leap seconds, EGM96, Sun/Moon geometry).
-//! The trust-region solves go through trust_region_least_squares and the
-//! Jacobian covariance helpers through sidereon-core, as the binding routes
-//! them (src/solve.rs, src/estimation.rs, src/covariance.rs).
+//! Trust-region and Shapiro–Wilk bits from SciPy, and expected values for
+//! the remaining error ellipse, DOP, statistics, batch prediction, leap
+//! seconds, EGM96, and Sun and Moon cases.
 
 #[path = "w5_support/inputs.rs"]
 mod inputs;
@@ -29,14 +26,11 @@ use sidereon_core::geometry::{
 };
 use sidereon_core::observables::{predict_batch, PredictOptions, PredictRequest};
 use sidereon_core::quality::normality::{jarque_bera, kurtosis, moments, shapiro_wilk, skewness};
-use trust_region_least_squares::batch::solve_data_problem_drop_one;
-use trust_region_least_squares::data::{
-    solve_data_problem, solve_data_problem_with, BuiltinResidual, DataProblem,
-};
+use trust_region_least_squares::data::{solve_data_problem_with, BuiltinResidual, DataProblem};
 use trust_region_least_squares::hostlapack::LapackSvd;
 use trust_region_least_squares::loss::Loss;
 use trust_region_least_squares::trf::XScale;
-use valgen::{header_end, header_start, read, read_bytes, tests_path};
+use valgen::{header_end, read, read_bytes, tests_path, CORE_REVISION};
 
 /// A data problem with the defaults sidereon_data_problem_init writes
 /// (src/trls.rs) and the given residual and start point.
@@ -79,8 +73,30 @@ fn batch(
 }
 
 fn main() {
-    header_start("w5_caps_extra", GUARD);
+    println!("/* sidereon-core revision {} */", CORE_REVISION.trim());
+    println!("/* SciPy references and sidereon-core C API expectations. */");
+    println!("#ifndef {GUARD}\n#define {GUARD}\n\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n");
     let p = Pins::new("W5_CAPS_EXTRA");
+    let reference: serde_json::Value =
+        serde_json::from_str(include_str!("../../../fixtures/scipy_caps_reference.json"))
+            .expect("SciPy reference JSON");
+    let separate: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../fixtures/scipy_caps_separate_reference.json"
+    ))
+    .expect("SciPy reference without contraction");
+    let decode = |bits: &serde_json::Value| {
+        f64::from_bits(
+            u64::from_str_radix(bits.as_str().unwrap().trim_start_matches("0x"), 16).unwrap(),
+        )
+    };
+    let values = |reference: &serde_json::Value, key: &str| {
+        reference[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(decode)
+            .collect::<Vec<_>>()
+    };
 
     // Trust-region solves.
     let linear = data_problem(
@@ -92,28 +108,26 @@ fn main() {
         },
         vec![0.0, 0.0],
     );
-    let solved = solve_data_problem(&linear).expect("linear solve");
-    p.comment("trust_region_least_squares on y = 1 + 2x at (0, 1), (1, 3), (2, 5): the\nlinear and degree-1 polynomial solves, leave-one-out, and the host-LAPACK\nbackend where the environment names one.");
-    p.bool("TRLS_SUCCESS", solved.success());
-    p.f64s("TRLS_X_BITS", &solved.x);
-    p.f64("TRLS_COST_BITS", solved.cost);
-    p.f64s("TRLS_RESIDUALS_BITS", &solved.fun);
-    let poly = solve_data_problem(&data_problem(
-        BuiltinResidual::Polynomial {
-            degree: 1,
-            t: vec![0.0, 1.0, 2.0],
-            y: vec![1.0, 3.0, 5.0],
-        },
-        vec![0.0, 0.0],
-    ))
-    .expect("polynomial solve");
-    p.f64s("TRLS_POLY_X_BITS", &poly.x);
-    let drop_one = solve_data_problem_drop_one(&linear).expect("drop-one");
-    p.int("TRLS_DROP_COUNT", drop_one.drops.len() as i128);
-    p.bool("TRLS_DROP_BASE_SUCCESS", drop_one.base.success());
-    p.f64s("TRLS_DROP_COST_DELTA_BITS", &drop_one.cost_delta);
-    let drop_x: Vec<f64> = drop_one.drops.iter().flat_map(|d| d.x.clone()).collect();
-    p.f64s("TRLS_DROP_X_BITS", &drop_x);
+    p.comment("SciPy 1.18.0 TRF with contracted Netlib 3.12.1 on y = 1 + 2x at\n(0, 1), (1, 3), (2, 5), including the polynomial solve and leave-one-out.");
+    let success = reference["trls_success"].as_bool().unwrap();
+    p.bool("TRLS_SUCCESS", success);
+    p.f64s("TRLS_X_BITS", &values(&reference, "trls_x"));
+    p.f64("TRLS_COST_BITS", decode(&reference["trls_cost"][0]));
+    p.f64s("TRLS_RESIDUALS_BITS", &values(&reference, "trls_residuals"));
+    p.f64s("TRLS_POLY_X_BITS", &values(&reference, "trls_polynomial_x"));
+    let cost_delta = values(&reference, "trls_drop_cost_delta");
+    p.int("TRLS_DROP_COUNT", cost_delta.len() as i128);
+    p.bool("TRLS_DROP_BASE_SUCCESS", success);
+    p.f64s("TRLS_DROP_COST_DELTA_BITS", &cost_delta);
+    p.f64s("TRLS_DROP_X_BITS", &values(&reference, "trls_drop_x"));
+    p.comment("SciPy 1.18.0 TRF with Netlib 3.12.1 and contraction off.");
+    p.f64s("TRLS_SEPARATE_X_BITS", &values(&separate, "trls_x"));
+    p.f64s(
+        "TRLS_SEPARATE_RESIDUALS_BITS",
+        &values(&separate, "trls_residuals"),
+    );
+    p.f64("TRLS_SEPARATE_COST_BITS", decode(&separate["trls_cost"][0]));
+    p.comment("Optional host-LAPACK result.");
     let host = if std::env::var_os("TRUST_REGION_LEAST_SQUARES_LAPACK_PATH").is_some() {
         solve_data_problem_with(&linear, &LapackSvd::from_env()).ok()
     } else {
@@ -191,9 +205,10 @@ fn main() {
     let jb = jarque_bera(&x).expect("jarque-bera");
     p.f64("JARQUE_BERA_STATISTIC_BITS", jb.statistic);
     p.f64("JARQUE_BERA_P_VALUE_BITS", jb.p_value);
-    let sw = shapiro_wilk(&x).expect("shapiro-wilk");
-    p.f64("SHAPIRO_WILK_W_BITS", sw.w);
-    p.f64("SHAPIRO_WILK_P_VALUE_BITS", sw.p_value);
+    p.comment("SciPy 1.18.0 AS R94 with floating-point contraction off.");
+    let sw = values(&separate, "shapiro_wilk");
+    p.f64("SHAPIRO_WILK_W_BITS", sw[0]);
+    p.f64("SHAPIRO_WILK_P_VALUE_BITS", sw[1]);
     p.outcome("SHAPIRO_WILK_TWO_SAMPLES", &shapiro_wilk(&[1.0, 2.0]));
 
     // Batch prediction, SP3 (first six SPP satellites) and broadcast.

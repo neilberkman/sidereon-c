@@ -3959,7 +3959,6 @@ pub unsafe extern "C" fn sidereon_ocean_tide_loading_arg2(
 
 #[test]
 fn arg2_displacement_matches_all_components() {
-    let station = [4075578.0, 931852.0, 4801570.0];
     let blq = SidereonOceanLoadingBlq {
         amplitude_m: [[0.01; 11], [0.003; 11], [0.002; 11]],
         phase_deg: [[12.0; 11], [60.0; 11], [95.0; 11]],
@@ -3968,22 +3967,31 @@ fn arg2_displacement_matches_all_components() {
         amplitude_m: blq.amplitude_m,
         phase_deg: blq.phase_deg,
     };
+    let displacement = |station: [f64; 3]| {
+        let mut out = [0.0; 3];
+        assert_eq!(
+            unsafe {
+                sidereon_ocean_tide_loading_arg2(
+                    station.as_ptr(),
+                    2020,
+                    6,
+                    25,
+                    3.25,
+                    &blq,
+                    out.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert!(out.iter().all(|value| value.is_finite()));
+        out.map(f64::to_bits)
+    };
+    let station = [4075578.0, 931852.0, 4801570.0];
     let expected =
         sidereon::tides::ocean_tide_loading_arg2(&station, 2020, 6, 25, 3.25, &loading).unwrap();
-    let mut out = [0.0; 3];
+    assert_eq!(displacement(station), expected.map(f64::to_bits));
     assert_eq!(
-        unsafe {
-            sidereon_ocean_tide_loading_arg2(
-                station.as_ptr(),
-                2020,
-                6,
-                25,
-                3.25,
-                &blq,
-                out.as_mut_ptr(),
-            )
-        },
-        SidereonStatus::Ok
+        displacement([1e154, 1e154, 0.0]),
+        displacement([4.5e6, 4.5e6, 0.0])
     );
-    assert_eq!(out.map(f64::to_bits), expected.map(f64::to_bits));
 }

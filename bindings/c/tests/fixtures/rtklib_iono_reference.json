@@ -55,7 +55,8 @@
     },
     "low_el_lat_clamp": {
       "coverage": "LATITUDE_OUT_OF_RANGE",
-      "delay_m": "0x1.9b7128731a53dp+2"
+      "delay_m": "0x1.9b7128731a53dp+2",
+      "regression_lock": "Latitude hold at the edge cell with the original ray obliquity"
     },
     "south_mid": {
       "coverage": "NONE",

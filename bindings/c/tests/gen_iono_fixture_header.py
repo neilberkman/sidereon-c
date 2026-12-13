@@ -110,6 +110,8 @@ def main():
     for c in icases:
         i = c["inputs"]
         expected = reference["ionex"][c["name"]]
+        if lock := expected.get("regression_lock"):
+            w(f"    /* Regression lock: {lock}. */")
         w("    {")
         w(f'        .name = "{c["name"]}",')
         w(f"        .lat_deg_bits = {bits(i['lat_deg'])},")

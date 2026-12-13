@@ -8,22 +8,31 @@
 - Add Galileo NeQuick-G selection in V2 RINEX SPP, RTCM MSM SPP input assembly, and access to the retained Galileo coefficients for epoch solves.
 - Add RTCM 1020 GLONASS broadcast record conversion, checked RTKLIB DOP, detailed direct and inverse geodesics, and explicit ARG2 ocean loading alongside the HARDISP default.
 - Add checked leap-second lookup and two-part UTC and TAI Julian date conversion.
+- Accept trust-region least-squares problems with fewer residuals than parameters.
 
 ### Changed
 
 - Initialized adaptive state and variational propagation use automatic integration, which selects Dormand–Prince 8(5,3). Explicit Dormand–Prince 5(4) and RK4 selections retain their methods.
-- SP3 orbit interpolation uses RTKLIB's eleven-node `pephpos` recipe. A complete stencil can span a gap in the product epoch axis, and default interpolation permits extrapolation up to 900 seconds at either endpoint. Parsed products and version 3 stores interpolate clocks linearly.
+- SP3 orbit interpolation uses RTKLIB's eleven-node `pephpos` recipe. A complete stencil can span a gap in the product epoch axis, and default interpolation permits extrapolation up to 900 seconds at either endpoint. Parsed products and their mapped stores interpolate clocks linearly.
+- SP3 interpolation retains the precision of split and nanosecond queries, and uses chronological spacing across historical UTC and GLONASS leap boundaries. UTC and GLONASS products use store version 5.
 - Skyfield 1.54 station and range-rate arithmetic determines default Doppler ratios and frequency shifts.
+- GNSS velocity solutions use full-covariance range-rate arithmetic. Melbourne–Wübbena estimates and ionosphere-free phases follow RTKLIB's operation order, which can change wide-lane RTK estimates and ambiguity ratios.
+- Solid Earth pole tides use RTKLIB's geocentric station latitude and the IERS 2018 secular pole.
 - Default satellite pass searches use Skyfield 1.54 orbital-period sampling and 0.5-second event refinement. Rise, culmination and set times and peak elevations can change.
 - Confidence ellipses use the LAPACK eigendecomposition and SciPy chi-square scale. Circular horizontal ellipses report an orientation of π/2.
 - Broadcast Klobuchar and IONEX delays follow RTKLIB demo5 arithmetic. IONEX uses receiver height in the pierce point and obliquity factor.
 - Default ocean loading uses HARDISP. The explicit ARG2 function selects the 4.3.0 model.
 - Geoid grids use PROJ vertical-grid interpolation for undulation and height conversion.
+- Default trust-region least squares uses SciPy's trust-region reflective iterations with Netlib. Estimates, residuals, cost, Jacobian, optimality, iteration counts and termination status can change.
+- Shapiro–Wilk uses SciPy's AS R94 statistic and tail probabilities, including the exact three-sample distribution.
 
 ### Fixed
 
 - Geoid undulation and height conversions return `SIDEREON_STATUS_INVALID_ARGUMENT` for non-finite coordinates.
 - Enforce UTC and TAI coverage limits using both parts of a split Julian date, including dates that round onto a limit when added.
+- Reject singular PPP innovations without changing the prior, and return a singular error for rank-deficient checked DOP geometry.
+- Keep MSM observations from separate receivers in separate epochs. Preserve UTC leap labels and valid receive times immediately before midnight in assembled solves.
+- Return finite undulations on extreme finite geoid grids and finite ARG2 displacements for stations whose squared radius overflows.
 
 ## [4.3.0] - 2026-12-03
 
