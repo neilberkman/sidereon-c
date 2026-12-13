@@ -156,6 +156,8 @@ pub enum SidereonRtcmConversionErrorKind {
     UraNoPrediction = 12,
     FitInterval = 13,
     VtecEvaluation = 14,
+    GlonassFrequencyChannelOutOfRange = 15,
+    GlonassStatusOutOfRange = 16,
     Other = 255,
 }
 
@@ -3896,6 +3898,162 @@ pub unsafe extern "C" fn sidereon_rtcm_message_glonass_ephemeris(
     )
 }
 
+/// Convert RTCM 1020 ephemeris to a GLONASS broadcast record in SI units.
+/// The reception epoch is in GPST seconds since J2000 and resolves the
+/// UTC reference and frame times to within half a day of reception.
+/// Writes the record only on success. See sidereon_rtcm_last_error_info.
+///
+/// Supply a readable ephemeris and writable record storage.
+/// The record may overlap eph.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtcm_glonass_ephemeris_to_broadcast_record(
+    eph: *const SidereonRtcmGlonassEphemeris,
+    reception_gpst_j2000_s: f64,
+    out: *mut SidereonGlonassRecord,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtcm_glonass_ephemeris_to_broadcast_record";
+    rtcm_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let eph = rtcm_glonass_ephemeris_from_c(c_try!(require_ref(eph, OP, "eph")));
+        match eph.to_broadcast_record(reception_gpst_j2000_s) {
+            Ok(record) => {
+                out.write(crate::broadcast::glonass_record_to_c(&record));
+                SidereonStatus::Ok
+            }
+            Err(err) => map_rtcm_error(OP, err),
+        }
+    })
+}
+
+#[test]
+fn rtcm_1020_broadcast_record_matches_core() {
+    // Zero is a valid representation for every integer and bool in the message.
+    let blank: SidereonRtcmGlonassEphemeris = unsafe { std::mem::zeroed() };
+    let mut source = rtcm_glonass_ephemeris_from_c(&blank);
+    source.satellite_id = 5;
+    source.frequency_channel = 3;
+    source.t_k = (15 << 7) | (4 << 1) | 1;
+    source.t_b = 60;
+    source.xn = 35_000_000;
+    source.yn = -30_000_000;
+    source.negative_zero = RtcmGlonassEphemeris::NEGATIVE_ZERO_ZN;
+    source.xn_dot = -1_500_000;
+    source.yn_dot = 2_000_000;
+    source.zn_dot_dot = -3;
+    source.gamma_n = 7;
+    source.tau_n = -42;
+    source.delta_tau_n = 3;
+    source.e_n = 2;
+    let eph = rtcm_glonass_ephemeris_to_c(&source);
+    let mut out = crate::broadcast::empty_glonass_record();
+    for reception in [-650_000_000.0, 650_000_000.0] {
+        let expected = source.to_broadcast_record(reception).unwrap();
+        assert_eq!(
+            unsafe {
+                sidereon_rtcm_glonass_ephemeris_to_broadcast_record(&eph, reception, &mut out)
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            out.sat_id.bytes,
+            satellite_token(expected.satellite_id).bytes
+        );
+        assert_eq!(out.freq_channel, expected.freq_channel);
+        assert_eq!(out.stated_freq_channel, expected.stated_freq_channel);
+        assert_eq!(
+            out.pos_m.map(f64::to_bits),
+            expected.pos_m.map(f64::to_bits)
+        );
+        assert_eq!(
+            out.vel_m_s.map(f64::to_bits),
+            expected.vel_m_s.map(f64::to_bits)
+        );
+        assert_eq!(
+            out.acc_m_s2.map(f64::to_bits),
+            expected.acc_m_s2.map(f64::to_bits)
+        );
+        assert_eq!(
+            [
+                out.toe_utc_j2000_s,
+                out.epoch_utc_j2000_s,
+                out.clk_bias,
+                out.gamma_n,
+                out.sv_health
+            ]
+            .map(f64::to_bits),
+            [
+                expected.toe_utc_j2000_s,
+                expected.epoch_utc_j2000_s,
+                expected.clk_bias,
+                expected.gamma_n,
+                expected.sv_health
+            ]
+            .map(f64::to_bits)
+        );
+        for (present, value, expected) in [
+            (
+                out.has_message_frame_time_s,
+                out.message_frame_time_s,
+                expected.message_frame_time_s,
+            ),
+            (out.has_age_days, out.age_days, expected.age_days),
+            (
+                out.has_status_flags,
+                out.status_flags,
+                expected.status_flags,
+            ),
+            (
+                out.has_l1_l2_group_delay_field_s,
+                out.l1_l2_group_delay_field_s,
+                expected.l1_l2_group_delay_field_s,
+            ),
+            (out.has_urai, out.urai, expected.urai),
+            (
+                out.has_health_flags,
+                out.health_flags,
+                expected.health_flags,
+            ),
+        ] {
+            assert_eq!(
+                present.then_some(value.to_bits()),
+                expected.map(f64::to_bits)
+            );
+        }
+    }
+
+    let previous_toe = out.toe_utc_j2000_s.to_bits();
+    let mut bad_channel = eph;
+    bad_channel.frequency_channel = 32;
+    let mut bad_status = eph;
+    bad_status.p1 = 4;
+    for (invalid, kind, expected) in [
+        (
+            bad_channel,
+            SidereonRtcmConversionErrorKind::GlonassFrequencyChannelOutOfRange,
+            serde_json::json!({"variant":"GlonassFrequencyChannelOutOfRange","value":"32"}),
+        ),
+        (
+            bad_status,
+            SidereonRtcmConversionErrorKind::GlonassStatusOutOfRange,
+            serde_json::json!({"variant":"GlonassStatusOutOfRange","field":"p1","value":"4"}),
+        ),
+    ] {
+        assert_eq!(
+            unsafe { sidereon_rtcm_glonass_ephemeris_to_broadcast_record(&invalid, 0.0, &mut out) },
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!(out.toe_utc_j2000_s.to_bits(), previous_toe);
+        LAST_RTCM_TYPED_ERROR.with(|slot| {
+            let slot = slot.borrow();
+            let (class, code, payload) = slot.as_ref().unwrap();
+            assert_eq!(*class, SidereonRtcmErrorClass::Conversion);
+            assert_eq!(*code, kind as u32);
+            let detail: serde_json::Value = serde_json::from_str(payload).unwrap();
+            assert_eq!(detail["error"], expected);
+        });
+    }
+}
+
 /// Copy a decoded 1042 BeiDou broadcast ephemeris into *out.
 ///
 /// Safety: messages is a live handle; out points to a SidereonRtcmBeidouEphemeris.
@@ -5857,6 +6015,12 @@ fn rtcm_error_payload_json(err: &CoreError) -> String {
             Conversion::VtecEvaluation(problem) => {
                 serde_json::json!({"variant":"VtecEvaluation","problem":vtec_evaluation_problem_payload(problem)})
             }
+            Conversion::GlonassFrequencyChannelOutOfRange { value } => {
+                serde_json::json!({"variant":"GlonassFrequencyChannelOutOfRange","value":value.to_string()})
+            }
+            Conversion::GlonassStatusOutOfRange { field, value } => {
+                serde_json::json!({"variant":"GlonassStatusOutOfRange","field":field,"value":value.to_string()})
+            }
             _ => serde_json::json!({"variant":"UnknownConversionError"}),
         },
         CoreError::SbasEncode(error) => sbas_encode_error_payload(error),
@@ -6357,6 +6521,12 @@ fn rtcm_conversion_error_kind(error: &core_rtcm::RtcmConversionError) -> u32 {
         Error::UraNoPrediction { .. } => SidereonRtcmConversionErrorKind::UraNoPrediction as u32,
         Error::FitInterval(_) => SidereonRtcmConversionErrorKind::FitInterval as u32,
         Error::VtecEvaluation(_) => SidereonRtcmConversionErrorKind::VtecEvaluation as u32,
+        Error::GlonassFrequencyChannelOutOfRange { .. } => {
+            SidereonRtcmConversionErrorKind::GlonassFrequencyChannelOutOfRange as u32
+        }
+        Error::GlonassStatusOutOfRange { .. } => {
+            SidereonRtcmConversionErrorKind::GlonassStatusOutOfRange as u32
+        }
         _ => SidereonRtcmConversionErrorKind::Other as u32,
     }
 }

@@ -2,7 +2,7 @@ use super::*;
 use crate::engine_error::{
     engine_error_operation_boundary, record_engine_error, SidereonEngineErrorFamily,
 };
-use sidereon::raw::rtk_filter::{
+use sidereon::rtk_filter::{
     rtklib_satellite_number, rtklib_satellite_system, RelposAmbiguityMode, RelposEpoch,
     RelposError, RelposGlonassAmbiguityMode, RelposMode, RelposObservation, RelposOptions,
     RelposReceiver, RelposRoverFix, RelposStatus, RtklibRelpos,
@@ -10,7 +10,7 @@ use sidereon::raw::rtk_filter::{
 
 /// Largest one-based RTKLIB satellite number.
 pub const SIDEREON_RTKLIB_MAXSAT: usize = 204;
-const _: () = assert!(SIDEREON_RTKLIB_MAXSAT == sidereon::raw::rtk_filter::RTKLIB_MAXSAT);
+const _: () = assert!(SIDEREON_RTKLIB_MAXSAT == sidereon::rtk_filter::RTKLIB_MAXSAT);
 
 #[repr(C)]
 #[non_exhaustive]

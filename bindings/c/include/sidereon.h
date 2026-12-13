@@ -6920,6 +6920,8 @@ enum SidereonRtcmConversionErrorKind
     SIDEREON_RTCM_CONVERSION_ERROR_KIND_URA_NO_PREDICTION = 12,
     SIDEREON_RTCM_CONVERSION_ERROR_KIND_FIT_INTERVAL = 13,
     SIDEREON_RTCM_CONVERSION_ERROR_KIND_VTEC_EVALUATION = 14,
+    SIDEREON_RTCM_CONVERSION_ERROR_KIND_GLONASS_FREQUENCY_CHANNEL_OUT_OF_RANGE = 15,
+    SIDEREON_RTCM_CONVERSION_ERROR_KIND_GLONASS_STATUS_OUT_OF_RANGE = 16,
     SIDEREON_RTCM_CONVERSION_ERROR_KIND_OTHER = 255,
 };
 #ifndef __cplusplus
@@ -10776,7 +10778,7 @@ typedef struct SidereonFrequencyChannel {
 } SidereonFrequencyChannel;
 
 /**
- * One GLONASS RINEX state-vector broadcast record.
+ * One GLONASS state-vector broadcast record.
  */
 typedef struct SidereonGlonassRecord {
     /**
@@ -53266,6 +53268,19 @@ enum SidereonStatus sidereon_rtcm_frames_count(const struct SidereonRtcmFrames *
  * Safety: frames must be a handle from sidereon_rtcm_scan_frames or NULL.
  */
 void sidereon_rtcm_frames_free(struct SidereonRtcmFrames *frames);
+
+/**
+ * Convert RTCM 1020 ephemeris to a GLONASS broadcast record in SI units.
+ * The reception epoch is in GPST seconds since J2000 and resolves the
+ * UTC reference and frame times to within half a day of reception.
+ * Writes the record only on success. See sidereon_rtcm_last_error_info.
+ *
+ * Supply a readable ephemeris and writable record storage.
+ * The record may overlap eph.
+ */
+enum SidereonStatus sidereon_rtcm_glonass_ephemeris_to_broadcast_record(const struct SidereonRtcmGlonassEphemeris *eph,
+                                                                        double reception_gpst_j2000_s,
+                                                                        struct SidereonGlonassRecord *out);
 
 enum SidereonStatus sidereon_rtcm_last_error_info(struct SidereonRtcmErrorInfo *out);
 

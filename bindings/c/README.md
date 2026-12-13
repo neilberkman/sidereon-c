@@ -1443,6 +1443,12 @@ time per MSM constellation and epoch tag. Use
 `sidereon_rinex_spp_inputs_galileo_nequick` to read the retained coefficients
 and `sidereon_rinex_spp_inputs_solve` to apply them.
 
+`sidereon_rtcm_glonass_ephemeris_to_broadcast_record` combines a decoded RTCM
+1020 message and its GPST reception epoch in seconds since J2000. It returns
+the broadcast state in metres and seconds, with UTC reference time and
+clock and group delays in seconds. Read conversion errors through
+`sidereon_rtcm_last_error_info`.
+
 | Area | Entry points and behavior |
 | --- | --- |
 | RTKLIB epochs, SP3, SPP, geometry, tides | `SidereonRtklibEpoch` (`sidereon_rtklib_epoch_{new,from_civil,checked_add_seconds,seconds_since}`), `sidereon_sp3_{position,transmit_state}_rtklib`, `sidereon_solve_rtklib` (`SidereonRtklibSppOptions`, `SidereonRtklibFaultExclusion`, `SidereonRtklibSppInputs`, `SidereonRtklibSppSolution` accessors, `SIDEREON_ENGINE_ERROR_FAMILY_RTKLIB_SPP`), `sidereon_azimuth_elevation_rtklib`, `sidereon_try_azimuth_elevation_rtklib` with typed DOP errors, `sidereon_dop_rtklib`, `sidereon_ocean_tide_loading_rtklib`. |

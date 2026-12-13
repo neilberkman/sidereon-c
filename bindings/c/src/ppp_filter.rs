@@ -2,50 +2,7 @@ use super::*;
 use crate::engine_error::{
     engine_error_operation_boundary, record_engine_error, SidereonEngineErrorFamily,
 };
-use sidereon::raw::precise_positioning::{ppp_filter_update, PppFilterError};
-
-// Check Hᵀ P H + R before the update can overwrite its prior. Use the same
-// active subspace as the update. Inactive entries may contain NaNs.
-fn singular_innovation(
-    state: &[f64],
-    covariance: &[f64],
-    design: &[f64],
-    innovation: &[f64],
-    noise: &[f64],
-) -> bool {
-    use crate::exact_rank::{full_column_rank, invertible_innovation, scale, scaled};
-    use nalgebra::DMatrix;
-
-    let n = state.len();
-    let m = innovation.len();
-    let active: Vec<_> = (0..n)
-        .filter(|&i| state[i] != 0.0 && covariance[i + n * i] > 0.0)
-        .collect();
-    let k = active.len();
-    if m == 0
-        || active.iter().any(|&i| !state[i].is_finite())
-        || (k > 0 && innovation.iter().any(|value| !value.is_finite()))
-    {
-        return false;
-    }
-    let p = DMatrix::from_fn(k, k, |i, j| covariance[active[i] + n * active[j]]);
-    let h = DMatrix::from_fn(k, m, |i, j| design[active[i] + n * j]);
-    let values = p.iter().chain(h.iter()).chain(noise).copied();
-    if !values.clone().all(f64::is_finite) {
-        // Preserve the domain error for nonfinite measurements.
-        return false;
-    }
-    if invertible_innovation(&p, &h, noise) {
-        return false;
-    }
-    // A common power of two clears every denominator. Scale R by its
-    // cube to match the three factors in the covariance product.
-    let shift = scale(values);
-    let p = p.map(|x| scaled(x, shift));
-    let h = h.map(|x| scaled(x, shift));
-    let r = DMatrix::from_iterator(m, m, noise.iter().map(|&x| scaled(x, 3 * shift)));
-    !full_column_rank(h.tr_mul(&(p * &h)) + r)
-}
+use sidereon::precise_positioning::{ppp_filter_update, PppFilterError};
 
 /// Update n PPP states from m innovations in place. All matrices are column-major.
 /// Covariance has n*n elements, design n*m, and noise m*m. The innovation is
@@ -105,9 +62,6 @@ pub unsafe extern "C" fn sidereon_ppp_filter_update(
         let design = c_try!(require_slice(design, design_len, OP, "design"));
         let innovation = c_try!(require_slice(innovation, m, OP, "innovation"));
         let noise = c_try!(require_slice(noise, noise_len, OP, "noise"));
-        if singular_innovation(state, covariance, design, innovation, noise) {
-            return filter_error(OP, PppFilterError::SingularInnovation);
-        }
         match ppp_filter_update(state, covariance, design, innovation, noise) {
             Ok(()) => SidereonStatus::Ok,
             Err(err) => filter_error(OP, err),
@@ -133,122 +87,59 @@ fn filter_error(op: &str, err: PppFilterError) -> SidereonStatus {
 }
 
 #[test]
-fn singular_innovation_preserves_prior() {
+fn ppp_update_follows_core_for_rank_deficient_innovations() {
     use crate::engine_error::snapshot_engine_error_for_test;
 
-    let mut state = [1.0];
-    let mut covariance = [1.0];
-    let design = [0.3, 0.3];
     let innovation = [1.0, 2.0];
-    let noise = [0.0; 4];
-    let status = unsafe {
-        sidereon_ppp_filter_update(
-            state.as_mut_ptr(),
-            1,
-            covariance.as_mut_ptr(),
-            1,
-            design.as_ptr(),
-            2,
-            innovation.as_ptr(),
-            2,
-            noise.as_ptr(),
-            4,
-        )
-    };
-    assert_eq!(status, SidereonStatus::Solve);
-    assert_eq!(state.map(f64::to_bits), [1.0_f64.to_bits()]);
-    assert_eq!(covariance.map(f64::to_bits), [1.0_f64.to_bits()]);
-    let (info, payload) = snapshot_engine_error_for_test().unwrap();
-    assert_eq!(info.family, SidereonEngineErrorFamily::PppFilter);
-    let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
-    assert_eq!(detail["error"]["kind"], "singular_innovation");
-}
-
-#[test]
-fn singular_innovation_ignores_inactive_nan() {
-    let mut state = [1.0, f64::NAN];
-    let mut covariance = [1.0, 0.0, 0.0, 0.0];
-    let design = [0.3, 0.0, 0.3, 0.0];
-    let innovation = [1.0, 2.0];
-    let noise = [0.0; 4];
-    let (expected_state, expected_covariance) = (state, covariance);
-    let status = unsafe {
-        sidereon_ppp_filter_update(
-            state.as_mut_ptr(),
-            state.len(),
-            covariance.as_mut_ptr(),
-            covariance.len(),
-            design.as_ptr(),
-            design.len(),
-            innovation.as_ptr(),
-            innovation.len(),
-            noise.as_ptr(),
-            noise.len(),
-        )
-    };
-    assert_eq!(status, SidereonStatus::Solve);
-    assert_eq!(state.map(f64::to_bits), expected_state.map(f64::to_bits));
-    assert_eq!(
-        covariance.map(f64::to_bits),
-        expected_covariance.map(f64::to_bits)
-    );
-}
-
-#[test]
-fn singular_noise_is_checked_without_active_states() {
-    let mut state = [0.0];
-    let mut covariance = [1.0];
-    let design = [1.0; 2];
-    let innovation = [1.0, 2.0];
-    let noise = [0.09; 4];
-    for n in [1, 0] {
+    for (state, covariance, design, noise) in [
+        (vec![1.0], vec![1.0], vec![0.3, 0.3], [0.0; 4]),
+        (
+            vec![1.0, f64::NAN],
+            vec![1.0, 0.0, 0.0, 0.0],
+            vec![0.3, 0.0, 0.3, 0.0],
+            [0.0; 4],
+        ),
+        (vec![0.0], vec![1.0], vec![1.0; 2], [0.09; 4]),
+        (vec![], vec![], vec![], [0.09; 4]),
+        (vec![1.0], vec![2.0], vec![0.0; 2], [0.0; 4]),
+    ] {
+        let (mut x, mut p) = (state.clone(), covariance.clone());
+        let (mut expected_x, mut expected_p) = (state, covariance);
         let status = unsafe {
             sidereon_ppp_filter_update(
-                state.as_mut_ptr(),
-                n,
-                covariance.as_mut_ptr(),
-                n,
+                x.as_mut_ptr(),
+                x.len(),
+                p.as_mut_ptr(),
+                p.len(),
                 design.as_ptr(),
-                n * 2,
+                design.len(),
                 innovation.as_ptr(),
                 innovation.len(),
                 noise.as_ptr(),
                 noise.len(),
             )
         };
-        assert_eq!(status, SidereonStatus::Solve, "{n} states");
-        assert_eq!(state.map(f64::to_bits), [0.0_f64.to_bits()]);
-        assert_eq!(covariance.map(f64::to_bits), [1.0_f64.to_bits()]);
+        match ppp_filter_update(
+            &mut expected_x,
+            &mut expected_p,
+            &design,
+            &innovation,
+            &noise,
+        ) {
+            Ok(()) => assert_eq!(status, SidereonStatus::Ok),
+            Err(PppFilterError::SingularInnovation) => {
+                assert_eq!(status, SidereonStatus::Solve);
+                let (info, payload) = snapshot_engine_error_for_test().unwrap();
+                assert_eq!(info.family, SidereonEngineErrorFamily::PppFilter);
+                let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                assert_eq!(detail["error"]["kind"], "singular_innovation");
+            }
+            Err(err) => panic!("{err}"),
+        }
+        let bits = |values: &[f64]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&x), bits(&expected_x));
+        assert_eq!(bits(&p), bits(&expected_p));
     }
-}
-
-#[test]
-fn innovation_rank_uses_active_states_and_noise() {
-    let x = [1.0, 0.0];
-    let p = [1.0, 0.0, 0.0, 1.0];
-    let h = [0.3, 1.0, -0.6, 2.0];
-    let v = [0.0; 2];
-    assert!(singular_innovation(&x, &p, &h, &v, &[0.0; 4]));
-    assert!(!singular_innovation(&[1.0; 2], &p, &h, &v, &[0.0; 4]));
-    // The smallest positive noise on the second observation breaks the
-    // dependency. A variance at the first prime multiple also needs the
-    // exact check, since its residue vanishes.
-    assert!(!singular_innovation(
-        &x,
-        &p,
-        &h,
-        &v,
-        &[0.0, 0.0, 0.0, f64::from_bits(1)]
-    ));
-    assert!(!singular_innovation(
-        &[1.0],
-        &[1.0],
-        &[1.0],
-        &[0.0],
-        &[65536.0]
-    ));
-    let h = [1.0, 0.0, 0.0, 1.0, 1.0, 1.0];
-    assert!(singular_innovation(&[1.0; 2], &p, &h, &[0.0; 3], &[0.0; 9]));
 }
 
 #[test]
