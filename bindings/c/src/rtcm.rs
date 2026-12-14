@@ -158,6 +158,8 @@ pub enum SidereonRtcmConversionErrorKind {
     VtecEvaluation = 14,
     GlonassFrequencyChannelOutOfRange = 15,
     GlonassStatusOutOfRange = 16,
+    GlonassUnsignedOutOfRange = 17,
+    GlonassSignMagnitudeOutOfRange = 18,
     Other = 255,
 }
 
@@ -3901,6 +3903,7 @@ pub unsafe extern "C" fn sidereon_rtcm_message_glonass_ephemeris(
 /// Convert RTCM 1020 ephemeris to a GLONASS broadcast record in SI units.
 /// The reception epoch is in GPST seconds since J2000 and resolves the
 /// UTC reference and frame times to within half a day of reception.
+/// Raw orbit, clock, age and accuracy values must fit their RTCM field widths.
 /// Writes the record only on success. See sidereon_rtcm_last_error_info.
 ///
 /// Supply a readable ephemeris and writable record storage.
@@ -4026,6 +4029,10 @@ fn rtcm_1020_broadcast_record_matches_core() {
     bad_channel.frequency_channel = 32;
     let mut bad_status = eph;
     bad_status.p1 = 4;
+    let mut bad_age = eph;
+    bad_age.e_n = 32;
+    let mut bad_clock = eph;
+    bad_clock.gamma_n = -1024;
     for (invalid, kind, expected) in [
         (
             bad_channel,
@@ -4036,6 +4043,16 @@ fn rtcm_1020_broadcast_record_matches_core() {
             bad_status,
             SidereonRtcmConversionErrorKind::GlonassStatusOutOfRange,
             serde_json::json!({"variant":"GlonassStatusOutOfRange","field":"p1","value":"4"}),
+        ),
+        (
+            bad_age,
+            SidereonRtcmConversionErrorKind::GlonassUnsignedOutOfRange,
+            serde_json::json!({"variant":"GlonassUnsignedOutOfRange","field":"e_n","value":"32","width":5}),
+        ),
+        (
+            bad_clock,
+            SidereonRtcmConversionErrorKind::GlonassSignMagnitudeOutOfRange,
+            serde_json::json!({"variant":"GlonassSignMagnitudeOutOfRange","field":"gamma_n","value":"-1024","width":11}),
         ),
     ] {
         assert_eq!(
@@ -6021,6 +6038,20 @@ fn rtcm_error_payload_json(err: &CoreError) -> String {
             Conversion::GlonassStatusOutOfRange { field, value } => {
                 serde_json::json!({"variant":"GlonassStatusOutOfRange","field":field,"value":value.to_string()})
             }
+            Conversion::GlonassUnsignedOutOfRange {
+                field,
+                value,
+                width,
+            } => {
+                serde_json::json!({"variant":"GlonassUnsignedOutOfRange","field":field,"value":value.to_string(),"width":width})
+            }
+            Conversion::GlonassSignMagnitudeOutOfRange {
+                field,
+                value,
+                width,
+            } => {
+                serde_json::json!({"variant":"GlonassSignMagnitudeOutOfRange","field":field,"value":value.to_string(),"width":width})
+            }
             _ => serde_json::json!({"variant":"UnknownConversionError"}),
         },
         CoreError::SbasEncode(error) => sbas_encode_error_payload(error),
@@ -6526,6 +6557,12 @@ fn rtcm_conversion_error_kind(error: &core_rtcm::RtcmConversionError) -> u32 {
         }
         Error::GlonassStatusOutOfRange { .. } => {
             SidereonRtcmConversionErrorKind::GlonassStatusOutOfRange as u32
+        }
+        Error::GlonassUnsignedOutOfRange { .. } => {
+            SidereonRtcmConversionErrorKind::GlonassUnsignedOutOfRange as u32
+        }
+        Error::GlonassSignMagnitudeOutOfRange { .. } => {
+            SidereonRtcmConversionErrorKind::GlonassSignMagnitudeOutOfRange as u32
         }
         _ => SidereonRtcmConversionErrorKind::Other as u32,
     }

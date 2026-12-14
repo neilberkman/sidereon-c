@@ -2523,6 +2523,33 @@ fn inverse_accepts_tai_above_last_utc_jd_within_core_coverage() {
 }
 
 #[test]
+fn inverse_reports_engine_limit_for_tai_from_upper_utc_dates() {
+    use crate::engine_error::{snapshot_engine_error_for_test, SidereonEngineErrorFamily};
+
+    for offset in [-0.0002, 0.0] {
+        for [a, b] in [[LAST_UTC_JD, offset], [offset, LAST_UTC_JD]] {
+            let mut tai = [0.0; 2];
+            assert_eq!(
+                unsafe { sidereon_utc_to_tai_jd(a, b, tai.as_mut_ptr()) },
+                SidereonStatus::Ok
+            );
+            assert!(tai[0] + tai[1] > LAST_UTC_JD);
+            let mut utc = [1.0; 2];
+            assert_eq!(
+                unsafe { sidereon_tai_to_utc_jd(tai[0], tai[1], utc.as_mut_ptr()) },
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(utc, [0.0; 2]);
+            let (info, payload) = snapshot_engine_error_for_test().unwrap();
+            assert_eq!(info.family, SidereonEngineErrorFamily::TimeCoverage);
+            let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+            assert_eq!(detail["error"]["fields"]["kind"], "out_of_range");
+            assert_eq!(detail["error"]["fields"]["field"], "tai_jd");
+        }
+    }
+}
+
+#[test]
 fn inverse_checks_first_tai_instant_in_both_orders() {
     use crate::engine_error::{snapshot_engine_error_for_test, SidereonEngineErrorFamily};
     use sidereon::astro::time as scales;

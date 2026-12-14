@@ -6025,6 +6025,7 @@ pub struct SidereonRtcmSppEpochTime {
 
 /// Assemble MSM messages using RINEX 3.05 signal priorities. Mapped messages
 /// are grouped by reference station, system, and epoch tag in stream order.
+/// UTC mappings accept valid positive leap seconds and refuse skipped labels.
 /// Release with sidereon_rinex_spp_inputs_free.
 ///
 /// Safety: supply live handles, time_count readable mappings, readable options
@@ -6051,8 +6052,14 @@ pub unsafe extern "C" fn sidereon_spp_inputs_from_rtcm_msm(
             if !row.t_rx_j2000_s.is_finite() {
                 return Err(extra_invalid_arg(OP, "invalid MSM receive time"));
             }
-            CoreTimeScales::from_utc(e.year, e.month, e.day, e.hour, e.minute, e.second)
-                .map_err(|err| extra_invalid_arg(OP, err))?;
+            CoreTimeScales::from_utc(e.year, e.month, e.day, e.hour, e.minute, e.second).map_err(
+                |err| {
+                    map_rinex_spp_error(
+                        OP,
+                        RinexSppError::Observation(CoreError::InvalidInput(err.to_string())),
+                    )
+                },
+            )?;
             let civil = ObsEpochTime {
                 year: e.year,
                 month: e.month as u8,
@@ -6549,6 +6556,55 @@ mod galileo_tests {
                 sidereon_rinex_spp_inputs_free(out);
             }
             let mut out = ptr::null_mut();
+            let historical = SidereonRtcmSppEpochTime {
+                epoch: SidereonCalendarEpoch {
+                    year: 1961,
+                    month: 7,
+                    day: 31,
+                    hour: 23,
+                    minute: 59,
+                    second: 59.97,
+                },
+                ..time
+            };
+            assert_eq!(
+                sidereon_spp_inputs_from_rtcm_msm(
+                    &messages,
+                    nav,
+                    ptr::null(),
+                    &historical,
+                    1,
+                    &mut out
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(out.is_null());
+            let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+            assert_eq!(
+                info.family,
+                crate::engine_error::SidereonEngineErrorFamily::RinexSpp
+            );
+            let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+            assert_eq!(detail["error"]["kind"], "observation");
+            assert_eq!(detail["error"]["fields"]["cause"]["kind"], "invalid_input");
+            let mut before_skip = historical;
+            before_skip.epoch.second = 59.94;
+            assert_eq!(
+                sidereon_spp_inputs_from_rtcm_msm(
+                    &messages,
+                    nav,
+                    ptr::null(),
+                    &before_skip,
+                    1,
+                    &mut out
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                (&(*out).inner)[0].epoch.second.to_bits(),
+                59.94_f64.to_bits()
+            );
+            sidereon_rinex_spp_inputs_free(out);
             for (year, month, day, hour, minute, second, valid) in [
                 (2016, 12, 31, 23, 59, 60.0, true),
                 (2020, 6, 25, 23, 59, 60.0_f64.next_down(), true),

@@ -490,10 +490,9 @@ pub struct SidereonEphemerisSampleRow {
 
 /// Build a sample-backed precise-ephemeris source from count canonical samples.
 /// On success writes a newly owned handle to *out_handle; release it with
-/// sidereon_precise_ephemeris_samples_free. Validation failures (no samples, a
-/// single-sample satellite, non-monotonic epochs, mixed time scales, a
-/// non-representable epoch, or a non-finite value) return
-/// SIDEREON_STATUS_INVALID_ARGUMENT.
+/// sidereon_precise_ephemeris_samples_free. At least one satellite must have
+/// two samples. Non-monotonic epochs, mixed time scales, unrepresentable
+/// epochs and non-finite values return SIDEREON_STATUS_INVALID_ARGUMENT.
 ///
 /// Safety: samples must point to count entries (each with a valid sat token) or
 /// be NULL when count is 0; out_handle must point to storage for a
@@ -513,10 +512,10 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_samples_from_samples(
 /// with an explicit coverage-gap threshold factor. When gap_threshold_factor is
 /// <= 0.0, the core default of 1.5 is used.
 /// On success writes a newly owned handle to *out_handle; release it with
-/// sidereon_precise_ephemeris_samples_free. Validation failures (no samples, a
-/// single-sample satellite, non-monotonic epochs, mixed time scales, a
-/// non-representable epoch, a non-finite value, or an invalid gap threshold
-/// factor) return SIDEREON_STATUS_INVALID_ARGUMENT.
+/// sidereon_precise_ephemeris_samples_free. At least one satellite must have
+/// two samples. Non-monotonic epochs, mixed time scales, unrepresentable
+/// epochs, non-finite values and an invalid gap threshold factor return
+/// SIDEREON_STATUS_INVALID_ARGUMENT.
 ///
 /// Safety: samples must point to count entries (each with a valid sat token) or
 /// be NULL when count is 0; out_handle must point to storage for a

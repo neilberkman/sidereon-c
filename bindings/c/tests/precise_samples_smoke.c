@@ -15,7 +15,7 @@
  *      meters-carrying sample reconstructs within <= 1 ULP of the fit node, far
  *      below any physical threshold; see the core module docs).
  *   3. Assert the one-call batch is bit-identical to per-request length-1 calls.
- *   4. Assert the validation-error paths (no samples; a single-sample satellite)
+ *   4. Assert the validation-error paths for empty and one-record inputs
  *      return SIDEREON_STATUS_INVALID_ARGUMENT and leave no handle.
  *
  * Build/run is driven by tests/run_smoke.sh, which passes the GRG SP3 as argv.
@@ -77,6 +77,56 @@ static uint64_t f64_to_bits(double value) {
     uint64_t bits;
     memcpy(&bits, &value, sizeof(bits));
     return bits;
+}
+
+static int test_clock_after_missing_sample(void) {
+    enum { SAMPLE_COUNT = 12 };
+    const double supplied_clock_s = 5.0e-6;
+    SidereonPreciseEphemerisSample samples[SAMPLE_COUNT];
+    for (int i = 0; i < SAMPLE_COUNT; i++) {
+        samples[i] = (SidereonPreciseEphemerisSample){
+            .sat = { .bytes = "G01" },
+            .time_scale = SIDEREON_TIME_SCALE_GPST,
+            .epoch_j2000_s = 900.0 * i,
+            .position_ecef_m = {20200000.0 + 1000.0 * i, 14000000.0, 21000000.0},
+            .has_clock_s = i != 6,
+            .clock_s = i == 6 ? 0.0 : supplied_clock_s,
+        };
+    }
+
+    SidereonPreciseEphemerisSamples *source = NULL;
+    if (sidereon_precise_ephemeris_samples_from_samples(samples, SAMPLE_COUNT, &source) !=
+            SIDEREON_STATUS_OK ||
+        source == NULL) {
+        return fail("precise samples: build source with a missing clock", 1);
+    }
+
+    const char *satellites[] = {"G01"};
+    const double epochs[] = {6300.0, 6300.0 + 1.0e-6};
+    bool has_clock[2];
+    double clock_s[2];
+    for (size_t i = 0; i < sizeof(epochs) / sizeof(epochs[0]); i++) {
+        double position[3];
+        enum SidereonObservableStateElementStatus element_status;
+        enum SidereonStatus result_status;
+        if (sidereon_precise_ephemeris_samples_observable_states_at_shared_j2000_s(
+                source, satellites, 1, epochs[i], position, &clock_s[i], &has_clock[i],
+                &element_status, &result_status) != SIDEREON_STATUS_OK ||
+            result_status != SIDEREON_STATUS_OK ||
+            element_status != SIDEREON_OBSERVABLE_STATE_ELEMENT_STATUS_VALID) {
+            sidereon_precise_ephemeris_samples_free(source);
+            return fail("precise samples: observable state after a missing clock", 1);
+        }
+    }
+    sidereon_precise_ephemeris_samples_free(source);
+
+    if (has_clock[0]) {
+        return fail("precise samples: clock should be absent at 6300 s", 1);
+    }
+    if (!has_clock[1] || f64_to_bits(clock_s[1]) != f64_to_bits(supplied_clock_s)) {
+        return fail("precise samples: supplied clock should return one microsecond later", 1);
+    }
+    return 0;
 }
 
 /* Documented round-trip tolerances: sub-micron on position/range (the km ->
@@ -155,6 +205,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "usage: %s <grg_sp3>\n", argv[0]);
         return 2;
     }
+    if (test_clock_after_missing_sample() != 0) {
+        return 1;
+    }
     const char *sp3_path = argv[1];
 
     size_t sp3_len = 0;
@@ -212,7 +265,8 @@ int main(int argc, char **argv) {
      * epoch; predict at the node and at off-node epochs to exercise the
      * interpolation, not just the node values. */
     size_t mid = required / 2;
-    const char *sat_id = samples[mid].sat.bytes;
+    const SidereonSatelliteToken target = samples[mid].sat;
+    const char *sat_id = target.bytes;
     double t0 = samples[mid].epoch_j2000_s;
     if (strncmp(sat_id, W6_PS_MID_SAT, sizeof(samples[mid].sat.bytes)) != 0 ||
         f64_to_bits(t0) != W6_PS_MID_EPOCH_BITS) {
@@ -293,15 +347,14 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    /* (4b) Validation error: a lone sample for a satellite cannot be
-     * interpolated (needs at least two), so from_samples rejects it. */
+    /* (4b) The input has no satellite with two samples. */
     SidereonPreciseEphemerisSample lone = samples[mid];
     lone.clock_event = false;
     SidereonPreciseEphemerisSamples *lone_handle = (SidereonPreciseEphemerisSamples *)0x1;
     if (sidereon_precise_ephemeris_samples_from_samples(&lone, 1, &lone_handle) !=
             SIDEREON_STATUS_INVALID_ARGUMENT ||
         lone_handle != NULL) {
-        rc = fail("validation: single-sample satellite not rejected", 1);
+        rc = fail("validation: one-record input accepted", 1);
         goto cleanup;
     }
 
@@ -316,6 +369,34 @@ int main(int argc, char **argv) {
             SIDEREON_STATUS_INVALID_ARGUMENT ||
         absurd_handle != NULL) {
         rc = fail("validation: out-of-range epoch not rejected", 1);
+        goto cleanup;
+    }
+
+    const SidereonSatelliteToken sparse = samples[1].sat;
+    if (strcmp(sparse.bytes, sat_id) == 0) {
+        rc = fail("sparse satellite must differ from the prediction target", 1);
+        goto cleanup;
+    }
+    size_t retained = 0;
+    bool have_sparse = false;
+    for (size_t i = 0; i < required; i++) {
+        if (strcmp(samples[i].sat.bytes, sparse.bytes) == 0) {
+            if (have_sparse) {
+                continue;
+            }
+            have_sparse = true;
+        }
+        samples[retained++] = samples[i];
+    }
+    sidereon_precise_ephemeris_samples_free(source);
+    source = NULL;
+    SidereonRangePrediction sparse_prediction;
+    if (sidereon_precise_ephemeris_samples_from_samples(samples, retained, &source) !=
+            SIDEREON_STATUS_OK ||
+        sidereon_precise_ephemeris_samples_predict_ranges(source, requests, 1, NULL,
+                                                          &sparse_prediction) != SIDEREON_STATUS_OK ||
+        !prediction_bit_identical(&sparse_prediction, &from_samples[0])) {
+        rc = fail("predict_ranges: source with a single-record satellite", 1);
         goto cleanup;
     }
 

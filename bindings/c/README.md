@@ -1,6 +1,6 @@
 # sidereon (C)
 
-The engine revision is recorded in `tests/CORE_REVISION`.
+Version 4.4.0 uses the published `sidereon` and `sidereon-core` 4.4.0 releases.
 
 A C-ABI binding over the Sidereon GNSS positioning engine. It is a thin interface
 in the C idiom: opaque handles, integer status codes, and caller-allocated output
@@ -222,9 +222,13 @@ interpolation. A complete stencil may span a gap in the product epoch
 axis. For individual satellite arcs, intervals exceeding
 `gap_threshold_factor` times the nominal spacing split the arc. A query
 inside such a gap must be within one nominal spacing of an edge.
-Parsed SP3 products and their mapped stores interpolate clocks linearly.
-UTC and GLONASS products use version 5 for leap-aware interpolation.
-Sample-backed sources and version 1 and 2 stores use cubic clock splines.
+Parsed SP3 products, rebuilt samples and their cached and mapped
+interpolants use linear clocks. A missing clock at either end of the
+selected interval gives no clock. Rebuilt samples reproduce a parsed
+product's interpolation when they retain the contributing positions,
+clocks and epochs. Clock-only records and epochs without positions can
+affect the result when the samples omit them. Stores use version 3, or
+version 6 for UTC and GLONASS. Version 1 and 2 stores use cubic clock splines.
 
 Set the factor with `sidereon_sp3_load_with_gap_threshold_factor` or
 `sidereon_sp3_load_exact_with_gap_threshold_factor` and read it with
@@ -1411,7 +1415,7 @@ reference point, for one) rounds each operation separately, as Rust does.
 
 ## Reference data
 
-Generated reference values use the revision in `tests/CORE_REVISION`.
+Generated reference values use the published Sidereon engine 4.4.0.
 The smoke checks pin Klobuchar and IONEX delays to RTKLIB demo5, a default
 J2 propagation arc to Orekit 13.1.10 and Hipparchus 4.0.3, and Doppler
 range rates and shifts to Skyfield 1.54. SciPy supplies trust-region and
@@ -1430,11 +1434,16 @@ include auxiliary arc, reduced length and both geodesic scales.
 `sidereon_tai_to_utc_jd` require UTC on or after 1960-01-01. The two-part
 conversions check UTC through JD 1,000,000,000 using both parts. The inverse
 also limits the binary64 sum of the initial TAI date and each UTC estimate
-to JD 1,000,000,000.
+to JD 1,000,000,000. A UTC date near the upper endpoint can convert to TAI
+that exceeds this limit and returns `SIDEREON_STATUS_INVALID_ARGUMENT` on
+inverse conversion.
 
 Use `sidereon_ppp_filter_update` for column-major measurement updates.
-If the innovation covariance is singular, the call returns
+If the innovation covariance is singular or a participating state's posterior
+variance is negative, the call returns
 `SIDEREON_STATUS_SOLVE` and leaves both the state and covariance unchanged.
+The `negative_posterior_variance` error payload includes the zero-based state
+index.
 For static or kinematic baselines, configure `sidereon_relpos_options_default()`
 with dynamics off, GLONASS mode Off or On and a base position. Call
 `sidereon_rtklib_relpos_update` once per epoch on a `sidereon_rtklib_relpos_new`
@@ -1444,7 +1453,9 @@ the next update. Release with `sidereon_rtklib_relpos_free`.
 `SidereonRinexSppOptionsV2.galileo_ionosphere` selects GPS Klobuchar (default)
 or NeQuick-G for the V2 RINEX assembly and solve functions and
 `sidereon_spp_inputs_from_rtcm_msm`. Supply a UTC label and J2000 receive
-time per MSM constellation and epoch tag. Assembly groups messages by
+time per MSM constellation and epoch tag. Valid positive leap seconds are
+accepted. Skipped UTC labels return `SIDEREON_STATUS_INVALID_ARGUMENT`.
+Assembly groups messages by
 reference station, constellation and tag in stream order. Use
 `sidereon_rinex_spp_inputs_galileo_nequick` to read the retained coefficients
 and `sidereon_rinex_spp_inputs_solve` to apply them.
@@ -1452,7 +1463,8 @@ and `sidereon_rinex_spp_inputs_solve` to apply them.
 `sidereon_rtcm_glonass_ephemeris_to_broadcast_record` combines a decoded RTCM
 1020 message and its GPST reception epoch in seconds since J2000. It returns
 the broadcast state in metres and seconds, with UTC reference time and
-clock and group delays in seconds. Read conversion errors through
+clock and group delays in seconds. The raw orbit, clock, age and accuracy
+values must fit their RTCM field widths. Read conversion errors through
 `sidereon_rtcm_last_error_info`.
 
 | Area | Entry points and behavior |
@@ -1483,7 +1495,9 @@ The V2 integration initializer sets `integrator` to Automatic and leaves
 for variational propagation.
 The default `SIDEREON_INTEGRATION_METHOD_AUTOMATIC` uses DP853 for adaptive
 state and variational propagation, RK4 for fixed steps, and the estimator
-default for fits. For either estimator, set `integrator_options.has_method` to true to use
+default for fits. Select DP54 for a reusable dense handle. Explicit DP853 dense
+requests return a typed invalid-argument error. For either estimator, set
+`integrator_options.has_method` to true to use
 `integrator_options.method`. Otherwise, the legacy `integrator` value
 `SIDEREON_PROPAGATION_INTEGRATOR_RK4` selects RK4, and
 `SIDEREON_PROPAGATION_INTEGRATOR_DP54` and

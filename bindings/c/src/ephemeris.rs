@@ -682,8 +682,10 @@ pub unsafe extern "C" fn sidereon_propagate_state_with_method(
     })
 }
 
-/// Propagate to an absolute TDB epoch using an explicit `SidereonIntegrationMethod`
-/// (including Dormand–Prince 8(5,3)) and request continuous dense output.
+/// Propagate to an absolute TDB epoch using a `SidereonIntegrationMethod` and
+/// request continuous dense output. Select Dormand–Prince 5(4) for a dense
+/// handle. An explicit Dormand–Prince 8(5,3) request returns a typed
+/// invalid-argument error. RK4 returns a NULL dense handle.
 ///
 /// Safety: config is readable; environment is NULL or readable with live handles;
 /// additional_forces has additional_force_count live handles; out_final_state and
