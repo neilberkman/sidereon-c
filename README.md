@@ -204,11 +204,12 @@ line-1 evidence used by exact validation.
 By default, SP3 products, samples and stored interpolants use RTKLIB's eleven-node
 orbit interpolation in metres. A complete stencil can span an irregular
 interval, and queries can extend up to 900 seconds past either end. A
-non-default gap factor selects contiguous arcs. Parsed SP3 products and
-mapped product stores interpolate clocks linearly. UTC and GLONASS products
-use version 5 to retain chronological spacing across leap boundaries.
-Sample-backed sources and
-version 1 and 2 stores use cubic clock splines within each arc.
+non-default gap factor selects contiguous arcs. Parsed SP3 products,
+sample-backed sources and their stores interpolate clocks linearly, and a
+missing clock at either end of the interval gives no clock. Stores use
+version 3, or version 6 for UTC and GLONASS products, which retains
+chronological spacing across leap boundaries. Version 1 and 2 stores remain
+readable and use cubic clock splines within each arc.
 
 Nonpositive factors select the default of 1.5 (`DEFAULT_GAP_THRESHOLD_FACTOR`).
 Positive factors must be finite and greater than 1.0. Invalid values,
@@ -682,6 +683,17 @@ position and velocity evaluation.
 - **UTC and TAI.** `sidereon_try_find_leap_seconds` returns TAI minus UTC from
   1960 onward. `sidereon_utc_to_tai_jd` and `sidereon_tai_to_utc_jd` preserve
   the order of the two date parts, including during a leap second.
+
+  ```c
+  double tai_minus_utc_s;
+  double tai_jd[2];
+  /* 2025-01-01 06:00 UTC as a two-part Julian date. */
+  if (sidereon_try_find_leap_seconds(2460676.75, &tai_minus_utc_s) != SIDEREON_STATUS_OK ||
+      sidereon_utc_to_tai_jd(2460676.5, 0.25, tai_jd) != SIDEREON_STATUS_OK) {
+      return 1; /* before 1960, non-finite, or past the Julian date limit */
+  }
+  /* tai_minus_utc_s is 37.0; tai_jd[0] + tai_jd[1] is the TAI date. */
+  ```
 - **ARAIM solver selection and mode statuses.** `sidereon_araim_with_algorithm`
   and `sidereon_araim_detailed` accept `SidereonAraimAlgorithm` (`CONSERVATIVE`
   by default, `MAAST_AUTOMATIC`, or `ADD_FIRST_PASS`). The default MAAST
