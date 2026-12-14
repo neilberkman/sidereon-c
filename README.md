@@ -1,6 +1,6 @@
 # sidereon (C)
 
-The engine revision is recorded in `bindings/c/tests/CORE_REVISION`.
+Version 4.4.0 uses the published `sidereon` and `sidereon-core` 4.4.0 releases.
 
 GNSS and astrodynamics for C. Propagate satellites, predict passes, solve
 precise positions (SPP / RTK / PPP), and work with coordinate frames, time, and
@@ -606,6 +606,9 @@ selection through `SidereonIntegrationMethod` (`RUNGE_KUTTA4`,
 `sidereon_propagate_state_with_method`,
 `sidereon_propagate_state_with_dense_output_and_method`, and
 `sidereon_propagate_variational_v2`.
+Select DP54 for a reusable dense interpolant. An explicit DP853 dense-output
+request returns a typed invalid-argument error. Use
+`sidereon_propagate_state_with_method` to sample the DP853 trajectory.
 
 Fit an initial state and selected force parameters to inertial positions or
 terrestrial SP3 observations with the orbit-parameter fitting functions.

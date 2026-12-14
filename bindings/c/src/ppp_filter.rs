@@ -6,7 +6,8 @@ use sidereon::precise_positioning::{ppp_filter_update, PppFilterError};
 
 /// Update n PPP states from m innovations in place. All matrices are column-major.
 /// Covariance has n*n elements, design n*m, and noise m*m. The innovation is
-/// observed minus modeled. A failure preserves state and covariance.
+/// observed minus modeled. A singular innovation or negative posterior variance
+/// returns SIDEREON_STATUS_SOLVE. A failure preserves state and covariance.
 ///
 /// Safety: each pointer addresses its stated number of doubles and may be NULL
 /// for length zero. State and covariance must be writable and disjoint from
@@ -70,20 +71,61 @@ pub unsafe extern "C" fn sidereon_ppp_filter_update(
 }
 
 fn filter_error(op: &str, err: PppFilterError) -> SidereonStatus {
-    let (kind, status) = match err {
-        PppFilterError::Dimensions => ("dimensions", SidereonStatus::InvalidArgument),
-        PppFilterError::NonFiniteInput => ("non_finite_input", SidereonStatus::InvalidArgument),
-        PppFilterError::SingularInnovation => ("singular_innovation", SidereonStatus::Solve),
-        PppFilterError::NonFiniteResult => ("non_finite_result", SidereonStatus::Solve),
-        _ => ("unknown", SidereonStatus::Solve),
+    let empty = serde_json::json!({});
+    let (kind, status, fields) = match err {
+        PppFilterError::Dimensions => ("dimensions", SidereonStatus::InvalidArgument, empty),
+        PppFilterError::NonFiniteInput => {
+            ("non_finite_input", SidereonStatus::InvalidArgument, empty)
+        }
+        PppFilterError::SingularInnovation => ("singular_innovation", SidereonStatus::Solve, empty),
+        PppFilterError::NonFiniteResult => ("non_finite_result", SidereonStatus::Solve, empty),
+        PppFilterError::NegativePosteriorVariance { state_index } => (
+            "negative_posterior_variance",
+            SidereonStatus::Solve,
+            serde_json::json!({"state_index": state_index}),
+        ),
+        _ => ("unknown", SidereonStatus::Solve, empty),
     };
     record_engine_error(
         SidereonEngineErrorFamily::PppFilter,
         op,
-        serde_json::json!({"kind": kind, "fields": {}}),
+        serde_json::json!({"kind": kind, "fields": fields}),
     );
     set_last_error(format!("{op}: {err}"));
     status
+}
+
+#[test]
+fn negative_posterior_variance_preserves_prior_bits() {
+    let mut x = [-0.0, 1.0];
+    let mut p = [f64::NAN, -0.0, 0.0, 1.0];
+    let (prior_x, prior_p) = (x, p);
+    // The active state's innovation variance is 0.5 and its posterior is -1.
+    let design = [0.0, 1.0];
+    let status = unsafe {
+        sidereon_ppp_filter_update(
+            x.as_mut_ptr(),
+            x.len(),
+            p.as_mut_ptr(),
+            p.len(),
+            design.as_ptr(),
+            design.len(),
+            &1.0,
+            1,
+            &-0.5,
+            1,
+        )
+    };
+    assert_eq!(status, SidereonStatus::Solve);
+    assert_eq!(x.map(f64::to_bits), prior_x.map(f64::to_bits));
+    assert_eq!(p.map(f64::to_bits), prior_p.map(f64::to_bits));
+    let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+    assert_eq!(info.family, SidereonEngineErrorFamily::PppFilter);
+    let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    assert_eq!(
+        detail["error"],
+        serde_json::json!({"kind": "negative_posterior_variance", "fields": {"state_index": 1}})
+    );
 }
 
 #[test]

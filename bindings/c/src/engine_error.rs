@@ -2233,6 +2233,30 @@ fn rtcm_conversion_error_value(error: &sidereon_core::rtcm::RtcmConversionError)
             "vtec_evaluation",
             json!({"cause": vtec_evaluation_problem_value(problem)}),
         ),
+        E::GlonassFrequencyChannelOutOfRange { value } => rtk_node(
+            "glonass_frequency_channel_out_of_range",
+            json!({"value": value}),
+        ),
+        E::GlonassStatusOutOfRange { field, value } => rtk_node(
+            "glonass_status_out_of_range",
+            json!({"field": field, "value": value}),
+        ),
+        E::GlonassUnsignedOutOfRange {
+            field,
+            value,
+            width,
+        } => rtk_node(
+            "glonass_unsigned_out_of_range",
+            json!({"field": field, "value": value, "width": width}),
+        ),
+        E::GlonassSignMagnitudeOutOfRange {
+            field,
+            value,
+            width,
+        } => rtk_node(
+            "glonass_sign_magnitude_out_of_range",
+            json!({"field": field, "value": value, "width": width}),
+        ),
         _ => rtk_node("unknown", json!({"message": error.to_string()})),
     }
 }

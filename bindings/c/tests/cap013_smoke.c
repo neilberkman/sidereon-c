@@ -98,16 +98,18 @@ static bool state_rows_match(const double *a_pos, const double *b_pos, bool a_ha
 }
 
 static int exercise_observable_states(const char *sp3_path) {
-    enum { COUNT = 3, SHARED_COUNT = 2 };
+    enum { PINNED_COUNT = 3, OFF_GRID = PINNED_COUNT, COUNT = 4, SHARED_COUNT = 2 };
     int rc = 1;
     size_t sp3_len = 0;
     uint8_t *sp3_bytes = read_file(sp3_path, &sp3_len);
     SidereonSp3 *sp3 = NULL;
-    SidereonPreciseEphemerisSample *samples = NULL;
+    SidereonPreciseEphemerisSampleV2 *samples = NULL;
     SidereonPreciseEphemerisSamples *sample_source = NULL;
     SidereonPreciseEphemerisInterpolant *interp_sp3 = NULL;
     SidereonPreciseEphemerisInterpolant *interp_samples = NULL;
     SidereonPreciseEphemerisInterpolant *interp_source = NULL;
+    SidereonPreciseInterpolantArtifact *artifact = NULL;
+    uint8_t *artifact_bytes = NULL;
 
     if (sp3_bytes == NULL) {
         fprintf(stderr, "FAIL: could not read SP3 fixture %s\n", sp3_path);
@@ -121,7 +123,7 @@ static int exercise_observable_states(const char *sp3_path) {
 
     size_t written = 0;
     size_t required = 0;
-    if (require_ok(sidereon_sp3_precise_ephemeris_samples(sp3, NULL, 0, &written, &required),
+    if (require_ok(sidereon_sp3_precise_ephemeris_samples_v2(sp3, NULL, 0, &written, &required),
                    "precise sample count") != 0) {
         goto cleanup;
     }
@@ -134,20 +136,20 @@ static int exercise_observable_states(const char *sp3_path) {
         rc = fail("observable states: sample allocation");
         goto cleanup;
     }
-    if (require_ok(sidereon_sp3_precise_ephemeris_samples(sp3, samples, required, &written,
-                                                          &required),
+    if (require_ok(sidereon_sp3_precise_ephemeris_samples_v2(sp3, samples, required, &written,
+                                                             &required),
                    "precise sample fill") != 0) {
         goto cleanup;
     }
-    if (require_ok(sidereon_precise_ephemeris_samples_from_samples(samples, required,
-                                                                   &sample_source),
+    if (require_ok(sidereon_precise_ephemeris_samples_from_samples_v2(samples, required, 0.0,
+                                                                      &sample_source),
                    "sample source build") != 0) {
         goto cleanup;
     }
     if (require_ok(sidereon_precise_ephemeris_interpolant_from_sp3(sp3, &interp_sp3),
                    "interpolant from sp3") != 0 ||
-        require_ok(sidereon_precise_ephemeris_interpolant_from_samples(samples, required,
-                                                                       &interp_samples),
+        require_ok(sidereon_precise_ephemeris_interpolant_from_samples_v2(samples, required, 0.0,
+                                                                          &interp_samples),
                    "interpolant from samples") != 0 ||
         require_ok(sidereon_precise_ephemeris_interpolant_from_precise_ephemeris_samples(
                        sample_source, &interp_source),
@@ -157,9 +159,14 @@ static int exercise_observable_states(const char *sp3_path) {
 
     size_t mid = required / 2;
     const char *sat_id = (const char *)samples[mid].sat.bytes;
-    double t0 = samples[mid].epoch_j2000_s;
-    const char *satellites[COUNT] = {sat_id, sat_id, sat_id};
-    double epochs[COUNT] = {t0 - 300.0, t0, INFINITY};
+    const SidereonClockEpoch epoch = samples[mid].epoch;
+    if (epoch.representation != SIDEREON_RINEX_CLOCK_INSTANT_REPRESENTATION_JULIAN_DATE) {
+        rc = fail("observable states: SP3 sample epoch representation");
+        goto cleanup;
+    }
+    double t0 = (epoch.jd_whole - 2451545.0) * 86400.0 + epoch.jd_fraction * 86400.0;
+    const char *satellites[COUNT] = {sat_id, sat_id, sat_id, sat_id};
+    double epochs[COUNT] = {t0 - 300.0, t0, INFINITY, t0 + 123.25};
     double sp3_pos[COUNT * 3];
     double interp_pos[COUNT * 3];
     double sample_pos[COUNT * 3];
@@ -205,12 +212,12 @@ static int exercise_observable_states(const char *sp3_path) {
         rc = fail("observable states: middle sample");
         goto cleanup;
     }
-    const SidereonObservableStateElementStatus pinned_status[COUNT] = {
+    const SidereonObservableStateElementStatus pinned_status[PINNED_COUNT] = {
         W5_CAP013_ELEMENT_0_STATUS, W5_CAP013_ELEMENT_1_STATUS, W5_CAP013_ELEMENT_2_STATUS};
-    const bool pinned_result_ok[COUNT] = {W5_CAP013_ELEMENT_0_RESULT_OK,
+    const bool pinned_result_ok[PINNED_COUNT] = {W5_CAP013_ELEMENT_0_RESULT_OK,
                                           W5_CAP013_ELEMENT_1_RESULT_OK,
                                           W5_CAP013_ELEMENT_2_RESULT_OK};
-    for (size_t i = 0; i < COUNT; i++) {
+    for (size_t i = 0; i < PINNED_COUNT; i++) {
         /* The engine's batch for the same satellites and epochs
          * (Sp3::observable_states_at_j2000_s); the binding reports a failed
          * element as INVALID_ARGUMENT. */
@@ -229,7 +236,9 @@ static int exercise_observable_states(const char *sp3_path) {
             }
         }
     }
-    for (size_t i = 0; i < 2; i++) {
+    const size_t valid_rows[] = {0, 1, OFF_GRID};
+    for (size_t row = 0; row < sizeof(valid_rows) / sizeof(valid_rows[0]); row++) {
+        const size_t i = valid_rows[row];
         if (interp_status[i] != sp3_status[i] || sample_status[i] != sp3_status[i] ||
             source_status[i] != sp3_status[i] || interp_result[i] != sp3_result[i] ||
             sample_result[i] != sp3_result[i] || source_result[i] != sp3_result[i]) {
@@ -252,6 +261,50 @@ static int exercise_observable_states(const char *sp3_path) {
         !isnan(sp3_pos[6]) || !isnan(sp3_pos[7]) || !isnan(sp3_pos[8])) {
         rc = fail("observable states: invalid element sentinel");
         goto cleanup;
+    }
+
+    SidereonPreciseInterpolantArtifactErrorKind artifact_error;
+    size_t artifact_len = 0;
+    if (require_ok(sidereon_sp3_precise_interpolant_artifact_bytes(
+                       sp3, &artifact_error, NULL, 0, &written, &artifact_len),
+                   "SP3 artifact length") != 0) {
+        goto cleanup;
+    }
+    artifact_bytes = malloc(artifact_len);
+    if (artifact_bytes == NULL) {
+        rc = fail("SP3 artifact allocation");
+        goto cleanup;
+    }
+    SidereonSp3State reopened;
+    if (require_ok(sidereon_sp3_precise_interpolant_artifact_bytes(
+                       sp3, &artifact_error, artifact_bytes, artifact_len, &written, &artifact_len),
+                   "SP3 artifact bytes") != 0 ||
+        require_ok(sidereon_precise_interpolant_artifact_open_owned(
+                       artifact_bytes, written, &artifact_error, &artifact),
+                   "reopen SP3 artifact") != 0 ||
+        require_ok(sidereon_precise_interpolant_artifact_state(
+                       artifact, sat_id, epochs[OFF_GRID], &reopened),
+                   "reopened SP3 state") != 0) {
+        goto cleanup;
+    }
+    if (sp3_status[OFF_GRID] != SIDEREON_OBSERVABLE_STATE_ELEMENT_STATUS_VALID ||
+        sp3_result[OFF_GRID] != SIDEREON_STATUS_OK || !sp3_has_clock[OFF_GRID]) {
+        rc = fail("observable states: off-grid parsed SP3 position and clock");
+        goto cleanup;
+    }
+    const double *positions[] = {reopened.position_m, &interp_pos[3 * OFF_GRID],
+                                 &sample_pos[3 * OFF_GRID], &source_pos[3 * OFF_GRID]};
+    const double clocks[] = {reopened.clock_s, interp_clock[OFF_GRID], sample_clock[OFF_GRID],
+                             source_clock[OFF_GRID]};
+    const bool has_clocks[] = {reopened.has_clock_s, interp_has_clock[OFF_GRID],
+                              sample_has_clock[OFF_GRID], source_has_clock[OFF_GRID]};
+    for (size_t i = 0; i < sizeof(positions) / sizeof(positions[0]); i++) {
+        if (!has_clocks[i] ||
+            memcmp(&sp3_pos[3 * OFF_GRID], positions[i], sizeof(reopened.position_m)) != 0 ||
+            memcmp(&sp3_clock[OFF_GRID], &clocks[i], sizeof(clocks[i])) != 0) {
+            rc = fail("observable states: off-grid SP3 interpolation agreement");
+            goto cleanup;
+        }
     }
 
     const char *shared_sats[SHARED_COUNT] = {sat_id, sat_id};
@@ -288,6 +341,8 @@ static int exercise_observable_states(const char *sp3_path) {
     rc = 0;
 
 cleanup:
+    sidereon_precise_interpolant_artifact_free(artifact);
+    free(artifact_bytes);
     sidereon_precise_ephemeris_interpolant_free(interp_source);
     sidereon_precise_ephemeris_interpolant_free(interp_samples);
     sidereon_precise_ephemeris_interpolant_free(interp_sp3);

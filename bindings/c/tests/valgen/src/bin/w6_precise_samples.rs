@@ -86,7 +86,7 @@ fn main() {
     comment("Range predictions from the source rebuilt from the copied-out samples.");
     predictions("W6_PS_SAMPLES", &rebuilt, &requests);
 
-    comment("from_samples refuses an empty set and a single-sample satellite (true).");
+    comment("from_samples refuses empty and one-record inputs.");
     def_bool(
         "W6_PS_EMPTY_REFUSED",
         PreciseEphemerisSamples::from_samples(Vec::new()).is_err(),

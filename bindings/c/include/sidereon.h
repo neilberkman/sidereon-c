@@ -76,9 +76,9 @@
 #include <stdlib.h>
 
 #define SIDEREON_VERSION_MAJOR 4
-#define SIDEREON_VERSION_MINOR 3
+#define SIDEREON_VERSION_MINOR 4
 #define SIDEREON_VERSION_PATCH 0
-#define SIDEREON_VERSION_STRING "4.3.0"
+#define SIDEREON_VERSION_STRING "4.4.0"
 
 #define ANALYSIS_CENTER_C_BYTES 32
 
@@ -6922,6 +6922,8 @@ enum SidereonRtcmConversionErrorKind
     SIDEREON_RTCM_CONVERSION_ERROR_KIND_VTEC_EVALUATION = 14,
     SIDEREON_RTCM_CONVERSION_ERROR_KIND_GLONASS_FREQUENCY_CHANNEL_OUT_OF_RANGE = 15,
     SIDEREON_RTCM_CONVERSION_ERROR_KIND_GLONASS_STATUS_OUT_OF_RANGE = 16,
+    SIDEREON_RTCM_CONVERSION_ERROR_KIND_GLONASS_UNSIGNED_OUT_OF_RANGE = 17,
+    SIDEREON_RTCM_CONVERSION_ERROR_KIND_GLONASS_SIGN_MAGNITUDE_OUT_OF_RANGE = 18,
     SIDEREON_RTCM_CONVERSION_ERROR_KIND_OTHER = 255,
 };
 #ifndef __cplusplus
@@ -48321,7 +48323,8 @@ enum SidereonStatus sidereon_ppp_epoch_equal(const struct SidereonPppEpoch *left
 /**
  * Update n PPP states from m innovations in place. All matrices are column-major.
  * Covariance has n*n elements, design n*m, and noise m*m. The innovation is
- * observed minus modeled. A failure preserves state and covariance.
+ * observed minus modeled. A singular innovation or negative posterior variance
+ * returns SIDEREON_STATUS_SOLVE. A failure preserves state and covariance.
  *
  * Safety: each pointer addresses its stated number of doubles and may be NULL
  * for length zero. State and covariance must be writable and disjoint from
@@ -50025,10 +50028,9 @@ void sidereon_precise_ephemeris_samples_free(struct SidereonPreciseEphemerisSamp
 /**
  * Build a sample-backed precise-ephemeris source from count canonical samples.
  * On success writes a newly owned handle to *out_handle; release it with
- * sidereon_precise_ephemeris_samples_free. Validation failures (no samples, a
- * single-sample satellite, non-monotonic epochs, mixed time scales, a
- * non-representable epoch, or a non-finite value) return
- * SIDEREON_STATUS_INVALID_ARGUMENT.
+ * sidereon_precise_ephemeris_samples_free. At least one satellite must have
+ * two samples. Non-monotonic epochs, mixed time scales, unrepresentable
+ * epochs and non-finite values return SIDEREON_STATUS_INVALID_ARGUMENT.
  *
  * Safety: samples must point to count entries (each with a valid sat token) or
  * be NULL when count is 0; out_handle must point to storage for a
@@ -50062,10 +50064,10 @@ enum SidereonStatus sidereon_precise_ephemeris_samples_from_samples_with_accurac
  * with an explicit coverage-gap threshold factor. When gap_threshold_factor is
  * <= 0.0, the core default of 1.5 is used.
  * On success writes a newly owned handle to *out_handle; release it with
- * sidereon_precise_ephemeris_samples_free. Validation failures (no samples, a
- * single-sample satellite, non-monotonic epochs, mixed time scales, a
- * non-representable epoch, a non-finite value, or an invalid gap threshold
- * factor) return SIDEREON_STATUS_INVALID_ARGUMENT.
+ * sidereon_precise_ephemeris_samples_free. At least one satellite must have
+ * two samples. Non-monotonic epochs, mixed time scales, unrepresentable
+ * epochs, non-finite values and an invalid gap threshold factor return
+ * SIDEREON_STATUS_INVALID_ARGUMENT.
  *
  * Safety: samples must point to count entries (each with a valid sat token) or
  * be NULL when count is 0; out_handle must point to storage for a
@@ -50458,8 +50460,10 @@ enum SidereonStatus sidereon_propagate_state_with_dense_output(const struct Side
                                                                struct SidereonDenseOutput **out_dense);
 
 /**
- * Propagate to an absolute TDB epoch using an explicit `SidereonIntegrationMethod`
- * (including Dormand–Prince 8(5,3)) and request continuous dense output.
+ * Propagate to an absolute TDB epoch using a `SidereonIntegrationMethod` and
+ * request continuous dense output. Select Dormand–Prince 5(4) for a dense
+ * handle. An explicit Dormand–Prince 8(5,3) request returns a typed
+ * invalid-argument error. RK4 returns a NULL dense handle.
  *
  * Safety: config is readable; environment is NULL or readable with live handles;
  * additional_forces has additional_force_count live handles; out_final_state and
@@ -53274,6 +53278,7 @@ void sidereon_rtcm_frames_free(struct SidereonRtcmFrames *frames);
  * Convert RTCM 1020 ephemeris to a GLONASS broadcast record in SI units.
  * The reception epoch is in GPST seconds since J2000 and resolves the
  * UTC reference and frame times to within half a day of reception.
+ * Raw orbit, clock, age and accuracy values must fit their RTCM field widths.
  * Writes the record only on success. See sidereon_rtcm_last_error_info.
  *
  * Supply a readable ephemeris and writable record storage.
@@ -60457,6 +60462,7 @@ enum SidereonStatus sidereon_spp_inputs_from_rinex_obs_with_models(const struct 
 /**
  * Assemble MSM messages using RINEX 3.05 signal priorities. Mapped messages
  * are grouped by reference station, system, and epoch tag in stream order.
+ * UTC mappings accept valid positive leap seconds and refuse skipped labels.
  * Release with sidereon_rinex_spp_inputs_free.
  *
  * Safety: supply live handles, time_count readable mappings, readable options
