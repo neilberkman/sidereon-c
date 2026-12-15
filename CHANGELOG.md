@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `sidereon_precise_ephemeris_samples_from_samples`, `sidereon_precise_ephemeris_interpolant_from_samples`, their `_with_accuracy` and `_with_gap_threshold_factor` variants, and `sidereon_fit_precise_ephemeris_sample_orbit` and `sidereon_fit_precise_ephemeris_sample_orbit_with_context` read each `SidereonPreciseEphemerisSample` epoch as the SP3 reader reads an epoch label and split it at civil midnight. Samples copied out of a parsed product with `sidereon_sp3_precise_ephemeris_samples` rebuild its positions, clocks and predicted ranges bit for bit. In 4.4.0 these epochs could lie a few picoseconds off the product's nodes, so positions, clocks, ranges and orbit fits from these functions can change in the last bits. A query at the exact epoch of a sample whose preceding sample has no clock now returns that sample's clock.
+
 ## [4.4.0] - 2026-12-14
 
 ### Added

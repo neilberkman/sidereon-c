@@ -103,8 +103,8 @@ use sidereon_core::astro::time::scales::{
     find_leap_seconds, julian_day_number, leap_second_table, ut1_coverage,
 };
 use sidereon_core::astro::time::{
-    split_julian_date_from_j2000_seconds, timescale_offset_at_s, timescale_offset_s, GnssWeekTow,
-    Instant, InstantRepr, JulianDateSplit, TimeOffsetError, TimeScale,
+    split_julian_date_from_j2000_seconds, timescale_offset_at_s, timescale_offset_s, ExactEpoch,
+    GnssWeekTow, Instant, InstantRepr, JulianDateSplit, TimeOffsetError, TimeScale,
 };
 use sidereon_core::astro::{Spk, SpkState};
 use sidereon_core::atmosphere::ionosphere::{
@@ -139,7 +139,6 @@ use sidereon_core::clock_stability::{
     PowerLawNoiseFit as CorePowerLawNoiseFit, PowerLawNoiseOptions, PowerLawNoiseRegion,
     PowerLawNoiseType, PowerLawOctave, PowerLawOctaveDominance, PowerLawOctaveFlag, TauGrid,
 };
-use sidereon_core::constants::SECONDS_PER_DAY;
 use sidereon_core::constellation::{
     changed as constellation_changed, diff as constellation_diff, from_celestrak_omm,
     from_celestrak_omm_lenient, galileo_prn_for_gsat, glonass_fdma_channel,
@@ -4883,12 +4882,13 @@ unsafe fn write_predict_batch_results(
     }
 }
 
-/// Reconstruct an [`Instant`] from seconds since J2000 in a given scale, using
-/// the same split the SP3/IONEX readers carry: the whole-second count fixes the
-/// integer JD boundary and the residual within-day seconds become the fraction
-/// (carrying any sub-second part). The floored node axis the sample source builds
-/// therefore matches the SP3 path exactly, while the unfloored query stays
-/// faithful.
+/// Reconstruct an [`Instant`] from seconds since J2000 in a given scale. The
+/// seconds are read as their shortest decimal, as the second field of an SP3
+/// epoch label is read, and split at the civil midnight that opens their day,
+/// with the binary64 fraction of the day nearest the exact one
+/// ([`ExactEpoch::split_julian_date`]). That is the split a parsed SP3 record
+/// label carries, so a sample epoch copied out of a parsed product lands on the
+/// product's own node when it comes back through here.
 fn instant_from_j2000_seconds(
     fn_name: &str,
     arg_name: &str,
@@ -4899,18 +4899,20 @@ fn instant_from_j2000_seconds(
         set_last_error(format!("{fn_name}: {arg_name} epoch is not finite"));
         return Err(SidereonStatus::InvalidArgument);
     }
+    // An epoch whose whole seconds fall outside i64 has no exact epoch.
+    // `i64::MAX as f64` is 2^63, so `>=` there also rejects 2^63;
+    // `i64::MIN as f64` is exactly -2^63 and stays valid.
     let whole_s = j2000_s.floor();
-    // `whole_s as i64` saturates for finite magnitudes outside i64's range,
-    // which would silently clamp an absurd epoch instead of rejecting it. Guard
-    // the range before the cast. `i64::MAX as f64` rounds up to 2^63, so `>=`
-    // there also rejects the single saturating positive value 2^63; `i64::MIN as
-    // f64` is exactly -2^63 and stays valid.
-    if whole_s < i64::MIN as f64 || whole_s >= i64::MAX as f64 {
+    let exact = if whole_s >= i64::MIN as f64 && whole_s < i64::MAX as f64 {
+        ExactEpoch::from_j2000_seconds(j2000_s)
+    } else {
+        None
+    };
+    let Some(exact) = exact else {
         set_last_error(format!("{fn_name}: {arg_name} epoch is out of range"));
         return Err(SidereonStatus::InvalidArgument);
-    }
-    let (jd_whole, day_fraction) = split_julian_date_from_j2000_seconds(whole_s as i64);
-    let fraction = day_fraction + (j2000_s - whole_s) / SECONDS_PER_DAY;
+    };
+    let (jd_whole, fraction) = exact.split_julian_date();
     let split = JulianDateSplit::new(jd_whole, fraction).map_err(|err| {
         let legacy_message = format!("{fn_name}: {arg_name} epoch: {err}");
         crate::engine_error::time_model_error(fn_name, err, legacy_message)
