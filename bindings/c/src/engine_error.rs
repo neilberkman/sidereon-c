@@ -5758,6 +5758,49 @@ mod tests {
             json!("STEC")
         );
 
+        // The RTCM 1020 GLONASS field checks, with the values
+        // GlonassEphemeris::to_broadcast_record reports for an out-of-range
+        // frequency channel, P1, E_n and gamma_n.
+        let glonass_cases: Vec<(RtcmConversionError, &'static str, Value)> = vec![
+            (
+                RtcmConversionError::GlonassFrequencyChannelOutOfRange { value: 32 },
+                "glonass_frequency_channel_out_of_range",
+                json!({"value": 32}),
+            ),
+            (
+                RtcmConversionError::GlonassStatusOutOfRange {
+                    field: "p1",
+                    value: 4,
+                },
+                "glonass_status_out_of_range",
+                json!({"field": "p1", "value": 4}),
+            ),
+            (
+                RtcmConversionError::GlonassUnsignedOutOfRange {
+                    field: "e_n",
+                    value: 32,
+                    width: 5,
+                },
+                "glonass_unsigned_out_of_range",
+                json!({"field": "e_n", "value": 32, "width": 5}),
+            ),
+            (
+                RtcmConversionError::GlonassSignMagnitudeOutOfRange {
+                    field: "gamma_n",
+                    value: -1024,
+                    width: 11,
+                },
+                "glonass_sign_magnitude_out_of_range",
+                json!({"field": "gamma_n", "value": -1024, "width": 11}),
+            ),
+        ];
+        for (source, kind, fields) in glonass_cases {
+            let v = core_error_value(&E::from(source));
+            assert_eq!(v["kind"], json!("rtcm_conversion"));
+            assert_eq!(v["fields"]["cause"]["kind"], json!(kind));
+            assert_eq!(v["fields"]["cause"]["fields"], fields);
+        }
+
         // 13. Nested Scenario -> Observable -> Core integration assertion
         let scen_err = sidereon_core::scenario::ScenarioError::Observable(
             sidereon_core::observables::ObservablesError::Ephemeris(
