@@ -14,9 +14,12 @@
  *   3. Assert the one-call batch is bit-identical to per-request length-1 calls.
  *   4. Assert the validation-error paths for empty and one-record inputs
  *      return SIDEREON_STATUS_INVALID_ARGUMENT and leave no handle.
+ *   5. Assert the sample constructors accept a finite clock whose value in
+ *      microseconds exceeds the binary64 range.
  *
  * Build/run is driven by tests/run_smoke.sh, which passes the GRG SP3 as argv.
  */
+#include <float.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -136,6 +139,72 @@ static int test_clock_after_missing_sample(void) {
     return 0;
 }
 
+/* Twelve G01 samples 900 s apart whose first clock is DBL_MAX: finite, but
+ * beyond the binary64 range in microseconds. Both sample constructors accept
+ * them, and the state at the second sample epoch is sidereon-core's. */
+static int test_clock_overflowing_microseconds(void) {
+    enum { SAMPLE_COUNT = 12 };
+    SidereonPreciseEphemerisSample samples[SAMPLE_COUNT];
+    for (int i = 0; i < SAMPLE_COUNT; i++) {
+        samples[i] = (SidereonPreciseEphemerisSample){
+            .sat = { .bytes = "G01" },
+            .time_scale = SIDEREON_TIME_SCALE_GPST,
+            .epoch_j2000_s = 900.0 * i,
+            .position_ecef_m = {20200000.0 + 1000.0 * i, 14000000.0, 21000000.0},
+            .has_clock_s = true,
+            .clock_s = i == 0 ? DBL_MAX : 5.0e-6,
+        };
+    }
+
+    SidereonPreciseEphemerisSamples *source = NULL;
+    if (sidereon_precise_ephemeris_samples_from_samples(samples, SAMPLE_COUNT, &source) !=
+            SIDEREON_STATUS_OK ||
+        source == NULL) {
+        return fail("precise samples: DBL_MAX clock refused", 1);
+    }
+    SidereonPreciseEphemerisInterpolant *interpolant = NULL;
+    if (sidereon_precise_ephemeris_interpolant_from_samples(samples, SAMPLE_COUNT,
+                                                            &interpolant) != SIDEREON_STATUS_OK ||
+        interpolant == NULL) {
+        sidereon_precise_ephemeris_samples_free(source);
+        return fail("precise interpolant: DBL_MAX clock refused", 1);
+    }
+
+    const char *satellites[] = {"G01"};
+    double position[2][3];
+    double clock_s[2];
+    bool has_clock[2];
+    enum SidereonObservableStateElementStatus element_status[2];
+    enum SidereonStatus result_status[2];
+    enum SidereonStatus source_status =
+        sidereon_precise_ephemeris_samples_observable_states_at_shared_j2000_s(
+            source, satellites, 1, 900.0, position[0], &clock_s[0], &has_clock[0],
+            &element_status[0], &result_status[0]);
+    enum SidereonStatus interpolant_status =
+        sidereon_precise_ephemeris_interpolant_observable_states_at_shared_j2000_s(
+            interpolant, satellites, 1, 900.0, position[1], &clock_s[1], &has_clock[1],
+            &element_status[1], &result_status[1]);
+    sidereon_precise_ephemeris_interpolant_free(interpolant);
+    sidereon_precise_ephemeris_samples_free(source);
+    if (source_status != SIDEREON_STATUS_OK || interpolant_status != SIDEREON_STATUS_OK) {
+        return fail("precise samples: state after a DBL_MAX clock", 1);
+    }
+    for (int k = 0; k < 2; k++) {
+        if (result_status[k] != SIDEREON_STATUS_OK ||
+            element_status[k] != W6_PS_US_OVERFLOW_ELEMENT_STATUS ||
+            has_clock[k] != W6_PS_US_OVERFLOW_HAS_CLOCK || !isfinite(clock_s[k]) ||
+            f64_to_bits(clock_s[k]) != W6_PS_US_OVERFLOW_CLOCK_BITS) {
+            return fail("precise samples: clock at the second epoch after a DBL_MAX clock", 1);
+        }
+        for (int axis = 0; axis < 3; axis++) {
+            if (f64_to_bits(position[k][axis]) != W6_PS_US_OVERFLOW_POSITION_BITS[axis]) {
+                return fail("precise samples: position after a DBL_MAX clock", 1);
+            }
+        }
+    }
+    return 0;
+}
+
 static bool prediction_bit_identical(const SidereonRangePrediction *a,
                                      const SidereonRangePrediction *b) {
     if (f64_to_bits(a->geometric_range_m) != f64_to_bits(b->geometric_range_m)) {
@@ -182,7 +251,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "usage: %s <grg_sp3>\n", argv[0]);
         return 2;
     }
-    if (test_clock_after_missing_sample() != 0) {
+    if (test_clock_after_missing_sample() != 0 || test_clock_overflowing_microseconds() != 0) {
         return 1;
     }
     const char *sp3_path = argv[1];
