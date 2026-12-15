@@ -435,10 +435,12 @@ fn main() {
     header_end(GUARD);
 }
 
-/// The binding's conversion of a J2000-seconds epoch to an instant
-/// (src/lib.rs, instant_from_j2000_seconds).
+/// The instant a whole-second J2000 epoch converts to (src/lib.rs,
+/// instant_from_j2000_seconds): the split `ExactEpoch::split_julian_date`
+/// gives that second. Both fit epochs are whole seconds.
 fn instant_from_j2000_seconds(scale: TimeScale, j2000_s: f64) -> Instant {
-    let (jd_whole, fraction) = sidereon_core::astro::time::ExactEpoch::from_j2000_seconds(j2000_s)
+    assert_eq!(j2000_s.fract(), 0.0, "{j2000_s} is not a whole second");
+    let (jd_whole, fraction) = sidereon_core::astro::time::ExactEpoch::new(j2000_s as i64, 0)
         .expect("exact epoch")
         .split_julian_date();
     Instant::from_julian_date(

@@ -458,15 +458,18 @@ pub fn header_int64s(path: &str, name: &str) -> Vec<i64> {
         .collect()
 }
 
-/// The instant a from_samples constructor gives a sample's `epoch_j2000_s`:
-/// the split `ExactEpoch::from_j2000_seconds(..).split_julian_date()` gives
-/// (instant_from_j2000_seconds, bindings/c/src/lib.rs).
+/// The instant a from_samples constructor gives a whole-second
+/// `epoch_j2000_s`: the split `ExactEpoch::split_julian_date` gives that
+/// second, the split of a parsed SP3 record label stating it
+/// (instant_from_j2000_seconds, bindings/c/src/lib.rs, splits the exact
+/// value of the double at civil midnight). Every epoch here is a whole second.
 pub fn instant_through_c(
     scale: sidereon_core::astro::time::TimeScale,
     j2000_s: f64,
 ) -> sidereon_core::astro::time::Instant {
     use sidereon_core::astro::time::{ExactEpoch, Instant, JulianDateSplit};
-    let (jd_whole, fraction) = ExactEpoch::from_j2000_seconds(j2000_s)
+    assert_eq!(j2000_s.fract(), 0.0, "{j2000_s} is not a whole second");
+    let (jd_whole, fraction) = ExactEpoch::new(j2000_s as i64, 0)
         .expect("exact epoch")
         .split_julian_date();
     let split = JulianDateSplit::new(jd_whole, fraction).expect("epoch split");

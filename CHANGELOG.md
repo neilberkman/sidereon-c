@@ -2,9 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `sidereon_precise_ephemeris_samples_from_samples`, `sidereon_precise_ephemeris_interpolant_from_samples`, their `_with_accuracy` and `_with_gap_threshold_factor` variants, and `sidereon_fit_precise_ephemeris_sample_orbit` and `sidereon_fit_precise_ephemeris_sample_orbit_with_context` split each `SidereonPreciseEphemerisSample` and `SidereonPreciseEphemerisAccuracySample` epoch at the civil midnight that opens its day, with the double nearest to the exact fraction of the day, instead of at J2000 noon. The epoch is still the exact value of its double, as a query epoch is. A sample's node moves by a few picoseconds at most, so positions, clocks, ranges and orbit fits from these functions can change in the last bits.
+
 ### Fixed
 
-- `sidereon_precise_ephemeris_samples_from_samples`, `sidereon_precise_ephemeris_interpolant_from_samples`, their `_with_accuracy` and `_with_gap_threshold_factor` variants, and `sidereon_fit_precise_ephemeris_sample_orbit` and `sidereon_fit_precise_ephemeris_sample_orbit_with_context` read each `SidereonPreciseEphemerisSample` epoch as the SP3 reader reads an epoch label and split it at civil midnight. Samples copied out of a parsed product with `sidereon_sp3_precise_ephemeris_samples` rebuild its positions, clocks and predicted ranges bit for bit. In 4.4.0 these epochs could lie a few picoseconds off the product's nodes, so positions, clocks, ranges and orbit fits from these functions can change in the last bits. A query at the exact epoch of a sample whose preceding sample has no clock now returns that sample's clock.
+- Samples copied out of a parsed product with `sidereon_sp3_precise_ephemeris_samples` land on the product's nodes when each epoch's double holds the second its record states, as it holds every whole second, so the constructors above rebuild the product's positions, clocks and predicted ranges bit for bit. In 4.4.0 the noon split left these epochs a few picoseconds off the nodes. A query at the exact epoch of a sample whose preceding sample has no clock now returns that sample's clock.
 
 ## [4.4.0] - 2026-12-14
 

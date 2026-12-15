@@ -16,6 +16,9 @@
  *      return SIDEREON_STATUS_INVALID_ARGUMENT and leave no handle.
  *   5. Assert the sample constructors accept a finite clock whose value in
  *      microseconds exceeds the binary64 range.
+ *   6. Assert a sample epoch with a fractional second means the double's own
+ *      value: the source and interpolant equal ones built from the V2 rows
+ *      carrying that value's split.
  *
  * Build/run is driven by tests/run_smoke.sh, which passes the GRG SP3 as argv.
  */
@@ -205,6 +208,142 @@ static int test_clock_overflowing_microseconds(void) {
     return 0;
 }
 
+/* The civil-midnight split of a double's exact value: the midnight that opens
+ * its day and the double nearest to the fraction of the day after it. For the
+ * epochs near 8e8 s used here a double's fraction of a second stops at
+ * 2^-23 s, so the seconds since midnight (below 2^17) plus that fraction are
+ * exact, and the one division gives the nearest double. */
+static SidereonClockEpoch midnight_split_epoch(double j2000_s) {
+    const double whole = floor(j2000_s);
+    const double day = floor((whole + 43200.0) / 86400.0);
+    const double within = whole + 43200.0 - day * 86400.0;
+    return (SidereonClockEpoch){
+        .scale = SIDEREON_TIME_SCALE_GPST,
+        .representation = SIDEREON_RINEX_CLOCK_INSTANT_REPRESENTATION_JULIAN_DATE,
+        .jd_whole = 2451544.5 + day,
+        .jd_fraction = (within + (j2000_s - whole)) / 86400.0,
+    };
+}
+
+/* Twelve G01 samples 900 s apart from 800000000.1 s, moving 3510 km between
+ * epochs (3.9 km/s). The double 800000000.1 is 2.4e-8 s after the decimal it
+ * prints as; each epoch means the double's own value, as a query epoch does.
+ * The source and interpolant built from these samples equal the ones built
+ * from SidereonPreciseEphemerisSampleV2 rows carrying each value's split, bit
+ * for bit, at every sample epoch and between them. */
+static int test_fractional_second_epochs(void) {
+    enum { SAMPLE_COUNT = 12, QUERY_COUNT = 2 * SAMPLE_COUNT - 1 };
+    SidereonPreciseEphemerisSample samples[SAMPLE_COUNT];
+    SidereonPreciseEphemerisSampleV2 samples_v2[SAMPLE_COUNT];
+    double queries[QUERY_COUNT];
+    for (int i = 0; i < SAMPLE_COUNT; i++) {
+        const double epoch_j2000_s = 800000000.1 + 900.0 * i;
+        const double position[3] = {20200000.0 + 3510000.0 * i, 14000000.0, 21000000.0};
+        const double clock_s = 5.0e-6 + 1.0e-9 * i;
+        samples[i] = (SidereonPreciseEphemerisSample){
+            .sat = { .bytes = "G01" },
+            .time_scale = SIDEREON_TIME_SCALE_GPST,
+            .epoch_j2000_s = epoch_j2000_s,
+            .position_ecef_m = {position[0], position[1], position[2]},
+            .has_clock_s = true,
+            .clock_s = clock_s,
+        };
+        samples_v2[i] = (SidereonPreciseEphemerisSampleV2){
+            .sat = { .bytes = "G01" },
+            .epoch = midnight_split_epoch(epoch_j2000_s),
+            .position_ecef_m = {position[0], position[1], position[2]},
+            .has_clock_s = true,
+            .clock_s = clock_s,
+        };
+        queries[2 * i] = epoch_j2000_s;
+        if (i + 1 < SAMPLE_COUNT) {
+            queries[2 * i + 1] = epoch_j2000_s + 450.0;
+        }
+    }
+
+    int rc = 1;
+    SidereonPreciseEphemerisSamples *source = NULL;
+    SidereonPreciseEphemerisSamples *source_v2 = NULL;
+    SidereonPreciseEphemerisInterpolant *interpolant = NULL;
+    SidereonPreciseEphemerisInterpolant *interpolant_v2 = NULL;
+    if (sidereon_precise_ephemeris_samples_from_samples(samples, SAMPLE_COUNT, &source) !=
+            SIDEREON_STATUS_OK ||
+        sidereon_precise_ephemeris_samples_from_samples_v2(samples_v2, SAMPLE_COUNT, 0.0,
+                                                           &source_v2) != SIDEREON_STATUS_OK ||
+        sidereon_precise_ephemeris_interpolant_from_samples(samples, SAMPLE_COUNT,
+                                                            &interpolant) != SIDEREON_STATUS_OK ||
+        sidereon_precise_ephemeris_interpolant_from_samples_v2(samples_v2, SAMPLE_COUNT, 0.0,
+                                                               &interpolant_v2) !=
+            SIDEREON_STATUS_OK) {
+        rc = fail("precise samples: build from fractional-second epochs", 1);
+        goto cleanup;
+    }
+
+    const char *satellites[] = {"G01"};
+    for (int q = 0; q < QUERY_COUNT; q++) {
+        /* source, V2 source, interpolant, V2 interpolant */
+        double position[4][3];
+        double clock_s[4];
+        bool has_clock[4];
+        enum SidereonObservableStateElementStatus element_status[4];
+        enum SidereonStatus result_status[4];
+        enum SidereonStatus status[4];
+        status[0] = sidereon_precise_ephemeris_samples_observable_states_at_shared_j2000_s(
+            source, satellites, 1, queries[q], position[0], &clock_s[0], &has_clock[0],
+            &element_status[0], &result_status[0]);
+        status[1] = sidereon_precise_ephemeris_samples_observable_states_at_shared_j2000_s(
+            source_v2, satellites, 1, queries[q], position[1], &clock_s[1], &has_clock[1],
+            &element_status[1], &result_status[1]);
+        status[2] = sidereon_precise_ephemeris_interpolant_observable_states_at_shared_j2000_s(
+            interpolant, satellites, 1, queries[q], position[2], &clock_s[2], &has_clock[2],
+            &element_status[2], &result_status[2]);
+        status[3] = sidereon_precise_ephemeris_interpolant_observable_states_at_shared_j2000_s(
+            interpolant_v2, satellites, 1, queries[q], position[3], &clock_s[3], &has_clock[3],
+            &element_status[3], &result_status[3]);
+        for (int k = 0; k < 4; k++) {
+            if (status[k] != SIDEREON_STATUS_OK || result_status[k] != SIDEREON_STATUS_OK ||
+                element_status[k] != SIDEREON_OBSERVABLE_STATE_ELEMENT_STATUS_VALID ||
+                !has_clock[k]) {
+                rc = fail("precise samples: state at a fractional-second epoch", 1);
+                goto cleanup;
+            }
+        }
+        for (int k = 0; k < 4; k += 2) {
+            if (f64_to_bits(clock_s[k]) != f64_to_bits(clock_s[k + 1])) {
+                rc = fail("precise samples: clock differs from the V2 split", 1);
+                goto cleanup;
+            }
+            for (int axis = 0; axis < 3; axis++) {
+                if (f64_to_bits(position[k][axis]) != f64_to_bits(position[k + 1][axis])) {
+                    rc = fail("precise samples: position differs from the V2 split", 1);
+                    goto cleanup;
+                }
+            }
+        }
+        /* At a sample's own epoch the node lies within one unit in the last
+         * place of the day fraction (2^-53 day, under 1e-11 s) of the query,
+         * 4e-8 m at 3.9 km/s. Reading 800004500.1 as its decimal moves the node
+         * 2.4e-8 s, 9.3e-5 m. */
+        if (q % 2 == 0) {
+            const SidereonPreciseEphemerisSample *sample = &samples[q / 2];
+            for (int axis = 0; axis < 3; axis++) {
+                if (fabs(position[0][axis] - sample->position_ecef_m[axis]) > 1.0e-6) {
+                    rc = fail("precise samples: query at a sample epoch moved off the sample", 1);
+                    goto cleanup;
+                }
+            }
+        }
+    }
+    rc = 0;
+
+cleanup:
+    sidereon_precise_ephemeris_interpolant_free(interpolant_v2);
+    sidereon_precise_ephemeris_interpolant_free(interpolant);
+    sidereon_precise_ephemeris_samples_free(source_v2);
+    sidereon_precise_ephemeris_samples_free(source);
+    return rc;
+}
+
 static bool prediction_bit_identical(const SidereonRangePrediction *a,
                                      const SidereonRangePrediction *b) {
     if (f64_to_bits(a->geometric_range_m) != f64_to_bits(b->geometric_range_m)) {
@@ -251,7 +390,8 @@ int main(int argc, char **argv) {
         fprintf(stderr, "usage: %s <grg_sp3>\n", argv[0]);
         return 2;
     }
-    if (test_clock_after_missing_sample() != 0 || test_clock_overflowing_microseconds() != 0) {
+    if (test_clock_after_missing_sample() != 0 || test_clock_overflowing_microseconds() != 0 ||
+        test_fractional_second_epochs() != 0) {
         return 1;
     }
     const char *sp3_path = argv[1];
