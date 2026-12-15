@@ -103,8 +103,8 @@ use sidereon_core::astro::time::scales::{
     find_leap_seconds, julian_day_number, leap_second_table, ut1_coverage,
 };
 use sidereon_core::astro::time::{
-    split_julian_date_from_j2000_seconds, timescale_offset_at_s, timescale_offset_s, ExactEpoch,
-    GnssWeekTow, Instant, InstantRepr, JulianDateSplit, TimeOffsetError, TimeScale,
+    split_julian_date_from_j2000_seconds, timescale_offset_at_s, timescale_offset_s, GnssWeekTow,
+    Instant, InstantRepr, JulianDateSplit, TimeOffsetError, TimeScale,
 };
 use sidereon_core::astro::{Spk, SpkState};
 use sidereon_core::atmosphere::ionosphere::{
@@ -4883,12 +4883,12 @@ unsafe fn write_predict_batch_results(
 }
 
 /// Reconstruct an [`Instant`] from seconds since J2000 in a given scale. The
-/// seconds are read as their shortest decimal, as the second field of an SP3
-/// epoch label is read, and split at the civil midnight that opens their day,
-/// with the binary64 fraction of the day nearest the exact one
-/// ([`ExactEpoch::split_julian_date`]). That is the split a parsed SP3 record
-/// label carries, so a sample epoch copied out of a parsed product lands on the
-/// product's own node when it comes back through here.
+/// seconds are the exact binary value of the `f64`, as a query epoch is, split
+/// at the civil midnight that opens their day with the binary64 fraction of
+/// the day nearest the exact one ([`binary_midnight_split`]). A parsed SP3
+/// record label carries the same split for the second it states, so a sample
+/// epoch copied out of a parsed product lands on the product's own node when
+/// the `f64` holds that second exactly, as it holds every whole second.
 fn instant_from_j2000_seconds(
     fn_name: &str,
     arg_name: &str,
@@ -4899,25 +4899,222 @@ fn instant_from_j2000_seconds(
         set_last_error(format!("{fn_name}: {arg_name} epoch is not finite"));
         return Err(SidereonStatus::InvalidArgument);
     }
-    // An epoch whose whole seconds fall outside i64 has no exact epoch.
-    // `i64::MAX as f64` is 2^63, so `>=` there also rejects 2^63;
-    // `i64::MIN as f64` is exactly -2^63 and stays valid.
+    // Whole seconds outside i64 are refused, as in 4.4.0. `i64::MAX as f64`
+    // is 2^63, so `>=` there also rejects 2^63; `i64::MIN as f64` is exactly
+    // -2^63 and stays valid.
     let whole_s = j2000_s.floor();
-    let exact = if whole_s >= i64::MIN as f64 && whole_s < i64::MAX as f64 {
-        ExactEpoch::from_j2000_seconds(j2000_s)
-    } else {
-        None
-    };
-    let Some(exact) = exact else {
+    if whole_s < i64::MIN as f64 || whole_s >= i64::MAX as f64 {
         set_last_error(format!("{fn_name}: {arg_name} epoch is out of range"));
         return Err(SidereonStatus::InvalidArgument);
-    };
-    let (jd_whole, fraction) = exact.split_julian_date();
+    }
+    let (jd_whole, fraction) = binary_midnight_split(j2000_s);
     let split = JulianDateSplit::new(jd_whole, fraction).map_err(|err| {
         let legacy_message = format!("{fn_name}: {arg_name} epoch: {err}");
         crate::engine_error::time_model_error(fn_name, err, legacy_message)
     })?;
     Ok(Instant::from_julian_date(scale, split))
+}
+
+/// Split Julian date `(jd_whole, fraction)` of the exact binary value of
+/// `j2000_s`, a finite count of seconds since J2000 whose floor lies in the
+/// `i64` range: the civil midnight that opens its day (a `*.5` boundary) and
+/// the `f64` nearest to the exact fraction of the day after it, ties to even.
+/// No leap second is applied. A value that also states a whole number of
+/// attoseconds, a whole second among them, gets the split
+/// [`sidereon_core::astro::time::ExactEpoch::split_julian_date`] gives that
+/// epoch.
+fn binary_midnight_split(j2000_s: f64) -> (f64, f64) {
+    const J2000_MIDNIGHT_JD: f64 = 2_451_544.5;
+    const SECONDS_PER_DAY_I128: i128 = 86_400;
+    const MIDNIGHT_TO_J2000_S: i128 = 43_200;
+    debug_assert!(j2000_s.is_finite() && j2000_s.abs() <= 9_223_372_036_854_775_808.0);
+    // The value is `significand * 2^exponent` exactly.
+    let bits = j2000_s.to_bits();
+    let biased = ((bits >> 52) & 0x7ff) as i32;
+    let mut significand = i128::from(bits & ((1_u64 << 52) - 1));
+    let exponent = if biased == 0 {
+        -1074
+    } else {
+        significand |= 1 << 52;
+        biased - 1075
+    };
+    if bits >> 63 == 1 {
+        significand = -significand;
+    }
+    // A bit below 2^-110 s leaves the value below 2^-58 s in magnitude, within
+    // 2^-74 day of J2000 noon. The double nearest to every such day fraction
+    // is one half: the half units in the last place either side of it are
+    // 2^-55 and 2^-54.
+    if exponent < -110 {
+        return (J2000_MIDNIGHT_JD, 0.5);
+    }
+    // Count in units of 2^-scale s, so a day is below 86400 * 2^110 < 2^127.
+    let scale = (-exponent).max(0) as u32;
+    let unit = 1_i128 << scale;
+    let value = significand << exponent.max(0);
+    let per_day = SECONDS_PER_DAY_I128 * unit;
+    let from_midnight = value + MIDNIGHT_TO_J2000_S * unit;
+    let day = from_midnight.div_euclid(per_day);
+    let within = from_midnight.rem_euclid(per_day);
+    // |day| stays below 2^47, so the boundary is exact.
+    let jd_whole = J2000_MIDNIGHT_JD + day as f64;
+    (
+        jd_whole,
+        nearest_ratio_below_one(within as u128, per_day as u128),
+    )
+}
+
+/// The `f64` nearest to `numerator / denominator`, ties to even, for
+/// `numerator < denominator < 2^127`. Long division gives the quotient's
+/// leading 53 bits and the next one; the remainder breaks a tie.
+fn nearest_ratio_below_one(numerator: u128, denominator: u128) -> f64 {
+    debug_assert!(numerator < denominator && denominator < 1_u128 << 127);
+    if numerator == 0 {
+        return 0.0;
+    }
+    let mut remainder = numerator;
+    let mut quotient: u64 = 0;
+    let mut significant = 0_u32;
+    let mut place = 0_u32;
+    while significant < 54 {
+        remainder <<= 1;
+        place += 1;
+        let bit = remainder >= denominator;
+        if bit {
+            remainder -= denominator;
+        }
+        if significant > 0 || bit {
+            quotient = (quotient << 1) | u64::from(bit);
+            significant += 1;
+        }
+    }
+    let up = quotient & 1 == 1 && (remainder != 0 || quotient & 2 != 0);
+    let mantissa = (quotient >> 1) + u64::from(up);
+    // The quotient exceeds 2^-127, so `place` stays below 181: `mantissa`, at
+    // most 2^53, and the power of two are exact, and so is their product.
+    mantissa as f64 * f64::from_bits(u64::from(1023 - (place - 1)) << 52)
+}
+
+#[cfg(test)]
+mod binary_midnight_split_tests {
+    use super::{binary_midnight_split, nearest_ratio_below_one};
+    use sidereon_core::astro::time::ExactEpoch;
+
+    /// The engine's split of an epoch whose fraction of a second is a
+    /// multiple of 2^-18 s: that fraction is a whole number of attoseconds,
+    /// `k * 5^18` for `k = fraction * 2^18`.
+    fn engine_split(j2000_s: f64) -> (f64, f64) {
+        let whole = j2000_s.floor();
+        let k = (j2000_s - whole) * 262_144.0;
+        assert_eq!(k.fract(), 0.0, "{j2000_s} is not on the 2^-18 s grid");
+        ExactEpoch::new(whole as i64, k as u64 * 3_814_697_265_625)
+            .expect("epoch")
+            .split_julian_date()
+    }
+
+    fn assert_split_bits(j2000_s: f64, expected: (f64, f64)) {
+        let got = binary_midnight_split(j2000_s);
+        assert_eq!(
+            (got.0.to_bits(), got.1.to_bits()),
+            (expected.0.to_bits(), expected.1.to_bits()),
+            "{j2000_s}: {got:?} != {expected:?}"
+        );
+    }
+
+    #[test]
+    fn whole_and_dyadic_seconds_take_the_engine_split() {
+        let two_18 = 2_f64.powi(-18);
+        for j2000_s in [
+            0.0,
+            -0.0,
+            1.0,
+            -1.0,
+            0.5,
+            -0.5,
+            two_18,
+            -two_18,
+            43_199.0,
+            43_199.75,
+            43_200.0,
+            43_201.0,
+            -43_199.0,
+            -43_200.0,
+            -43_200.25,
+            -43_200.0 - two_18,
+            -43_201.0,
+            86_400.0,
+            -86_400.0,
+            646_315_200.0,
+            800_000_000.0,
+            800_004_500.0,
+            800_004_500.5,
+            800_004_500.125,
+            800_004_500.0 + two_18,
+            800_006_399.75,
+            -1.0e9,
+            1.0e15,
+            -9_223_372_036_854_775_808.0,
+            9_223_372_036_854_774_784.0,
+        ] {
+            assert_split_bits(j2000_s, engine_split(j2000_s));
+        }
+    }
+
+    #[test]
+    fn a_non_dyadic_tenth_keeps_its_binary_value() {
+        // 800004500.1 is 800004500 + 838861 * 2^-23 exactly. Its day opens
+        // 70100 s before it (800004500 + 43200 = 9259 * 86400 + 70100), and
+        // 70100 plus that fraction needs 40 bits, so one IEEE division of the
+        // exact sum is the nearest fraction of the day.
+        let j2000_s = 800_004_500.1;
+        let second_fraction = j2000_s - 800_004_500.0;
+        assert_eq!(second_fraction, 838_861.0 * 2_f64.powi(-23));
+        let expected = (2_460_803.5, (70_100.0 + second_fraction) / 86_400.0);
+        assert_split_bits(j2000_s, expected);
+        // The shortest decimal, 800004500.1 s, is 2.38e-8 s earlier and
+        // splits to a different fraction.
+        let decimal = ExactEpoch::from_j2000_seconds(j2000_s)
+            .expect("epoch")
+            .split_julian_date();
+        assert_eq!(decimal.0, expected.0);
+        assert_ne!(decimal.1.to_bits(), expected.1.to_bits());
+    }
+
+    #[test]
+    fn epochs_beside_midnight_and_noon_take_the_nearest_fraction() {
+        // 2^-37 s before the midnight that opens the J2000 day: the exact
+        // fraction 1 - 2^-37 / 86400 is 8.4e-17 below one and 2.7e-17 above
+        // 1 - 2^-53, the nearest double. Summing the seconds of the day in
+        // f64 first would give 86400 (a tie, to even) and a fraction of one.
+        assert_split_bits(
+            -43_200.0 - 2_f64.powi(-37),
+            (2_451_543.5, 1.0_f64.next_down()),
+        );
+        // The smallest magnitudes lie within 2^-74 day of J2000 noon.
+        for j2000_s in [f64::from_bits(1), -f64::from_bits(1), 2_f64.powi(-60)] {
+            assert_split_bits(j2000_s, (2_451_544.5, 0.5));
+        }
+    }
+
+    #[test]
+    fn ratio_ties_go_to_even() {
+        // 2^53 + 1 over 2^54 lies halfway between 1/2 and 1/2 + 2^-53 and
+        // goes to the even 1/2; 2^53 + 3 over 2^54 goes up to
+        // 1/2 + 2^-52. One more in the numerator's last place breaks the tie.
+        let half = 1_u128 << 53;
+        let denominator = 1_u128 << 54;
+        assert_eq!(nearest_ratio_below_one(half + 1, denominator), 0.5);
+        assert_eq!(
+            nearest_ratio_below_one(half + 3, denominator),
+            0.5 + 2_f64.powi(-52)
+        );
+        assert_eq!(
+            nearest_ratio_below_one((half << 1) + 3, denominator << 1),
+            0.5 + 2_f64.powi(-53)
+        );
+        assert_eq!(nearest_ratio_below_one(1, 3), 1.0 / 3.0);
+        assert_eq!(nearest_ratio_below_one(0, 3), 0.0);
+    }
 }
 
 fn range_prediction_to_c(pred: &RangePrediction) -> SidereonRangePrediction {

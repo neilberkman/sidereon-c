@@ -292,7 +292,13 @@ pub struct SidereonPreciseEphemerisSample {
     /// Time scale the epoch is expressed in (a SidereonTimeScale code as
     /// uint32_t). Every sample in one source must share this scale.
     pub time_scale: u32,
-    /// Sample epoch, seconds since J2000 in the sample's time scale.
+    /// Sample epoch, seconds since J2000 in the sample's time scale: the exact
+    /// value of the double, as a query epoch is. The constructors split it at
+    /// the civil midnight that opens its day, with the double nearest to the
+    /// exact fraction of the day (under 5 picoseconds from it). A whole second,
+    /// or any other second the double holds exactly, gets the split a parsed
+    /// SP3 record label stating that second carries.
+    /// SidereonPreciseEphemerisSampleV2 takes a split directly.
     pub epoch_j2000_s: f64,
     /// Satellite ECEF position in the ITRF/IGS frame, meters.
     pub position_ecef_m: [f64; 3],
@@ -310,6 +316,8 @@ pub struct SidereonPreciseEphemerisSample {
 pub struct SidereonPreciseEphemerisAccuracySample {
     pub sat: SidereonSatelliteToken,
     pub time_scale: u32,
+    /// Accuracy epoch, seconds since J2000 in the row's time scale, read as
+    /// the epoch_j2000_s of a SidereonPreciseEphemerisSample is.
     pub epoch_j2000_s: f64,
     pub position_variance_m2: [SidereonSp3AccuracyValue; 3],
     pub clock_variance_m2: SidereonSp3AccuracyValue,

@@ -15859,7 +15859,13 @@ typedef struct SidereonPreciseEphemerisSample {
      */
     uint32_t time_scale;
     /**
-     * Sample epoch, seconds since J2000 in the sample's time scale.
+     * Sample epoch, seconds since J2000 in the sample's time scale: the exact
+     * value of the double, as a query epoch is. The constructors split it at
+     * the civil midnight that opens its day, with the double nearest to the
+     * exact fraction of the day (under 5 picoseconds from it). A whole second,
+     * or any other second the double holds exactly, gets the split a parsed
+     * SP3 record label stating that second carries.
+     * SidereonPreciseEphemerisSampleV2 takes a split directly.
      */
     double epoch_j2000_s;
     /**
@@ -23141,6 +23147,10 @@ typedef struct SidereonSp3AccuracyValue {
 typedef struct SidereonPreciseEphemerisAccuracySample {
     struct SidereonSatelliteToken sat;
     uint32_t time_scale;
+    /**
+     * Accuracy epoch, seconds since J2000 in the row's time scale, read as
+     * the epoch_j2000_s of a SidereonPreciseEphemerisSample is.
+     */
     double epoch_j2000_s;
     struct SidereonSp3AccuracyValue position_variance_m2[3];
     struct SidereonSp3AccuracyValue clock_variance_m2;
@@ -59632,10 +59642,12 @@ enum SidereonStatus sidereon_sp3_precise_ephemeris_accuracy_samples_v2(const str
 
 /**
  * Extract a loaded SP3 product as its canonical precise-ephemeris samples, in
- * SI units, one per real position record in ascending epoch order. Round-tripping
- * through sidereon_precise_ephemeris_samples_from_samples rebuilds the same
- * interpolatable source. Uses the variable-length output contract documented at
- * the top of the header.
+ * SI units, one per real position record in ascending epoch order. When each
+ * epoch's double holds the second its record states, as it holds every whole
+ * second, passing the samples to sidereon_precise_ephemeris_samples_from_samples
+ * rebuilds the same interpolatable source; sidereon_sp3_precise_ephemeris_samples_v2
+ * carries each record's split for any product. Uses the variable-length output
+ * contract documented at the top of the header.
  *
  * Safety: sp3 must be a live handle; out must point to at least len writable
  * SidereonPreciseEphemerisSample or be NULL when len is 0; out_written and

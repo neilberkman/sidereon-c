@@ -226,7 +226,12 @@ Parsed SP3 products, rebuilt samples and their cached and mapped
 interpolants use linear clocks. A missing clock at either end of the
 selected interval gives no clock. Rebuilt samples reproduce a parsed
 product's interpolation when they retain the contributing positions,
-clocks and epochs. Clock-only records and epochs without positions can
+clocks and epochs. The epoch of a `SidereonPreciseEphemerisSample` or
+`SidereonPreciseEphemerisAccuracySample` is the exact value of its double,
+as a query epoch is, split at the civil midnight that opens its day. It
+keeps a product's epoch when the double holds that second exactly, as it
+holds every whole second; `SidereonPreciseEphemerisSampleV2` rows carry
+the split itself. Clock-only records and epochs without positions can
 affect the result when the samples omit them. Stores use version 3, or
 version 6 for UTC and GLONASS. Version 1 and 2 stores use cubic clock splines.
 

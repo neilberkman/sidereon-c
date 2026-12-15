@@ -5125,10 +5125,12 @@ pub unsafe extern "C" fn sidereon_sp3_observables_batch(
 }
 
 /// Extract a loaded SP3 product as its canonical precise-ephemeris samples, in
-/// SI units, one per real position record in ascending epoch order. Round-tripping
-/// through sidereon_precise_ephemeris_samples_from_samples rebuilds the same
-/// interpolatable source. Uses the variable-length output contract documented at
-/// the top of the header.
+/// SI units, one per real position record in ascending epoch order. When each
+/// epoch's double holds the second its record states, as it holds every whole
+/// second, passing the samples to sidereon_precise_ephemeris_samples_from_samples
+/// rebuilds the same interpolatable source; sidereon_sp3_precise_ephemeris_samples_v2
+/// carries each record's split for any product. Uses the variable-length output
+/// contract documented at the top of the header.
 ///
 /// Safety: sp3 must be a live handle; out must point to at least len writable
 /// SidereonPreciseEphemerisSample or be NULL when len is 0; out_written and
