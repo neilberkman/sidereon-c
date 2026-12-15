@@ -438,10 +438,9 @@ fn main() {
 /// The binding's conversion of a J2000-seconds epoch to an instant
 /// (src/lib.rs, instant_from_j2000_seconds).
 fn instant_from_j2000_seconds(scale: TimeScale, j2000_s: f64) -> Instant {
-    let whole_s = j2000_s.floor();
-    let (jd_whole, day_fraction) =
-        sidereon_core::astro::time::civil::split_julian_date_from_j2000_seconds(whole_s as i64);
-    let fraction = day_fraction + (j2000_s - whole_s) / sidereon_core::constants::SECONDS_PER_DAY;
+    let (jd_whole, fraction) = sidereon_core::astro::time::ExactEpoch::from_j2000_seconds(j2000_s)
+        .expect("exact epoch")
+        .split_julian_date();
     Instant::from_julian_date(
         scale,
         JulianDateSplit::new(jd_whole, fraction).expect("split date"),

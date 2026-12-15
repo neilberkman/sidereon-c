@@ -97,6 +97,78 @@ static bool state_rows_match(const double *a_pos, const double *b_pos, bool a_ha
     return true;
 }
 
+/* A source and an interpolant rebuilt from the product's V1 samples, whose
+ * epochs travel as J2000 seconds, give the parsed product's position and clock
+ * bit for bit at each listed row of the 4-epoch batch. */
+static int v1_samples_reproduce_product(const SidereonSp3 *sp3, const char *const *satellites,
+                                        const double *epochs, const size_t *rows,
+                                        size_t row_count, const double *sp3_pos,
+                                        const double *sp3_clock, const bool *sp3_has_clock,
+                                        const SidereonObservableStateElementStatus *sp3_status,
+                                        const SidereonStatus *sp3_result) {
+    enum { COUNT = 4, SOURCES = 2 };
+    int rc = 1;
+    SidereonPreciseEphemerisSample *samples = NULL;
+    SidereonPreciseEphemerisSamples *source = NULL;
+    SidereonPreciseEphemerisInterpolant *interpolant = NULL;
+    double pos[SOURCES][COUNT * 3];
+    double clock[SOURCES][COUNT];
+    bool has_clock[SOURCES][COUNT];
+    SidereonObservableStateElementStatus status[SOURCES][COUNT];
+    SidereonStatus result[SOURCES][COUNT];
+    size_t written = 0;
+    size_t required = 0;
+
+    if (require_ok(sidereon_sp3_precise_ephemeris_samples(sp3, NULL, 0, &written, &required),
+                   "V1 sample count") != 0) {
+        goto cleanup;
+    }
+    samples = calloc(required, sizeof(*samples));
+    if (samples == NULL) {
+        rc = fail("V1 sample allocation");
+        goto cleanup;
+    }
+    if (require_ok(sidereon_sp3_precise_ephemeris_samples(sp3, samples, required, &written,
+                                                          &required),
+                   "V1 sample fill") != 0 ||
+        require_ok(sidereon_precise_ephemeris_samples_from_samples(samples, required, &source),
+                   "V1 sample source build") != 0 ||
+        require_ok(sidereon_precise_ephemeris_interpolant_from_samples(samples, required,
+                                                                       &interpolant),
+                   "V1 interpolant build") != 0) {
+        goto cleanup;
+    }
+    if (require_ok(sidereon_precise_ephemeris_samples_observable_states_at_j2000_s(
+                       source, satellites, epochs, COUNT, pos[0], clock[0], has_clock[0],
+                       status[0], result[0]),
+                   "V1 sample source observable states") != 0 ||
+        require_ok(sidereon_precise_ephemeris_interpolant_observable_states_at_j2000_s(
+                       interpolant, satellites, epochs, COUNT, pos[1], clock[1], has_clock[1],
+                       status[1], result[1]),
+                   "V1 interpolant observable states") != 0) {
+        goto cleanup;
+    }
+    for (size_t k = 0; k < SOURCES; k++) {
+        for (size_t row = 0; row < row_count; row++) {
+            const size_t i = rows[row];
+            if (status[k][i] != sp3_status[i] || result[k][i] != sp3_result[i] ||
+                has_clock[k][i] != sp3_has_clock[i] ||
+                memcmp(&sp3_pos[3 * i], &pos[k][3 * i], 3 * sizeof(double)) != 0 ||
+                (sp3_has_clock[i] && memcmp(&sp3_clock[i], &clock[k][i], sizeof(double)) != 0)) {
+                rc = fail("observable states: V1 samples differ from the parsed SP3");
+                goto cleanup;
+            }
+        }
+    }
+    rc = 0;
+
+cleanup:
+    sidereon_precise_ephemeris_interpolant_free(interpolant);
+    sidereon_precise_ephemeris_samples_free(source);
+    free(samples);
+    return rc;
+}
+
 static int exercise_observable_states(const char *sp3_path) {
     enum { PINNED_COUNT = 3, OFF_GRID = PINNED_COUNT, COUNT = 4, SHARED_COUNT = 2 };
     int rc = 1;
@@ -305,6 +377,11 @@ static int exercise_observable_states(const char *sp3_path) {
             rc = fail("observable states: off-grid SP3 interpolation agreement");
             goto cleanup;
         }
+    }
+    if (v1_samples_reproduce_product(sp3, satellites, epochs, valid_rows,
+                                     sizeof(valid_rows) / sizeof(valid_rows[0]), sp3_pos,
+                                     sp3_clock, sp3_has_clock, sp3_status, sp3_result) != 0) {
+        goto cleanup;
     }
 
     const char *shared_sats[SHARED_COUNT] = {sat_id, sat_id};

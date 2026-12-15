@@ -416,9 +416,9 @@ echo "== running caps_extra_smoke program =="
 
 # Sample-backed precise-ephemeris source + batch range prediction: extract an
 # SP3 product's canonical samples, rebuild an interpolatable source from them,
-# and assert the batch range predictor and interpolated states agree with the
-# SP3-parsed source (round-trip tolerance), the one-call batch equals per-request
-# calls, and the validation-error paths report InvalidArgument. Uses the GRG SP3.
+# and assert the batch range predictor and interpolated states equal the
+# SP3-parsed source bit for bit, the one-call batch equals per-request calls,
+# and the validation-error paths report InvalidArgument. Uses the GRG SP3.
 echo "== compiling precise_samples_smoke program =="
 precise_samples_out="${target_dir}/precise_samples_smoke"
 cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \

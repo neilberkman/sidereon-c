@@ -21,13 +21,17 @@ static const bool W6_PS_SP3_HAS_CLOCK[3] = { true, true, true };
 static const uint64_t W6_PS_SP3_CLOCK_BITS[3] = { UINT64_C(0x3ef0637c0cf26ee5), UINT64_C(0x3ef06410d9fa8ab9), UINT64_C(0x3ef064a34557424f) };
 static const uint64_t W6_PS_SP3_SAT_POS_BITS[9] = { UINT64_C(0x41635a86e84669ac), UINT64_C(0xc17272e1081ea1b2), UINT64_C(0xc16cc9f0a60a974e), UINT64_C(0x41644588597a5b61), UINT64_C(0xc172b642fb4649bf), UINT64_C(0xc16b67cbc03630f8), UINT64_C(0x4165233fcd676e30), UINT64_C(0xc172f7bdb746f840), UINT64_C(0xc169f8306a7a2640) };
 /* Range predictions from the source rebuilt from the copied-out samples. */
-static const uint64_t W6_PS_SAMPLES_RANGE_BITS[3] = { UINT64_C(0x417b60dc30e33963), UINT64_C(0x417b2ff73f2c1a15), UINT64_C(0x417afe7d45fe49ee) };
+static const uint64_t W6_PS_SAMPLES_RANGE_BITS[3] = { UINT64_C(0x417b60dc30e33963), UINT64_C(0x417b2ff73f2c1a16), UINT64_C(0x417afe7d45fe49ee) };
 static const uint64_t W6_PS_SAMPLES_TRANSMIT_BITS[3] = { UINT64_C(0x41c342a969f3be1e), UINT64_C(0x41c342a9fff3d402), UINT64_C(0x41c342aa95f3ea29) };
 static const bool W6_PS_SAMPLES_HAS_CLOCK[3] = { true, true, true };
-static const uint64_t W6_PS_SAMPLES_CLOCK_BITS[3] = { UINT64_C(0x3ef0637c0cf26ee5), UINT64_C(0x3ef06410d9fa8aba), UINT64_C(0x3ef064a34557424f) };
-static const uint64_t W6_PS_SAMPLES_SAT_POS_BITS[9] = { UINT64_C(0x41635a86e84669aa), UINT64_C(0xc17272e1081ea1b2), UINT64_C(0xc16cc9f0a60a974f), UINT64_C(0x41644588597a5b60), UINT64_C(0xc172b642fb4649bf), UINT64_C(0xc16b67cbc03630f8), UINT64_C(0x4165233fcd676e32), UINT64_C(0xc172f7bdb746f83f), UINT64_C(0xc169f8306a7a263f) };
+static const uint64_t W6_PS_SAMPLES_CLOCK_BITS[3] = { UINT64_C(0x3ef0637c0cf26ee5), UINT64_C(0x3ef06410d9fa8ab9), UINT64_C(0x3ef064a34557424f) };
+static const uint64_t W6_PS_SAMPLES_SAT_POS_BITS[9] = { UINT64_C(0x41635a86e84669ac), UINT64_C(0xc17272e1081ea1b2), UINT64_C(0xc16cc9f0a60a974e), UINT64_C(0x41644588597a5b61), UINT64_C(0xc172b642fb4649bf), UINT64_C(0xc16b67cbc03630f8), UINT64_C(0x4165233fcd676e30), UINT64_C(0xc172f7bdb746f840), UINT64_C(0xc169f8306a7a2640) };
 /* from_samples refuses empty and one-record inputs. */
 #define W6_PS_EMPTY_REFUSED true
 #define W6_PS_LONE_REFUSED true
+/* Clocks next to the sample without a clock (5400 s): 5850 s, 6300 s, 6300 s + 1 us. */
+#define W6_PS_MISSING_CLOCK_QUERY_COUNT ((size_t)3)
+static const bool W6_PS_MISSING_CLOCK_HAS_CLOCK[3] = { false, true, true };
+static const uint64_t W6_PS_MISSING_CLOCK_CLOCK_BITS[3] = { UINT64_C(0x0000000000000000), UINT64_C(0x3ed4f8b588e368f1), UINT64_C(0x3ed4f8b588e368f0) };
 
 #endif /* SIDEREON_W6_PRECISE_SAMPLES_PINS_H */

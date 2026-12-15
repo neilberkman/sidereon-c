@@ -458,32 +458,33 @@ pub fn header_int64s(path: &str, name: &str) -> Vec<i64> {
         .collect()
 }
 
+/// The instant a from_samples constructor gives a sample's `epoch_j2000_s`:
+/// the split `ExactEpoch::from_j2000_seconds(..).split_julian_date()` gives
+/// (instant_from_j2000_seconds, bindings/c/src/lib.rs).
+pub fn instant_through_c(
+    scale: sidereon_core::astro::time::TimeScale,
+    j2000_s: f64,
+) -> sidereon_core::astro::time::Instant {
+    use sidereon_core::astro::time::{ExactEpoch, Instant, JulianDateSplit};
+    let (jd_whole, fraction) = ExactEpoch::from_j2000_seconds(j2000_s)
+        .expect("exact epoch")
+        .split_julian_date();
+    let split = JulianDateSplit::new(jd_whole, fraction).expect("epoch split");
+    Instant::from_julian_date(scale, split)
+}
+
 /// Precise-ephemeris samples as they come back to the engine after a C
 /// caller copies them out with sidereon_sp3_precise_ephemeris_samples and
 /// passes them to a from_samples constructor: the epoch goes out as J2000
-/// seconds (precise_sample_to_c) and comes back through
-/// instant_from_j2000_seconds (bindings/c/src/sp3.rs, lib.rs).
+/// seconds (precise_sample_to_c) and comes back through instant_through_c.
 pub fn samples_through_c(
     samples: &[sidereon_core::ephemeris::PreciseEphemerisSample],
 ) -> Vec<sidereon_core::ephemeris::PreciseEphemerisSample> {
-    use sidereon_core::astro::time::civil::j2000_seconds_from_split;
-    use sidereon_core::astro::time::{
-        split_julian_date_from_j2000_seconds, Instant, InstantRepr, JulianDateSplit,
-    };
-    use sidereon_core::constants::SECONDS_PER_DAY;
     samples
         .iter()
         .map(|sample| {
-            let j2000_s = match sample.epoch.repr {
-                InstantRepr::JulianDate(jd) => j2000_seconds_from_split(jd.jd_whole, jd.fraction),
-                InstantRepr::Nanos(_) => f64::NAN,
-            };
-            let whole_s = j2000_s.floor();
-            let (jd_whole, day_fraction) = split_julian_date_from_j2000_seconds(whole_s as i64);
-            let fraction = day_fraction + (j2000_s - whole_s) / SECONDS_PER_DAY;
-            let split = JulianDateSplit::new(jd_whole, fraction).expect("epoch split");
             let mut out = *sample;
-            out.epoch = Instant::from_julian_date(sample.epoch.scale, split);
+            out.epoch = instant_through_c(sample.epoch.scale, sample_j2000_s(sample));
             out
         })
         .collect()

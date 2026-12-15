@@ -334,8 +334,20 @@ int main(int argc, char **argv) {
     }
     if (sidereon_precise_ephemeris_samples_observable_states_at_shared_j2000_s(
             samples_handle, sats, 1, hole_midpoint_j2000_s,
-            pos, &clk, &has_clk, &elem_status, &res_status) != SIDEREON_STATUS_OK ||
-        elem_status != W6_SP3I_SAMPLES_WIDE_ELEMENT_STATUS ||
+            pos, &clk, &has_clk, &elem_status, &res_status) != SIDEREON_STATUS_OK) {
+        sidereon_precise_ephemeris_samples_free(samples_handle);
+        free(samples);
+        free(data);
+        return fail("wide samples query at hole midpoint");
+    }
+    /* The copied-out samples rebuild the factor-13 product's position bit for bit. */
+    if (!same_position(pos, W6_SP3I_WIDE_HOLE_POSITION_BITS)) {
+        sidereon_precise_ephemeris_samples_free(samples_handle);
+        free(samples);
+        free(data);
+        return fail("wide samples position differs from the factor-13 product");
+    }
+    if (elem_status != W6_SP3I_SAMPLES_WIDE_ELEMENT_STATUS ||
         !same_position(pos, W6_SP3I_SAMPLES_WIDE_POSITION_BITS)) {
         sidereon_precise_ephemeris_samples_free(samples_handle);
         free(samples);
@@ -397,8 +409,21 @@ int main(int argc, char **argv) {
     }
     if (sidereon_precise_ephemeris_interpolant_observable_states_at_shared_j2000_s(
             interp_handle, sats, 1, hole_midpoint_j2000_s,
-            pos, &clk, &has_clk, &elem_status, &res_status) != SIDEREON_STATUS_OK ||
-        elem_status != W6_SP3I_INTERPOLANT_WIDE_ELEMENT_STATUS ||
+            pos, &clk, &has_clk, &elem_status, &res_status) != SIDEREON_STATUS_OK) {
+        sidereon_precise_ephemeris_interpolant_free(interp_handle);
+        free(samples);
+        free(data);
+        return fail("wide interpolant query at hole midpoint");
+    }
+    /* The interpolant rebuilt from the copied-out samples matches the
+     * factor-13 product bit for bit. */
+    if (!same_position(pos, W6_SP3I_WIDE_HOLE_POSITION_BITS)) {
+        sidereon_precise_ephemeris_interpolant_free(interp_handle);
+        free(samples);
+        free(data);
+        return fail("wide interpolant position differs from the factor-13 product");
+    }
+    if (elem_status != W6_SP3I_INTERPOLANT_WIDE_ELEMENT_STATUS ||
         !same_position(pos, W6_SP3I_INTERPOLANT_WIDE_POSITION_BITS)) {
         sidereon_precise_ephemeris_interpolant_free(interp_handle);
         free(samples);

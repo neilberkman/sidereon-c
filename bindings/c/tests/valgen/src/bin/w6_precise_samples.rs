@@ -1,16 +1,19 @@
 //! precise_samples_smoke.c: sidereon-core's precise-ephemeris samples of the
 //! GRG SP3, the batch range predictions from the SP3 and from a source rebuilt
-//! from those samples, and the refusals of an empty and a single-sample set.
+//! from those samples, the refusals of an empty and a single-sample set, and
+//! the clocks next to a sample without a clock.
 
 #[path = "../w6_shared.rs"]
 mod shared;
 
 use shared::*;
-use sidereon_core::ephemeris::{PreciseEphemerisSamples, Sp3};
+use sidereon_core::astro::time::TimeScale;
+use sidereon_core::ephemeris::{PreciseEphemerisSample, PreciseEphemerisSamples, Sp3};
 use sidereon_core::observables::{
-    predict_ranges, ObservableEphemerisSource, PredictOptions, RangePrediction,
-    RangePredictionRequest,
+    predict_ranges, ObservableEphemerisSource, ObservableStateElementStatus, PredictOptions,
+    RangePrediction, RangePredictionRequest,
 };
+use sidereon_core::GnssSatelliteId;
 use valgen::{read_bytes, tests_path};
 
 fn predictions(
@@ -96,6 +99,61 @@ fn main() {
     def_bool(
         "W6_PS_LONE_REFUSED",
         PreciseEphemerisSamples::from_samples(vec![lone]).is_err(),
+    );
+
+    // Twelve G01 samples 900 s apart, as the smoke program builds them, with
+    // the clock each index gives.
+    let g01: GnssSatelliteId = "G01".parse().expect("G01");
+    let series = |clock: &dyn Fn(i32) -> Option<f64>| -> Vec<PreciseEphemerisSample> {
+        (0..12)
+            .map(|i| PreciseEphemerisSample {
+                sat: g01,
+                epoch: instant_through_c(TimeScale::Gpst, 900.0 * f64::from(i)),
+                position_ecef_m: [
+                    20_200_000.0 + 1000.0 * f64::from(i),
+                    14_000_000.0,
+                    21_000_000.0,
+                ],
+                clock_s: clock(i),
+                clock_event: false,
+            })
+            .collect()
+    };
+
+    // The sample at 5400 s has no clock: between it and the next sample, at
+    // the next sample's exact epoch, and one microsecond after it.
+    let missing = PreciseEphemerisSamples::from_samples(series(&|i| (i != 6).then_some(5.0e-6)))
+        .expect("samples source with a missing clock");
+    let epochs = [5850.0, 6300.0, 6300.0 + 1.0e-6];
+    let states: Vec<_> = epochs
+        .iter()
+        .map(|&epoch| {
+            let batch = missing.observable_states_at_shared_j2000_s(&[g01], epoch);
+            assert_eq!(
+                batch.element_status(0),
+                Some(ObservableStateElementStatus::Valid),
+                "state at {epoch} s"
+            );
+            batch.clocks_s[0]
+        })
+        .collect();
+    comment("Clocks next to the sample without a clock (5400 s): 5850 s, 6300 s, 6300 s + 1 us.");
+    def_size("W6_PS_MISSING_CLOCK_QUERY_COUNT", states.len());
+    println!(
+        "static const bool W6_PS_MISSING_CLOCK_HAS_CLOCK[{}] = {{ {} }};",
+        states.len(),
+        states
+            .iter()
+            .map(|clock| clock.is_some().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    def_bits_array(
+        "W6_PS_MISSING_CLOCK_CLOCK_BITS",
+        &states
+            .iter()
+            .map(|clock| clock.unwrap_or(0.0))
+            .collect::<Vec<_>>(),
     );
     valgen::header_end(guard);
 }

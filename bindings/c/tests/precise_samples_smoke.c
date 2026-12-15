@@ -10,10 +10,7 @@
  *      (sidereon_precise_ephemeris_samples_from_samples) and assert the batch
  *      range predictor (sidereon_sp3_predict_ranges vs
  *      sidereon_precise_ephemeris_samples_predict_ranges) and the interpolated
- *      satellite states agree with the SP3-parsed source within the documented
- *      round-trip tolerance (the km -> meters map is not injective, so a
- *      meters-carrying sample reconstructs within <= 1 ULP of the fit node, far
- *      below any physical threshold; see the core module docs).
+ *      satellite states equal the SP3-parsed source bit for bit.
  *   3. Assert the one-call batch is bit-identical to per-request length-1 calls.
  *   4. Assert the validation-error paths for empty and one-record inputs
  *      return SIDEREON_STATUS_INVALID_ARGUMENT and leave no handle.
@@ -101,11 +98,13 @@ static int test_clock_after_missing_sample(void) {
         return fail("precise samples: build source with a missing clock", 1);
     }
 
+    /* Between the sample without a clock (5400 s) and the next one, at the
+     * next one's exact epoch, and one microsecond after it. */
     const char *satellites[] = {"G01"};
-    const double epochs[] = {6300.0, 6300.0 + 1.0e-6};
-    bool has_clock[2];
-    double clock_s[2];
-    for (size_t i = 0; i < sizeof(epochs) / sizeof(epochs[0]); i++) {
+    const double epochs[W6_PS_MISSING_CLOCK_QUERY_COUNT] = {5850.0, 6300.0, 6300.0 + 1.0e-6};
+    bool has_clock[W6_PS_MISSING_CLOCK_QUERY_COUNT];
+    double clock_s[W6_PS_MISSING_CLOCK_QUERY_COUNT];
+    for (size_t i = 0; i < W6_PS_MISSING_CLOCK_QUERY_COUNT; i++) {
         double position[3];
         enum SidereonObservableStateElementStatus element_status;
         enum SidereonStatus result_status;
@@ -120,43 +119,21 @@ static int test_clock_after_missing_sample(void) {
     }
     sidereon_precise_ephemeris_samples_free(source);
 
-    if (has_clock[0]) {
-        return fail("precise samples: clock should be absent at 6300 s", 1);
-    }
-    if (!has_clock[1] || f64_to_bits(clock_s[1]) != f64_to_bits(supplied_clock_s)) {
-        return fail("precise samples: supplied clock should return one microsecond later", 1);
-    }
-    return 0;
-}
-
-/* Documented round-trip tolerances: sub-micron on position/range (the km ->
- * meters reconstruction is within <= 1 ULP of the fit node), and correspondingly
- * tight on the light-time-derived transmit time and the microsecond-scaled
- * clock. */
-#define POS_TOL_M 1.0e-6
-#define RANGE_TOL_M 1.0e-6
-#define TIME_TOL_S 1.0e-6
-#define CLOCK_TOL_S 1.0e-9
-
-static bool prediction_matches(const SidereonRangePrediction *a, const SidereonRangePrediction *b) {
-    if (fabs(a->geometric_range_m - b->geometric_range_m) > RANGE_TOL_M) {
-        return false;
-    }
-    if (fabs(a->transmit_time_j2000_s - b->transmit_time_j2000_s) > TIME_TOL_S) {
-        return false;
-    }
-    if (a->has_sat_clock_s != b->has_sat_clock_s) {
-        return false;
-    }
-    if (a->has_sat_clock_s && fabs(a->sat_clock_s - b->sat_clock_s) > CLOCK_TOL_S) {
-        return false;
-    }
-    for (int k = 0; k < 3; k++) {
-        if (fabs(a->sat_pos_ecef_m[k] - b->sat_pos_ecef_m[k]) > POS_TOL_M) {
-            return false;
+    for (size_t i = 0; i < W6_PS_MISSING_CLOCK_QUERY_COUNT; i++) {
+        if (has_clock[i] != W6_PS_MISSING_CLOCK_HAS_CLOCK[i] ||
+            (has_clock[i] && f64_to_bits(clock_s[i]) != W6_PS_MISSING_CLOCK_CLOCK_BITS[i])) {
+            return fail("precise samples: clock next to a sample without a clock", 1);
         }
     }
-    return true;
+    /* A missing clock at one end of the interval gives no clock between the
+     * nodes; at the next sample's exact epoch that sample's own clock is held. */
+    if (has_clock[0]) {
+        return fail("precise samples: clock should be absent at 5850 s", 1);
+    }
+    if (!has_clock[1] || f64_to_bits(clock_s[1]) != f64_to_bits(supplied_clock_s)) {
+        return fail("precise samples: supplied clock should be held at 6300 s", 1);
+    }
+    return 0;
 }
 
 static bool prediction_bit_identical(const SidereonRangePrediction *a,
@@ -303,17 +280,17 @@ int main(int argc, char **argv) {
             rc = fail("predict_ranges: SP3 source value", 1);
             goto cleanup;
         }
+        /* The source rebuilt from the copied-out samples reproduces the parsed
+         * product's range, transmit time, clock and satellite position bit for
+         * bit. */
+        if (!prediction_bit_identical(&from_sp3[i], &from_samples[i])) {
+            rc = fail("predict_ranges: samples source differs from the SP3 source", 1);
+            goto cleanup;
+        }
         if (!prediction_is(&from_samples[i], i, W6_PS_SAMPLES_RANGE_BITS,
                            W6_PS_SAMPLES_TRANSMIT_BITS, W6_PS_SAMPLES_HAS_CLOCK,
                            W6_PS_SAMPLES_CLOCK_BITS, W6_PS_SAMPLES_SAT_POS_BITS)) {
             rc = fail("predict_ranges: samples source value", 1);
-            goto cleanup;
-        }
-        /* The sample-backed source and the SP3-parsed source must agree on both
-         * the predicted range and the interpolated satellite state, within the
-         * documented round-trip tolerance. */
-        if (!prediction_matches(&from_sp3[i], &from_samples[i])) {
-            rc = fail("predict_ranges: SP3 vs samples disagree beyond tolerance", 1);
             goto cleanup;
         }
     }
