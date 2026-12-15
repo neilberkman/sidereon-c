@@ -90,7 +90,7 @@
 - An explicit DP853 request to `sidereon_propagate_state_with_dense_output_and_method` returns a typed propagation error with `SIDEREON_STATUS_INVALID_ARGUMENT`. DP853 state and variational propagation remain available.
 - The PPP measurement update reports `negative_posterior_variance` with the state index when a participating state's posterior variance is negative. It returns `SIDEREON_STATUS_SOLVE` and preserves both buffers.
 - RTCM MSM assembly accepts valid positive UTC leap labels and rejects skipped historical UTC labels. An invalid UTC mapping is reported as a `RinexSpp` family error of kind `observation` with cause `invalid_input`. RTCM 1020 conversion rejects age, accuracy, orbit and clock values outside their field widths.
-- SP3 interpolation recovers finite positions and clocks after intermediate overflow. Sample constructors retain single-record satellites and accept finite nonzero positions outside the SP3 text range.
+- SP3 interpolation recovers finite positions and clocks after intermediate overflow. Sample constructors retain single-record satellites and accept finite nonzero positions outside the SP3 text range and finite clocks whose value in microseconds exceeds the binary64 range.
 - Geoid undulation and height conversions return `SIDEREON_STATUS_INVALID_ARGUMENT` for non-finite coordinates and results, and batch conversions read their coordinates before writing counts into storage that may overlap them.
 - Return finite undulations on extreme finite geoid grids and finite ocean loading displacements for stations whose squared radius overflows. Follows core "Scalar and batch geoid interpolation and geoid height conversion" and "ARG2 and HARDISP can return finite displacements".
 

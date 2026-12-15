@@ -1,14 +1,17 @@
 //! precise_samples_smoke.c: sidereon-core's precise-ephemeris samples of the
 //! GRG SP3, the batch range predictions from the SP3 and from a source rebuilt
-//! from those samples, the refusals of an empty and a single-sample set, and
-//! the clocks next to a sample without a clock.
+//! from those samples, the refusals of an empty and a single-sample set, the
+//! clocks next to a sample without a clock, and the state of a source whose
+//! first clock overflows in microseconds.
 
 #[path = "../w6_shared.rs"]
 mod shared;
 
 use shared::*;
 use sidereon_core::astro::time::TimeScale;
-use sidereon_core::ephemeris::{PreciseEphemerisSample, PreciseEphemerisSamples, Sp3};
+use sidereon_core::ephemeris::{
+    PreciseEphemerisInterpolant, PreciseEphemerisSample, PreciseEphemerisSamples, Sp3,
+};
 use sidereon_core::observables::{
     predict_ranges, ObservableEphemerisSource, ObservableStateElementStatus, PredictOptions,
     RangePrediction, RangePredictionRequest,
@@ -154,6 +157,39 @@ fn main() {
             .iter()
             .map(|clock| clock.unwrap_or(0.0))
             .collect::<Vec<_>>(),
+    );
+
+    // The first clock is DBL_MAX, whose value in microseconds exceeds the
+    // binary64 range.
+    let overflow = series(&|i| Some(if i == 0 { f64::MAX } else { 5.0e-6 }));
+    let source = PreciseEphemerisSamples::from_samples(overflow.clone())
+        .expect("samples source with a microsecond-overflow clock");
+    let interpolant = PreciseEphemerisInterpolant::from_samples(overflow)
+        .expect("interpolant with a microsecond-overflow clock");
+    let batch = source.observable_states_at_shared_j2000_s(&[g01], 900.0);
+    assert_eq!(
+        batch,
+        interpolant.observable_states_at_shared_j2000_s(&[g01], 900.0),
+        "samples source and interpolant agree"
+    );
+    comment("from_samples accepts a DBL_MAX clock: G01 at the second sample epoch (900 s).");
+    def(
+        "W6_PS_US_OVERFLOW_ELEMENT_STATUS",
+        c_enum(
+            "SIDEREON_OBSERVABLE_STATE_ELEMENT_STATUS",
+            &batch
+                .element_status(0)
+                .unwrap_or(ObservableStateElementStatus::Error),
+        ),
+    );
+    def_bits_array(
+        "W6_PS_US_OVERFLOW_POSITION_BITS",
+        &batch.positions_ecef_m[0],
+    );
+    def_bool("W6_PS_US_OVERFLOW_HAS_CLOCK", batch.clocks_s[0].is_some());
+    def_bits(
+        "W6_PS_US_OVERFLOW_CLOCK_BITS",
+        batch.clocks_s[0].unwrap_or(0.0),
     );
     valgen::header_end(guard);
 }
