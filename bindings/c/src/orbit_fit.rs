@@ -321,6 +321,7 @@ pub struct SidereonOrbitConstellationResidualEntry {
 
 /// Least-squares estimator for a state-only precise-orbit fit.
 #[repr(C)]
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SidereonOrbitFitEstimator {
     /// Try normalized QR and use trust region if it fails. Non-default
@@ -353,6 +354,7 @@ pub extern "C" fn sidereon_orbit_fit_estimator_default() -> SidereonOrbitFitEsti
 
 /// Dense subproblem solver used by trust-region least squares.
 #[repr(C)]
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SidereonTrustRegionSolve {
     /// Dense LU factorization.
@@ -489,6 +491,7 @@ pub struct SidereonOrbitFitOptions {
 /// Extended options controlling a precise-orbit fit, exposing estimator
 /// selection, trust-region subproblem solver, and explicit integration method.
 #[repr(C)]
+#[non_exhaustive]
 #[derive(Clone, Copy)]
 pub struct SidereonOrbitFitOptionsV2 {
     /// Base orbit-fit options (force model, integrator, tolerances, solver options, drag).
@@ -2493,6 +2496,10 @@ mod tests {
             assert_eq!(written, expected.fits.len());
             for (actual, core_fit) in fits.iter().zip(expected.fits.values()) {
                 assert_eq!(
+                    actual.satellite.bytes,
+                    satellite_token(core_fit.satellite).bytes
+                );
+                assert_eq!(
                     actual.initial_state.epoch_s.to_bits(),
                     core_fit.initial_state.epoch_tdb_seconds.to_bits()
                 );
@@ -2739,6 +2746,296 @@ mod tests {
                 SidereonStatus::InvalidArgument
             );
             assert!(bad_report.is_null());
+
+            crate::sp3::sidereon_sp3_free(sp3);
+        }
+    }
+
+    fn two_satellite_igs_sp3_bytes() -> Vec<u8> {
+        let text = std::str::from_utf8(IGS_SP3_BYTES).expect("UTF-8 IGS SP3");
+        let mut out = String::with_capacity(4096);
+        let mut plus_line = 0usize;
+        let mut plus_plus_line = 0usize;
+        for line in text.lines() {
+            if line.starts_with("+ ") || line.starts_with("+  ") {
+                plus_line += 1;
+                if plus_line == 1 {
+                    out.push_str("+    2   G01G02  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0\n");
+                } else {
+                    out.push_str("+          0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0\n");
+                }
+            } else if line.starts_with("++") {
+                plus_plus_line += 1;
+                if plus_plus_line == 1 {
+                    out.push_str("++         2  1  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0\n");
+                } else {
+                    out.push_str("++         0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0\n");
+                }
+            } else if line.starts_with('P') {
+                if line.starts_with("PG01") || line.starts_with("PG02") {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            } else {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        out.into_bytes()
+    }
+
+    #[test]
+    fn orbit_fit_v2_sp3_all_ecef_and_sample_entry_points_match_core() {
+        let two_sat_bytes = two_satellite_igs_sp3_bytes();
+        let core_sp3 = Sp3::parse(&two_sat_bytes).expect("valid 2-satellite SP3");
+        assert_eq!(core_sp3.satellites().len(), 2);
+        let sat = GnssSatelliteId::from_str("G01").expect("G01");
+        let orientation = TdbEarthOrientationProvider::new();
+
+        unsafe {
+            let mut sp3: *mut SidereonSp3 = ptr::null_mut();
+            assert_eq!(
+                crate::sp3::sidereon_sp3_load(
+                    two_sat_bytes.as_ptr(),
+                    two_sat_bytes.len(),
+                    &mut sp3
+                ),
+                SidereonStatus::Ok
+            );
+
+            // 1. sidereon_fit_sp3_precise_orbit_v2 with NULL options matches OrbitFitOptions::default().
+            let core_default = sidereon_core::ephemeris::OrbitFitOptions::default();
+            let expected_sp3_default =
+                sidereon_core::ephemeris::fit_sp3_precise_orbit(&core_sp3, sat, &core_default)
+                    .expect("core default SP3 fit");
+            let mut report: *mut SidereonOrbitFitReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_fit_sp3_precise_orbit_v2(
+                    sp3,
+                    c"G01".as_ptr(),
+                    ptr::null(),
+                    ptr::null(),
+                    &mut report,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_fit_report_matches_core(report, &expected_sp3_default);
+            sidereon_orbit_fit_report_free(report);
+
+            // 2. sidereon_fit_sp3_precise_orbit_v2 with explicit TrustRegion + has_explicit_method = true (DP54).
+            let mut opts_explicit_dp54: SidereonOrbitFitOptionsV2 = std::mem::zeroed();
+            assert_eq!(
+                sidereon_orbit_fit_options_v2_trust_region(
+                    SidereonTrustRegionSolve::OwnedGaussianFirstTie as u32,
+                    &mut opts_explicit_dp54,
+                ),
+                SidereonStatus::Ok
+            );
+            opts_explicit_dp54.base.force_model = SidereonPropagationForceModel::TwoBody as u32;
+            opts_explicit_dp54.has_explicit_method = true;
+            opts_explicit_dp54.explicit_method = SidereonIntegrationMethod::DormandPrince54 as u32;
+
+            let mut core_explicit_dp54 = sidereon_core::ephemeris::OrbitFitOptions::trust_region(
+                sidereon_core::astro::math::least_squares::TrustRegionSolve::OwnedGaussianFirstTie,
+            );
+            core_explicit_dp54.force_model = ForceModelKind::TwoBody {
+                mu_km3_s2: MU_EARTH,
+            };
+            core_explicit_dp54.integrator_options.method = Some(IntegrationMethod::DormandPrince54);
+
+            let expected_sp3_explicit = sidereon_core::ephemeris::fit_sp3_precise_orbit(
+                &core_sp3,
+                sat,
+                &core_explicit_dp54,
+            )
+            .expect("core explicit DP54 SP3 fit");
+            report = ptr::null_mut();
+            assert_eq!(
+                sidereon_fit_sp3_precise_orbit_v2(
+                    sp3,
+                    c"G01".as_ptr(),
+                    &opts_explicit_dp54,
+                    ptr::null(),
+                    &mut report,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_fit_report_matches_core(report, &expected_sp3_explicit);
+            sidereon_orbit_fit_report_free(report);
+
+            // 3. sidereon_fit_all_sp3_ecef_precise_orbits_v2 with NULL options matches core for all satellites.
+            let expected_all_default = sidereon_core::ephemeris::fit_all_sp3_ecef_precise_orbits(
+                &core_sp3,
+                &orientation,
+                &core_default,
+            )
+            .expect("core default all-ECEF fit");
+            assert_eq!(expected_all_default.fits.len(), 2);
+            report = ptr::null_mut();
+            assert_eq!(
+                sidereon_fit_all_sp3_ecef_precise_orbits_v2(
+                    sp3,
+                    ptr::null(),
+                    ptr::null(),
+                    &mut report,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_fit_report_matches_core(report, &expected_all_default);
+            sidereon_orbit_fit_report_free(report);
+
+            // 4. sidereon_fit_all_sp3_ecef_precise_orbits_v2 with NormalizedQr and explicit DP853 method.
+            let mut opts_all_qr: SidereonOrbitFitOptionsV2 = std::mem::zeroed();
+            assert_eq!(
+                sidereon_orbit_fit_options_v2_init(&mut opts_all_qr),
+                SidereonStatus::Ok
+            );
+            opts_all_qr.base.force_model = SidereonPropagationForceModel::TwoBody as u32;
+            opts_all_qr.estimator = SidereonOrbitFitEstimator::NormalizedQr as u32;
+            opts_all_qr.has_explicit_method = true;
+            opts_all_qr.explicit_method = SidereonIntegrationMethod::DormandPrince853 as u32;
+
+            let mut core_all_qr = sidereon_core::ephemeris::OrbitFitOptions::default();
+            core_all_qr.force_model = ForceModelKind::TwoBody {
+                mu_km3_s2: MU_EARTH,
+            };
+            core_all_qr.estimator =
+                sidereon_core::orbit_determination::OrbitFitEstimator::NormalizedQr;
+            core_all_qr.integrator_options.method = Some(IntegrationMethod::DormandPrince853);
+
+            let expected_all_qr = sidereon_core::ephemeris::fit_all_sp3_ecef_precise_orbits(
+                &core_sp3,
+                &orientation,
+                &core_all_qr,
+            )
+            .expect("core NormalizedQr all-ECEF fit");
+            report = ptr::null_mut();
+            assert_eq!(
+                sidereon_fit_all_sp3_ecef_precise_orbits_v2(
+                    sp3,
+                    &opts_all_qr,
+                    ptr::null(),
+                    &mut report,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_fit_report_matches_core(report, &expected_all_qr);
+            sidereon_orbit_fit_report_free(report);
+
+            // 5. sidereon_fit_precise_ephemeris_sample_orbit_v2 with NULL options and explicit DP853 TrustRegion.
+            let mut written = 0usize;
+            let mut required = 0usize;
+            assert_eq!(
+                crate::sp3::sidereon_sp3_precise_ephemeris_samples(
+                    sp3,
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required,
+                ),
+                SidereonStatus::Ok
+            );
+            assert!(required > 0);
+            let mut c_samples =
+                vec![std::mem::zeroed::<SidereonPreciseEphemerisSample>(); required];
+            assert_eq!(
+                crate::sp3::sidereon_sp3_precise_ephemeris_samples(
+                    sp3,
+                    c_samples.as_mut_ptr(),
+                    c_samples.len(),
+                    &mut written,
+                    &mut required,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(written, required);
+            let core_samples = core_sp3.precise_ephemeris_samples();
+            assert_eq!(core_samples.len(), c_samples.len());
+
+            let expected_sample_default =
+                sidereon_core::ephemeris::fit_precise_ephemeris_sample_orbit(
+                    &core_samples,
+                    sat,
+                    &core_default,
+                )
+                .expect("core default sample fit");
+            report = ptr::null_mut();
+            assert_eq!(
+                sidereon_fit_precise_ephemeris_sample_orbit_v2(
+                    c_samples.as_ptr(),
+                    c_samples.len(),
+                    c"G01".as_ptr(),
+                    ptr::null(),
+                    ptr::null(),
+                    &mut report,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_fit_report_matches_core(report, &expected_sample_default);
+            sidereon_orbit_fit_report_free(report);
+
+            let mut opts_sample_tr_dp853: SidereonOrbitFitOptionsV2 = std::mem::zeroed();
+            assert_eq!(
+                sidereon_orbit_fit_options_v2_trust_region(
+                    SidereonTrustRegionSolve::NalgebraLu as u32,
+                    &mut opts_sample_tr_dp853,
+                ),
+                SidereonStatus::Ok
+            );
+            opts_sample_tr_dp853.base.force_model = SidereonPropagationForceModel::TwoBody as u32;
+            opts_sample_tr_dp853.has_explicit_method = true;
+            opts_sample_tr_dp853.explicit_method =
+                SidereonIntegrationMethod::DormandPrince853 as u32;
+
+            let mut core_sample_tr_dp853 = sidereon_core::ephemeris::OrbitFitOptions::trust_region(
+                sidereon_core::astro::math::least_squares::TrustRegionSolve::NalgebraLu,
+            );
+            core_sample_tr_dp853.force_model = ForceModelKind::TwoBody {
+                mu_km3_s2: MU_EARTH,
+            };
+            core_sample_tr_dp853.integrator_options.method =
+                Some(IntegrationMethod::DormandPrince853);
+
+            let expected_sample_tr_dp853 =
+                sidereon_core::ephemeris::fit_precise_ephemeris_sample_orbit(
+                    &core_samples,
+                    sat,
+                    &core_sample_tr_dp853,
+                )
+                .expect("core explicit DP853 TrustRegion sample fit");
+            report = ptr::null_mut();
+            assert_eq!(
+                sidereon_fit_precise_ephemeris_sample_orbit_v2(
+                    c_samples.as_ptr(),
+                    c_samples.len(),
+                    c"G01".as_ptr(),
+                    &opts_sample_tr_dp853,
+                    ptr::null(),
+                    &mut report,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_fit_report_matches_core(report, &expected_sample_tr_dp853);
+            // Confirm explicit DP853 on TrustRegion differs from release default method on TrustRegion.
+            let mut core_sample_tr_default =
+                sidereon_core::ephemeris::OrbitFitOptions::trust_region(
+                    sidereon_core::astro::math::least_squares::TrustRegionSolve::NalgebraLu,
+                );
+            core_sample_tr_default.force_model = ForceModelKind::TwoBody {
+                mu_km3_s2: MU_EARTH,
+            };
+            let expected_sample_tr_default =
+                sidereon_core::ephemeris::fit_precise_ephemeris_sample_orbit(
+                    &core_samples,
+                    sat,
+                    &core_sample_tr_default,
+                )
+                .expect("core default TrustRegion sample fit");
+            assert_ne!(
+                expected_sample_tr_dp853.fits[&sat].fit_rms_3d_m.to_bits(),
+                expected_sample_tr_default.fits[&sat].fit_rms_3d_m.to_bits()
+            );
+            sidereon_orbit_fit_report_free(report);
 
             crate::sp3::sidereon_sp3_free(sp3);
         }
