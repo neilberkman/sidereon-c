@@ -2165,18 +2165,17 @@ pub unsafe extern "C" fn sidereon_ssr_velocity_selected_at_epoch_query(
                 &epoch.inner,
                 selection_j2000_s,
             );
-            let selection_query =
-                sidereon_core::astro::time::ExactEpoch::from_binary_j2000_seconds(
-                    selection_j2000_s,
-                )
-                .unwrap_or_else(|| epoch.inner.clone());
-            *out_policy_result = ssr_policy_report(
-                &corrected,
-                satellite,
-                &epoch.inner,
-                &selection_query,
-                size_policy,
-            );
+            if let Some(selection_query) =
+                sidereon_core::astro::time::ExactEpoch::from_binary_j2000_seconds(selection_j2000_s)
+            {
+                *out_policy_result = ssr_policy_report(
+                    &corrected,
+                    satellite,
+                    &epoch.inner,
+                    &selection_query,
+                    size_policy,
+                );
+            }
             let velocity = c_try!(result.map_err(|err| map_observables_error(FN_NAME, err)));
             out_vel.write(velocity);
             SidereonStatus::Ok
@@ -3168,6 +3167,330 @@ mod tests {
             SidereonStatus::Ok
         );
         assert_eq!(got_vel.map(f64::to_bits), core_vel.map(f64::to_bits));
+
+        unsafe {
+            sidereon_ssr_store_free(store);
+            sidereon_broadcast_ephemeris_free(broadcast);
+        }
+    }
+
+    #[test]
+    fn ssr_velocity_selected_at_epoch_query_skips_policy_on_out_of_range_selection() {
+        use crate::engine_error::{
+            sidereon_last_engine_error_info, sidereon_last_engine_error_payload,
+            SidereonEngineErrorFamily, SidereonEngineErrorInfo,
+        };
+        use sidereon_core::astro::time::ExactEpoch;
+        use sidereon_core::constants::{GPS_EPOCH_TO_J2000_S, SECONDS_PER_WEEK};
+        use sidereon_core::observables::ObservableEphemerisSource as CoreObservableSource;
+        use sidereon_core::rtcm::{
+            Message, SsrClockRecord, SsrHeader, SsrKind, SsrMessage, SsrOrbitRecord,
+        };
+        use sidereon_core::ssr::{SsrCorrectionSizePolicy, SsrFallbackPolicy};
+        use sidereon_core::GnssSystem;
+
+        let nav_bytes = include_bytes!("../tests/fixtures/ssr/BRDC00WRD_S_20261820000_G30_G31.rnx");
+        let mut broadcast = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_broadcast_ephemeris_parse_nav(
+                    nav_bytes.as_ptr(),
+                    nav_bytes.len(),
+                    &mut broadcast,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let nav_ref = unsafe { &*broadcast };
+
+        const WEEK: u32 = 2425;
+        const TOW_S: f64 = 344_970.0;
+        const STALENESS_S: f64 = 120.0;
+        let t = f64::from(WEEK) * SECONDS_PER_WEEK + TOW_S - GPS_EPOCH_TO_J2000_S;
+        let sat = GnssSatelliteId::new(GnssSystem::Gps, 30).expect("G30");
+        let iode = nav_ref
+            .inner
+            .select_record_at(sat, t)
+            .expect("G30 broadcast record")
+            .issue_of_data
+            .expect("G30 IODE")
+            .issue;
+
+        let message = SsrMessage {
+            message_number: 1060,
+            igs_ssr_version: None,
+            system: GnssSystem::Gps,
+            kind: SsrKind::CombinedOrbitClock,
+            header: SsrHeader {
+                epoch_time_s: TOW_S as u32,
+                update_interval: 0,
+                multiple_message: false,
+                iod_ssr: 3,
+                provider_id: 9,
+                solution_id: 1,
+                satellite_reference_datum: Some(false),
+                dispersive_bias_consistency: None,
+                mw_consistency: None,
+                satellite_count: 1,
+            },
+            orbit: vec![SsrOrbitRecord {
+                satellite_id: 30,
+                iode,
+                iod_crc: None,
+                delta_radial: 100_001, // 10.0001 m: exceeds RTKLIB's 10 m limit.
+                delta_along: 0,
+                delta_cross: 0,
+                dot_delta_radial: 0,
+                dot_delta_along: 0,
+                dot_delta_cross: 0,
+            }],
+            clock: vec![SsrClockRecord {
+                satellite_id: 30,
+                c0: 0,
+                c1: 0,
+                c2: 0,
+            }],
+            code_bias: Vec::new(),
+            phase_bias: Vec::new(),
+            ura: Vec::new(),
+            padding_bits: Vec::new(),
+        };
+        let frame = Message::Ssr(message)
+            .to_frame()
+            .expect("encode RTCM 1060 frame");
+        let week_tow = SidereonGnssWeekTow {
+            system: SidereonTimeScale::Gpst as u32,
+            week: WEEK,
+            tow_s: TOW_S,
+        };
+        let mut store = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_ssr_store_from_rtcm(frame.as_ptr(), frame.len(), &week_tow, &mut store)
+            },
+            SidereonStatus::Ok
+        );
+        let store_ref = unsafe { &*store };
+
+        let query = ExactEpoch::from_binary_j2000_seconds(t).expect("finite query epoch");
+        let query_handle = SidereonExactEpochQuery {
+            inner: query.clone(),
+        };
+
+        // Control: at the valid selection epoch under Strict + Decline, core refuses
+        // the oversized correction and the policy report records the strict refusal.
+        let mut got_vel = [0.0; 3];
+        let mut policy_result = empty_ssr_corrected_state_result();
+        assert_eq!(
+            unsafe {
+                sidereon_ssr_velocity_selected_at_epoch_query(
+                    broadcast,
+                    store,
+                    c"G30".as_ptr(),
+                    &query_handle,
+                    t,
+                    STALENESS_S,
+                    SidereonSsrMissingCorrectionAction::Decline as u32,
+                    false,
+                    0,
+                    SidereonSsrCorrectionSizePolicy::Strict as u32,
+                    got_vel.as_mut_ptr(),
+                    &mut policy_result,
+                )
+            },
+            SidereonStatus::Solve
+        );
+        assert!(policy_result.has_size_event);
+        assert!(policy_result.strict_refusal);
+        assert!(policy_result.size.orbit_m > 10.0);
+
+        // Control: under Lenient at the valid selection epoch, velocity matches core
+        // and the oversized report is populated.
+        let core_lenient = SsrCorrectedEphemeris::new(nav_ref.inner.as_ref(), &store_ref.inner)
+            .with_staleness(StalenessPolicy::seconds(STALENESS_S))
+            .with_fallback(SsrFallbackPolicy {
+                on_missing_correction: MissingCorrectionAction::Decline,
+                regional: RegionalPolicy::DeclineRegional,
+            })
+            .with_correction_size_policy(SsrCorrectionSizePolicy::Lenient);
+        let core_vel =
+            CoreObservableSource::velocity_selected_at_epoch_query(&core_lenient, sat, &query, t)
+                .expect("core lenient SSR velocity");
+        let mut lenient_vel = [0.0; 3];
+        let mut lenient_policy = empty_ssr_corrected_state_result();
+        assert_eq!(
+            unsafe {
+                sidereon_ssr_velocity_selected_at_epoch_query(
+                    broadcast,
+                    store,
+                    c"G30".as_ptr(),
+                    &query_handle,
+                    t,
+                    STALENESS_S,
+                    SidereonSsrMissingCorrectionAction::Decline as u32,
+                    false,
+                    0,
+                    SidereonSsrCorrectionSizePolicy::Lenient as u32,
+                    lenient_vel.as_mut_ptr(),
+                    &mut lenient_policy,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(lenient_vel.map(f64::to_bits), core_vel.map(f64::to_bits));
+        assert!(lenient_policy.has_size_event);
+        assert!(!lenient_policy.strict_refusal);
+        assert!(lenient_policy.has_oversized_report);
+        assert!(lenient_policy.size.orbit_m > 10.0);
+
+        // Non-finite selection_j2000_s: core immediately returns EpochOutOfRange
+        // without consulting the store, so out_policy_result must remain empty
+        // rather than reporting a fabricated policy event for epoch.
+        let core_strict = SsrCorrectedEphemeris::new(nav_ref.inner.as_ref(), &store_ref.inner)
+            .with_staleness(StalenessPolicy::seconds(STALENESS_S))
+            .with_fallback(SsrFallbackPolicy {
+                on_missing_correction: MissingCorrectionAction::Decline,
+                regional: RegionalPolicy::DeclineRegional,
+            })
+            .with_correction_size_policy(SsrCorrectionSizePolicy::Strict);
+        for bad_selection in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let core_err = CoreObservableSource::velocity_selected_at_epoch_query(
+                &core_strict,
+                sat,
+                &query,
+                bad_selection,
+            )
+            .expect_err("core rejects non-finite selection epoch");
+            assert!(matches!(
+                core_err,
+                sidereon_core::observables::ObservablesError::Ephemeris(
+                    sidereon_core::Error::EpochOutOfRange
+                )
+            ));
+
+            let mut out_vel = [1.0, 2.0, 3.0];
+            let mut out_policy = SidereonSsrCorrectedStateResult {
+                has_size_event: true,
+                strict_refusal: true,
+                size: SidereonSsrCorrectionSize {
+                    orbit_m: 99.0,
+                    clock_m: 99.0,
+                },
+                has_oversized_report: true,
+                ..empty_ssr_corrected_state_result()
+            };
+            assert_eq!(
+                unsafe {
+                    sidereon_ssr_velocity_selected_at_epoch_query(
+                        broadcast,
+                        store,
+                        c"G30".as_ptr(),
+                        &query_handle,
+                        bad_selection,
+                        STALENESS_S,
+                        SidereonSsrMissingCorrectionAction::Decline as u32,
+                        false,
+                        0,
+                        SidereonSsrCorrectionSizePolicy::Strict as u32,
+                        out_vel.as_mut_ptr(),
+                        &mut out_policy,
+                    )
+                },
+                SidereonStatus::Solve
+            );
+            assert_eq!(out_vel, [0.0; 3]);
+            assert!(!out_policy.has_size_event);
+            assert!(!out_policy.strict_refusal);
+            assert!(!out_policy.has_oversized_report);
+            assert_eq!(out_policy.size.orbit_m, 0.0);
+            assert_eq!(out_policy.size.clock_m, 0.0);
+
+            let mut info = SidereonEngineErrorInfo {
+                family: SidereonEngineErrorFamily::None,
+                payload_len: 0,
+            };
+            assert_eq!(
+                unsafe { sidereon_last_engine_error_info(&mut info) },
+                SidereonStatus::Ok
+            );
+            assert_eq!(info.family, SidereonEngineErrorFamily::Observables);
+            let mut buf = vec![0u8; info.payload_len];
+            let mut written = 0;
+            let mut required = 0;
+            assert_eq!(
+                unsafe {
+                    sidereon_last_engine_error_payload(
+                        buf.as_mut_ptr(),
+                        buf.len(),
+                        &mut written,
+                        &mut required,
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            let payload = std::str::from_utf8(&buf[..written]).expect("UTF-8 error payload");
+            assert!(
+                payload.contains("\"epoch_out_of_range\""),
+                "payload={payload}"
+            );
+        }
+
+        // Finite selection_j2000_s far from the broadcast epoch: ExactEpochQuery is
+        // valid, so core enters selection_at_query and checks the correction size
+        // gate at `epoch` before broadcast selection; out_policy matches core's
+        // correction_size_refusal_at_epoch_query.
+        for far_selection in [1e20, -1e20] {
+            let far_query =
+                ExactEpoch::from_binary_j2000_seconds(far_selection).expect("finite query");
+            let core_refusal = core_strict
+                .correction_size_refusal_at_epoch_query(sat, &query, &far_query)
+                .expect("core size refusal at epoch");
+            let core_err = CoreObservableSource::velocity_selected_at_epoch_query(
+                &core_strict,
+                sat,
+                &query,
+                far_selection,
+            )
+            .expect_err("core refuses oversized correction");
+            assert!(matches!(
+                core_err,
+                sidereon_core::observables::ObservablesError::NoEphemeris
+            ));
+
+            let mut out_vel = [1.0, 2.0, 3.0];
+            let mut out_policy = empty_ssr_corrected_state_result();
+            assert_eq!(
+                unsafe {
+                    sidereon_ssr_velocity_selected_at_epoch_query(
+                        broadcast,
+                        store,
+                        c"G30".as_ptr(),
+                        &query_handle,
+                        far_selection,
+                        STALENESS_S,
+                        SidereonSsrMissingCorrectionAction::Decline as u32,
+                        false,
+                        0,
+                        SidereonSsrCorrectionSizePolicy::Strict as u32,
+                        out_vel.as_mut_ptr(),
+                        &mut out_policy,
+                    )
+                },
+                SidereonStatus::Solve
+            );
+            assert_eq!(out_vel, [0.0; 3]);
+            assert!(out_policy.has_size_event);
+            assert!(out_policy.strict_refusal);
+            assert!(!out_policy.has_oversized_report);
+            assert_eq!(
+                out_policy.size.orbit_m.to_bits(),
+                core_refusal.orbit_m.to_bits()
+            );
+            assert_eq!(
+                out_policy.size.clock_m.to_bits(),
+                core_refusal.clock_m.to_bits()
+            );
+        }
 
         unsafe {
             sidereon_ssr_store_free(store);
