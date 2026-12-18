@@ -2928,9 +2928,8 @@ fn map_rinex_spp_error(fn_name: &str, err: RinexSppError) -> SidereonStatus {
         }
         RinexSppError::Observation(_)
         | RinexSppError::MissingApproxPosition
-        | RinexSppError::MissingGalileoNequickCoefficients { .. } => {
-            SidereonStatus::InvalidArgument
-        }
+        | RinexSppError::MissingGalileoNequickCoefficients { .. }
+        | RinexSppError::UndefinedReceiveTime { .. } => SidereonStatus::InvalidArgument,
         // `RinexSppError` is non-exhaustive: a failure a later engine adds
         // keeps the engine's text, variant name included, in the message.
         other => {
@@ -4020,6 +4019,120 @@ mod tests {
             "sidereon_solve_spp_from_rinex_obs: RINEX SPP observation assembly failed: UT1 outside the table: instant follows the UT1 table coverage"
         );
         crate::engine_error::clear_engine_error();
+
+        let undefined = RinexSppError::UndefinedReceiveTime {
+            epoch_index: 1,
+            observation_scale: TimeScale::Utc,
+            target_scale: TimeScale::Gpst,
+        };
+        assert_eq!(
+            map_rinex_spp_error("sidereon_spp_inputs_from_rinex_obs_v2", undefined),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test()
+            .expect("undefined receive time is typed");
+        assert_eq!(info.family, SidereonEngineErrorFamily::RinexSpp);
+        let value: serde_json::Value = serde_json::from_str(&payload).expect("JSON payload");
+        assert_eq!(value["operation"], "sidereon_spp_inputs_from_rinex_obs_v2");
+        assert_eq!(value["error"]["kind"], "undefined_receive_time");
+        assert_eq!(
+            value["error"]["fields"],
+            serde_json::json!({
+                "epoch_index": 1,
+                "observation_scale": "UTC",
+                "target_scale": "GPST",
+            })
+        );
+        crate::engine_error::clear_engine_error();
+    }
+
+    #[test]
+    fn rinex_spp_undefined_receive_time_matches_core_error() {
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx");
+        let source = fs::read_to_string(fixture).expect("read RINEX OBS fixture");
+        let mut mutated = String::with_capacity(source.len());
+        let mut changed_header = false;
+        let mut changed_epoch = false;
+        for line in source.lines() {
+            if line.contains("TIME OF FIRST OBS") {
+                let updated = line.replacen("GPS", "UTC", 1);
+                assert_ne!(updated, line, "replace GPS time system with UTC");
+                mutated.push_str(&updated);
+                changed_header = true;
+            } else if !changed_epoch && line.starts_with("> 2020 ") {
+                mutated.push_str(&line.replacen("> 2020 ", "> 1959 ", 1));
+                changed_epoch = true;
+            } else {
+                mutated.push_str(line);
+            }
+            mutated.push('\n');
+        }
+        assert!(changed_header && changed_epoch);
+        let obs = SidereonRinexObs {
+            inner: RinexObs::parse(&mutated).expect("parse pre-1960 UTC observation file"),
+        };
+
+        let nav_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+        let nav = fs::read(nav_path).expect("read broadcast NAV fixture");
+        let mut broadcast = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_broadcast_ephemeris_parse_nav(nav.as_ptr(), nav.len(), &mut broadcast)
+            },
+            SidereonStatus::Ok
+        );
+        let nav_ref = unsafe { &*broadcast };
+        let core_opts = RinexSppOptions::default_for(&obs.inner).expect("default options");
+        let core_err =
+            sidereon::spp_inputs_from_rinex_obs(&obs.inner, nav_ref.inner.as_ref(), &core_opts)
+                .expect_err("core refuses pre-1960 UTC receive time");
+        let expected_error_json = crate::engine_error::rinex_spp_error_value(&core_err);
+        assert_eq!(expected_error_json["kind"], "undefined_receive_time");
+        assert_eq!(expected_error_json["fields"]["epoch_index"], 0);
+        assert_eq!(expected_error_json["fields"]["observation_scale"], "UTC");
+        assert_eq!(expected_error_json["fields"]["target_scale"], "GPST");
+
+        let mut assembled = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_spp_inputs_from_rinex_obs_v2(&obs, broadcast, ptr::null(), &mut assembled)
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(assembled.is_null());
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test()
+            .expect("v2 assembly retains typed undefined_receive_time");
+        assert_eq!(info.family, SidereonEngineErrorFamily::RinexSpp);
+        let value: serde_json::Value = serde_json::from_str(&payload).expect("JSON payload");
+        assert_eq!(value["operation"], "sidereon_spp_inputs_from_rinex_obs_v2");
+        assert_eq!(value["error"], expected_error_json);
+
+        let mut solutions = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_solve_spp_from_rinex_obs_v2(
+                    broadcast,
+                    &obs,
+                    ptr::null(),
+                    false,
+                    ptr::null(),
+                    &mut solutions,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(solutions.is_null());
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test()
+            .expect("v2 solve retains typed undefined_receive_time");
+        assert_eq!(info.family, SidereonEngineErrorFamily::RinexSpp);
+        let value: serde_json::Value = serde_json::from_str(&payload).expect("JSON payload");
+        assert_eq!(value["operation"], "sidereon_solve_spp_from_rinex_obs_v2");
+        assert_eq!(value["error"], expected_error_json);
+
+        crate::engine_error::clear_engine_error();
+        unsafe { sidereon_broadcast_ephemeris_free(broadcast) };
     }
 
     #[test]

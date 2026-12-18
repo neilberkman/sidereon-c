@@ -1842,6 +1842,76 @@ pub unsafe extern "C" fn sidereon_sbas_ephemeris_variance_at_epoch_queries(
     })
 }
 
+/// Query the time scale this SBAS-corrected source is queried in
+/// (`EphemerisSource::query_time_scale`), writing a `SidereonTimeScale` code
+/// when present.
+///
+/// Safety: broadcast and store must be live; geo_sat_id must be a
+/// NUL-terminated satellite token; output pointers must be non-null and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sbas_query_time_scale(
+    broadcast: *const SidereonBroadcastEphemeris,
+    store: *const SidereonSbasCorrectionStore,
+    geo_sat_id: *const c_char,
+    mode: u32,
+    out_has_time_scale: *mut bool,
+    out_time_scale: *mut u32,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_sbas_query_time_scale";
+    write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
+        let broadcast = require_ref(broadcast, FN_NAME, "broadcast")?;
+        let store = require_ref(store, FN_NAME, "store")?;
+        let geo = parse_satellite_token(FN_NAME, geo_sat_id)?;
+        let mode = sbas_solve_mode_from_c(FN_NAME, mode)?;
+        let corrected = SbasCorrectedEphemeris::new(broadcast.inner.as_ref(), &store.inner, geo)
+            .with_mode(mode);
+        Ok(sidereon_core::positioning::EphemerisSource::query_time_scale(&corrected))
+    })
+}
+
+/// Evaluate ECEF satellite velocity in m/s at a split transmission epoch from
+/// this SBAS-corrected source
+/// (`ObservableEphemerisSource::velocity_selected_at_epoch_query`).
+///
+/// Safety: broadcast, store and epoch must be live; geo_sat_id and sat_id must
+/// be NUL-terminated satellite tokens; out_velocity_ecef_m_s must point to 3
+/// writable doubles.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sbas_velocity_selected_at_epoch_query(
+    broadcast: *const SidereonBroadcastEphemeris,
+    store: *const SidereonSbasCorrectionStore,
+    geo_sat_id: *const c_char,
+    mode: u32,
+    sat_id: *const c_char,
+    epoch: *const SidereonExactEpochQuery,
+    selection_j2000_s: f64,
+    out_velocity_ecef_m_s: *mut f64,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_sbas_velocity_selected_at_epoch_query";
+    crate::engine_error::observables_error_operation_boundary(
+        FN_NAME,
+        SidereonStatus::Panic,
+        || {
+            let broadcast = c_try!(require_ref(broadcast, FN_NAME, "broadcast"));
+            let store = c_try!(require_ref(store, FN_NAME, "store"));
+            let geo = c_try!(parse_satellite_token(FN_NAME, geo_sat_id));
+            let mode = c_try!(sbas_solve_mode_from_c(FN_NAME, mode));
+            let corrected =
+                SbasCorrectedEphemeris::new(broadcast.inner.as_ref(), &store.inner, geo)
+                    .with_mode(mode);
+            c_try!(velocity_selected_at_epoch_query_common(
+                FN_NAME,
+                &corrected,
+                sat_id,
+                epoch,
+                selection_j2000_s,
+                out_velocity_ecef_m_s,
+            ));
+            SidereonStatus::Ok
+        },
+    )
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_sbas_solve_broadcast(
     broadcast: *const SidereonBroadcastEphemeris,
@@ -2643,5 +2713,97 @@ mod sbas_mask_c_tests {
         );
         assert_eq!(reset_info.family, SidereonEngineErrorFamily::None);
         assert_eq!(reset_info.payload_len, 0);
+    }
+
+    #[test]
+    fn sbas_time_scale_and_split_epoch_velocity_match_core() {
+        use sidereon_core::astro::time::ExactEpoch;
+        use sidereon_core::observables::ObservableEphemerisSource as CoreObservableSource;
+        use sidereon_core::positioning::EphemerisSource as CoreEphemerisSource;
+
+        let nav_bytes = include_bytes!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+        let mut broadcast = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_broadcast_ephemeris_parse_nav(
+                    nav_bytes.as_ptr(),
+                    nav_bytes.len(),
+                    &mut broadcast,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let mut store = ptr::null_mut();
+        assert_eq!(
+            unsafe { sidereon_sbas_store_new(&mut store) },
+            SidereonStatus::Ok
+        );
+        let nav_ref = unsafe { &*broadcast };
+        let store_ref = unsafe { &*store };
+        let geo: GnssSatelliteId = "S35".parse().expect("S35");
+        let core_corrected =
+            SbasCorrectedEphemeris::new(nav_ref.inner.as_ref(), &store_ref.inner, geo)
+                .with_mode(SbasSolveMode::MixedAugmentation);
+
+        let mut has_scale = false;
+        let mut scale_code = 999u32;
+        assert_eq!(
+            unsafe {
+                sidereon_sbas_query_time_scale(
+                    broadcast,
+                    store,
+                    c"S35".as_ptr(),
+                    SidereonSbasSolveMode::MixedAugmentation as u32,
+                    &mut has_scale,
+                    &mut scale_code,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let core_scale = CoreEphemerisSource::query_time_scale(&core_corrected);
+        assert_eq!(has_scale, core_scale.is_some());
+        assert_eq!(
+            scale_code,
+            time_scale_to_c_code(core_scale.expect("SBAS query scale"))
+        );
+
+        let sat: GnssSatelliteId = "G01".parse().expect("G01");
+        let selection_s = 646_329_600.0;
+        let query = ExactEpoch::from_binary_j2000_seconds(646_329_599.0)
+            .expect("base")
+            .checked_add_binary_seconds(0.925_123_456)
+            .expect("query");
+        let query_handle = SidereonExactEpochQuery {
+            inner: query.clone(),
+        };
+        let core_vel = CoreObservableSource::velocity_selected_at_epoch_query(
+            &core_corrected,
+            sat,
+            &query,
+            selection_s,
+        )
+        .expect("core SBAS velocity");
+        let mut got_vel = [0.0; 3];
+        assert_eq!(
+            unsafe {
+                sidereon_sbas_velocity_selected_at_epoch_query(
+                    broadcast,
+                    store,
+                    c"S35".as_ptr(),
+                    SidereonSbasSolveMode::MixedAugmentation as u32,
+                    c"G01".as_ptr(),
+                    &query_handle,
+                    selection_s,
+                    got_vel.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(got_vel.map(f64::to_bits), core_vel.map(f64::to_bits));
+
+        unsafe {
+            sidereon_sbas_store_free(store);
+            sidereon_broadcast_ephemeris_free(broadcast);
+        }
     }
 }

@@ -319,6 +319,131 @@ pub struct SidereonOrbitConstellationResidualEntry {
     pub stats: SidereonOrbitResidualStats,
 }
 
+/// Least-squares estimator for a state-only precise-orbit fit.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SidereonOrbitFitEstimator {
+    /// Try normalized QR and use trust region if it fails. Non-default
+    /// trust-region stopping tolerances or linear solver select trust region directly.
+    #[default]
+    Auto = 0,
+    /// Normalized Gauss–Newton iteration with six Cartesian drivers.
+    /// Returns an error if the fit fails.
+    NormalizedQr = 1,
+    /// Levenberg-damped solver with a finite-difference Jacobian.
+    TrustRegion = 2,
+}
+
+/// Return the core default precise-orbit fit estimator.
+#[no_mangle]
+pub extern "C" fn sidereon_orbit_fit_estimator_default() -> SidereonOrbitFitEstimator {
+    match sidereon_core::orbit_determination::OrbitFitEstimator::default() {
+        sidereon_core::orbit_determination::OrbitFitEstimator::Auto => {
+            SidereonOrbitFitEstimator::Auto
+        }
+        sidereon_core::orbit_determination::OrbitFitEstimator::NormalizedQr => {
+            SidereonOrbitFitEstimator::NormalizedQr
+        }
+        sidereon_core::orbit_determination::OrbitFitEstimator::TrustRegion => {
+            SidereonOrbitFitEstimator::TrustRegion
+        }
+        _ => SidereonOrbitFitEstimator::Auto,
+    }
+}
+
+/// Dense subproblem solver used by trust-region least squares.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SidereonTrustRegionSolve {
+    /// Dense LU factorization.
+    #[default]
+    NalgebraLu = 0,
+    /// Deterministic fixed-order Gaussian elimination with partial pivoting.
+    OwnedGaussianFirstTie = 1,
+}
+
+/// Return the core default trust-region linear solver.
+#[no_mangle]
+pub extern "C" fn sidereon_trust_region_solve_default() -> SidereonTrustRegionSolve {
+    match sidereon_core::astro::math::least_squares::TrustRegionSolve::default() {
+        sidereon_core::astro::math::least_squares::TrustRegionSolve::NalgebraLu => {
+            SidereonTrustRegionSolve::NalgebraLu
+        }
+        sidereon_core::astro::math::least_squares::TrustRegionSolve::OwnedGaussianFirstTie => {
+            SidereonTrustRegionSolve::OwnedGaussianFirstTie
+        }
+    }
+}
+
+fn orbit_fit_estimator_from_c(
+    fn_name: &str,
+    code: u32,
+) -> Result<sidereon_core::orbit_determination::OrbitFitEstimator, SidereonStatus> {
+    match code {
+        x if x == SidereonOrbitFitEstimator::Auto as u32 => {
+            Ok(sidereon_core::orbit_determination::OrbitFitEstimator::Auto)
+        }
+        x if x == SidereonOrbitFitEstimator::NormalizedQr as u32 => {
+            Ok(sidereon_core::orbit_determination::OrbitFitEstimator::NormalizedQr)
+        }
+        x if x == SidereonOrbitFitEstimator::TrustRegion as u32 => {
+            Ok(sidereon_core::orbit_determination::OrbitFitEstimator::TrustRegion)
+        }
+        other => {
+            set_last_error(format!("{fn_name}: invalid orbit-fit estimator {other}"));
+            Err(SidereonStatus::InvalidArgument)
+        }
+    }
+}
+
+fn orbit_fit_estimator_to_c(value: sidereon_core::orbit_determination::OrbitFitEstimator) -> u32 {
+    match value {
+        sidereon_core::orbit_determination::OrbitFitEstimator::Auto => {
+            SidereonOrbitFitEstimator::Auto as u32
+        }
+        sidereon_core::orbit_determination::OrbitFitEstimator::NormalizedQr => {
+            SidereonOrbitFitEstimator::NormalizedQr as u32
+        }
+        sidereon_core::orbit_determination::OrbitFitEstimator::TrustRegion => {
+            SidereonOrbitFitEstimator::TrustRegion as u32
+        }
+        _ => SidereonOrbitFitEstimator::Auto as u32,
+    }
+}
+
+fn trust_region_solve_from_c(
+    fn_name: &str,
+    code: u32,
+) -> Result<sidereon_core::astro::math::least_squares::TrustRegionSolve, SidereonStatus> {
+    match code {
+        x if x == SidereonTrustRegionSolve::NalgebraLu as u32 => {
+            Ok(sidereon_core::astro::math::least_squares::TrustRegionSolve::NalgebraLu)
+        }
+        x if x == SidereonTrustRegionSolve::OwnedGaussianFirstTie as u32 => {
+            Ok(sidereon_core::astro::math::least_squares::TrustRegionSolve::OwnedGaussianFirstTie)
+        }
+        other => {
+            set_last_error(format!(
+                "{fn_name}: invalid trust-region linear solver {other}"
+            ));
+            Err(SidereonStatus::InvalidArgument)
+        }
+    }
+}
+
+fn trust_region_solve_to_c(
+    value: sidereon_core::astro::math::least_squares::TrustRegionSolve,
+) -> u32 {
+    match value {
+        sidereon_core::astro::math::least_squares::TrustRegionSolve::NalgebraLu => {
+            SidereonTrustRegionSolve::NalgebraLu as u32
+        }
+        sidereon_core::astro::math::least_squares::TrustRegionSolve::OwnedGaussianFirstTie => {
+            SidereonTrustRegionSolve::OwnedGaussianFirstTie as u32
+        }
+    }
+}
+
 /// Options controlling a precise-orbit fit.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -361,11 +486,75 @@ pub struct SidereonOrbitFitOptions {
     pub drag: SidereonDragParameters,
 }
 
+/// Extended options controlling a precise-orbit fit, exposing estimator
+/// selection, trust-region subproblem solver, and explicit integration method.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonOrbitFitOptionsV2 {
+    /// Base orbit-fit options (force model, integrator, tolerances, solver options, drag).
+    pub base: SidereonOrbitFitOptions,
+    /// Estimator selector, as SidereonOrbitFitEstimator.
+    pub estimator: u32,
+    /// Trust-region subproblem solver, as SidereonTrustRegionSolve.
+    pub linear_solve: u32,
+    /// Whether explicit_method overrides base.integrator's method selection.
+    pub has_explicit_method: bool,
+    /// Integration method as SidereonIntegrationMethod when has_explicit_method is true.
+    pub explicit_method: u32,
+}
+
 /// Precise-orbit fit report. Opaque to C. Create with
 /// sidereon_fit_sp3_precise_orbit or sidereon_fit_precise_ephemeris_sample_orbit
 /// and release with sidereon_orbit_fit_report_free.
 pub struct SidereonOrbitFitReport {
     pub(crate) inner: sidereon_core::ephemeris::OrbitFitReport,
+}
+
+fn orbit_fit_options_v2_from_core(
+    defaults: &sidereon_core::ephemeris::OrbitFitOptions,
+) -> SidereonOrbitFitOptionsV2 {
+    let drag = DragParameters::from_bc_factor_m2_kg(
+        0.01,
+        SpaceWeather::default(),
+        DragForce::DEFAULT_REENTRY_ALTITUDE_KM,
+    )
+    .expect("default orbit-fit drag parameters are valid");
+    let base = SidereonOrbitFitOptions {
+        force_model: SidereonPropagationForceModel::EarthPhaseA as u32,
+        force_components: orbit_fit_default_force_components(),
+        mu_km3_s2_enabled: false,
+        mu_km3_s2: MU_EARTH,
+        integrator: match defaults.integrator {
+            IntegratorKind::Dp54 => SidereonPropagationIntegrator::Automatic as u32,
+            IntegratorKind::Rk4 => SidereonPropagationIntegrator::Rk4 as u32,
+        },
+        abs_tol: defaults.integrator_options.abs_tol,
+        rel_tol: defaults.integrator_options.rel_tol,
+        initial_step_s: defaults.integrator_options.initial_step,
+        min_step_s: defaults.integrator_options.min_step,
+        max_step_s: defaults.integrator_options.max_step,
+        max_steps: defaults.integrator_options.max_steps,
+        solver_gtol: defaults.solver_options.gtol,
+        solver_ftol: defaults.solver_options.ftol,
+        solver_xtol: defaults.solver_options.xtol,
+        solver_max_nfev: defaults.solver_options.max_nfev,
+        min_ledger_samples: defaults.min_ledger_samples,
+        has_drag: false,
+        drag: drag_parameters_to_c(drag),
+    };
+    let (has_explicit_method, explicit_method) = match defaults.integrator_options.method {
+        None | Some(IntegrationMethod::Automatic) => {
+            (false, SidereonIntegrationMethod::Automatic as u32)
+        }
+        Some(method) => (true, crate::variational::integration_method_to_c(method)),
+    };
+    SidereonOrbitFitOptionsV2 {
+        base,
+        estimator: orbit_fit_estimator_to_c(defaults.estimator),
+        linear_solve: trust_region_solve_to_c(defaults.linear_solve),
+        has_explicit_method,
+        explicit_method,
+    }
 }
 
 /// Initialize orbit-fit options with core defaults.
@@ -384,39 +573,45 @@ pub unsafe extern "C" fn sidereon_orbit_fit_options_init(
                 "sidereon_orbit_fit_options_init",
                 "out_options"
             ));
-            let defaults = sidereon_core::ephemeris::OrbitFitOptions::default();
-            let drag = DragParameters::from_bc_factor_m2_kg(
-                0.01,
-                SpaceWeather::default(),
-                DragForce::DEFAULT_REENTRY_ALTITUDE_KM,
-            )
-            .expect("default orbit-fit drag parameters are valid");
-            *out = SidereonOrbitFitOptions {
-                force_model: SidereonPropagationForceModel::EarthPhaseA as u32,
-                force_components: orbit_fit_default_force_components(),
-                mu_km3_s2_enabled: false,
-                mu_km3_s2: MU_EARTH,
-                integrator: match defaults.integrator {
-                    IntegratorKind::Dp54 => SidereonPropagationIntegrator::Automatic as u32,
-                    IntegratorKind::Rk4 => SidereonPropagationIntegrator::Rk4 as u32,
-                },
-                abs_tol: defaults.integrator_options.abs_tol,
-                rel_tol: defaults.integrator_options.rel_tol,
-                initial_step_s: defaults.integrator_options.initial_step,
-                min_step_s: defaults.integrator_options.min_step,
-                max_step_s: defaults.integrator_options.max_step,
-                max_steps: defaults.integrator_options.max_steps,
-                solver_gtol: defaults.solver_options.gtol,
-                solver_ftol: defaults.solver_options.ftol,
-                solver_xtol: defaults.solver_options.xtol,
-                solver_max_nfev: defaults.solver_options.max_nfev,
-                min_ledger_samples: defaults.min_ledger_samples,
-                has_drag: false,
-                drag: drag_parameters_to_c(drag),
-            };
+            *out = default_orbit_fit_options_c();
             SidereonStatus::Ok
         },
     )
+}
+
+/// Initialize extended orbit-fit options with core defaults (`Auto` estimator).
+///
+/// Safety: out_options must point to SidereonOrbitFitOptionsV2.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_orbit_fit_options_v2_init(
+    out_options: *mut SidereonOrbitFitOptionsV2,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_orbit_fit_options_v2_init";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_options, OP, "out_options"));
+        let defaults = sidereon_core::ephemeris::OrbitFitOptions::default();
+        *out = orbit_fit_options_v2_from_core(&defaults);
+        SidereonStatus::Ok
+    })
+}
+
+/// Initialize extended orbit-fit options for the damped finite-difference
+/// trust-region estimator and its default integration settings.
+///
+/// Safety: out_options must point to SidereonOrbitFitOptionsV2.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_orbit_fit_options_v2_trust_region(
+    linear_solve: u32,
+    out_options: *mut SidereonOrbitFitOptionsV2,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_orbit_fit_options_v2_trust_region";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_options, OP, "out_options"));
+        let linear_solve = c_try!(trust_region_solve_from_c(OP, linear_solve));
+        let defaults = sidereon_core::ephemeris::OrbitFitOptions::trust_region(linear_solve);
+        *out = orbit_fit_options_v2_from_core(&defaults);
+        SidereonStatus::Ok
+    })
 }
 
 /// Fit one satellite from a parsed SP3 product. On success writes a report
@@ -461,6 +656,59 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_context(
         Some(environment),
         out_report,
     )
+}
+
+/// Fit one satellite from a parsed SP3 product using extended orbit-fit options
+/// (explicit estimator, trust-region solver, integration method, and optional
+/// propagation environment). On success writes a report handle to *out_report.
+///
+/// Safety: sp3 must be live; sat_id must be a null-terminated satellite token;
+/// options and environment may be NULL for defaults; out_report must point to
+/// disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_v2(
+    sp3: *const SidereonSp3,
+    sat_id: *const c_char,
+    options: *const SidereonOrbitFitOptionsV2,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_precise_orbit_v2";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_report, OP, "out_report"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            options,
+            "options"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            environment,
+            "environment"
+        ));
+        *out = ptr::null_mut();
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        match sidereon_core::ephemeris::fit_sp3_precise_orbit(&sp3.inner, sat, &options) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
 }
 
 unsafe fn sidereon_fit_sp3_precise_orbit_impl(
@@ -532,6 +780,67 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbit_with_context(
         Some(environment),
         out_report,
     )
+}
+
+/// Fit one satellite from a parsed ECEF SP3 product using extended orbit-fit
+/// options and an optional propagation environment.
+///
+/// The Earth-orientation provider is constructed internally with zero polar
+/// motion.
+///
+/// Safety: sp3 must be live; sat_id must be a null-terminated satellite token;
+/// options and environment may be NULL for defaults; out_report must point to
+/// disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbit_v2(
+    sp3: *const SidereonSp3,
+    sat_id: *const c_char,
+    options: *const SidereonOrbitFitOptionsV2,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_ecef_precise_orbit_v2";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_report, OP, "out_report"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            options,
+            "options"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            environment,
+            "environment"
+        ));
+        *out = ptr::null_mut();
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let orientation = TdbEarthOrientationProvider::new();
+        match sidereon_core::ephemeris::fit_sp3_ecef_precise_orbit(
+            &sp3.inner,
+            sat,
+            &orientation,
+            &options,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
 }
 
 unsafe fn sidereon_fit_sp3_ecef_precise_orbit_impl(
@@ -611,6 +920,65 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbits_with_context(
     )
 }
 
+/// Fit selected satellites from a parsed ECEF SP3 product using extended
+/// orbit-fit options and an optional propagation environment.
+///
+/// Safety: sp3 must be live; satellites must point to satellite_count fixed
+/// tokens; options and environment may be NULL; out_report must point to
+/// disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbits_v2(
+    sp3: *const SidereonSp3,
+    satellites: *const SidereonSatelliteToken,
+    satellite_count: usize,
+    options: *const SidereonOrbitFitOptionsV2,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_ecef_precise_orbits_v2";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_report, OP, "out_report"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            options,
+            "options"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            environment,
+            "environment"
+        ));
+        *out = ptr::null_mut();
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let orientation = TdbEarthOrientationProvider::new();
+        match sidereon_core::ephemeris::fit_sp3_ecef_precise_orbits(
+            &sp3.inner,
+            &satellites,
+            &orientation,
+            &options,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
+}
+
 unsafe fn sidereon_fit_sp3_ecef_precise_orbits_impl(
     operation: &str,
     sp3: *const SidereonSp3,
@@ -683,6 +1051,60 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_ecef_precise_orbits_with_context(
         Some(environment),
         out_report,
     )
+}
+
+/// Fit every satellite from a parsed ECEF SP3 product using extended orbit-fit
+/// options and an optional propagation environment.
+///
+/// Safety: sp3 must be live; options and environment may be NULL; out_report
+/// must point to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_all_sp3_ecef_precise_orbits_v2(
+    sp3: *const SidereonSp3,
+    options: *const SidereonOrbitFitOptionsV2,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_all_sp3_ecef_precise_orbits_v2";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_report, OP, "out_report"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            options,
+            "options"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            environment,
+            "environment"
+        ));
+        *out = ptr::null_mut();
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let orientation = TdbEarthOrientationProvider::new();
+        match sidereon_core::ephemeris::fit_all_sp3_ecef_precise_orbits(
+            &sp3.inner,
+            &orientation,
+            &options,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
 }
 
 unsafe fn sidereon_fit_all_sp3_ecef_precise_orbits_impl(
@@ -759,6 +1181,57 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_contex
         Some(environment),
         out_report,
     )
+}
+
+/// Fit one satellite from canonical precise-ephemeris samples using extended
+/// orbit-fit options and an optional propagation environment. On success writes
+/// a report handle to *out_report.
+///
+/// Safety: samples points to count sample structs; sat_id must be a
+/// null-terminated satellite token; options and environment may be NULL;
+/// out_report must point to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_v2(
+    samples: *const SidereonPreciseEphemerisSample,
+    count: usize,
+    sat_id: *const c_char,
+    options: *const SidereonOrbitFitOptionsV2,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_precise_ephemeris_sample_orbit_v2";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_report, OP, "out_report"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            options,
+            "options"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            environment,
+            "environment"
+        ));
+        *out = ptr::null_mut();
+        let raw = c_try!(require_slice(samples, count, OP, "samples"));
+        let mut parsed = Vec::with_capacity(raw.len());
+        for sample in raw {
+            parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
+        }
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        match sidereon_core::ephemeris::fit_precise_ephemeris_sample_orbit(&parsed, sat, &options) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
 }
 
 unsafe fn sidereon_fit_precise_ephemeris_sample_orbit_impl(
@@ -982,6 +1455,27 @@ pub unsafe extern "C" fn sidereon_orbit_fit_report_free(report: *mut SidereonOrb
     ffi_boundary("sidereon_orbit_fit_report_free", (), || {
         free_boxed(report);
     });
+}
+
+unsafe fn orbit_fit_options_v2_from_c(
+    fn_name: &str,
+    options: *const SidereonOrbitFitOptionsV2,
+    environment: *const SidereonStatePropagationEnvironment,
+) -> Result<sidereon_core::ephemeris::OrbitFitOptions, SidereonStatus> {
+    if options.is_null() {
+        return orbit_fit_options_from_c(fn_name, ptr::null(), Some(environment));
+    }
+    let options = require_ref(options, fn_name, "options")?;
+    let mut core = orbit_fit_options_from_c(fn_name, &options.base, Some(environment))?;
+    core.estimator = orbit_fit_estimator_from_c(fn_name, options.estimator)?;
+    core.linear_solve = trust_region_solve_from_c(fn_name, options.linear_solve)?;
+    if options.has_explicit_method {
+        core.integrator_options.method = Some(crate::variational::integration_method_from_c(
+            fn_name,
+            options.explicit_method,
+        )?);
+    }
+    Ok(core)
 }
 
 unsafe fn orbit_fit_options_from_c(
@@ -1963,6 +2457,289 @@ mod tests {
             assert_eq!(info.payload_len, 0);
 
             sidereon_orbit_fit_report_free(success_report);
+            crate::sp3::sidereon_sp3_free(sp3);
+        }
+    }
+
+    fn assert_fit_report_matches_core(
+        report: *const SidereonOrbitFitReport,
+        expected: &sidereon_core::ephemeris::OrbitFitReport,
+    ) {
+        unsafe {
+            let mut written = 0;
+            let mut required = 0;
+            assert_eq!(
+                sidereon_orbit_fit_report_fits(
+                    report,
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(required, expected.fits.len());
+            let mut fits = vec![std::mem::zeroed::<SidereonOrbitFitSolution>(); required];
+            assert_eq!(
+                sidereon_orbit_fit_report_fits(
+                    report,
+                    fits.as_mut_ptr(),
+                    fits.len(),
+                    &mut written,
+                    &mut required,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(written, expected.fits.len());
+            for (actual, core_fit) in fits.iter().zip(expected.fits.values()) {
+                assert_eq!(
+                    actual.initial_state.epoch_s.to_bits(),
+                    core_fit.initial_state.epoch_tdb_seconds.to_bits()
+                );
+                for idx in 0..3 {
+                    assert_eq!(
+                        actual.initial_state.position_km[idx].to_bits(),
+                        core_fit.initial_state.position_km[idx].to_bits()
+                    );
+                    assert_eq!(
+                        actual.initial_state.velocity_km_s[idx].to_bits(),
+                        core_fit.initial_state.velocity_km_s[idx].to_bits()
+                    );
+                }
+                assert_eq!(
+                    actual.seed_rms_3d_m.to_bits(),
+                    core_fit.seed_rms_3d_m.to_bits()
+                );
+                assert_eq!(
+                    actual.fit_rms_3d_m.to_bits(),
+                    core_fit.fit_rms_3d_m.to_bits()
+                );
+                assert_eq!(actual.iterations, core_fit.iterations);
+                match &core_fit.covariance {
+                    sidereon_core::ephemeris::OrbitFitCovariance::Estimated { matrix } => {
+                        assert_eq!(
+                            actual.covariance.kind,
+                            SidereonOrbitFitCovarianceKind::Estimated as u32
+                        );
+                        let expected_flat = flatten_mat6(**matrix);
+                        for (actual_val, expected_val) in
+                            actual.covariance.matrix.iter().zip(expected_flat.iter())
+                        {
+                            assert_eq!(actual_val.to_bits(), expected_val.to_bits());
+                        }
+                    }
+                    sidereon_core::ephemeris::OrbitFitCovariance::Unbounded => {
+                        assert_eq!(
+                            actual.covariance.kind,
+                            SidereonOrbitFitCovarianceKind::Unbounded as u32
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn orbit_fit_v2_estimators_and_trust_region_match_core() {
+        assert_eq!(
+            sidereon_orbit_fit_estimator_default(),
+            SidereonOrbitFitEstimator::Auto
+        );
+        assert_eq!(
+            sidereon_trust_region_solve_default(),
+            SidereonTrustRegionSolve::NalgebraLu
+        );
+
+        let core_sp3 = Sp3::parse(IGS_SP3_BYTES).expect("valid SP3");
+        let sat = GnssSatelliteId::from_str("G01").expect("G01");
+        let orientation = TdbEarthOrientationProvider::new();
+
+        unsafe {
+            let mut sp3: *mut SidereonSp3 = ptr::null_mut();
+            assert_eq!(
+                crate::sp3::sidereon_sp3_load(
+                    IGS_SP3_BYTES.as_ptr(),
+                    IGS_SP3_BYTES.len(),
+                    &mut sp3
+                ),
+                SidereonStatus::Ok
+            );
+
+            // 1. Auto estimator matches OrbitFitOptions::default()
+            let mut opts_auto: SidereonOrbitFitOptionsV2 = std::mem::zeroed();
+            assert_eq!(
+                sidereon_orbit_fit_options_v2_init(&mut opts_auto),
+                SidereonStatus::Ok
+            );
+            assert_eq!(opts_auto.estimator, SidereonOrbitFitEstimator::Auto as u32);
+            assert_eq!(
+                opts_auto.linear_solve,
+                SidereonTrustRegionSolve::OwnedGaussianFirstTie as u32
+            );
+            assert!(!opts_auto.has_explicit_method);
+            opts_auto.base.force_model = SidereonPropagationForceModel::TwoBody as u32;
+
+            let mut core_auto = sidereon_core::ephemeris::OrbitFitOptions::default();
+            core_auto.force_model = ForceModelKind::TwoBody {
+                mu_km3_s2: MU_EARTH,
+            };
+            let expected_auto = sidereon_core::ephemeris::fit_sp3_ecef_precise_orbit(
+                &core_sp3,
+                sat,
+                &orientation,
+                &core_auto,
+            )
+            .expect("core auto fit");
+
+            let mut report_auto: *mut SidereonOrbitFitReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_fit_sp3_ecef_precise_orbit_v2(
+                    sp3,
+                    c"G01".as_ptr(),
+                    &opts_auto,
+                    ptr::null(),
+                    &mut report_auto,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_fit_report_matches_core(report_auto, &expected_auto);
+            sidereon_orbit_fit_report_free(report_auto);
+
+            // 2. NormalizedQr matches OrbitFitEstimator::NormalizedQr
+            let mut opts_qr = opts_auto;
+            opts_qr.estimator = SidereonOrbitFitEstimator::NormalizedQr as u32;
+            let mut core_qr = core_auto.clone();
+            core_qr.estimator = sidereon_core::orbit_determination::OrbitFitEstimator::NormalizedQr;
+            let expected_qr = sidereon_core::ephemeris::fit_sp3_ecef_precise_orbit(
+                &core_sp3,
+                sat,
+                &orientation,
+                &core_qr,
+            )
+            .expect("core normalized QR fit");
+            let mut report_qr: *mut SidereonOrbitFitReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_fit_sp3_ecef_precise_orbit_v2(
+                    sp3,
+                    c"G01".as_ptr(),
+                    &opts_qr,
+                    ptr::null(),
+                    &mut report_qr,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_fit_report_matches_core(report_qr, &expected_qr);
+            sidereon_orbit_fit_report_free(report_qr);
+
+            // 3. TrustRegion helper matches OrbitFitOptions::trust_region for both solvers
+            for (c_solve, core_solve) in [
+                (
+                    SidereonTrustRegionSolve::OwnedGaussianFirstTie as u32,
+                    sidereon_core::astro::math::least_squares::TrustRegionSolve::OwnedGaussianFirstTie,
+                ),
+                (
+                    SidereonTrustRegionSolve::NalgebraLu as u32,
+                    sidereon_core::astro::math::least_squares::TrustRegionSolve::NalgebraLu,
+                ),
+            ] {
+                let mut opts_tr: SidereonOrbitFitOptionsV2 = std::mem::zeroed();
+                assert_eq!(
+                    sidereon_orbit_fit_options_v2_trust_region(c_solve, &mut opts_tr),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(
+                    opts_tr.estimator,
+                    SidereonOrbitFitEstimator::TrustRegion as u32
+                );
+                assert_eq!(opts_tr.linear_solve, c_solve);
+                opts_tr.base.force_model = SidereonPropagationForceModel::TwoBody as u32;
+
+                let mut core_tr =
+                    sidereon_core::ephemeris::OrbitFitOptions::trust_region(core_solve);
+                core_tr.force_model = ForceModelKind::TwoBody {
+                    mu_km3_s2: MU_EARTH,
+                };
+                let expected_tr = sidereon_core::ephemeris::fit_sp3_ecef_precise_orbit(
+                    &core_sp3,
+                    sat,
+                    &orientation,
+                    &core_tr,
+                )
+                .expect("core trust-region fit");
+
+                let mut report_tr: *mut SidereonOrbitFitReport = ptr::null_mut();
+                assert_eq!(
+                    sidereon_fit_sp3_ecef_precise_orbit_v2(
+                        sp3,
+                        c"G01".as_ptr(),
+                        &opts_tr,
+                        ptr::null(),
+                        &mut report_tr,
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_fit_report_matches_core(report_tr, &expected_tr);
+                // Confirm trust-region and normalized QR take distinct estimator paths.
+                assert_ne!(
+                    expected_tr.fits[&sat].fit_rms_3d_m.to_bits(),
+                    expected_qr.fits[&sat].fit_rms_3d_m.to_bits()
+                );
+                sidereon_orbit_fit_report_free(report_tr);
+            }
+
+            // 4. Multi-satellite _v2 entry point matches core.
+            let sat_token = satellite_token(sat);
+            let mut report_multi: *mut SidereonOrbitFitReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_fit_sp3_ecef_precise_orbits_v2(
+                    sp3,
+                    &sat_token,
+                    1,
+                    &opts_qr,
+                    ptr::null(),
+                    &mut report_multi,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_fit_report_matches_core(report_multi, &expected_qr);
+            sidereon_orbit_fit_report_free(report_multi);
+
+            // 5. Invalid enum codes are rejected cleanly.
+            let mut bad_opts: SidereonOrbitFitOptionsV2 = std::mem::zeroed();
+            assert_eq!(
+                sidereon_orbit_fit_options_v2_trust_region(99, &mut bad_opts),
+                SidereonStatus::InvalidArgument
+            );
+            let mut bad_est = opts_auto;
+            bad_est.estimator = 99;
+            let mut bad_report: *mut SidereonOrbitFitReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_fit_sp3_ecef_precise_orbit_v2(
+                    sp3,
+                    c"G01".as_ptr(),
+                    &bad_est,
+                    ptr::null(),
+                    &mut bad_report,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(bad_report.is_null());
+
+            let mut bad_method = opts_auto;
+            bad_method.has_explicit_method = true;
+            bad_method.explicit_method = 99;
+            assert_eq!(
+                sidereon_fit_sp3_ecef_precise_orbit_v2(
+                    sp3,
+                    c"G01".as_ptr(),
+                    &bad_method,
+                    ptr::null(),
+                    &mut bad_report,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(bad_report.is_null());
+
             crate::sp3::sidereon_sp3_free(sp3);
         }
     }

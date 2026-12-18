@@ -3352,6 +3352,18 @@ pub(crate) fn rinex_spp_error_value(error: &sidereon_core::positioning::RinexSpp
             "missing_galileo_nequick_coefficients",
             json!({"epoch_index": epoch_index}),
         ),
+        E::UndefinedReceiveTime {
+            epoch_index,
+            observation_scale,
+            target_scale,
+        } => rtk_node(
+            "undefined_receive_time",
+            json!({
+                "epoch_index": epoch_index,
+                "observation_scale": observation_scale.abbrev(),
+                "target_scale": target_scale.abbrev(),
+            }),
+        ),
         _ => rtk_node("unknown", json!({"message": error.to_string()})),
     }
 }
@@ -6974,6 +6986,26 @@ mod tests {
         assert_eq!(
             observation["fields"]["cause"],
             json!({"kind":"invalid_input", "fields":{"message":"bad epoch value"}})
+        );
+
+        let missing_gal =
+            rinex_spp_error_value(&E::MissingGalileoNequickCoefficients { epoch_index: 2 });
+        assert_eq!(missing_gal["kind"], "missing_galileo_nequick_coefficients");
+        assert_eq!(missing_gal["fields"], json!({"epoch_index": 2}));
+
+        let undefined_rx = rinex_spp_error_value(&E::UndefinedReceiveTime {
+            epoch_index: 3,
+            observation_scale: sidereon_core::astro::time::TimeScale::Utc,
+            target_scale: sidereon_core::astro::time::TimeScale::Gpst,
+        });
+        assert_eq!(undefined_rx["kind"], "undefined_receive_time");
+        assert_eq!(
+            undefined_rx["fields"],
+            json!({
+                "epoch_index": 3,
+                "observation_scale": "UTC",
+                "target_scale": "GPST",
+            })
         );
     }
 

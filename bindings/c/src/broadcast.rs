@@ -218,6 +218,127 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_variance_at_epoch_queries(
     })
 }
 
+/// Query the time scale this broadcast ephemeris source is queried in
+/// (`EphemerisSource::query_time_scale`), writing a `SidereonTimeScale` code
+/// when present.
+///
+/// Safety: broadcast must be live; output pointers must be non-null and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_broadcast_query_time_scale(
+    broadcast: *const SidereonBroadcastEphemeris,
+    out_has_time_scale: *mut bool,
+    out_time_scale: *mut u32,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_broadcast_query_time_scale";
+    write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
+        let broadcast = require_ref(broadcast, FN_NAME, "broadcast")?;
+        Ok(sidereon_core::positioning::EphemerisSource::query_time_scale(broadcast.inner.as_ref()))
+    })
+}
+
+/// Query the receive time scale RINEX SPP assembly uses with this broadcast
+/// source (`RinexSppAssemblySource::rinex_spp_receive_time_scale`), writing a
+/// `SidereonTimeScale` code when present.
+///
+/// Safety: broadcast must be live; output pointers must be non-null and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_broadcast_rinex_spp_receive_time_scale(
+    broadcast: *const SidereonBroadcastEphemeris,
+    out_has_time_scale: *mut bool,
+    out_time_scale: *mut u32,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_broadcast_rinex_spp_receive_time_scale";
+    write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
+        let broadcast = require_ref(broadcast, FN_NAME, "broadcast")?;
+        Ok(
+            sidereon_core::positioning::RinexSppAssemblySource::rinex_spp_receive_time_scale(
+                broadcast.inner.as_ref(),
+            ),
+        )
+    })
+}
+
+/// Evaluate ECEF satellite velocity in m/s at a split transmission epoch for
+/// the broadcast record selected at `selection_j2000_s`
+/// (`ObservableEphemerisSource::velocity_selected_at_epoch_query`).
+///
+/// Safety: broadcast and epoch must be live; sat_id must be a NUL-terminated
+/// satellite token; out_velocity_ecef_m_s must point to 3 writable doubles.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_broadcast_velocity_selected_at_epoch_query(
+    broadcast: *const SidereonBroadcastEphemeris,
+    sat_id: *const c_char,
+    epoch: *const SidereonExactEpochQuery,
+    selection_j2000_s: f64,
+    out_velocity_ecef_m_s: *mut f64,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_broadcast_velocity_selected_at_epoch_query";
+    crate::engine_error::observables_error_operation_boundary(
+        FN_NAME,
+        SidereonStatus::Panic,
+        || {
+            let broadcast = c_try!(require_ref(broadcast, FN_NAME, "broadcast"));
+            c_try!(velocity_selected_at_epoch_query_common(
+                FN_NAME,
+                broadcast.inner.as_ref(),
+                sat_id,
+                epoch,
+                selection_j2000_s,
+                out_velocity_ecef_m_s,
+            ));
+            SidereonStatus::Ok
+        },
+    )
+}
+
+/// Evaluate broadcast ECEF satellite velocity in m/s at a split transmission
+/// epoch for the record selected at `selection_epoch` and, when `has_iode` is
+/// true, by GPS IODE (`IssueAwareBroadcast::record_velocity_at_epoch_query`).
+///
+/// Safety: broadcast, epoch and selection_epoch must be live; sat_id must be a
+/// NUL-terminated satellite token; out_velocity_ecef_m_s must point to 3
+/// writable doubles.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_broadcast_record_velocity_at_epoch_queries(
+    broadcast: *const SidereonBroadcastEphemeris,
+    sat_id: *const c_char,
+    has_iode: bool,
+    iode: u8,
+    epoch: *const SidereonExactEpochQuery,
+    selection_epoch: *const SidereonExactEpochQuery,
+    out_velocity_ecef_m_s: *mut f64,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_broadcast_record_velocity_at_epoch_queries";
+    crate::engine_error::observables_error_operation_boundary(
+        FN_NAME,
+        SidereonStatus::Panic,
+        || {
+            let out = c_try!(require_out_f64_array::<3>(
+                out_velocity_ecef_m_s,
+                FN_NAME,
+                "out_velocity_ecef_m_s"
+            ));
+            out.write([0.0; 3]);
+            let broadcast = c_try!(require_ref(broadcast, FN_NAME, "broadcast"));
+            let satellite = c_try!(parse_satellite_token(FN_NAME, sat_id));
+            let epoch = c_try!(require_ref(epoch, FN_NAME, "epoch"));
+            let selection_epoch = c_try!(require_ref(selection_epoch, FN_NAME, "selection_epoch"));
+            let velocity = c_try!(
+                sidereon_core::sbas::IssueAwareBroadcast::record_velocity_at_epoch_query(
+                    broadcast.inner.as_ref(),
+                    satellite,
+                    has_iode.then_some(iode),
+                    &epoch.inner,
+                    &selection_epoch.inner,
+                )
+                .map_err(|err| map_observables_error(FN_NAME, err))
+            );
+            out.write(velocity);
+            SidereonStatus::Ok
+        },
+    )
+}
+
 /// Parse a RINEX navigation file into a broadcast ephemeris source, keeping the
 /// records usable for single-frequency positioning (the engine's default
 /// usability policy). On success writes a newly owned handle to *out_broadcast.
@@ -3667,5 +3788,168 @@ mod lnav_word_tests {
             },
             SidereonStatus::InvalidArgument
         );
+    }
+
+    #[test]
+    fn broadcast_time_scale_and_split_epoch_velocity_match_core() {
+        use sidereon_core::astro::time::ExactEpoch;
+        use sidereon_core::observables::ObservableEphemerisSource as CoreObservableSource;
+        use sidereon_core::positioning::{
+            EphemerisSource as CoreEphemerisSource,
+            RinexSppAssemblySource as CoreRinexSppAssemblySource,
+        };
+        use sidereon_core::sbas::IssueAwareBroadcast as CoreIssueAwareBroadcast;
+
+        let nav_bytes = include_bytes!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+        let mut handle = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_broadcast_ephemeris_parse_nav(
+                    nav_bytes.as_ptr(),
+                    nav_bytes.len(),
+                    &mut handle,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let nav = unsafe { &*handle };
+
+        let mut has_scale = false;
+        let mut scale_code = 999u32;
+        assert_eq!(
+            unsafe { sidereon_broadcast_query_time_scale(handle, &mut has_scale, &mut scale_code) },
+            SidereonStatus::Ok
+        );
+        let core_query_scale = CoreEphemerisSource::query_time_scale(nav.inner.as_ref());
+        assert_eq!(has_scale, core_query_scale.is_some());
+        assert_eq!(
+            scale_code,
+            time_scale_to_c_code(core_query_scale.expect("broadcast query scale"))
+        );
+
+        let mut has_rx_scale = false;
+        let mut rx_scale_code = 999u32;
+        assert_eq!(
+            unsafe {
+                sidereon_broadcast_rinex_spp_receive_time_scale(
+                    handle,
+                    &mut has_rx_scale,
+                    &mut rx_scale_code,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let core_rx_scale =
+            CoreRinexSppAssemblySource::rinex_spp_receive_time_scale(nav.inner.as_ref());
+        assert_eq!(has_rx_scale, core_rx_scale.is_some());
+        assert_eq!(
+            rx_scale_code,
+            time_scale_to_c_code(core_rx_scale.expect("broadcast rinex rx scale"))
+        );
+
+        let sat: GnssSatelliteId = "G01".parse().expect("G01");
+        let rec = nav
+            .inner
+            .records()
+            .iter()
+            .find(|r| r.satellite_id == sat && r.issue_of_data.is_some())
+            .expect("G01 broadcast record");
+        let iode = rec.issue_of_data.expect("issue").issue as u8;
+        let selection_s = 646_329_600.0;
+        let tx_query = ExactEpoch::from_binary_j2000_seconds(646_329_599.0)
+            .expect("tx base")
+            .checked_add_binary_seconds(0.925_123_456)
+            .expect("tx query");
+        let rx_query = ExactEpoch::from_binary_j2000_seconds(646_329_600.0).expect("rx query");
+        let tx_handle = SidereonExactEpochQuery {
+            inner: tx_query.clone(),
+        };
+        let rx_handle = SidereonExactEpochQuery {
+            inner: rx_query.clone(),
+        };
+
+        let core_vel_selected = CoreObservableSource::velocity_selected_at_epoch_query(
+            nav.inner.as_ref(),
+            sat,
+            &tx_query,
+            selection_s,
+        )
+        .expect("core velocity_selected_at_epoch_query");
+        let mut got_vel = [0.0; 3];
+        assert_eq!(
+            unsafe {
+                sidereon_broadcast_velocity_selected_at_epoch_query(
+                    handle,
+                    c"G01".as_ptr(),
+                    &tx_handle,
+                    selection_s,
+                    got_vel.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            got_vel.map(f64::to_bits),
+            core_vel_selected.map(f64::to_bits)
+        );
+
+        for maybe_iode in [None, Some(iode)] {
+            let core_rec_vel = CoreIssueAwareBroadcast::record_velocity_at_epoch_query(
+                nav.inner.as_ref(),
+                sat,
+                maybe_iode,
+                &tx_query,
+                &rx_query,
+            )
+            .expect("core record_velocity_at_epoch_query");
+            let mut got_rec_vel = [0.0; 3];
+            assert_eq!(
+                unsafe {
+                    sidereon_broadcast_record_velocity_at_epoch_queries(
+                        handle,
+                        c"G01".as_ptr(),
+                        maybe_iode.is_some(),
+                        maybe_iode.unwrap_or(0),
+                        &tx_handle,
+                        &rx_handle,
+                        got_rec_vel.as_mut_ptr(),
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                got_rec_vel.map(f64::to_bits),
+                core_rec_vel.map(f64::to_bits)
+            );
+        }
+
+        // Missing IODE maps to SidereonStatus::Solve with Observables engine error.
+        let missing_iode = iode.wrapping_add(17);
+        assert!(CoreIssueAwareBroadcast::record_velocity_at_epoch_query(
+            nav.inner.as_ref(),
+            sat,
+            Some(missing_iode),
+            &tx_query,
+            &rx_query,
+        )
+        .is_err());
+        let mut err_vel = [1.0; 3];
+        assert_eq!(
+            unsafe {
+                sidereon_broadcast_record_velocity_at_epoch_queries(
+                    handle,
+                    c"G01".as_ptr(),
+                    true,
+                    missing_iode,
+                    &tx_handle,
+                    &rx_handle,
+                    err_vel.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Solve
+        );
+        assert_eq!(err_vel, [0.0; 3]);
+
+        unsafe { sidereon_broadcast_ephemeris_free(handle) };
     }
 }

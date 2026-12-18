@@ -1355,6 +1355,65 @@ fn attitude_evaluation_to_c(
     })
 }
 
+fn attitude_to_c(
+    operation: &str,
+    value: gnss::GnssAttitude,
+) -> Result<SidereonGnssAttitude, SidereonStatus> {
+    let mode = match value.mode {
+        gnss::AttitudeMode::Nominal => SidereonAttitudeMode::Nominal,
+        gnss::AttitudeMode::NoonTurn => SidereonAttitudeMode::NoonTurn,
+        gnss::AttitudeMode::MidnightTurn => SidereonAttitudeMode::MidnightTurn,
+        gnss::AttitudeMode::Shadow => SidereonAttitudeMode::Shadow,
+        gnss::AttitudeMode::OrbitNormal => SidereonAttitudeMode::OrbitNormal,
+        gnss::AttitudeMode::ModifiedYawSteering => SidereonAttitudeMode::ModifiedYawSteering,
+        _ => return Err(extra_invalid_arg(operation, "unknown GNSS attitude mode")),
+    };
+    Ok(SidereonGnssAttitude {
+        mode,
+        yaw_rad: value.yaw_rad,
+        nominal_yaw_rad: value.nominal_yaw_rad,
+        beta_rad: value.beta_rad,
+        orbit_angle_rad: value.orbit_angle_rad,
+        body_x: value.body_x,
+        body_y: value.body_y,
+        body_z: value.body_z,
+        has_dyb: value.dyb.is_some(),
+        dyb: value
+            .dyb
+            .map_or_else(SidereonDybAxes::default, |axes| SidereonDybAxes {
+                d: axes.d,
+                y: axes.y,
+                b: axes.b,
+            }),
+    })
+}
+
+unsafe fn prepare_attitude_batch_outputs<'a, T: Default, H>(
+    operation: &str,
+    first_handle: *const H,
+    first_handle_name: &str,
+    trajectory: *const SidereonOrbitAttitudeTrajectory,
+    epochs_s: *const f64,
+    epoch_count: usize,
+    out: *mut T,
+) -> Result<&'a [f64], SidereonStatus> {
+    require_out_array(out, epoch_count, operation, "out")?;
+    let epochs = require_slice(epochs_s, epoch_count, operation, "epochs_s")?;
+    if epoch_count > 0 {
+        let outputs = [(out.cast(), size_of::<T>(), epoch_count, "out")];
+        reject_outputs_overlapping_handle(operation, &outputs, first_handle, first_handle_name)?;
+        reject_outputs_overlapping_handle(operation, &outputs, trajectory, "trajectory")?;
+        let out_range = checked_output_range(operation, out, epoch_count, "out")?;
+        let epochs_range =
+            checked_output_range(operation, epochs_s.cast_mut(), epoch_count, "epochs_s")?;
+        reject_overlapping_outputs(operation, out_range, epochs_range, "out", "epochs_s")?;
+        for idx in 0..epoch_count {
+            out.add(idx).write(T::default());
+        }
+    }
+    Ok(epochs)
+}
+
 /// Evaluate a GNSS yaw law along a trajectory at TDB seconds past J2000 with an
 /// explicit turn-timing convention.
 ///
@@ -1395,11 +1454,319 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_with_turn_timing(
     })
 }
 
+/// Evaluate a GNSS yaw law at every epoch in `epochs_s` (TDB seconds past J2000)
+/// with an explicit turn-timing convention.
+///
+/// With geometric timing, solved turn windows are reused across epochs on the
+/// trajectory. Validates `law` even when `epoch_count` is zero and stops at the
+/// first failing epoch.
+///
+/// Safety: law and trajectory are live; epochs_s points to epoch_count doubles
+/// and out points to disjoint writable storage for epoch_count evaluations
+/// (both may be NULL when epoch_count is zero).
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gnss_attitude_batch_with_turn_timing(
+    law: *const SidereonGnssAttitudeLaw,
+    trajectory: *const SidereonOrbitAttitudeTrajectory,
+    epochs_s: *const f64,
+    epoch_count: usize,
+    timing: u32,
+    out: *mut SidereonGnssAttitudeEvaluation,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gnss_attitude_batch_with_turn_timing";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let epochs = c_try!(prepare_attitude_batch_outputs(
+            OP,
+            law,
+            "law",
+            trajectory,
+            epochs_s,
+            epoch_count,
+            out
+        ));
+        let law = c_try!(require_ref(law, OP, "law"));
+        let trajectory = c_try!(require_ref(trajectory, OP, "trajectory"));
+        let timing = c_try!(turn_timing_from_c(OP, timing));
+        let orientation = TdbEarthOrientationProvider::new();
+        let values = c_try!(gnss::gnss_attitude_batch_with_turn_timing(
+            &law.inner,
+            &trajectory.core(&orientation),
+            epochs,
+            timing,
+        )
+        .map_err(|err| map_attitude_error(OP, err)));
+        let converted = c_try!(values
+            .into_iter()
+            .map(|value| attitude_evaluation_to_c(OP, value))
+            .collect::<Result<Vec<_>, _>>());
+        for (idx, value) in converted.into_iter().enumerate() {
+            out.add(idx).write(value);
+        }
+        SidereonStatus::Ok
+    })
+}
+
+/// Stateful GNSS attitude provider retaining solved geometric turn windows across
+/// calls. Create with `sidereon_gnss_attitude_provider_new` and release with
+/// `sidereon_gnss_attitude_provider_free`.
+///
+/// Calling the attitude, evaluation, batch, or clear-cache functions updates
+/// the cache in place; no other call may use the same handle concurrently.
+pub struct SidereonGnssAttitudeProvider {
+    inner: gnss::GnssAttitudeProvider,
+}
+
+/// Create a stateful geometric GNSS attitude provider with an empty turn cache.
+///
+/// Safety: law is live; out points to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gnss_attitude_provider_new(
+    law: *const SidereonGnssAttitudeLaw,
+    out: *mut *mut SidereonGnssAttitudeProvider,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gnss_attitude_provider_new";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(OP, out, "out", law, "law"));
+        *out = ptr::null_mut();
+        let law = c_try!(require_ref(law, OP, "law"));
+        write_boxed_handle(
+            out,
+            SidereonGnssAttitudeProvider {
+                inner: gnss::GnssAttitudeProvider::new(law.inner),
+            },
+        );
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy the attitude law configured on a geometric GNSS attitude provider.
+/// Release the returned law with `sidereon_gnss_attitude_law_free`.
+///
+/// Safety: provider is live; out points to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gnss_attitude_provider_law(
+    provider: *const SidereonGnssAttitudeProvider,
+    out: *mut *mut SidereonGnssAttitudeLaw,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gnss_attitude_provider_law";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", provider, "provider"
+        ));
+        *out = ptr::null_mut();
+        let provider = c_try!(require_ref(provider, OP, "provider"));
+        write_boxed_handle(
+            out,
+            SidereonGnssAttitudeLaw {
+                inner: *provider.inner.law(),
+            },
+        );
+        SidereonStatus::Ok
+    })
+}
+
+/// Clear all cached half-orbit and turn solutions on a geometric GNSS attitude
+/// provider. Call before reusing the provider with a different trajectory.
+///
+/// Safety: provider is live and exclusively accessible.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gnss_attitude_provider_clear_cache(
+    provider: *mut SidereonGnssAttitudeProvider,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gnss_attitude_provider_clear_cache";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let provider = c_try!(require_mut(provider, OP, "provider"));
+        provider.inner.clear_cache();
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate attitude at `t_s` (TDB seconds past J2000), reusing and updating
+/// the provider's geometric turn cache in place.
+///
+/// Safety: provider is live and exclusively accessible; trajectory is live;
+/// out points to disjoint writable result storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gnss_attitude_provider_attitude(
+    provider: *mut SidereonGnssAttitudeProvider,
+    trajectory: *const SidereonOrbitAttitudeTrajectory,
+    t_s: f64,
+    out: *mut SidereonGnssAttitude,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gnss_attitude_provider_attitude";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", provider, "provider"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out",
+            trajectory,
+            "trajectory"
+        ));
+        out.write(SidereonGnssAttitude::default());
+        let provider = c_try!(require_mut(provider, OP, "provider"));
+        let trajectory = c_try!(require_ref(trajectory, OP, "trajectory"));
+        let orientation = TdbEarthOrientationProvider::new();
+        let value = c_try!(provider
+            .inner
+            .attitude(&trajectory.core(&orientation), t_s)
+            .map_err(|err| map_attitude_error(OP, err)));
+        out.write(c_try!(attitude_to_c(OP, value)));
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate attitude with optional nominal yaw and orbit angle at `t_s`
+/// (TDB seconds past J2000), reusing and updating the provider's geometric turn
+/// cache in place.
+///
+/// Safety: provider is live and exclusively accessible; trajectory is live;
+/// out points to disjoint writable result storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gnss_attitude_provider_evaluation(
+    provider: *mut SidereonGnssAttitudeProvider,
+    trajectory: *const SidereonOrbitAttitudeTrajectory,
+    t_s: f64,
+    out: *mut SidereonGnssAttitudeEvaluation,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gnss_attitude_provider_evaluation";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", provider, "provider"
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out",
+            trajectory,
+            "trajectory"
+        ));
+        out.write(SidereonGnssAttitudeEvaluation::default());
+        let provider = c_try!(require_mut(provider, OP, "provider"));
+        let trajectory = c_try!(require_ref(trajectory, OP, "trajectory"));
+        let orientation = TdbEarthOrientationProvider::new();
+        let value = c_try!(provider
+            .inner
+            .evaluation(&trajectory.core(&orientation), t_s)
+            .map_err(|err| map_attitude_error(OP, err)));
+        out.write(c_try!(attitude_evaluation_to_c(OP, value)));
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate attitude at every epoch in `epochs_s` (TDB seconds past J2000),
+/// reusing solved turn windows across calls. Validates the law even when
+/// `epoch_count` is zero and stops at the first failing epoch.
+///
+/// Safety: provider is live and exclusively accessible; trajectory is live;
+/// epochs_s points to epoch_count doubles and out points to disjoint writable
+/// storage for epoch_count attitudes (both may be NULL when epoch_count is zero).
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gnss_attitude_provider_attitude_batch(
+    provider: *mut SidereonGnssAttitudeProvider,
+    trajectory: *const SidereonOrbitAttitudeTrajectory,
+    epochs_s: *const f64,
+    epoch_count: usize,
+    out: *mut SidereonGnssAttitude,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gnss_attitude_provider_attitude_batch";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let epochs = c_try!(prepare_attitude_batch_outputs(
+            OP,
+            provider,
+            "provider",
+            trajectory,
+            epochs_s,
+            epoch_count,
+            out
+        ));
+        let provider = c_try!(require_mut(provider, OP, "provider"));
+        let trajectory = c_try!(require_ref(trajectory, OP, "trajectory"));
+        let orientation = TdbEarthOrientationProvider::new();
+        let values = c_try!(provider
+            .inner
+            .attitude_batch(&trajectory.core(&orientation), epochs)
+            .map_err(|err| map_attitude_error(OP, err)));
+        let converted = c_try!(values
+            .into_iter()
+            .map(|value| attitude_to_c(OP, value))
+            .collect::<Result<Vec<_>, _>>());
+        for (idx, value) in converted.into_iter().enumerate() {
+            out.add(idx).write(value);
+        }
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate attitude with optional nominal yaw and orbit angle at every epoch
+/// in `epochs_s` (TDB seconds past J2000), reusing solved turn windows across
+/// calls. Validates the law even when `epoch_count` is zero and stops at the
+/// first failing epoch.
+///
+/// Safety: provider is live and exclusively accessible; trajectory is live;
+/// epochs_s points to epoch_count doubles and out points to disjoint writable
+/// storage for epoch_count evaluations (both may be NULL when epoch_count is zero).
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gnss_attitude_provider_evaluation_batch(
+    provider: *mut SidereonGnssAttitudeProvider,
+    trajectory: *const SidereonOrbitAttitudeTrajectory,
+    epochs_s: *const f64,
+    epoch_count: usize,
+    out: *mut SidereonGnssAttitudeEvaluation,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gnss_attitude_provider_evaluation_batch";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let epochs = c_try!(prepare_attitude_batch_outputs(
+            OP,
+            provider,
+            "provider",
+            trajectory,
+            epochs_s,
+            epoch_count,
+            out
+        ));
+        let provider = c_try!(require_mut(provider, OP, "provider"));
+        let trajectory = c_try!(require_ref(trajectory, OP, "trajectory"));
+        let orientation = TdbEarthOrientationProvider::new();
+        let values = c_try!(provider
+            .inner
+            .evaluation_batch(&trajectory.core(&orientation), epochs)
+            .map_err(|err| map_attitude_error(OP, err)));
+        let converted = c_try!(values
+            .into_iter()
+            .map(|value| attitude_evaluation_to_c(OP, value))
+            .collect::<Result<Vec<_>, _>>());
+        for (idx, value) in converted.into_iter().enumerate() {
+            out.add(idx).write(value);
+        }
+        SidereonStatus::Ok
+    })
+}
+
+/// Release a stateful geometric GNSS attitude provider. Passing NULL is a no-op.
+///
+/// Safety: provider is NULL or a live owned handle with no concurrent users.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gnss_attitude_provider_free(
+    provider: *mut SidereonGnssAttitudeProvider,
+) {
+    ffi_boundary("sidereon_gnss_attitude_provider_free", (), || {
+        free_boxed(provider)
+    });
+}
+
 /// Stateful GNSS attitude provider retaining Orekit 13.1.10's turn-span cache
 /// across calls. Create with `sidereon_orekit_gnss_attitude_provider_new` and
 /// release with `sidereon_orekit_gnss_attitude_provider_free`.
 ///
-/// Calling `sidereon_orekit_gnss_attitude_provider_attitude` updates the cache
+/// Calling `sidereon_orekit_gnss_attitude_provider_attitude` or
+/// `sidereon_orekit_gnss_attitude_provider_attitude_batch` updates the cache
 /// in place; no other call may use the same handle concurrently.
 pub struct SidereonOrekitGnssAttitudeProvider {
     inner: gnss::OrekitGnssAttitudeProvider,
@@ -1467,6 +1834,50 @@ pub unsafe extern "C" fn sidereon_orekit_gnss_attitude_provider_attitude(
     })
 }
 
+/// Evaluate attitude at every epoch in `epochs_s` (TDB seconds past J2000),
+/// retaining Orekit's turn spans across calls in order. Validates the law even
+/// when `epoch_count` is zero and stops at the first failing epoch.
+///
+/// Safety: provider is live and exclusively accessible; trajectory is live;
+/// epochs_s points to epoch_count doubles and out points to disjoint writable
+/// storage for epoch_count evaluations (both may be NULL when epoch_count is zero).
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_orekit_gnss_attitude_provider_attitude_batch(
+    provider: *mut SidereonOrekitGnssAttitudeProvider,
+    trajectory: *const SidereonOrbitAttitudeTrajectory,
+    epochs_s: *const f64,
+    epoch_count: usize,
+    out: *mut SidereonGnssAttitudeEvaluation,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_orekit_gnss_attitude_provider_attitude_batch";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let epochs = c_try!(prepare_attitude_batch_outputs(
+            OP,
+            provider,
+            "provider",
+            trajectory,
+            epochs_s,
+            epoch_count,
+            out
+        ));
+        let provider = c_try!(require_mut(provider, OP, "provider"));
+        let trajectory = c_try!(require_ref(trajectory, OP, "trajectory"));
+        let orientation = TdbEarthOrientationProvider::new();
+        let values = c_try!(provider
+            .inner
+            .attitude_batch(&trajectory.core(&orientation), epochs)
+            .map_err(|err| map_attitude_error(OP, err)));
+        let converted = c_try!(values
+            .into_iter()
+            .map(|value| attitude_evaluation_to_c(OP, value))
+            .collect::<Result<Vec<_>, _>>());
+        for (idx, value) in converted.into_iter().enumerate() {
+            out.add(idx).write(value);
+        }
+        SidereonStatus::Ok
+    })
+}
+
 /// Release a stateful Orekit GNSS attitude provider. Passing NULL is a no-op.
 ///
 /// Safety: provider is NULL or a live owned handle with no concurrent users.
@@ -1510,33 +1921,53 @@ pub unsafe extern "C" fn sidereon_gnss_attitude(
             gnss::gnss_attitude(&law.inner, &trajectory.core(&orientation), t_s)
                 .map_err(|err| map_attitude_error(OP, err))
         );
-        let mode = match value.mode {
-            gnss::AttitudeMode::Nominal => SidereonAttitudeMode::Nominal,
-            gnss::AttitudeMode::NoonTurn => SidereonAttitudeMode::NoonTurn,
-            gnss::AttitudeMode::MidnightTurn => SidereonAttitudeMode::MidnightTurn,
-            gnss::AttitudeMode::Shadow => SidereonAttitudeMode::Shadow,
-            gnss::AttitudeMode::OrbitNormal => SidereonAttitudeMode::OrbitNormal,
-            gnss::AttitudeMode::ModifiedYawSteering => SidereonAttitudeMode::ModifiedYawSteering,
-            _ => return extra_invalid_arg(OP, "unknown GNSS attitude mode"),
-        };
-        out.write(SidereonGnssAttitude {
-            mode,
-            yaw_rad: value.yaw_rad,
-            nominal_yaw_rad: value.nominal_yaw_rad,
-            beta_rad: value.beta_rad,
-            orbit_angle_rad: value.orbit_angle_rad,
-            body_x: value.body_x,
-            body_y: value.body_y,
-            body_z: value.body_z,
-            has_dyb: value.dyb.is_some(),
-            dyb: value
-                .dyb
-                .map_or_else(SidereonDybAxes::default, |axes| SidereonDybAxes {
-                    d: axes.d,
-                    y: axes.y,
-                    b: axes.b,
-                }),
-        });
+        out.write(c_try!(attitude_to_c(OP, value)));
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate a GNSS yaw law at every epoch in `epochs_s` (TDB seconds past J2000)
+/// using geometric turn timing and reusing solved turn windows across epochs on
+/// `trajectory`. Validates `law` even when `epoch_count` is zero and stops at
+/// the first failing epoch.
+///
+/// Safety: law and trajectory are live; epochs_s points to epoch_count doubles
+/// and out points to disjoint writable storage for epoch_count attitudes (both
+/// may be NULL when epoch_count is zero).
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gnss_attitude_batch(
+    law: *const SidereonGnssAttitudeLaw,
+    trajectory: *const SidereonOrbitAttitudeTrajectory,
+    epochs_s: *const f64,
+    epoch_count: usize,
+    out: *mut SidereonGnssAttitude,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gnss_attitude_batch";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let epochs = c_try!(prepare_attitude_batch_outputs(
+            OP,
+            law,
+            "law",
+            trajectory,
+            epochs_s,
+            epoch_count,
+            out
+        ));
+        let law = c_try!(require_ref(law, OP, "law"));
+        let trajectory = c_try!(require_ref(trajectory, OP, "trajectory"));
+        let orientation = TdbEarthOrientationProvider::new();
+        let values =
+            c_try!(
+                gnss::gnss_attitude_batch(&law.inner, &trajectory.core(&orientation), epochs,)
+                    .map_err(|err| map_attitude_error(OP, err))
+            );
+        let converted = c_try!(values
+            .into_iter()
+            .map(|value| attitude_to_c(OP, value))
+            .collect::<Result<Vec<_>, _>>());
+        for (idx, value) in converted.into_iter().enumerate() {
+            out.add(idx).write(value);
+        }
         SidereonStatus::Ok
     })
 }
@@ -1633,6 +2064,400 @@ mod error_tests {
                 attitude_error_value(&error),
                 json!({"kind":kind,"fields":fields})
             );
+        }
+    }
+
+    fn assert_attitude_eq(actual: &SidereonGnssAttitude, expected: &gnss::GnssAttitude) {
+        let converted = attitude_to_c("test", *expected).expect("valid attitude");
+        assert_eq!(actual.mode, converted.mode);
+        assert_eq!(actual.yaw_rad.to_bits(), converted.yaw_rad.to_bits());
+        assert_eq!(
+            actual.nominal_yaw_rad.to_bits(),
+            converted.nominal_yaw_rad.to_bits()
+        );
+        assert_eq!(actual.beta_rad.to_bits(), converted.beta_rad.to_bits());
+        assert_eq!(
+            actual.orbit_angle_rad.to_bits(),
+            converted.orbit_angle_rad.to_bits()
+        );
+        for idx in 0..3 {
+            assert_eq!(
+                actual.body_x[idx].to_bits(),
+                converted.body_x[idx].to_bits()
+            );
+            assert_eq!(
+                actual.body_y[idx].to_bits(),
+                converted.body_y[idx].to_bits()
+            );
+            assert_eq!(
+                actual.body_z[idx].to_bits(),
+                converted.body_z[idx].to_bits()
+            );
+        }
+        assert_eq!(actual.has_dyb, converted.has_dyb);
+        if actual.has_dyb {
+            for idx in 0..3 {
+                assert_eq!(actual.dyb.d[idx].to_bits(), converted.dyb.d[idx].to_bits());
+                assert_eq!(actual.dyb.y[idx].to_bits(), converted.dyb.y[idx].to_bits());
+                assert_eq!(actual.dyb.b[idx].to_bits(), converted.dyb.b[idx].to_bits());
+            }
+        }
+    }
+
+    fn assert_evaluation_eq(
+        actual: &SidereonGnssAttitudeEvaluation,
+        expected: &gnss::GnssAttitudeEvaluation,
+    ) {
+        let converted = attitude_evaluation_to_c("test", *expected).expect("valid evaluation");
+        assert_eq!(actual.mode, converted.mode);
+        assert_eq!(actual.yaw_rad.to_bits(), converted.yaw_rad.to_bits());
+        assert_eq!(actual.has_nominal_yaw_rad, converted.has_nominal_yaw_rad);
+        if actual.has_nominal_yaw_rad {
+            assert_eq!(
+                actual.nominal_yaw_rad.to_bits(),
+                converted.nominal_yaw_rad.to_bits()
+            );
+        }
+        assert_eq!(actual.beta_rad.to_bits(), converted.beta_rad.to_bits());
+        assert_eq!(actual.has_orbit_angle_rad, converted.has_orbit_angle_rad);
+        if actual.has_orbit_angle_rad {
+            assert_eq!(
+                actual.orbit_angle_rad.to_bits(),
+                converted.orbit_angle_rad.to_bits()
+            );
+        }
+        for idx in 0..3 {
+            assert_eq!(
+                actual.body_x[idx].to_bits(),
+                converted.body_x[idx].to_bits()
+            );
+            assert_eq!(
+                actual.body_y[idx].to_bits(),
+                converted.body_y[idx].to_bits()
+            );
+            assert_eq!(
+                actual.body_z[idx].to_bits(),
+                converted.body_z[idx].to_bits()
+            );
+        }
+        assert_eq!(actual.has_dyb, converted.has_dyb);
+        if actual.has_dyb {
+            for idx in 0..3 {
+                assert_eq!(actual.dyb.d[idx].to_bits(), converted.dyb.d[idx].to_bits());
+                assert_eq!(actual.dyb.y[idx].to_bits(), converted.dyb.y[idx].to_bits());
+                assert_eq!(actual.dyb.b[idx].to_bits(), converted.dyb.b[idx].to_bits());
+            }
+        }
+    }
+
+    #[test]
+    fn gnss_attitude_provider_and_batch_apis_match_core() {
+        let elements = gnss_analytic::CircularElements {
+            a_km: 26560.0,
+            ex: 0.0,
+            ey: 0.0,
+            i_rad: 0.409,
+            raan_rad: 0.0,
+            mean_latitude_argument_rad: 4.9,
+        };
+        let core_eh = gnss_analytic::EcksteinHechlerPropagator::from_mean_elements(
+            0.0,
+            elements,
+            &gnss_analytic::ZonalHarmonics::default(),
+        )
+        .expect("valid Eckstein-Hechler propagator");
+        let core_traj = gnss::OrbitAttitudeTrajectory::from_eckstein_hechler(&core_eh);
+        let core_law = GnssAttitudeLaw::for_block(GnssBlock::GpsIIR, None).expect("GPS IIR law");
+        let epochs = [-600.0, 0.0, 400.0, 800.0];
+
+        let expected_batch =
+            gnss::gnss_attitude_batch(&core_law, &core_traj, &epochs).expect("core attitude batch");
+        let expected_geo_eval = gnss::gnss_attitude_batch_with_turn_timing(
+            &core_law,
+            &core_traj,
+            &epochs,
+            gnss::TurnTiming::Geometric,
+        )
+        .expect("core geometric evaluation batch");
+        let expected_orekit_eval = gnss::gnss_attitude_batch_with_turn_timing(
+            &core_law,
+            &core_traj,
+            &epochs,
+            gnss::TurnTiming::OrekitSingleEpoch,
+        )
+        .expect("core Orekit single-epoch evaluation batch");
+        let mut core_orekit_provider = gnss::OrekitGnssAttitudeProvider::new(core_law);
+        let expected_orekit_provider_batch = core_orekit_provider
+            .attitude_batch(&core_traj, &epochs)
+            .expect("core Orekit provider batch");
+
+        unsafe {
+            let mut eh: *mut SidereonEcksteinHechlerPropagator = ptr::null_mut();
+            let circ_c = SidereonCircularElements {
+                a_km: elements.a_km,
+                ex: elements.ex,
+                ey: elements.ey,
+                i_rad: elements.i_rad,
+                raan_rad: elements.raan_rad,
+                mean_latitude_argument_rad: elements.mean_latitude_argument_rad,
+            };
+            assert_eq!(
+                crate::analytic::sidereon_eckstein_hechler_propagator_from_mean_elements(
+                    0.0,
+                    circ_c,
+                    crate::analytic::sidereon_zonal_harmonics_default(),
+                    &mut eh,
+                ),
+                SidereonStatus::Ok
+            );
+            let mut traj: *mut SidereonOrbitAttitudeTrajectory = ptr::null_mut();
+            assert_eq!(
+                sidereon_orbit_attitude_trajectory_from_eckstein_hechler(eh, &mut traj),
+                SidereonStatus::Ok
+            );
+            let mut law: *mut SidereonGnssAttitudeLaw = ptr::null_mut();
+            assert_eq!(
+                sidereon_gnss_attitude_law_for_block(SidereonGnssBlock::GpsIIR as u32, 0, &mut law),
+                SidereonStatus::Ok
+            );
+
+            // Free batch functions.
+            let mut out_batch = [SidereonGnssAttitude::default(); 4];
+            assert_eq!(
+                sidereon_gnss_attitude_batch(
+                    law,
+                    traj,
+                    epochs.as_ptr(),
+                    epochs.len(),
+                    out_batch.as_mut_ptr(),
+                ),
+                SidereonStatus::Ok
+            );
+            for (actual, expected) in out_batch.iter().zip(expected_batch.iter()) {
+                assert_attitude_eq(actual, expected);
+            }
+
+            let mut out_geo = [SidereonGnssAttitudeEvaluation::default(); 4];
+            assert_eq!(
+                sidereon_gnss_attitude_batch_with_turn_timing(
+                    law,
+                    traj,
+                    epochs.as_ptr(),
+                    epochs.len(),
+                    SidereonTurnTiming::Geometric as u32,
+                    out_geo.as_mut_ptr(),
+                ),
+                SidereonStatus::Ok
+            );
+            for (actual, expected) in out_geo.iter().zip(expected_geo_eval.iter()) {
+                assert_evaluation_eq(actual, expected);
+            }
+
+            let mut out_orekit = [SidereonGnssAttitudeEvaluation::default(); 4];
+            assert_eq!(
+                sidereon_gnss_attitude_batch_with_turn_timing(
+                    law,
+                    traj,
+                    epochs.as_ptr(),
+                    epochs.len(),
+                    SidereonTurnTiming::OrekitSingleEpoch as u32,
+                    out_orekit.as_mut_ptr(),
+                ),
+                SidereonStatus::Ok
+            );
+            for (actual, expected) in out_orekit.iter().zip(expected_orekit_eval.iter()) {
+                assert_evaluation_eq(actual, expected);
+            }
+
+            // Stateful geometric provider: new, law, attitude, evaluation, clear_cache, batches.
+            let mut provider: *mut SidereonGnssAttitudeProvider = ptr::null_mut();
+            assert_eq!(
+                sidereon_gnss_attitude_provider_new(law, &mut provider),
+                SidereonStatus::Ok
+            );
+            let mut returned_law: *mut SidereonGnssAttitudeLaw = ptr::null_mut();
+            assert_eq!(
+                sidereon_gnss_attitude_provider_law(provider, &mut returned_law),
+                SidereonStatus::Ok
+            );
+            let mut same_law = false;
+            assert_eq!(
+                sidereon_gnss_attitude_law_equal(law, returned_law, &mut same_law),
+                SidereonStatus::Ok
+            );
+            assert!(same_law);
+            sidereon_gnss_attitude_law_free(returned_law);
+
+            for (idx, &t_s) in epochs.iter().enumerate() {
+                let mut single_att = SidereonGnssAttitude::default();
+                assert_eq!(
+                    sidereon_gnss_attitude_provider_attitude(provider, traj, t_s, &mut single_att),
+                    SidereonStatus::Ok
+                );
+                assert_attitude_eq(&single_att, &expected_batch[idx]);
+
+                let mut single_eval = SidereonGnssAttitudeEvaluation::default();
+                assert_eq!(
+                    sidereon_gnss_attitude_provider_evaluation(
+                        provider,
+                        traj,
+                        t_s,
+                        &mut single_eval
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_evaluation_eq(&single_eval, &expected_geo_eval[idx]);
+            }
+
+            assert_eq!(
+                sidereon_gnss_attitude_provider_clear_cache(provider),
+                SidereonStatus::Ok
+            );
+
+            let mut prov_att_batch = [SidereonGnssAttitude::default(); 4];
+            assert_eq!(
+                sidereon_gnss_attitude_provider_attitude_batch(
+                    provider,
+                    traj,
+                    epochs.as_ptr(),
+                    epochs.len(),
+                    prov_att_batch.as_mut_ptr(),
+                ),
+                SidereonStatus::Ok
+            );
+            for (actual, expected) in prov_att_batch.iter().zip(expected_batch.iter()) {
+                assert_attitude_eq(actual, expected);
+            }
+
+            let mut prov_eval_batch = [SidereonGnssAttitudeEvaluation::default(); 4];
+            assert_eq!(
+                sidereon_gnss_attitude_provider_evaluation_batch(
+                    provider,
+                    traj,
+                    epochs.as_ptr(),
+                    epochs.len(),
+                    prov_eval_batch.as_mut_ptr(),
+                ),
+                SidereonStatus::Ok
+            );
+            for (actual, expected) in prov_eval_batch.iter().zip(expected_geo_eval.iter()) {
+                assert_evaluation_eq(actual, expected);
+            }
+
+            // Stateful Orekit provider batch.
+            let mut orekit_provider: *mut SidereonOrekitGnssAttitudeProvider = ptr::null_mut();
+            assert_eq!(
+                sidereon_orekit_gnss_attitude_provider_new(law, &mut orekit_provider),
+                SidereonStatus::Ok
+            );
+            let mut orekit_batch = [SidereonGnssAttitudeEvaluation::default(); 4];
+            assert_eq!(
+                sidereon_orekit_gnss_attitude_provider_attitude_batch(
+                    orekit_provider,
+                    traj,
+                    epochs.as_ptr(),
+                    epochs.len(),
+                    orekit_batch.as_mut_ptr(),
+                ),
+                SidereonStatus::Ok
+            );
+            for (actual, expected) in orekit_batch
+                .iter()
+                .zip(expected_orekit_provider_batch.iter())
+            {
+                assert_evaluation_eq(actual, expected);
+            }
+
+            // Empty batches accept NULL pointers on valid law and still reject invalid laws.
+            assert_eq!(
+                sidereon_gnss_attitude_batch(law, traj, ptr::null(), 0, ptr::null_mut()),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_gnss_attitude_batch_with_turn_timing(
+                    law,
+                    traj,
+                    ptr::null(),
+                    0,
+                    SidereonTurnTiming::Geometric as u32,
+                    ptr::null_mut(),
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_gnss_attitude_provider_attitude_batch(
+                    provider,
+                    traj,
+                    ptr::null(),
+                    0,
+                    ptr::null_mut(),
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_gnss_attitude_provider_evaluation_batch(
+                    provider,
+                    traj,
+                    ptr::null(),
+                    0,
+                    ptr::null_mut(),
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_orekit_gnss_attitude_provider_attitude_batch(
+                    orekit_provider,
+                    traj,
+                    ptr::null(),
+                    0,
+                    ptr::null_mut(),
+                ),
+                SidereonStatus::Ok
+            );
+
+            let mut bad_law: *mut SidereonGnssAttitudeLaw = ptr::null_mut();
+            assert_eq!(
+                sidereon_gnss_attitude_law_gps_iir(-1.0, &mut bad_law),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_gnss_attitude_batch(bad_law, traj, ptr::null(), 0, ptr::null_mut()),
+                SidereonStatus::InvalidArgument
+            );
+            let mut bad_provider: *mut SidereonGnssAttitudeProvider = ptr::null_mut();
+            assert_eq!(
+                sidereon_gnss_attitude_provider_new(bad_law, &mut bad_provider),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_gnss_attitude_provider_attitude_batch(
+                    bad_provider,
+                    traj,
+                    ptr::null(),
+                    0,
+                    ptr::null_mut(),
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(
+                sidereon_gnss_attitude_batch_with_turn_timing(
+                    law,
+                    traj,
+                    ptr::null(),
+                    0,
+                    99,
+                    ptr::null_mut(),
+                ),
+                SidereonStatus::InvalidArgument
+            );
+
+            sidereon_gnss_attitude_provider_free(bad_provider);
+            sidereon_gnss_attitude_law_free(bad_law);
+            sidereon_orekit_gnss_attitude_provider_free(orekit_provider);
+            sidereon_gnss_attitude_provider_free(provider);
+            sidereon_gnss_attitude_law_free(law);
+            sidereon_orbit_attitude_trajectory_free(traj);
+            crate::analytic::sidereon_eckstein_hechler_propagator_free(eh);
         }
     }
 }

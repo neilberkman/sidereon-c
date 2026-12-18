@@ -41,8 +41,11 @@
  * Last-error storage is thread-local. Opaque handles are read-only shareable
  * after creation, but any concurrent _free invalidates the handle and any
  * borrowed pointers. The RINEX clock edit routes, BLQ list builders,
- * sidereon_orekit_gnss_attitude_provider_attitude and sidereon_rtklib_relpos_update
- * require exclusive access to their handles for the duration of the call.
+ * SidereonGnssAttitudeProvider evaluation and cache-clear routes,
+ * sidereon_orekit_gnss_attitude_provider_attitude,
+ * sidereon_orekit_gnss_attitude_provider_attitude_batch, and
+ * sidereon_rtklib_relpos_update require exclusive access to their handles for
+ * the duration of the call.
  *
  * Status and outputs:
  * SIDEREON_STATUS_OK is the only success value. On failure, the call records a
@@ -2058,6 +2061,26 @@ typedef enum SidereonNmeaDiagnosticKind {
     SIDEREON_NMEA_DIAGNOSTIC_KIND_SKIP = 0,
     SIDEREON_NMEA_DIAGNOSTIC_KIND_WARNING = 1,
 } SidereonNmeaDiagnosticKind;
+
+/**
+ * Least-squares estimator for a state-only precise-orbit fit.
+ */
+typedef enum SidereonOrbitFitEstimator {
+    /**
+     * Try normalized QR and use trust region if it fails. Non-default
+     * trust-region stopping tolerances or linear solver select trust region directly.
+     */
+    SIDEREON_ORBIT_FIT_ESTIMATOR_AUTO = 0,
+    /**
+     * Normalized Gauss–Newton iteration with six Cartesian drivers.
+     * Returns an error if the fit fails.
+     */
+    SIDEREON_ORBIT_FIT_ESTIMATOR_NORMALIZED_QR = 1,
+    /**
+     * Levenberg-damped solver with a finite-difference Jacobian.
+     */
+    SIDEREON_ORBIT_FIT_ESTIMATOR_TRUST_REGION = 2,
+} SidereonOrbitFitEstimator;
 
 /**
  * Which side of the UT1 table an instant lies on when its UT1 came from the
@@ -4228,6 +4251,20 @@ typedef enum SidereonTleRecordIssue {
      */
     SIDEREON_TLE_RECORD_ISSUE_ORPHAN_NAME = 3,
 } SidereonTleRecordIssue;
+
+/**
+ * Dense subproblem solver used by trust-region least squares.
+ */
+typedef enum SidereonTrustRegionSolve {
+    /**
+     * Dense LU factorization.
+     */
+    SIDEREON_TRUST_REGION_SOLVE_NALGEBRA_LU = 0,
+    /**
+     * Deterministic fixed-order Gaussian elimination with partial pivoting.
+     */
+    SIDEREON_TRUST_REGION_SOLVE_OWNED_GAUSSIAN_FIRST_TIE = 1,
+} SidereonTrustRegionSolve;
 
 /**
  * Turn-timing convention for GNSS yaw attitude evaluation.
@@ -8367,6 +8404,16 @@ typedef struct SidereonGeoidGrid SidereonGeoidGrid;
 typedef struct SidereonGnssAttitudeLaw SidereonGnssAttitudeLaw;
 
 /**
+ * Stateful GNSS attitude provider retaining solved geometric turn windows across
+ * calls. Create with `sidereon_gnss_attitude_provider_new` and release with
+ * `sidereon_gnss_attitude_provider_free`.
+ *
+ * Calling the attitude, evaluation, batch, or clear-cache functions updates
+ * the cache in place; no other call may use the same handle concurrently.
+ */
+typedef struct SidereonGnssAttitudeProvider SidereonGnssAttitudeProvider;
+
+/**
  * Per-epoch sub-satellite (ground-track) point arc. Opaque to C. Create with
  * sidereon_tle_ground_track and release with sidereon_ground_track_free.
  */
@@ -8560,7 +8607,8 @@ typedef struct SidereonOrbitSource SidereonOrbitSource;
  * across calls. Create with `sidereon_orekit_gnss_attitude_provider_new` and
  * release with `sidereon_orekit_gnss_attitude_provider_free`.
  *
- * Calling `sidereon_orekit_gnss_attitude_provider_attitude` updates the cache
+ * Calling `sidereon_orekit_gnss_attitude_provider_attitude` or
+ * `sidereon_orekit_gnss_attitude_provider_attitude_batch` updates the cache
  * in place; no other call may use the same handle concurrently.
  */
 typedef struct SidereonOrekitGnssAttitudeProvider SidereonOrekitGnssAttitudeProvider;
@@ -15463,6 +15511,33 @@ typedef struct SidereonOrbitFitOptions {
      */
     struct SidereonDragParameters drag;
 } SidereonOrbitFitOptions;
+
+/**
+ * Extended options controlling a precise-orbit fit, exposing estimator
+ * selection, trust-region subproblem solver, and explicit integration method.
+ */
+typedef struct SidereonOrbitFitOptionsV2 {
+    /**
+     * Base orbit-fit options (force model, integrator, tolerances, solver options, drag).
+     */
+    struct SidereonOrbitFitOptions base;
+    /**
+     * Estimator selector, as SidereonOrbitFitEstimator.
+     */
+    uint32_t estimator;
+    /**
+     * Trust-region subproblem solver, as SidereonTrustRegionSolve.
+     */
+    uint32_t linear_solve;
+    /**
+     * Whether explicit_method overrides base.integrator's method selection.
+     */
+    bool has_explicit_method;
+    /**
+     * Integration method as SidereonIntegrationMethod when has_explicit_method is true.
+     */
+    uint32_t explicit_method;
+} SidereonOrbitFitOptionsV2;
 
 /**
  * Supplementary options for a built-in force configuration.
@@ -34809,6 +34884,45 @@ enum SidereonStatus sidereon_broadcast_orbit_new(const struct SidereonBroadcastE
                                                  struct SidereonOrbitSource **out);
 
 /**
+ * Query the time scale this broadcast ephemeris source is queried in
+ * (`EphemerisSource::query_time_scale`), writing a `SidereonTimeScale` code
+ * when present.
+ *
+ * Safety: broadcast must be live; output pointers must be non-null and disjoint.
+ */
+enum SidereonStatus sidereon_broadcast_query_time_scale(const struct SidereonBroadcastEphemeris *broadcast,
+                                                        bool *out_has_time_scale,
+                                                        uint32_t *out_time_scale);
+
+/**
+ * Evaluate broadcast ECEF satellite velocity in m/s at a split transmission
+ * epoch for the record selected at `selection_epoch` and, when `has_iode` is
+ * true, by GPS IODE (`IssueAwareBroadcast::record_velocity_at_epoch_query`).
+ *
+ * Safety: broadcast, epoch and selection_epoch must be live; sat_id must be a
+ * NUL-terminated satellite token; out_velocity_ecef_m_s must point to 3
+ * writable doubles.
+ */
+enum SidereonStatus sidereon_broadcast_record_velocity_at_epoch_queries(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                        const char *sat_id,
+                                                                        bool has_iode,
+                                                                        uint8_t iode,
+                                                                        const struct SidereonExactEpochQuery *epoch,
+                                                                        const struct SidereonExactEpochQuery *selection_epoch,
+                                                                        double *out_velocity_ecef_m_s);
+
+/**
+ * Query the receive time scale RINEX SPP assembly uses with this broadcast
+ * source (`RinexSppAssemblySource::rinex_spp_receive_time_scale`), writing a
+ * `SidereonTimeScale` code when present.
+ *
+ * Safety: broadcast must be live; output pointers must be non-null and disjoint.
+ */
+enum SidereonStatus sidereon_broadcast_rinex_spp_receive_time_scale(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                    bool *out_has_time_scale,
+                                                                    uint32_t *out_time_scale);
+
+/**
  * Evaluate the broadcast satellite-clock offset at a seconds-of-week.
  * Delegates to sidereon_core::ephemeris::satellite_clock_offset_s.
  *
@@ -34866,6 +34980,20 @@ enum SidereonStatus sidereon_broadcast_transmit_epoch_clock_at_epoch_queries(con
                                                                              bool *out_has_clock,
                                                                              double *out_clock_s,
                                                                              bool *out_degraded);
+
+/**
+ * Evaluate ECEF satellite velocity in m/s at a split transmission epoch for
+ * the broadcast record selected at `selection_j2000_s`
+ * (`ObservableEphemerisSource::velocity_selected_at_epoch_query`).
+ *
+ * Safety: broadcast and epoch must be live; sat_id must be a NUL-terminated
+ * satellite token; out_velocity_ecef_m_s must point to 3 writable doubles.
+ */
+enum SidereonStatus sidereon_broadcast_velocity_selected_at_epoch_query(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                        const char *sat_id,
+                                                                        const struct SidereonExactEpochQuery *epoch,
+                                                                        double selection_j2000_s,
+                                                                        double *out_velocity_ecef_m_s);
 
 /**
  * Convert an osculating Cartesian position and velocity to mean elements.
@@ -39963,6 +40091,18 @@ enum SidereonStatus sidereon_fit_all_sp3_ecef_precise_orbits(const struct Sidere
                                                              struct SidereonOrbitFitReport **out_report);
 
 /**
+ * Fit every satellite from a parsed ECEF SP3 product using extended orbit-fit
+ * options and an optional propagation environment.
+ *
+ * Safety: sp3 must be live; options and environment may be NULL; out_report
+ * must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_all_sp3_ecef_precise_orbits_v2(const struct SidereonSp3 *sp3,
+                                                                const struct SidereonOrbitFitOptionsV2 *options,
+                                                                const struct SidereonStatePropagationEnvironment *environment,
+                                                                struct SidereonOrbitFitReport **out_report);
+
+/**
  * Fit with explicit propagation context and radiation options.
  *
  * Safety: inputs follow sidereon_fit_all_sp3_ecef_precise_orbits. environment may be NULL or point to a
@@ -40079,6 +40219,22 @@ enum SidereonStatus sidereon_fit_precise_ephemeris_sample_orbit(const struct Sid
                                                                 const char *sat_id,
                                                                 const struct SidereonOrbitFitOptions *options,
                                                                 struct SidereonOrbitFitReport **out_report);
+
+/**
+ * Fit one satellite from canonical precise-ephemeris samples using extended
+ * orbit-fit options and an optional propagation environment. On success writes
+ * a report handle to *out_report.
+ *
+ * Safety: samples points to count sample structs; sat_id must be a
+ * null-terminated satellite token; options and environment may be NULL;
+ * out_report must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_precise_ephemeris_sample_orbit_v2(const struct SidereonPreciseEphemerisSample *samples,
+                                                                   size_t count,
+                                                                   const char *sat_id,
+                                                                   const struct SidereonOrbitFitOptionsV2 *options,
+                                                                   const struct SidereonStatePropagationEnvironment *environment,
+                                                                   struct SidereonOrbitFitReport **out_report);
 
 /**
  * Fit with explicit propagation context and radiation options.
@@ -40202,6 +40358,23 @@ enum SidereonStatus sidereon_fit_sp3_ecef_precise_orbit(const struct SidereonSp3
                                                         struct SidereonOrbitFitReport **out_report);
 
 /**
+ * Fit one satellite from a parsed ECEF SP3 product using extended orbit-fit
+ * options and an optional propagation environment.
+ *
+ * The Earth-orientation provider is constructed internally with zero polar
+ * motion.
+ *
+ * Safety: sp3 must be live; sat_id must be a null-terminated satellite token;
+ * options and environment may be NULL for defaults; out_report must point to
+ * disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_sp3_ecef_precise_orbit_v2(const struct SidereonSp3 *sp3,
+                                                           const char *sat_id,
+                                                           const struct SidereonOrbitFitOptionsV2 *options,
+                                                           const struct SidereonStatePropagationEnvironment *environment,
+                                                           struct SidereonOrbitFitReport **out_report);
+
+/**
  * Fit with explicit propagation context and radiation options.
  *
  * Safety: inputs follow sidereon_fit_sp3_ecef_precise_orbit. environment may be NULL or point to a
@@ -40224,6 +40397,21 @@ enum SidereonStatus sidereon_fit_sp3_ecef_precise_orbits(const struct SidereonSp
                                                          size_t satellite_count,
                                                          const struct SidereonOrbitFitOptions *options,
                                                          struct SidereonOrbitFitReport **out_report);
+
+/**
+ * Fit selected satellites from a parsed ECEF SP3 product using extended
+ * orbit-fit options and an optional propagation environment.
+ *
+ * Safety: sp3 must be live; satellites must point to satellite_count fixed
+ * tokens; options and environment may be NULL; out_report must point to
+ * disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_sp3_ecef_precise_orbits_v2(const struct SidereonSp3 *sp3,
+                                                            const struct SidereonSatelliteToken *satellites,
+                                                            size_t satellite_count,
+                                                            const struct SidereonOrbitFitOptionsV2 *options,
+                                                            const struct SidereonStatePropagationEnvironment *environment,
+                                                            struct SidereonOrbitFitReport **out_report);
 
 /**
  * Fit with explicit propagation context and radiation options.
@@ -40249,6 +40437,21 @@ enum SidereonStatus sidereon_fit_sp3_precise_orbit(const struct SidereonSp3 *sp3
                                                    const char *sat_id,
                                                    const struct SidereonOrbitFitOptions *options,
                                                    struct SidereonOrbitFitReport **out_report);
+
+/**
+ * Fit one satellite from a parsed SP3 product using extended orbit-fit options
+ * (explicit estimator, trust-region solver, integration method, and optional
+ * propagation environment). On success writes a report handle to *out_report.
+ *
+ * Safety: sp3 must be live; sat_id must be a null-terminated satellite token;
+ * options and environment may be NULL for defaults; out_report must point to
+ * disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_sp3_precise_orbit_v2(const struct SidereonSp3 *sp3,
+                                                      const char *sat_id,
+                                                      const struct SidereonOrbitFitOptionsV2 *options,
+                                                      const struct SidereonStatePropagationEnvironment *environment,
+                                                      struct SidereonOrbitFitReport **out_report);
 
 /**
  * Fit with explicit propagation context and radiation options.
@@ -41816,6 +42019,41 @@ enum SidereonStatus sidereon_gnss_attitude(const struct SidereonGnssAttitudeLaw 
                                            struct SidereonGnssAttitude *out);
 
 /**
+ * Evaluate a GNSS yaw law at every epoch in `epochs_s` (TDB seconds past J2000)
+ * using geometric turn timing and reusing solved turn windows across epochs on
+ * `trajectory`. Validates `law` even when `epoch_count` is zero and stops at
+ * the first failing epoch.
+ *
+ * Safety: law and trajectory are live; epochs_s points to epoch_count doubles
+ * and out points to disjoint writable storage for epoch_count attitudes (both
+ * may be NULL when epoch_count is zero).
+ */
+enum SidereonStatus sidereon_gnss_attitude_batch(const struct SidereonGnssAttitudeLaw *law,
+                                                 const struct SidereonOrbitAttitudeTrajectory *trajectory,
+                                                 const double *epochs_s,
+                                                 size_t epoch_count,
+                                                 struct SidereonGnssAttitude *out);
+
+/**
+ * Evaluate a GNSS yaw law at every epoch in `epochs_s` (TDB seconds past J2000)
+ * with an explicit turn-timing convention.
+ *
+ * With geometric timing, solved turn windows are reused across epochs on the
+ * trajectory. Validates `law` even when `epoch_count` is zero and stops at the
+ * first failing epoch.
+ *
+ * Safety: law and trajectory are live; epochs_s points to epoch_count doubles
+ * and out points to disjoint writable storage for epoch_count evaluations
+ * (both may be NULL when epoch_count is zero).
+ */
+enum SidereonStatus sidereon_gnss_attitude_batch_with_turn_timing(const struct SidereonGnssAttitudeLaw *law,
+                                                                  const struct SidereonOrbitAttitudeTrajectory *trajectory,
+                                                                  const double *epochs_s,
+                                                                  size_t epoch_count,
+                                                                  uint32_t timing,
+                                                                  struct SidereonGnssAttitudeEvaluation *out);
+
+/**
  * Create the BeiDou-3 MEO with unknown manufacturer attitude law.
  *
  * Safety: out points to writable handle storage.
@@ -41935,6 +42173,94 @@ enum SidereonStatus sidereon_gnss_attitude_law_gps_iir(double yaw_rate_rad_s,
  * Safety: out points to writable handle storage.
  */
 enum SidereonStatus sidereon_gnss_attitude_law_orbit_normal(struct SidereonGnssAttitudeLaw **out);
+
+/**
+ * Evaluate attitude at `t_s` (TDB seconds past J2000), reusing and updating
+ * the provider's geometric turn cache in place.
+ *
+ * Safety: provider is live and exclusively accessible; trajectory is live;
+ * out points to disjoint writable result storage.
+ */
+enum SidereonStatus sidereon_gnss_attitude_provider_attitude(struct SidereonGnssAttitudeProvider *provider,
+                                                             const struct SidereonOrbitAttitudeTrajectory *trajectory,
+                                                             double t_s,
+                                                             struct SidereonGnssAttitude *out);
+
+/**
+ * Evaluate attitude at every epoch in `epochs_s` (TDB seconds past J2000),
+ * reusing solved turn windows across calls. Validates the law even when
+ * `epoch_count` is zero and stops at the first failing epoch.
+ *
+ * Safety: provider is live and exclusively accessible; trajectory is live;
+ * epochs_s points to epoch_count doubles and out points to disjoint writable
+ * storage for epoch_count attitudes (both may be NULL when epoch_count is zero).
+ */
+enum SidereonStatus sidereon_gnss_attitude_provider_attitude_batch(struct SidereonGnssAttitudeProvider *provider,
+                                                                   const struct SidereonOrbitAttitudeTrajectory *trajectory,
+                                                                   const double *epochs_s,
+                                                                   size_t epoch_count,
+                                                                   struct SidereonGnssAttitude *out);
+
+/**
+ * Clear all cached half-orbit and turn solutions on a geometric GNSS attitude
+ * provider. Call before reusing the provider with a different trajectory.
+ *
+ * Safety: provider is live and exclusively accessible.
+ */
+enum SidereonStatus sidereon_gnss_attitude_provider_clear_cache(struct SidereonGnssAttitudeProvider *provider);
+
+/**
+ * Evaluate attitude with optional nominal yaw and orbit angle at `t_s`
+ * (TDB seconds past J2000), reusing and updating the provider's geometric turn
+ * cache in place.
+ *
+ * Safety: provider is live and exclusively accessible; trajectory is live;
+ * out points to disjoint writable result storage.
+ */
+enum SidereonStatus sidereon_gnss_attitude_provider_evaluation(struct SidereonGnssAttitudeProvider *provider,
+                                                               const struct SidereonOrbitAttitudeTrajectory *trajectory,
+                                                               double t_s,
+                                                               struct SidereonGnssAttitudeEvaluation *out);
+
+/**
+ * Evaluate attitude with optional nominal yaw and orbit angle at every epoch
+ * in `epochs_s` (TDB seconds past J2000), reusing solved turn windows across
+ * calls. Validates the law even when `epoch_count` is zero and stops at the
+ * first failing epoch.
+ *
+ * Safety: provider is live and exclusively accessible; trajectory is live;
+ * epochs_s points to epoch_count doubles and out points to disjoint writable
+ * storage for epoch_count evaluations (both may be NULL when epoch_count is zero).
+ */
+enum SidereonStatus sidereon_gnss_attitude_provider_evaluation_batch(struct SidereonGnssAttitudeProvider *provider,
+                                                                     const struct SidereonOrbitAttitudeTrajectory *trajectory,
+                                                                     const double *epochs_s,
+                                                                     size_t epoch_count,
+                                                                     struct SidereonGnssAttitudeEvaluation *out);
+
+/**
+ * Release a stateful geometric GNSS attitude provider. Passing NULL is a no-op.
+ *
+ * Safety: provider is NULL or a live owned handle with no concurrent users.
+ */
+void sidereon_gnss_attitude_provider_free(struct SidereonGnssAttitudeProvider *provider);
+
+/**
+ * Copy the attitude law configured on a geometric GNSS attitude provider.
+ * Release the returned law with `sidereon_gnss_attitude_law_free`.
+ *
+ * Safety: provider is live; out points to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_gnss_attitude_provider_law(const struct SidereonGnssAttitudeProvider *provider,
+                                                        struct SidereonGnssAttitudeLaw **out);
+
+/**
+ * Create a stateful geometric GNSS attitude provider with an empty turn cache.
+ *
+ * Safety: law is live; out points to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_gnss_attitude_provider_new(const struct SidereonGnssAttitudeLaw *law,
+                                                        struct SidereonGnssAttitudeProvider **out);
 
 /**
  * Evaluate a GNSS yaw law along a trajectory at TDB seconds past J2000 with an
@@ -47139,11 +47465,32 @@ enum SidereonStatus sidereon_orbit_attitude_trajectory_with_velocity_half_step_s
                                                                                  double half_step_s);
 
 /**
+ * Return the core default precise-orbit fit estimator.
+ */
+enum SidereonOrbitFitEstimator sidereon_orbit_fit_estimator_default(void);
+
+/**
  * Initialize orbit-fit options with core defaults.
  *
  * Safety: out_options must point to SidereonOrbitFitOptions.
  */
 enum SidereonStatus sidereon_orbit_fit_options_init(struct SidereonOrbitFitOptions *out_options);
+
+/**
+ * Initialize extended orbit-fit options with core defaults (`Auto` estimator).
+ *
+ * Safety: out_options must point to SidereonOrbitFitOptionsV2.
+ */
+enum SidereonStatus sidereon_orbit_fit_options_v2_init(struct SidereonOrbitFitOptionsV2 *out_options);
+
+/**
+ * Initialize extended orbit-fit options for the damped finite-difference
+ * trust-region estimator and its default integration settings.
+ *
+ * Safety: out_options must point to SidereonOrbitFitOptionsV2.
+ */
+enum SidereonStatus sidereon_orbit_fit_options_v2_trust_region(uint32_t linear_solve,
+                                                               struct SidereonOrbitFitOptionsV2 *out_options);
 
 /**
  * Copy the residual ledger arc span.
@@ -47650,6 +47997,21 @@ enum SidereonStatus sidereon_orekit_gnss_attitude_provider_attitude(struct Sider
                                                                     const struct SidereonOrbitAttitudeTrajectory *trajectory,
                                                                     double t_s,
                                                                     struct SidereonGnssAttitudeEvaluation *out);
+
+/**
+ * Evaluate attitude at every epoch in `epochs_s` (TDB seconds past J2000),
+ * retaining Orekit's turn spans across calls in order. Validates the law even
+ * when `epoch_count` is zero and stops at the first failing epoch.
+ *
+ * Safety: provider is live and exclusively accessible; trajectory is live;
+ * epochs_s points to epoch_count doubles and out points to disjoint writable
+ * storage for epoch_count evaluations (both may be NULL when epoch_count is zero).
+ */
+enum SidereonStatus sidereon_orekit_gnss_attitude_provider_attitude_batch(struct SidereonOrekitGnssAttitudeProvider *provider,
+                                                                          const struct SidereonOrbitAttitudeTrajectory *trajectory,
+                                                                          const double *epochs_s,
+                                                                          size_t epoch_count,
+                                                                          struct SidereonGnssAttitudeEvaluation *out);
 
 /**
  * Release a stateful Orekit GNSS attitude provider. Passing NULL is a no-op.
@@ -49879,6 +50241,17 @@ enum SidereonStatus sidereon_precise_artifact_source_ephemeris_variance_at_epoch
                                                                                          const struct SidereonExactEpochQuery *selection_epoch,
                                                                                          double *out_variance_m2);
 
+/**
+ * Query the time scale this mapped precise-interpolant artifact is queried in
+ * (`EphemerisSource::query_time_scale`), writing a `SidereonTimeScale` code
+ * when present.
+ *
+ * Safety: artifact must be live; output pointers must be non-null and disjoint.
+ */
+enum SidereonStatus sidereon_precise_artifact_source_query_time_scale(const struct SidereonPreciseInterpolantArtifact *artifact,
+                                                                      bool *out_has_time_scale,
+                                                                      uint32_t *out_time_scale);
+
 enum SidereonStatus sidereon_precise_artifact_source_state_at_epoch_queries(const struct SidereonPreciseInterpolantArtifact *artifact,
                                                                             const char *sat_id,
                                                                             const struct SidereonExactEpochQuery *state_epoch,
@@ -49892,6 +50265,20 @@ enum SidereonStatus sidereon_precise_artifact_source_transmit_epoch_clock_at_epo
                                                                                            bool *out_has_clock,
                                                                                            double *out_clock_s,
                                                                                            bool *out_degraded);
+
+/**
+ * Evaluate ECEF satellite velocity in m/s at a split transmission epoch from
+ * this mapped precise-interpolant artifact
+ * (`ObservableEphemerisSource::velocity_selected_at_epoch_query`).
+ *
+ * Safety: artifact and epoch must be live; sat_id must be a NUL-terminated
+ * satellite token; out_velocity_ecef_m_s must point to 3 writable doubles.
+ */
+enum SidereonStatus sidereon_precise_artifact_source_velocity_selected_at_epoch_query(const struct SidereonPreciseInterpolantArtifact *artifact,
+                                                                                      const char *sat_id,
+                                                                                      const struct SidereonExactEpochQuery *epoch,
+                                                                                      double selection_j2000_s,
+                                                                                      double *out_velocity_ecef_m_s);
 
 /**
  * Release a cached precise-ephemeris interpolant. Null is a no-op.
@@ -50176,6 +50563,20 @@ enum SidereonStatus sidereon_precise_ephemeris_samples_sample(const struct Sider
                                                               size_t *out_required);
 
 /**
+ * Evaluate ECEF satellite velocity in m/s at a split transmission epoch from
+ * this sample-backed precise-ephemeris source
+ * (`ObservableEphemerisSource::velocity_selected_at_epoch_query`).
+ *
+ * Safety: samples and epoch must be live; sat_id must be a NUL-terminated
+ * satellite token; out_velocity_ecef_m_s must point to 3 writable doubles.
+ */
+enum SidereonStatus sidereon_precise_ephemeris_samples_velocity_selected_at_epoch_query(const struct SidereonPreciseEphemerisSamples *samples,
+                                                                                        const char *sat_id,
+                                                                                        const struct SidereonExactEpochQuery *epoch,
+                                                                                        double selection_j2000_s,
+                                                                                        double *out_velocity_ecef_m_s);
+
+/**
  * Compute the artifact checksum for a byte span.
  *
  * Safety: data must point to len readable bytes or be NULL when len is 0;
@@ -50325,6 +50726,17 @@ enum SidereonStatus sidereon_precise_interpolant_ephemeris_variance_at_epoch_que
                                                                                      const struct SidereonExactEpochQuery *selection_epoch,
                                                                                      double *out_variance_m2);
 
+/**
+ * Query the time scale this precise-ephemeris interpolant is queried in
+ * (`EphemerisSource::query_time_scale`), writing a `SidereonTimeScale` code
+ * when present.
+ *
+ * Safety: interpolant must be live; output pointers must be non-null and disjoint.
+ */
+enum SidereonStatus sidereon_precise_interpolant_query_time_scale(const struct SidereonPreciseEphemerisInterpolant *interpolant,
+                                                                  bool *out_has_time_scale,
+                                                                  uint32_t *out_time_scale);
+
 enum SidereonStatus sidereon_precise_interpolant_state_at_epoch_queries(const struct SidereonPreciseEphemerisInterpolant *interpolant,
                                                                         const char *sat_id,
                                                                         const struct SidereonExactEpochQuery *state_epoch,
@@ -50338,6 +50750,20 @@ enum SidereonStatus sidereon_precise_interpolant_transmit_epoch_clock_at_epoch_q
                                                                                        bool *out_has_clock,
                                                                                        double *out_clock_s,
                                                                                        bool *out_degraded);
+
+/**
+ * Evaluate ECEF satellite velocity in m/s at a split transmission epoch from
+ * this precise-ephemeris interpolant
+ * (`ObservableEphemerisSource::velocity_selected_at_epoch_query`).
+ *
+ * Safety: interpolant and epoch must be live; sat_id must be a NUL-terminated
+ * satellite token; out_velocity_ecef_m_s must point to 3 writable doubles.
+ */
+enum SidereonStatus sidereon_precise_interpolant_velocity_selected_at_epoch_query(const struct SidereonPreciseEphemerisInterpolant *interpolant,
+                                                                                  const char *sat_id,
+                                                                                  const struct SidereonExactEpochQuery *epoch,
+                                                                                  double selection_j2000_s,
+                                                                                  double *out_velocity_ecef_m_s);
 
 /**
  * Use the product’s prediction flags to establish each satellite’s origin.
@@ -56005,6 +56431,21 @@ enum SidereonStatus sidereon_sbas_protection_levels(const struct SidereonSbasPro
                                                     enum SidereonSbasPlError *out_error);
 
 /**
+ * Query the time scale this SBAS-corrected source is queried in
+ * (`EphemerisSource::query_time_scale`), writing a `SidereonTimeScale` code
+ * when present.
+ *
+ * Safety: broadcast and store must be live; geo_sat_id must be a
+ * NUL-terminated satellite token; output pointers must be non-null and disjoint.
+ */
+enum SidereonStatus sidereon_sbas_query_time_scale(const struct SidereonBroadcastEphemeris *broadcast,
+                                                   const struct SidereonSbasCorrectionStore *store,
+                                                   const char *geo_sat_id,
+                                                   uint32_t mode,
+                                                   bool *out_has_time_scale,
+                                                   uint32_t *out_time_scale);
+
+/**
  * Compute fast and long-term residual sigma from UDREI and degradation terms.
  *
  * Safety: degradation and out_sigma_m must point to their documented storage.
@@ -56139,6 +56580,24 @@ enum SidereonStatus sidereon_sbas_transmit_epoch_clock_at_epoch_queries(const st
                                                                         bool *out_has_clock,
                                                                         double *out_clock_s,
                                                                         bool *out_degraded);
+
+/**
+ * Evaluate ECEF satellite velocity in m/s at a split transmission epoch from
+ * this SBAS-corrected source
+ * (`ObservableEphemerisSource::velocity_selected_at_epoch_query`).
+ *
+ * Safety: broadcast, store and epoch must be live; geo_sat_id and sat_id must
+ * be NUL-terminated satellite tokens; out_velocity_ecef_m_s must point to 3
+ * writable doubles.
+ */
+enum SidereonStatus sidereon_sbas_velocity_selected_at_epoch_query(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                   const struct SidereonSbasCorrectionStore *store,
+                                                                   const char *geo_sat_id,
+                                                                   uint32_t mode,
+                                                                   const char *sat_id,
+                                                                   const struct SidereonExactEpochQuery *epoch,
+                                                                   double selection_j2000_s,
+                                                                   double *out_velocity_ecef_m_s);
 
 /**
  * Copy epoch offsets from a scenario simulation.
@@ -59718,6 +60177,17 @@ enum SidereonStatus sidereon_sp3_record_accuracy_codes(const struct SidereonSp3 
                                                        struct SidereonSp3RawRecordAccuracy *out_accuracy);
 
 /**
+ * Query the receive time scale RINEX SPP assembly uses with this SP3 product
+ * (`RinexSppAssemblySource::rinex_spp_receive_time_scale`), writing a
+ * `SidereonTimeScale` code when present.
+ *
+ * Safety: sp3 must be live; output pointers must be non-null and disjoint.
+ */
+enum SidereonStatus sidereon_sp3_rinex_spp_receive_time_scale(const struct SidereonSp3 *sp3,
+                                                              bool *out_has_time_scale,
+                                                              uint32_t *out_time_scale);
+
+/**
  * Build the per-satellite coverage of an SP3 product: for each satellite the
  * product declares or carries, the spans and gaps of its positions and of its
  * clocks on the product's epoch grid, and the grid itself. On success writes a
@@ -59777,6 +60247,17 @@ enum SidereonStatus sidereon_sp3_source_ephemeris_variance_at_epoch_queries(cons
                                                                             const struct SidereonExactEpochQuery *state_epoch,
                                                                             const struct SidereonExactEpochQuery *selection_epoch,
                                                                             double *out_variance_m2);
+
+/**
+ * Query the time scale this SP3 source is queried in
+ * (`EphemerisSource::query_time_scale`), writing a `SidereonTimeScale` code
+ * when present.
+ *
+ * Safety: sp3 must be live; output pointers must be non-null and disjoint.
+ */
+enum SidereonStatus sidereon_sp3_source_query_time_scale(const struct SidereonSp3 *sp3,
+                                                         bool *out_has_time_scale,
+                                                         uint32_t *out_time_scale);
 
 enum SidereonStatus sidereon_sp3_source_state_at_epoch_queries(const struct SidereonSp3 *sp3,
                                                                const char *sat_id,
@@ -59922,6 +60403,19 @@ enum SidereonStatus sidereon_sp3_transmit_state_rtklib(const struct SidereonSp3 
 enum SidereonStatus sidereon_sp3_validate_exact(const struct SidereonSp3 *sp3,
                                                 const struct SidereonExactSp3Request *request,
                                                 enum SidereonExactSp3Coverage *out_coverage);
+
+/**
+ * Evaluate ECEF satellite velocity in m/s at a split transmission epoch from
+ * this SP3 source (`ObservableEphemerisSource::velocity_selected_at_epoch_query`).
+ *
+ * Safety: sp3 and epoch must be live; sat_id must be a NUL-terminated
+ * satellite token; out_velocity_ecef_m_s must point to 3 writable doubles.
+ */
+enum SidereonStatus sidereon_sp3_velocity_selected_at_epoch_query(const struct SidereonSp3 *sp3,
+                                                                  const char *sat_id,
+                                                                  const struct SidereonExactEpochQuery *epoch,
+                                                                  double selection_j2000_s,
+                                                                  double *out_velocity_ecef_m_s);
 
 /**
  * Release an owned SP3 write result. Passing NULL is a no-op.
@@ -60963,6 +61457,24 @@ enum SidereonStatus sidereon_ssr_message_ura(const struct SidereonSsrMessage *me
                                              size_t *out_written,
                                              size_t *out_required);
 
+/**
+ * Query the time scale this SSR-corrected source is queried in
+ * (`EphemerisSource::query_time_scale`), writing a `SidereonTimeScale` code
+ * when present.
+ *
+ * Safety: broadcast and store must be live; output pointers must be non-null
+ * and disjoint.
+ */
+enum SidereonStatus sidereon_ssr_query_time_scale(const struct SidereonBroadcastEphemeris *broadcast,
+                                                  const struct SidereonSsrCorrectionStore *store,
+                                                  double staleness_s,
+                                                  uint32_t missing_action,
+                                                  bool allow_regional_provider,
+                                                  uint16_t regional_provider_id,
+                                                  uint32_t size_policy,
+                                                  bool *out_has_time_scale,
+                                                  uint32_t *out_time_scale);
+
 enum SidereonStatus sidereon_ssr_solve_broadcast(const struct SidereonBroadcastEphemeris *broadcast,
                                                  const struct SidereonSsrCorrectionStore *store,
                                                  double staleness_s,
@@ -61156,6 +61668,27 @@ enum SidereonStatus sidereon_ssr_transmit_epoch_clock_at_epoch_queries(const str
                                                                        double *out_clock_s,
                                                                        bool *out_degraded,
                                                                        struct SidereonSsrCorrectedStateResult *out_policy_result);
+
+/**
+ * Evaluate ECEF satellite velocity in m/s at a split transmission epoch from
+ * this SSR-corrected source
+ * (`ObservableEphemerisSource::velocity_selected_at_epoch_query`).
+ *
+ * Safety: broadcast, store and epoch must be live; sat_id must be a
+ * NUL-terminated satellite token; output pointers must be non-null and disjoint.
+ */
+enum SidereonStatus sidereon_ssr_velocity_selected_at_epoch_query(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                  const struct SidereonSsrCorrectionStore *store,
+                                                                  const char *sat_id,
+                                                                  const struct SidereonExactEpochQuery *epoch,
+                                                                  double selection_j2000_s,
+                                                                  double staleness_s,
+                                                                  uint32_t missing_action,
+                                                                  bool allow_regional_provider,
+                                                                  uint16_t regional_provider_id,
+                                                                  uint32_t size_policy,
+                                                                  double *out_velocity_ecef_m_s,
+                                                                  struct SidereonSsrCorrectedStateResult *out_policy_result);
 
 /**
  * A staleness policy with a cap expressed in days.
@@ -63992,6 +64525,11 @@ enum SidereonStatus sidereon_true_to_eccentric_anomaly(double true_anomaly_rad,
 enum SidereonStatus sidereon_true_to_mean_anomaly(double true_anomaly_rad,
                                                   double eccentricity,
                                                   double *out);
+
+/**
+ * Return the core default trust-region linear solver.
+ */
+enum SidereonTrustRegionSolve sidereon_trust_region_solve_default(void);
 
 /**
  * Compute RTKLIB topocentric azimuth and elevation in radians. Non-finite
