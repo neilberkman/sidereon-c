@@ -251,6 +251,90 @@ pub unsafe extern "C" fn sidereon_precise_interpolant_ephemeris_variance_at_epoc
     })
 }
 
+/// Query the time scale this precise-ephemeris interpolant is queried in
+/// (`EphemerisSource::query_time_scale`), writing a `SidereonTimeScale` code
+/// when present.
+///
+/// Safety: interpolant must be live; output pointers must be non-null and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_precise_interpolant_query_time_scale(
+    interpolant: *const SidereonPreciseEphemerisInterpolant,
+    out_has_time_scale: *mut bool,
+    out_time_scale: *mut u32,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_precise_interpolant_query_time_scale";
+    write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
+        let interpolant = require_ref(interpolant, FN_NAME, "interpolant")?;
+        Ok(sidereon_core::positioning::EphemerisSource::query_time_scale(&interpolant.inner))
+    })
+}
+
+/// Evaluate ECEF satellite velocity in m/s at a split transmission epoch from
+/// this precise-ephemeris interpolant
+/// (`ObservableEphemerisSource::velocity_selected_at_epoch_query`).
+///
+/// Safety: interpolant and epoch must be live; sat_id must be a NUL-terminated
+/// satellite token; out_velocity_ecef_m_s must point to 3 writable doubles.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_precise_interpolant_velocity_selected_at_epoch_query(
+    interpolant: *const SidereonPreciseEphemerisInterpolant,
+    sat_id: *const c_char,
+    epoch: *const SidereonExactEpochQuery,
+    selection_j2000_s: f64,
+    out_velocity_ecef_m_s: *mut f64,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_precise_interpolant_velocity_selected_at_epoch_query";
+    crate::engine_error::observables_error_operation_boundary(
+        FN_NAME,
+        SidereonStatus::Panic,
+        || {
+            let interpolant = c_try!(require_ref(interpolant, FN_NAME, "interpolant"));
+            c_try!(velocity_selected_at_epoch_query_common(
+                FN_NAME,
+                &interpolant.inner,
+                sat_id,
+                epoch,
+                selection_j2000_s,
+                out_velocity_ecef_m_s,
+            ));
+            SidereonStatus::Ok
+        },
+    )
+}
+
+/// Evaluate ECEF satellite velocity in m/s at a split transmission epoch from
+/// this sample-backed precise-ephemeris source
+/// (`ObservableEphemerisSource::velocity_selected_at_epoch_query`).
+///
+/// Safety: samples and epoch must be live; sat_id must be a NUL-terminated
+/// satellite token; out_velocity_ecef_m_s must point to 3 writable doubles.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_precise_ephemeris_samples_velocity_selected_at_epoch_query(
+    samples: *const SidereonPreciseEphemerisSamples,
+    sat_id: *const c_char,
+    epoch: *const SidereonExactEpochQuery,
+    selection_j2000_s: f64,
+    out_velocity_ecef_m_s: *mut f64,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_precise_ephemeris_samples_velocity_selected_at_epoch_query";
+    crate::engine_error::observables_error_operation_boundary(
+        FN_NAME,
+        SidereonStatus::Panic,
+        || {
+            let samples = c_try!(require_ref(samples, FN_NAME, "samples"));
+            c_try!(velocity_selected_at_epoch_query_common(
+                FN_NAME,
+                &samples.inner,
+                sat_id,
+                epoch,
+                selection_j2000_s,
+                out_velocity_ecef_m_s,
+            ));
+            SidereonStatus::Ok
+        },
+    )
+}
+
 pub(crate) fn precise_source_error_to_status(fn_name: &str, error: CoreError) -> SidereonStatus {
     set_last_error(format!("{fn_name}: {error} ({error:?})"));
     match error {
@@ -2244,5 +2328,105 @@ mod tests {
             assert_eq!(info.family, SidereonEngineErrorFamily::None);
             assert_eq!(info.payload_len, 0);
         }
+    }
+
+    #[test]
+    fn precise_interpolant_and_samples_time_scale_and_velocity_match_core() {
+        use sidereon_core::astro::time::ExactEpoch;
+        use sidereon_core::observables::ObservableEphemerisSource as CoreObservableSource;
+        use sidereon_core::positioning::EphemerisSource as CoreEphemerisSource;
+
+        let bytes = include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+        let sp3 = Sp3::parse(bytes).expect("parse SP3");
+        let core_interp = PreciseEphemerisInterpolant::from_sp3(&sp3);
+        let interp_handle = SidereonPreciseEphemerisInterpolant {
+            inner: core_interp.clone(),
+        };
+        let core_samples = PreciseEphemerisSamples::from_samples(sp3.precise_ephemeris_samples())
+            .expect("samples");
+        let samples_handle = SidereonPreciseEphemerisSamples {
+            inner: core_samples.clone(),
+            source_samples_v2: None,
+            source_accuracy_v2: None,
+        };
+
+        let mut has_scale = false;
+        let mut scale_code = 999u32;
+        assert_eq!(
+            unsafe {
+                sidereon_precise_interpolant_query_time_scale(
+                    &interp_handle,
+                    &mut has_scale,
+                    &mut scale_code,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let core_scale = CoreEphemerisSource::query_time_scale(&core_interp);
+        assert_eq!(has_scale, core_scale.is_some());
+        assert_eq!(
+            scale_code,
+            time_scale_to_c_code(core_scale.expect("interpolant scale"))
+        );
+
+        let sat: GnssSatelliteId = "G01".parse().expect("G01");
+        let mid_s = sp3.epochs_j2000_seconds()[10];
+        let query = ExactEpoch::from_binary_j2000_seconds(mid_s)
+            .expect("base")
+            .checked_add_binary_seconds(0.251_25)
+            .expect("query");
+        let query_handle = SidereonExactEpochQuery {
+            inner: query.clone(),
+        };
+
+        let expected_interp_vel = CoreObservableSource::velocity_selected_at_epoch_query(
+            &core_interp,
+            sat,
+            &query,
+            mid_s,
+        )
+        .expect("core interpolant velocity");
+        let mut got_interp_vel = [0.0; 3];
+        assert_eq!(
+            unsafe {
+                sidereon_precise_interpolant_velocity_selected_at_epoch_query(
+                    &interp_handle,
+                    c"G01".as_ptr(),
+                    &query_handle,
+                    mid_s,
+                    got_interp_vel.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            got_interp_vel.map(f64::to_bits),
+            expected_interp_vel.map(f64::to_bits)
+        );
+
+        let expected_samples_vel = CoreObservableSource::velocity_selected_at_epoch_query(
+            &core_samples,
+            sat,
+            &query,
+            mid_s,
+        )
+        .expect("core samples velocity");
+        let mut got_samples_vel = [0.0; 3];
+        assert_eq!(
+            unsafe {
+                sidereon_precise_ephemeris_samples_velocity_selected_at_epoch_query(
+                    &samples_handle,
+                    c"G01".as_ptr(),
+                    &query_handle,
+                    mid_s,
+                    got_samples_vel.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            got_samples_vel.map(f64::to_bits),
+            expected_samples_vel.map(f64::to_bits)
+        );
     }
 }

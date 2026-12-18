@@ -2045,6 +2045,145 @@ pub unsafe extern "C" fn sidereon_ssr_ephemeris_variance_at_epoch_queries(
     })
 }
 
+/// Query the time scale this SSR-corrected source is queried in
+/// (`EphemerisSource::query_time_scale`), writing a `SidereonTimeScale` code
+/// when present.
+///
+/// Safety: broadcast and store must be live; output pointers must be non-null
+/// and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ssr_query_time_scale(
+    broadcast: *const SidereonBroadcastEphemeris,
+    store: *const SidereonSsrCorrectionStore,
+    staleness_s: f64,
+    missing_action: u32,
+    allow_regional_provider: bool,
+    regional_provider_id: u16,
+    size_policy: u32,
+    out_has_time_scale: *mut bool,
+    out_time_scale: *mut u32,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_ssr_query_time_scale";
+    write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
+        let broadcast = require_ref(broadcast, FN_NAME, "broadcast")?;
+        let store = require_ref(store, FN_NAME, "store")?;
+        let fallback = ssr_fallback_from_c(
+            FN_NAME,
+            missing_action,
+            allow_regional_provider,
+            regional_provider_id,
+        )?;
+        let size_policy = ssr_size_policy_from_c(FN_NAME, size_policy)?;
+        let corrected = SsrCorrectedEphemeris::new(broadcast.inner.as_ref(), &store.inner)
+            .with_staleness(StalenessPolicy::seconds(staleness_s))
+            .with_fallback(fallback)
+            .with_correction_size_policy(size_policy);
+        Ok(sidereon_core::positioning::EphemerisSource::query_time_scale(&corrected))
+    })
+}
+
+/// Evaluate ECEF satellite velocity in m/s at a split transmission epoch from
+/// this SSR-corrected source
+/// (`ObservableEphemerisSource::velocity_selected_at_epoch_query`).
+///
+/// Safety: broadcast, store and epoch must be live; sat_id must be a
+/// NUL-terminated satellite token; output pointers must be non-null and disjoint.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ssr_velocity_selected_at_epoch_query(
+    broadcast: *const SidereonBroadcastEphemeris,
+    store: *const SidereonSsrCorrectionStore,
+    sat_id: *const c_char,
+    epoch: *const SidereonExactEpochQuery,
+    selection_j2000_s: f64,
+    staleness_s: f64,
+    missing_action: u32,
+    allow_regional_provider: bool,
+    regional_provider_id: u16,
+    size_policy: u32,
+    out_velocity_ecef_m_s: *mut f64,
+    out_policy_result: *mut SidereonSsrCorrectedStateResult,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_ssr_velocity_selected_at_epoch_query";
+    crate::rtcm::clear_rtcm_typed_error();
+    crate::engine_error::observables_error_operation_boundary(
+        FN_NAME,
+        SidereonStatus::Panic,
+        || {
+            if !out_velocity_ecef_m_s.is_null() && !out_policy_result.is_null() {
+                let outputs = [
+                    Some((
+                        c_try!(super::checked_output_range(
+                            FN_NAME,
+                            out_velocity_ecef_m_s,
+                            3,
+                            "out_velocity_ecef_m_s"
+                        )),
+                        "out_velocity_ecef_m_s",
+                    )),
+                    Some((
+                        c_try!(super::checked_output_range(
+                            FN_NAME,
+                            out_policy_result,
+                            1,
+                            "out_policy_result"
+                        )),
+                        "out_policy_result",
+                    )),
+                ];
+                c_try!(super::reject_overlapping_optional_outputs(
+                    FN_NAME, &outputs
+                ));
+            }
+            let out_vel = c_try!(require_out_f64_array::<3>(
+                out_velocity_ecef_m_s,
+                FN_NAME,
+                "out_velocity_ecef_m_s"
+            ));
+            let out_policy_result =
+                c_try!(require_out(out_policy_result, FN_NAME, "out_policy_result"));
+            out_vel.write([0.0; 3]);
+            *out_policy_result = empty_ssr_corrected_state_result();
+            let broadcast = c_try!(require_ref(broadcast, FN_NAME, "broadcast"));
+            let store = c_try!(require_ref(store, FN_NAME, "store"));
+            let satellite = c_try!(parse_satellite_token(FN_NAME, sat_id));
+            let epoch = c_try!(require_ref(epoch, FN_NAME, "epoch"));
+            let fallback = c_try!(ssr_fallback_from_c(
+                FN_NAME,
+                missing_action,
+                allow_regional_provider,
+                regional_provider_id,
+            ));
+            let size_policy = c_try!(ssr_size_policy_from_c(FN_NAME, size_policy));
+            let corrected = SsrCorrectedEphemeris::new(broadcast.inner.as_ref(), &store.inner)
+                .with_staleness(StalenessPolicy::seconds(staleness_s))
+                .with_fallback(fallback)
+                .with_correction_size_policy(size_policy);
+            let result = ObservableEphemerisSource::velocity_selected_at_epoch_query(
+                &corrected,
+                satellite,
+                &epoch.inner,
+                selection_j2000_s,
+            );
+            let selection_query =
+                sidereon_core::astro::time::ExactEpoch::from_binary_j2000_seconds(
+                    selection_j2000_s,
+                )
+                .unwrap_or_else(|| epoch.inner.clone());
+            *out_policy_result = ssr_policy_report(
+                &corrected,
+                satellite,
+                &epoch.inner,
+                &selection_query,
+                size_policy,
+            );
+            let velocity = c_try!(result.map_err(|err| map_observables_error(FN_NAME, err)));
+            out_vel.write(velocity);
+            SidereonStatus::Ok
+        },
+    )
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_ssr_solve_broadcast(
     broadcast: *const SidereonBroadcastEphemeris,
@@ -2925,5 +3064,114 @@ mod tests {
         );
         assert_eq!(reset_info.family, SidereonEngineErrorFamily::None);
         assert_eq!(reset_info.payload_len, 0);
+    }
+
+    #[test]
+    fn ssr_time_scale_and_split_epoch_velocity_match_core() {
+        use sidereon_core::astro::time::ExactEpoch;
+        use sidereon_core::observables::ObservableEphemerisSource as CoreObservableSource;
+        use sidereon_core::positioning::EphemerisSource as CoreEphemerisSource;
+        use sidereon_core::ssr::{SsrCorrectionSizePolicy, SsrFallbackPolicy};
+
+        let nav_bytes = include_bytes!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+        let mut broadcast = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_broadcast_ephemeris_parse_nav(
+                    nav_bytes.as_ptr(),
+                    nav_bytes.len(),
+                    &mut broadcast,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let mut store = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_ssr_store_new(
+                    SidereonSsrReferencePoint::AntennaPhaseCenter as u32,
+                    &mut store,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let nav_ref = unsafe { &*broadcast };
+        let store_ref = unsafe { &*store };
+        let core_corrected = SsrCorrectedEphemeris::new(nav_ref.inner.as_ref(), &store_ref.inner)
+            .with_staleness(StalenessPolicy::seconds(600.0))
+            .with_fallback(SsrFallbackPolicy {
+                on_missing_correction: MissingCorrectionAction::FallBackToBroadcast,
+                regional: RegionalPolicy::DeclineRegional,
+            })
+            .with_correction_size_policy(SsrCorrectionSizePolicy::Strict);
+
+        let mut has_scale = false;
+        let mut scale_code = 999u32;
+        assert_eq!(
+            unsafe {
+                sidereon_ssr_query_time_scale(
+                    broadcast,
+                    store,
+                    600.0,
+                    SidereonSsrMissingCorrectionAction::FallBackToBroadcast as u32,
+                    false,
+                    0,
+                    SidereonSsrCorrectionSizePolicy::Strict as u32,
+                    &mut has_scale,
+                    &mut scale_code,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let core_scale = CoreEphemerisSource::query_time_scale(&core_corrected);
+        assert_eq!(has_scale, core_scale.is_some());
+        assert_eq!(
+            scale_code,
+            time_scale_to_c_code(core_scale.expect("SSR query scale"))
+        );
+
+        let sat: GnssSatelliteId = "G01".parse().expect("G01");
+        let selection_s = 646_329_600.0;
+        let query = ExactEpoch::from_binary_j2000_seconds(646_329_599.0)
+            .expect("base")
+            .checked_add_binary_seconds(0.925_123_456)
+            .expect("query");
+        let query_handle = SidereonExactEpochQuery {
+            inner: query.clone(),
+        };
+        let core_vel = CoreObservableSource::velocity_selected_at_epoch_query(
+            &core_corrected,
+            sat,
+            &query,
+            selection_s,
+        )
+        .expect("core SSR velocity");
+        let mut got_vel = [0.0; 3];
+        let mut policy_result = empty_ssr_corrected_state_result();
+        assert_eq!(
+            unsafe {
+                sidereon_ssr_velocity_selected_at_epoch_query(
+                    broadcast,
+                    store,
+                    c"G01".as_ptr(),
+                    &query_handle,
+                    selection_s,
+                    600.0,
+                    SidereonSsrMissingCorrectionAction::FallBackToBroadcast as u32,
+                    false,
+                    0,
+                    SidereonSsrCorrectionSizePolicy::Strict as u32,
+                    got_vel.as_mut_ptr(),
+                    &mut policy_result,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(got_vel.map(f64::to_bits), core_vel.map(f64::to_bits));
+
+        unsafe {
+            sidereon_ssr_store_free(store);
+            sidereon_broadcast_ephemeris_free(broadcast);
+        }
     }
 }

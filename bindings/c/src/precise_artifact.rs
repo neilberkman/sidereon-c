@@ -163,6 +163,57 @@ pub unsafe extern "C" fn sidereon_precise_artifact_source_ephemeris_variance_at_
     })
 }
 
+/// Query the time scale this mapped precise-interpolant artifact is queried in
+/// (`EphemerisSource::query_time_scale`), writing a `SidereonTimeScale` code
+/// when present.
+///
+/// Safety: artifact must be live; output pointers must be non-null and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_precise_artifact_source_query_time_scale(
+    artifact: *const SidereonPreciseInterpolantArtifact,
+    out_has_time_scale: *mut bool,
+    out_time_scale: *mut u32,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_precise_artifact_source_query_time_scale";
+    write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
+        let artifact = require_ref(artifact, FN_NAME, "artifact")?;
+        Ok(sidereon_core::positioning::EphemerisSource::query_time_scale(&artifact.inner))
+    })
+}
+
+/// Evaluate ECEF satellite velocity in m/s at a split transmission epoch from
+/// this mapped precise-interpolant artifact
+/// (`ObservableEphemerisSource::velocity_selected_at_epoch_query`).
+///
+/// Safety: artifact and epoch must be live; sat_id must be a NUL-terminated
+/// satellite token; out_velocity_ecef_m_s must point to 3 writable doubles.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_precise_artifact_source_velocity_selected_at_epoch_query(
+    artifact: *const SidereonPreciseInterpolantArtifact,
+    sat_id: *const c_char,
+    epoch: *const SidereonExactEpochQuery,
+    selection_j2000_s: f64,
+    out_velocity_ecef_m_s: *mut f64,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_precise_artifact_source_velocity_selected_at_epoch_query";
+    crate::engine_error::observables_error_operation_boundary(
+        FN_NAME,
+        SidereonStatus::Panic,
+        || {
+            let artifact = c_try!(require_ref(artifact, FN_NAME, "artifact"));
+            c_try!(velocity_selected_at_epoch_query_common(
+                FN_NAME,
+                &artifact.inner,
+                sat_id,
+                epoch,
+                selection_j2000_s,
+                out_velocity_ecef_m_s,
+            ));
+            SidereonStatus::Ok
+        },
+    )
+}
+
 /// Precise-interpolant artifact open error category returned through out_error.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1893,5 +1944,78 @@ mod tests {
             detail.kind,
             SidereonPreciseInterpolantArtifactErrorKind::None as u32
         );
+    }
+
+    #[test]
+    fn precise_artifact_time_scale_and_split_epoch_velocity_match_core() {
+        use sidereon_core::astro::time::ExactEpoch;
+        use sidereon_core::observables::ObservableEphemerisSource as CoreObservableSource;
+        use sidereon_core::positioning::EphemerisSource as CoreEphemerisSource;
+
+        let sp3 = fixture_sp3();
+        let bytes = sp3.precise_interpolant_store_bytes().expect("store bytes");
+        let mut err_kind = SidereonPreciseInterpolantArtifactErrorKind::None;
+        let mut artifact = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_precise_interpolant_artifact_open_owned(
+                    bytes.as_ptr(),
+                    bytes.len(),
+                    &mut err_kind,
+                    &mut artifact,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let core_mmap =
+            MmapPreciseEphemerisInterpolant::from_vec(bytes).expect("core mmap interpolant");
+
+        let mut has_scale = false;
+        let mut scale_code = 999u32;
+        assert_eq!(
+            unsafe {
+                sidereon_precise_artifact_source_query_time_scale(
+                    artifact,
+                    &mut has_scale,
+                    &mut scale_code,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let core_scale = CoreEphemerisSource::query_time_scale(&core_mmap);
+        assert_eq!(has_scale, core_scale.is_some());
+        assert_eq!(
+            scale_code,
+            time_scale_to_c_code(core_scale.expect("artifact query scale"))
+        );
+
+        let sat: GnssSatelliteId = "G01".parse().expect("G01");
+        let mid_s = sp3.epochs_j2000_seconds()[10];
+        let query = ExactEpoch::from_binary_j2000_seconds(mid_s)
+            .expect("base")
+            .checked_add_binary_seconds(0.251_25)
+            .expect("query");
+        let query_handle = SidereonExactEpochQuery {
+            inner: query.clone(),
+        };
+        let core_vel =
+            CoreObservableSource::velocity_selected_at_epoch_query(&core_mmap, sat, &query, mid_s)
+                .expect("core mmap velocity");
+        let mut got_vel = [0.0; 3];
+        assert_eq!(
+            unsafe {
+                sidereon_precise_artifact_source_velocity_selected_at_epoch_query(
+                    artifact,
+                    c"G01".as_ptr(),
+                    &query_handle,
+                    mid_s,
+                    got_vel.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(got_vel.map(f64::to_bits), core_vel.map(f64::to_bits));
+
+        unsafe { sidereon_precise_interpolant_artifact_free(artifact) };
     }
 }

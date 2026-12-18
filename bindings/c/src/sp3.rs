@@ -3058,6 +3058,78 @@ pub unsafe extern "C" fn sidereon_sp3_source_ephemeris_variance_at_epoch_queries
     })
 }
 
+/// Query the time scale this SP3 source is queried in
+/// (`EphemerisSource::query_time_scale`), writing a `SidereonTimeScale` code
+/// when present.
+///
+/// Safety: sp3 must be live; output pointers must be non-null and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sp3_source_query_time_scale(
+    sp3: *const SidereonSp3,
+    out_has_time_scale: *mut bool,
+    out_time_scale: *mut u32,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_sp3_source_query_time_scale";
+    write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
+        let sp3 = require_ref(sp3, FN_NAME, "sp3")?;
+        Ok(sidereon_core::positioning::EphemerisSource::query_time_scale(&sp3.inner))
+    })
+}
+
+/// Query the receive time scale RINEX SPP assembly uses with this SP3 product
+/// (`RinexSppAssemblySource::rinex_spp_receive_time_scale`), writing a
+/// `SidereonTimeScale` code when present.
+///
+/// Safety: sp3 must be live; output pointers must be non-null and disjoint.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sp3_rinex_spp_receive_time_scale(
+    sp3: *const SidereonSp3,
+    out_has_time_scale: *mut bool,
+    out_time_scale: *mut u32,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_sp3_rinex_spp_receive_time_scale";
+    write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
+        let sp3 = require_ref(sp3, FN_NAME, "sp3")?;
+        Ok(
+            sidereon_core::positioning::RinexSppAssemblySource::rinex_spp_receive_time_scale(
+                &sp3.inner,
+            ),
+        )
+    })
+}
+
+/// Evaluate ECEF satellite velocity in m/s at a split transmission epoch from
+/// this SP3 source (`ObservableEphemerisSource::velocity_selected_at_epoch_query`).
+///
+/// Safety: sp3 and epoch must be live; sat_id must be a NUL-terminated
+/// satellite token; out_velocity_ecef_m_s must point to 3 writable doubles.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sp3_velocity_selected_at_epoch_query(
+    sp3: *const SidereonSp3,
+    sat_id: *const c_char,
+    epoch: *const SidereonExactEpochQuery,
+    selection_j2000_s: f64,
+    out_velocity_ecef_m_s: *mut f64,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_sp3_velocity_selected_at_epoch_query";
+    crate::engine_error::observables_error_operation_boundary(
+        FN_NAME,
+        SidereonStatus::Panic,
+        || {
+            let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
+            c_try!(velocity_selected_at_epoch_query_common(
+                FN_NAME,
+                &sp3.inner,
+                sat_id,
+                epoch,
+                selection_j2000_s,
+                out_velocity_ecef_m_s,
+            ));
+            SidereonStatus::Ok
+        },
+    )
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_sp3_record_accuracy_codes(
     sp3: *const SidereonSp3,
@@ -10214,5 +10286,124 @@ mod sp3_write_error_epoch_mapping_tests {
             Kind::RecordFieldsDisagree,
             field: Some("clock rate"), sat: Some(satellite), epoch_index: Some(25), native: Some(-2.5),
         );
+    }
+
+    #[test]
+    fn sp3_time_scale_and_split_epoch_velocity_match_core() {
+        use sidereon_core::astro::time::ExactEpoch;
+        use sidereon_core::observables::ObservableEphemerisSource as CoreObservableSource;
+        use sidereon_core::positioning::{
+            EphemerisSource as CoreEphemerisSource,
+            RinexSppAssemblySource as CoreRinexSppAssemblySource,
+        };
+
+        let bytes = include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+        let mut handle = ptr::null_mut();
+        assert_eq!(
+            unsafe { sidereon_sp3_load(bytes.as_ptr(), bytes.len(), &mut handle) },
+            SidereonStatus::Ok
+        );
+        let sp3 = unsafe { &*handle };
+
+        let mut has_scale = false;
+        let mut scale_code = 999u32;
+        assert_eq!(
+            unsafe {
+                sidereon_sp3_source_query_time_scale(handle, &mut has_scale, &mut scale_code)
+            },
+            SidereonStatus::Ok
+        );
+        let core_scale = CoreEphemerisSource::query_time_scale(&sp3.inner);
+        assert_eq!(has_scale, core_scale.is_some());
+        assert_eq!(
+            scale_code,
+            time_scale_to_c_code(core_scale.expect("SP3 query scale"))
+        );
+
+        let mut has_rx_scale = false;
+        let mut rx_scale_code = 999u32;
+        assert_eq!(
+            unsafe {
+                sidereon_sp3_rinex_spp_receive_time_scale(
+                    handle,
+                    &mut has_rx_scale,
+                    &mut rx_scale_code,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let core_rx_scale = CoreRinexSppAssemblySource::rinex_spp_receive_time_scale(&sp3.inner);
+        assert_eq!(has_rx_scale, core_rx_scale.is_some());
+        assert_eq!(
+            rx_scale_code,
+            time_scale_to_c_code(core_rx_scale.expect("SP3 rinex rx scale"))
+        );
+
+        // Also check a GLO-labelled SP3 reports GLONASST.
+        let text = std::str::from_utf8(bytes).expect("SP3 UTF-8");
+        let glo_text = text.replacen(" GPS ", " GLO ", 1);
+        assert_ne!(glo_text, text);
+        let mut glo_handle = ptr::null_mut();
+        assert_eq!(
+            unsafe { sidereon_sp3_load(glo_text.as_ptr(), glo_text.len(), &mut glo_handle) },
+            SidereonStatus::Ok
+        );
+        let glo_sp3 = unsafe { &*glo_handle };
+        assert_eq!(
+            unsafe {
+                sidereon_sp3_source_query_time_scale(glo_handle, &mut has_scale, &mut scale_code)
+            },
+            SidereonStatus::Ok
+        );
+        assert!(has_scale);
+        assert_eq!(
+            scale_code,
+            time_scale_to_c_code(
+                CoreEphemerisSource::query_time_scale(&glo_sp3.inner).expect("GLO scale")
+            )
+        );
+        assert_eq!(scale_code, SidereonTimeScale::Glonasst as u32);
+        assert_eq!(
+            unsafe {
+                sidereon_sp3_rinex_spp_receive_time_scale(
+                    glo_handle,
+                    &mut has_rx_scale,
+                    &mut rx_scale_code,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert!(has_rx_scale);
+        assert_eq!(rx_scale_code, SidereonTimeScale::Glonasst as u32);
+        unsafe { sidereon_sp3_free(glo_handle) };
+
+        let sat: GnssSatelliteId = "G01".parse().expect("G01");
+        let mid_s = sp3.inner.epochs_j2000_seconds()[10];
+        let query = ExactEpoch::from_binary_j2000_seconds(mid_s)
+            .expect("base")
+            .checked_add_binary_seconds(0.375_25)
+            .expect("query");
+        let query_handle = SidereonExactEpochQuery {
+            inner: query.clone(),
+        };
+        let core_vel =
+            CoreObservableSource::velocity_selected_at_epoch_query(&sp3.inner, sat, &query, mid_s)
+                .expect("core SP3 velocity_selected_at_epoch_query");
+        let mut got_vel = [0.0; 3];
+        assert_eq!(
+            unsafe {
+                sidereon_sp3_velocity_selected_at_epoch_query(
+                    handle,
+                    c"G01".as_ptr(),
+                    &query_handle,
+                    mid_s,
+                    got_vel.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(got_vel.map(f64::to_bits), core_vel.map(f64::to_bits));
+
+        unsafe { sidereon_sp3_free(handle) };
     }
 }

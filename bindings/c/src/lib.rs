@@ -1597,6 +1597,75 @@ fn reject_overlapping_outputs(
     Ok(())
 }
 
+unsafe fn write_optional_time_scale_result(
+    fn_name: &str,
+    out_has_time_scale: *mut bool,
+    out_time_scale: *mut u32,
+    compute: impl FnOnce() -> Result<Option<TimeScale>, SidereonStatus>,
+) -> SidereonStatus {
+    ffi_boundary(fn_name, SidereonStatus::Panic, || {
+        if !out_has_time_scale.is_null() && !out_time_scale.is_null() {
+            let outputs = [
+                Some((
+                    c_try!(checked_output_range(
+                        fn_name,
+                        out_has_time_scale,
+                        1,
+                        "out_has_time_scale"
+                    )),
+                    "out_has_time_scale",
+                )),
+                Some((
+                    c_try!(checked_output_range(
+                        fn_name,
+                        out_time_scale,
+                        1,
+                        "out_time_scale"
+                    )),
+                    "out_time_scale",
+                )),
+            ];
+            c_try!(reject_overlapping_optional_outputs(fn_name, &outputs));
+        }
+        let out_has_time_scale = c_try!(require_out(
+            out_has_time_scale,
+            fn_name,
+            "out_has_time_scale"
+        ));
+        let out_time_scale = c_try!(require_out(out_time_scale, fn_name, "out_time_scale"));
+        *out_has_time_scale = false;
+        *out_time_scale = 0;
+        if let Some(scale) = c_try!(compute()) {
+            *out_has_time_scale = true;
+            *out_time_scale = time_scale_to_c_code(scale);
+        }
+        SidereonStatus::Ok
+    })
+}
+
+unsafe fn velocity_selected_at_epoch_query_common<S: ObservableEphemerisSource + ?Sized>(
+    fn_name: &str,
+    source: &S,
+    sat_id: *const c_char,
+    epoch: *const SidereonExactEpochQuery,
+    selection_j2000_s: f64,
+    out_velocity_ecef_m_s: *mut f64,
+) -> Result<(), SidereonStatus> {
+    let out = require_out_f64_array::<3>(out_velocity_ecef_m_s, fn_name, "out_velocity_ecef_m_s")?;
+    out.write([0.0; 3]);
+    let satellite = parse_satellite_token(fn_name, sat_id)?;
+    let epoch = require_ref(epoch, fn_name, "epoch")?;
+    let velocity = ObservableEphemerisSource::velocity_selected_at_epoch_query(
+        source,
+        satellite,
+        &epoch.inner,
+        selection_j2000_s,
+    )
+    .map_err(|err| map_observables_error(fn_name, err))?;
+    out.write(velocity);
+    Ok(())
+}
+
 fn reject_overlapping_optional_outputs(
     fn_name: &str,
     outputs: &[Option<(OutputRange, &str)>],
