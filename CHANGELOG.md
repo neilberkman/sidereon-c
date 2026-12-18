@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [4.5.1] - 2026-12-18
+
+### Changed
+
+- Depend on the published `sidereon` and `sidereon-core` 4.5.1 releases and `trust-region-least-squares` 0.13.1.
+- The scenario determinism fingerprint from `sidereon_scenario_simulation_summary` and the JSON bytes from `sidereon_scenario_simulation_json` include the engine version. Both change with 4.5.1 even for identical scenario inputs.
+
+### Fixed
+
+- On Windows builds (both MSVC and GNU), runtime integer powers in the engine now evaluate by repeated multiplication instead of calling the C library's `pow`. Previously, that could shift zonal gravity accelerations and orbit fits that use zonal gravity by one or two units in the last place per term, and could change the last bits of robust-loss fits. Numerical outputs on Linux and macOS are unchanged.
+
 ## [4.5.0] - 2026-12-18
 
 ### Added
