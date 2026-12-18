@@ -1,6 +1,6 @@
 # sidereon (C)
 
-Version 4.4.0 uses the published `sidereon` and `sidereon-core` 4.4.0 releases.
+Version 4.5.0 uses the published `sidereon` and `sidereon-core` 4.5.0 releases.
 
 GNSS and astrodynamics for C. Propagate satellites, predict passes, solve
 precise positions (SPP / RTK / PPP), and work with coordinate frames, time, and
@@ -537,10 +537,17 @@ nominal yaw, and the DYB axes. Use `sidereon_gnss_attitude` or
 `sidereon_gnss_attitude_with_turn_timing` (selecting `SidereonTurnTiming`:
 `GEOMETRIC` or `OREKIT_SINGLE_EPOCH`) to evaluate a law along a trajectory at
 TDB seconds past J2000. The default uses geometric turn timing. In nominal mode,
-yaw and body axes follow Orekit's rotation. For sequential evaluations that preserve Orekit's turn
-cache across epochs, create a stateful `SidereonOrekitGnssAttitudeProvider`
-handle with `sidereon_orekit_gnss_attitude_provider_new` and call
-`sidereon_orekit_gnss_attitude_provider_attitude` (not concurrent on one
+yaw and body axes follow Orekit's rotation. For sequential evaluations that reuse solved geometric turn windows across
+epochs, create a `SidereonGnssAttitudeProvider` handle with
+`sidereon_gnss_attitude_provider_new` and call
+`sidereon_gnss_attitude_provider_{attitude,evaluation,attitude_batch,evaluation_batch,clear_cache,law,free}`,
+or call the stateless batch functions `sidereon_gnss_attitude_batch` and
+`sidereon_gnss_attitude_batch_with_turn_timing`. For sequential evaluations that
+preserve Orekit's turn cache across epochs, create a stateful
+`SidereonOrekitGnssAttitudeProvider` handle with
+`sidereon_orekit_gnss_attitude_provider_new` and call
+`sidereon_orekit_gnss_attitude_provider_attitude` or
+`sidereon_orekit_gnss_attitude_provider_attitude_batch` (not concurrent on one
 handle). Samples contain GCRF satellite position and geocentric Sun position in
 metres, and satellite velocity in metres per second. The body and DYB axes are
 also in GCRF; `SidereonGnssAttitudeEvaluation` exposes optional `nominal_yaw_rad`,
@@ -640,9 +647,18 @@ in list order with its name, initial and fitted values, and optional formal
 standard deviation. Variable-length arrays and UTF-8 text report the full
 required count when the caller supplies a short buffer.
 
-Default single-point positioning (SPP) and reduced-orbit fits use SciPy's
-unbounded trust-region reflective formulation with Reference BLAS/LAPACK
-3.12.1.
+State-only precise orbit fits default to normalized Gauss–Newton QR with
+automatic trust-region fallback. Use `SidereonOrbitFitEstimator` (`AUTO`,
+`NORMALIZED_QR`, `TRUST_REGION`), `SidereonTrustRegionSolve` (`NALGEBRA_LU`,
+`OWNED_GAUSSIAN_FIRST_TIE`), `SidereonOrbitFitOptionsV2`
+(`sidereon_orbit_fit_options_v2_init`,
+`sidereon_orbit_fit_options_v2_trust_region`), and the five
+`sidereon_fit_*_v2` entry points to select an estimator, trust-region linear
+solver, or explicit integration method.
+
+Default single-point positioning (SPP) uses RTKLIB demo5 `estpos` iteration,
+while reduced-orbit fits and SPP trust-region stages use SciPy's unbounded
+trust-region reflective formulation with Reference BLAS/LAPACK 3.12.1.
 
 Reduced-orbit GCRS trust-region fitting is exposed via
 `sidereon_reduced_orbit_fit_gcrs_trust_region` (using core's Netlib-compatible
@@ -676,6 +692,15 @@ position and velocity evaluation.
 - **PPP measurement update.** `sidereon_ppp_filter_update` takes column-major
   covariance, design and noise matrices. It updates the float state and
   covariance in place and preserves both on failure.
+- **Source time scales and split-epoch velocity.** Query the time scale of an
+  ephemeris source with `sidereon_{broadcast,sp3_source,precise_interpolant,precise_artifact_source,sbas,ssr}_query_time_scale`
+  and the RINEX SPP receive time scale with
+  `sidereon_{broadcast,sp3}_rinex_spp_receive_time_scale`. RINEX receive epochs
+  without a valid label in GPS time or the ephemeris time scale report
+  `undefined_receive_time` under `SIDEREON_ENGINE_ERROR_FAMILY_RINEX_SPP`.
+  Evaluate ECEF velocity at a split transmission epoch with
+  `sidereon_{broadcast,sp3,precise_interpolant,precise_ephemeris_samples,precise_artifact_source,sbas,ssr}_velocity_selected_at_epoch_query`
+  and `sidereon_broadcast_record_velocity_at_epoch_queries`.
 - **Galileo corrections.** `sidereon_rinex_spp_options_v2_default()` selects
   GPS Klobuchar. Set `galileo_ionosphere` to
   `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` for
