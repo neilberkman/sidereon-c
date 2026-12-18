@@ -55,7 +55,14 @@ def emit_ionex(write, oracle, fixtures):
             continue
         whole, _, nanos = row["t"]
         deg = ", ".join(degree.hex() for degree in degrees)
-        write(f"    {{ UINT64_C({whole * 10**9 + nanos}), {{ {deg} }}, {bits_vector(row['delay'])} }},")
+        if "rescode" in row:
+            rescode = row["rescode"]
+            if [entry[1] for entry in rescode] != oracle["frequencies_hz"]:
+                raise ValueError("IONEX reference rescode frequencies do not match oracle frequencies_hz")
+            delays = [entry[2] for entry in rescode]
+        else:
+            delays = row["delay"]
+        write(f"    {{ UINT64_C({whole * 10**9 + nanos}), {{ {deg} }}, {bits_vector(delays)} }},")
         count += 1
     if count == 0:
         raise ValueError("IONEX reference has no compatible interpolation cases")
