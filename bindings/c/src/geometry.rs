@@ -152,3 +152,176 @@ pub unsafe extern "C" fn sidereon_try_azimuth_elevation_rtklib(
         SidereonStatus::Ok
     })
 }
+
+/// Configurable cutoffs for `sidereon_geometry_quality_classify`, mirroring
+/// `sidereon::geometry_quality::GeometryQualityThresholds`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SidereonGeometryQualityThresholds {
+    /// Maximum accepted singular-value condition number for a full-rank solve
+    /// with positive redundancy.
+    pub cond_cutoff: f64,
+    /// Maximum accepted GDOP for a full-rank solve with positive redundancy.
+    pub gdop_cutoff: f64,
+}
+
+/// Return the default geometry-quality classification thresholds
+/// (`GeometryQualityThresholds::default()`).
+#[no_mangle]
+pub extern "C" fn sidereon_geometry_quality_thresholds_default() -> SidereonGeometryQualityThresholds
+{
+    let defaults = sidereon::geometry_quality::GeometryQualityThresholds::default();
+    SidereonGeometryQualityThresholds {
+        cond_cutoff: defaults.cond_cutoff,
+        gdop_cutoff: defaults.gdop_cutoff,
+    }
+}
+
+/// Classify geometry observability and covariance validation from scalar
+/// diagnostics, delegating to `sidereon::geometry_quality::classify`.
+///
+/// Pass NULL for `thresholds` to use `GeometryQualityThresholds::default()`.
+///
+/// Safety: `thresholds` must be NULL or point to a readable
+/// `SidereonGeometryQualityThresholds`; `out_quality` must point to writable
+/// `SidereonGeometryQuality` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geometry_quality_classify(
+    rank: usize,
+    n_params: usize,
+    redundancy: i32,
+    condition_number: f64,
+    gdop: f64,
+    has_valid_prior: bool,
+    thresholds: *const SidereonGeometryQualityThresholds,
+    out_quality: *mut SidereonGeometryQuality,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geometry_quality_classify";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_uninit_out(out_quality, OP, "out_quality"));
+        let core_thresholds = if thresholds.is_null() {
+            sidereon::geometry_quality::GeometryQualityThresholds::default()
+        } else {
+            let t = *thresholds;
+            sidereon::geometry_quality::GeometryQualityThresholds {
+                cond_cutoff: t.cond_cutoff,
+                gdop_cutoff: t.gdop_cutoff,
+            }
+        };
+        let quality = sidereon::geometry_quality::classify(
+            rank,
+            n_params,
+            redundancy,
+            condition_number,
+            gdop,
+            has_valid_prior,
+            core_thresholds,
+        );
+        out.write(geometry_quality_to_c(&quality));
+        SidereonStatus::Ok
+    })
+}
+
+#[cfg(test)]
+mod geometry_quality_tests {
+    use super::*;
+    use std::mem::MaybeUninit;
+
+    fn assert_matches_core(
+        rank: usize,
+        n_params: usize,
+        redundancy: i32,
+        cond: f64,
+        gdop: f64,
+        has_valid_prior: bool,
+        thresholds: Option<SidereonGeometryQualityThresholds>,
+    ) {
+        let core_t = thresholds.map_or_else(
+            sidereon::geometry_quality::GeometryQualityThresholds::default,
+            |t| sidereon::geometry_quality::GeometryQualityThresholds {
+                cond_cutoff: t.cond_cutoff,
+                gdop_cutoff: t.gdop_cutoff,
+            },
+        );
+        let expected = sidereon::geometry_quality::classify(
+            rank,
+            n_params,
+            redundancy,
+            cond,
+            gdop,
+            has_valid_prior,
+            core_t,
+        );
+        let mut out = MaybeUninit::<SidereonGeometryQuality>::uninit();
+        let t_ptr = thresholds.as_ref().map_or(ptr::null(), |t| t as *const _);
+        let status = unsafe {
+            sidereon_geometry_quality_classify(
+                rank,
+                n_params,
+                redundancy,
+                cond,
+                gdop,
+                has_valid_prior,
+                t_ptr,
+                out.as_mut_ptr(),
+            )
+        };
+        assert_eq!(status, SidereonStatus::Ok);
+        let got = unsafe { out.assume_init() };
+        let exp_c = geometry_quality_to_c(&expected);
+        assert_eq!(got.tier, exp_c.tier);
+        assert_eq!(got.redundancy, exp_c.redundancy);
+        assert_eq!(got.rank, exp_c.rank);
+        assert_eq!(
+            got.condition_number.to_bits(),
+            exp_c.condition_number.to_bits()
+        );
+        assert_eq!(got.gdop.to_bits(), exp_c.gdop.to_bits());
+        assert_eq!(got.raim_checkable, exp_c.raim_checkable);
+        assert_eq!(got.covariance_validated, exp_c.covariance_validated);
+    }
+
+    #[test]
+    fn classify_matches_core_across_all_tiers_and_boundaries() {
+        let defaults = sidereon_geometry_quality_thresholds_default();
+        let core_defaults = sidereon::geometry_quality::GeometryQualityThresholds::default();
+        assert_eq!(
+            defaults.cond_cutoff.to_bits(),
+            core_defaults.cond_cutoff.to_bits()
+        );
+        assert_eq!(
+            defaults.gdop_cutoff.to_bits(),
+            core_defaults.gdop_cutoff.to_bits()
+        );
+
+        let custom = Some(SidereonGeometryQualityThresholds {
+            cond_cutoff: 100.0,
+            gdop_cutoff: 10.0,
+        });
+        assert_matches_core(3, 4, 2, 5.0, 2.0, true, custom);
+        assert_matches_core(4, 4, 0, 5.0, 2.0, false, custom);
+        assert_matches_core(4, 4, 0, 5.0, 2.0, true, custom);
+        assert_matches_core(4, 4, 3, 100.0, 10.0, false, custom);
+        assert_matches_core(4, 4, 3, 100.0001, 2.0, false, custom);
+        assert_matches_core(4, 4, 3, 5.0, 10.0001, false, custom);
+        assert_matches_core(4, 4, 3, f64::NAN, 2.0, false, custom);
+        assert_matches_core(4, 4, 3, 5.0, f64::INFINITY, false, None);
+        assert_matches_core(4, 4, 3, 5.0, 2.0, false, None);
+
+        assert_eq!(
+            unsafe {
+                sidereon_geometry_quality_classify(
+                    4,
+                    4,
+                    3,
+                    5.0,
+                    2.0,
+                    false,
+                    ptr::null(),
+                    ptr::null_mut(),
+                )
+            },
+            SidereonStatus::NullPointer
+        );
+    }
+}

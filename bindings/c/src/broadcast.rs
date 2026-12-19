@@ -3190,7 +3190,7 @@ fn broadcast_record_to_c(
     }
 }
 
-fn nav_message_to_c(message: sidereon_core::rinex::nav::NavMessage) -> u32 {
+pub(crate) fn nav_message_to_c(message: sidereon_core::rinex::nav::NavMessage) -> u32 {
     use sidereon_core::rinex::nav::NavMessage as M;
     match message {
         M::GpsLnav => SidereonNavMessage::GpsLnav as u32,

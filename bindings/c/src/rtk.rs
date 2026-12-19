@@ -1835,6 +1835,77 @@ pub struct SidereonRtkWideLaneFixedRinexSolution {
     pub(crate) inner: RtkWideLaneFixedStaticArcSolution,
 }
 
+/// ABI version for `SidereonRtkWideLaneFixedArcConfig`.
+pub const SIDEREON_RTK_WIDE_LANE_FIXED_ARC_CONFIG_ABI_VERSION: u32 = 1;
+
+/// Final solve branch selected by `SidereonRtkWideLaneFixedArcConfig` and
+/// reported on `SidereonRtkWideLaneFixedArcSolution`.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonRtkWideLaneFixedArcSolveBranch {
+    /// Batch static float + LAMBDA fixed solve (`RtkWideLaneFixedArcSolveConfig::Static`).
+    Static = 0,
+    /// Sequential per-epoch filter solve (`RtkWideLaneFixedArcSolveConfig::Sequential`).
+    Sequential = 1,
+}
+
+/// Integer-method marker mirroring `sidereon_core::rtk_filter::RtkWideLaneFixedArcIntegerMethod`.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonRtkWideLaneFixedArcIntegerMethod {
+    /// Static wide-lane + narrow-lane LAMBDA branch.
+    WideLaneNarrowLaneLambda = 0,
+    /// Sequential wide-lane + narrow-lane branch.
+    WideLaneNarrowLaneSequential = 1,
+}
+
+/// Combined arc-level configuration for `sidereon_solve_wide_lane_fixed_rtk_arc`
+/// and `sidereon_solve_wide_lane_fixed_rtk_arc_v2`, mirroring
+/// `sidereon_core::rtk_filter::RtkWideLaneFixedArcConfig`.
+/// Initialize with `sidereon_rtk_wide_lane_fixed_arc_config_init`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonRtkWideLaneFixedArcConfig {
+    /// Must equal `SIDEREON_RTK_WIDE_LANE_FIXED_ARC_CONFIG_ABI_VERSION`.
+    pub abi_version: u32,
+    /// Wide-lane stage configuration.
+    pub wide_lane: SidereonRtkWideLaneArcConfig,
+    /// Ionosphere-free conversion configuration.
+    pub ionosphere_free: SidereonRtkIonosphereFreeArcConfig,
+    /// Selected final branch (`SidereonRtkWideLaneFixedArcSolveBranch`).
+    pub solve_branch: u32,
+    /// Static branch configuration (read when `solve_branch == Static`).
+    pub static_config: SidereonRtkStaticArcConfig,
+    /// Sequential branch configuration (read when `solve_branch == Sequential`).
+    pub sequential_config: SidereonRtkArcConfig,
+}
+
+/// Metadata for an arc-level wide-lane fixed RTK solution, mirroring
+/// `sidereon_core::rtk_filter::RtkWideLaneFixedArcMetadata`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonRtkWideLaneFixedArcMetadata {
+    /// Final path marker (`SidereonRtkWideLaneFixedArcIntegerMethod`).
+    pub integer_method: u32,
+    /// True after wide-lane fixing succeeded.
+    pub wide_lane_fixed: bool,
+    /// Number of filtered wide-lane integer ambiguity entries.
+    pub wide_lane_ambiguity_count: usize,
+    /// Number of satellites dropped by cycle-slip preprocessing.
+    pub dropped_cycle_slip_sat_count: usize,
+    /// Number of split cycle-slip arcs.
+    pub split_cycle_slip_arc_count: usize,
+}
+
+/// Combined dual-frequency wide-lane fixed RTK arc solution (`Static` or
+/// `Sequential`). Opaque to C. Create with
+/// `sidereon_solve_wide_lane_fixed_rtk_arc` or
+/// `sidereon_solve_wide_lane_fixed_rtk_arc_v2`; release with
+/// `sidereon_rtk_wide_lane_fixed_arc_solution_free`.
+pub struct SidereonRtkWideLaneFixedArcSolution {
+    pub(crate) inner: RtkWideLaneFixedArcSolution,
+}
+
 /// Metadata for the combined wide-lane fixed RINEX RTK solution.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -2110,6 +2181,79 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_wide_lane_fixed_config_init(
             SidereonStatus::Ok
         },
     )
+}
+
+/// Initialize an arc-level `SidereonRtkWideLaneFixedArcConfig` with engine defaults
+/// (Static branch selected by default).
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_config_init(
+    out_config: *mut SidereonRtkWideLaneFixedArcConfig,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_config_init";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_uninit_out(out_config, OP, "out_config"));
+        let wl_defaults = sidereon_core::rtk_filter::WideLaneOptions::new(2, 0.5);
+        let cs_defaults = sidereon_core::rtk_filter::CycleSlipOptions::default();
+        let default_arc = SidereonRtkArcConfig {
+            base_m: [0.0; 3],
+            reference_mode: SidereonRtkArcReferenceMode::Auto as u32,
+            reference_satellite: ptr::null(),
+            reference_per_system: ptr::null(),
+            reference_per_system_count: 0,
+            model: default_rtk_measurement_model(),
+            baseline_prior_sigma_m: 30.0,
+            ambiguity_prior_sigma_m: 30.0,
+            initial_baseline_m: [0.0; 3],
+            wavelengths_m: ptr::null(),
+            wavelength_count: 0,
+            offsets_m: ptr::null(),
+            offset_count: 0,
+            update_options: default_rtk_arc_update_options_value(),
+            preprocessing: default_rtk_arc_preprocessing(),
+        };
+        out.write(SidereonRtkWideLaneFixedArcConfig {
+            abi_version: SIDEREON_RTK_WIDE_LANE_FIXED_ARC_CONFIG_ABI_VERSION,
+            wide_lane: SidereonRtkWideLaneArcConfig {
+                base_m: [0.0; 3],
+                reference_mode: SidereonRtkArcReferenceMode::Auto as u32,
+                reference_satellite: ptr::null(),
+                reference_per_system: ptr::null(),
+                reference_per_system_count: 0,
+                options: SidereonRtkWideLaneOptions {
+                    min_epochs: wl_defaults.min_epochs,
+                    tolerance_cycles: wl_defaults.tolerance_cycles,
+                    skip_short_fragments: wl_defaults.skip_short_fragments,
+                },
+                has_cycle_slip: false,
+                cycle_slip: SidereonRtkDualCycleSlipConfig {
+                    policy: SidereonRtkCycleSlipPolicy::SplitArc as u32,
+                    options: SidereonCycleSlipOptions {
+                        gf_threshold_m: cs_defaults.gf_threshold_m,
+                        mw_threshold_cycles: cs_defaults.mw_threshold_cycles,
+                        min_arc_gap_s: cs_defaults.min_arc_gap_s,
+                    },
+                },
+            },
+            ionosphere_free: SidereonRtkIonosphereFreeArcConfig {
+                base_m: [0.0; 3],
+                initial_baseline_m: [0.0; 3],
+                reference_mode: SidereonRtkArcReferenceMode::Auto as u32,
+                reference_satellite: ptr::null(),
+                reference_per_system: ptr::null(),
+                reference_per_system_count: 0,
+                apply_troposphere: true,
+            },
+            solve_branch: SidereonRtkWideLaneFixedArcSolveBranch::Static as u32,
+            static_config: SidereonRtkStaticArcConfig {
+                arc: default_arc,
+                float_options: default_rtk_float_options(),
+                fixed_options: default_rtk_fixed_options(),
+                residual_options: default_rtk_residual_options(),
+            },
+            sequential_config: default_arc,
+        });
+        SidereonStatus::Ok
+    })
 }
 
 /// Initialize static reference-station RINEX config with engine defaults.
@@ -3801,6 +3945,280 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_rinex_solution_free(
     solution: *mut SidereonRtkWideLaneFixedRinexSolution,
 ) {
     free_boxed(solution);
+}
+
+fn wide_lane_fixed_arc_metadata_ref(
+    solution: &RtkWideLaneFixedArcSolution,
+) -> &RtkWideLaneFixedArcMetadata {
+    match solution {
+        RtkWideLaneFixedArcSolution::Static(s) => &s.metadata,
+        RtkWideLaneFixedArcSolution::Sequential(s) => &s.metadata,
+    }
+}
+
+/// Read the active branch (`SidereonRtkWideLaneFixedArcSolveBranch`) of a
+/// `SidereonRtkWideLaneFixedArcSolution`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_branch(
+    solution: *const SidereonRtkWideLaneFixedArcSolution,
+    out_branch: *mut u32,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_branch";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_branch, OP, "out_branch"));
+        *out = 0;
+        let solution = c_try!(require_ref(solution, OP, "solution"));
+        *out = match &solution.inner {
+            RtkWideLaneFixedArcSolution::Static(_) => {
+                SidereonRtkWideLaneFixedArcSolveBranch::Static as u32
+            }
+            RtkWideLaneFixedArcSolution::Sequential(_) => {
+                SidereonRtkWideLaneFixedArcSolveBranch::Sequential as u32
+            }
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Read combined metadata for a `SidereonRtkWideLaneFixedArcSolution`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_metadata(
+    solution: *const SidereonRtkWideLaneFixedArcSolution,
+    out_metadata: *mut SidereonRtkWideLaneFixedArcMetadata,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_metadata";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_metadata, OP, "out_metadata"));
+        let solution = c_try!(require_ref(solution, OP, "solution"));
+        let md = wide_lane_fixed_arc_metadata_ref(&solution.inner);
+        let integer_method = match md.integer_method {
+            sidereon_core::rtk_filter::RtkWideLaneFixedArcIntegerMethod::WideLaneNarrowLaneLambda => {
+                SidereonRtkWideLaneFixedArcIntegerMethod::WideLaneNarrowLaneLambda as u32
+            }
+            sidereon_core::rtk_filter::RtkWideLaneFixedArcIntegerMethod::WideLaneNarrowLaneSequential => {
+                SidereonRtkWideLaneFixedArcIntegerMethod::WideLaneNarrowLaneSequential as u32
+            }
+        };
+        *out = SidereonRtkWideLaneFixedArcMetadata {
+            integer_method,
+            wide_lane_fixed: md.wide_lane_fixed,
+            wide_lane_ambiguity_count: md.wide_lane_ambiguities_cycles.len(),
+            dropped_cycle_slip_sat_count: md.dropped_cycle_slip_sats.len(),
+            split_cycle_slip_arc_count: md.split_cycle_slip_arcs.len(),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy filtered wide-lane fixed integer ambiguities from a
+/// `SidereonRtkWideLaneFixedArcSolution`. Variable-length output contract.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_wide_lane_cycles(
+    solution: *const SidereonRtkWideLaneFixedArcSolution,
+    out: *mut SidereonRtkWideLaneCycle,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_wide_lane_cycles";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let solution = c_try!(require_ref(solution, OP, "solution"));
+        let md = wide_lane_fixed_arc_metadata_ref(&solution.inner);
+        let rows = rtk_wide_lane_cycles_to_c(&md.wide_lane_ambiguities_cycles);
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &rows,
+            out,
+            len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy dropped cycle-slip satellite tokens from a
+/// `SidereonRtkWideLaneFixedArcSolution`. Variable-length output contract.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_dropped_cycle_slip_sats(
+    solution: *const SidereonRtkWideLaneFixedArcSolution,
+    out: *mut SidereonSatelliteToken,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_dropped_cycle_slip_sats";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let solution = c_try!(require_ref(solution, OP, "solution"));
+        let md = wide_lane_fixed_arc_metadata_ref(&solution.inner);
+        let rows: Vec<SidereonSatelliteToken> = md
+            .dropped_cycle_slip_sats
+            .iter()
+            .map(|token| satellite_token_from_text(token))
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &rows,
+            out,
+            len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy split cycle-slip arc descriptors from a
+/// `SidereonRtkWideLaneFixedArcSolution`. Variable-length output contract.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_split_cycle_slip_arcs(
+    solution: *const SidereonRtkWideLaneFixedArcSolution,
+    out: *mut SidereonRtkArcSplitArc,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_split_cycle_slip_arcs";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let solution = c_try!(require_ref(solution, OP, "solution"));
+        let md = wide_lane_fixed_arc_metadata_ref(&solution.inner);
+        let rows: Vec<SidereonRtkArcSplitArc> = md
+            .split_cycle_slip_arcs
+            .iter()
+            .map(rtk_arc_split_arc_to_c)
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &rows,
+            out,
+            len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Clone the wide-lane stage result out of a `SidereonRtkWideLaneFixedArcSolution`
+/// as an owned `SidereonRtkWideLaneArcSolution`. Release with
+/// `sidereon_rtk_wide_lane_arc_solution_free`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_wide_lane(
+    solution: *const SidereonRtkWideLaneFixedArcSolution,
+    out_wide_lane: *mut *mut SidereonRtkWideLaneArcSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_wide_lane";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_wide_lane, OP, "out_wide_lane"));
+        *out = ptr::null_mut();
+        let solution = c_try!(require_ref(solution, OP, "solution"));
+        let inner = match &solution.inner {
+            RtkWideLaneFixedArcSolution::Static(s) => s.wide_lane.clone(),
+            RtkWideLaneFixedArcSolution::Sequential(s) => s.wide_lane.clone(),
+        };
+        write_boxed_handle(out, SidereonRtkWideLaneArcSolution { inner });
+        SidereonStatus::Ok
+    })
+}
+
+/// Clone the ionosphere-free stage result out of a
+/// `SidereonRtkWideLaneFixedArcSolution` as an owned
+/// `SidereonRtkIonosphereFreeArcSolution`. Release with
+/// `sidereon_rtk_ionosphere_free_arc_solution_free`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_ionosphere_free(
+    solution: *const SidereonRtkWideLaneFixedArcSolution,
+    out_ionosphere_free: *mut *mut SidereonRtkIonosphereFreeArcSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_ionosphere_free";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_ionosphere_free, OP, "out_ionosphere_free"));
+        *out = ptr::null_mut();
+        let solution = c_try!(require_ref(solution, OP, "solution"));
+        let inner = match &solution.inner {
+            RtkWideLaneFixedArcSolution::Static(s) => s.ionosphere_free.clone(),
+            RtkWideLaneFixedArcSolution::Sequential(s) => s.ionosphere_free.clone(),
+        };
+        write_boxed_handle(out, SidereonRtkIonosphereFreeArcSolution { inner });
+        SidereonStatus::Ok
+    })
+}
+
+/// Clone the static branch result out of a `SidereonRtkWideLaneFixedArcSolution`
+/// as an owned `SidereonRtkStaticArcSolution` when `branch == Static`.
+/// Sets `*out_present = false` and `*out_static = NULL` on the Sequential branch.
+/// Release any non-NULL handle with `sidereon_rtk_static_arc_solution_free`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_static(
+    solution: *const SidereonRtkWideLaneFixedArcSolution,
+    out_present: *mut bool,
+    out_static: *mut *mut SidereonRtkStaticArcSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_static";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_present = c_try!(require_out(out_present, OP, "out_present"));
+        *out_present = false;
+        let out = c_try!(require_out(out_static, OP, "out_static"));
+        *out = ptr::null_mut();
+        let solution = c_try!(require_ref(solution, OP, "solution"));
+        if let RtkWideLaneFixedArcSolution::Static(s) = &solution.inner {
+            *out_present = true;
+            write_boxed_handle(
+                out,
+                SidereonRtkStaticArcSolution {
+                    inner: s.solution.clone(),
+                },
+            );
+        }
+        SidereonStatus::Ok
+    })
+}
+
+/// Clone the sequential branch result out of a
+/// `SidereonRtkWideLaneFixedArcSolution` as an owned `SidereonRtkArcSolution`
+/// when `branch == Sequential`. Sets `*out_present = false` and
+/// `*out_sequential = NULL` on the Static branch. Release any non-NULL handle
+/// with `sidereon_rtk_arc_solution_free`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_sequential(
+    solution: *const SidereonRtkWideLaneFixedArcSolution,
+    out_present: *mut bool,
+    out_sequential: *mut *mut SidereonRtkArcSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_sequential";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_present = c_try!(require_out(out_present, OP, "out_present"));
+        *out_present = false;
+        let out = c_try!(require_out(out_sequential, OP, "out_sequential"));
+        *out = ptr::null_mut();
+        let solution = c_try!(require_ref(solution, OP, "solution"));
+        if let RtkWideLaneFixedArcSolution::Sequential(s) = &solution.inner {
+            *out_present = true;
+            write_boxed_handle(
+                out,
+                SidereonRtkArcSolution {
+                    inner: s.solution.clone(),
+                },
+            );
+        }
+        SidereonStatus::Ok
+    })
+}
+
+/// Release a `SidereonRtkWideLaneFixedArcSolution`. Passing NULL is a no-op.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_free(
+    solution: *mut SidereonRtkWideLaneFixedArcSolution,
+) {
+    ffi_boundary("sidereon_rtk_wide_lane_fixed_arc_solution_free", (), || {
+        free_boxed(solution);
+    });
 }
 
 /// Release a static reference-station solution handle. Passing NULL is a no-op.
@@ -5623,6 +6041,112 @@ pub unsafe extern "C" fn sidereon_solve_wide_lane_fixed_rinex_rtk_baseline(
             }
         },
     )
+}
+
+unsafe fn rtk_wide_lane_fixed_arc_config_from_c(
+    fn_name: &str,
+    config: &SidereonRtkWideLaneFixedArcConfig,
+) -> Result<RtkWideLaneFixedArcConfig, SidereonStatus> {
+    if config.abi_version != SIDEREON_RTK_WIDE_LANE_FIXED_ARC_CONFIG_ABI_VERSION {
+        set_last_error(format!(
+            "{fn_name}: unsupported SidereonRtkWideLaneFixedArcConfig abi_version {}",
+            config.abi_version
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    let wide_lane = rtk_wide_lane_arc_config_from_c(fn_name, &config.wide_lane)?;
+    let ionosphere_free = rtk_ionosphere_free_arc_config_from_c(fn_name, &config.ionosphere_free)?;
+    let solve = match config.solve_branch {
+        b if b == SidereonRtkWideLaneFixedArcSolveBranch::Static as u32 => {
+            RtkWideLaneFixedArcSolveConfig::Static(crate::solve::rtk_static_arc_config_from_c(
+                fn_name,
+                &config.static_config,
+            )?)
+        }
+        b if b == SidereonRtkWideLaneFixedArcSolveBranch::Sequential as u32 => {
+            RtkWideLaneFixedArcSolveConfig::Sequential(crate::solve::rtk_arc_config_from_c(
+                fn_name,
+                &config.sequential_config,
+            )?)
+        }
+        other => {
+            set_last_error(format!(
+                "{fn_name}: unknown SidereonRtkWideLaneFixedArcSolveBranch {other}"
+            ));
+            return Err(SidereonStatus::InvalidArgument);
+        }
+    };
+    Ok(RtkWideLaneFixedArcConfig::new(
+        wide_lane,
+        ionosphere_free,
+        solve,
+    ))
+}
+
+/// Run the combined wide-lane, ionosphere-free, and final RTK arc pipeline
+/// (supporting both `Static` and `Sequential` branches) over caller-built
+/// dual-frequency epochs. Delegates to
+/// `sidereon_core::rtk_filter::solve_wide_lane_fixed_rtk_arc`.
+/// Release with `sidereon_rtk_wide_lane_fixed_arc_solution_free`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_wide_lane_fixed_rtk_arc(
+    epochs: *const SidereonRtkDualFrequencyArcEpoch,
+    epoch_count: usize,
+    config: *const SidereonRtkWideLaneFixedArcConfig,
+    out_solution: *mut *mut SidereonRtkWideLaneFixedArcSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_wide_lane_fixed_rtk_arc";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_solution, OP, "out_solution"));
+        *out = ptr::null_mut();
+        let config = c_try!(require_ref(config, OP, "config"));
+        let core_config = c_try!(rtk_wide_lane_fixed_arc_config_from_c(OP, config));
+        let core_epochs = c_try!(rtk_dual_frequency_arc_epochs_from_c(
+            OP,
+            epochs,
+            epoch_count
+        ));
+        match solve_wide_lane_fixed_rtk_arc(&core_epochs, &core_config) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonRtkWideLaneFixedArcSolution { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_rtk_wide_lane_fixed_arc_error(OP, &err),
+        }
+    })
+}
+
+/// Run the combined wide-lane, ionosphere-free, and final RTK arc pipeline
+/// (supporting both `Static` and `Sequential` branches) over V2 dual-frequency
+/// epochs (with separate rover satellite positions). Delegates to
+/// `sidereon_core::rtk_filter::solve_wide_lane_fixed_rtk_arc`.
+/// Release with `sidereon_rtk_wide_lane_fixed_arc_solution_free`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_wide_lane_fixed_rtk_arc_v2(
+    epochs: *const SidereonRtkDualFrequencyArcEpochV2,
+    epoch_count: usize,
+    config: *const SidereonRtkWideLaneFixedArcConfig,
+    out_solution: *mut *mut SidereonRtkWideLaneFixedArcSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_wide_lane_fixed_rtk_arc_v2";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_solution, OP, "out_solution"));
+        *out = ptr::null_mut();
+        let config = c_try!(require_ref(config, OP, "config"));
+        let core_config = c_try!(rtk_wide_lane_fixed_arc_config_from_c(OP, config));
+        let core_epochs = c_try!(rtk_dual_frequency_arc_epochs_v2_from_c(
+            OP,
+            epochs,
+            epoch_count
+        ));
+        match solve_wide_lane_fixed_rtk_arc(&core_epochs, &core_config) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonRtkWideLaneFixedArcSolution { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_rtk_wide_lane_fixed_arc_error(OP, &err),
+        }
+    })
 }
 
 /// Fix Melbourne-Wubbena wide-lane ambiguities over a dual-frequency RTK arc. On
@@ -8652,6 +9176,392 @@ mod tests {
             sidereon_rinex_obs_free(base_obs);
             sidereon_rinex_obs_free(rover_algo);
             sidereon_rinex_obs_free(rover_wtzz);
+        }
+    }
+
+    #[test]
+    fn wide_lane_fixed_rtk_arc_matches_core_static_and_sequential() {
+        use std::ffi::CString;
+        use std::mem::MaybeUninit;
+        use std::path::PathBuf;
+
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let sp3_text = std::fs::read_to_string(
+            manifest_dir.join("tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"),
+        )
+        .expect("read SP3");
+        let base_text = std::fs::read_to_string(
+            manifest_dir.join("tests/fixtures/obs/WTZR00DEU_R_20201770000_01D_30S_MO_120epoch.rnx"),
+        )
+        .expect("read WTZR");
+        let rover_text = std::fs::read_to_string(
+            manifest_dir.join("tests/fixtures/obs/WTZZ00DEU_R_20201770000_01D_30S_MO_120epoch.rnx"),
+        )
+        .expect("read WTZZ");
+
+        let sp3 = Sp3::parse(sp3_text.as_bytes()).expect("parse SP3");
+        let mut base_obs = sidereon::parse_rinex_obs(&base_text).expect("parse WTZR");
+        let mut rover_obs = sidereon::parse_rinex_obs(&rover_text).expect("parse WTZZ");
+        base_obs.epochs.truncate(12);
+        rover_obs.epochs.truncate(12);
+
+        let dual_opts = sidereon_core::rtk_filter::RtkRinexDualArcOptions::gps_l1_l2_cw();
+        let built = build_dual_frequency_rinex_rtk_arc(&sp3, &base_obs, &rover_obs, &dual_opts)
+            .expect("build dual arc");
+        let base_m = base_obs.header.approx_position_m.expect("WTZR approx pos");
+
+        struct EpochStorage {
+            sort_key: Option<CString>,
+            _sat_strs: Vec<CString>,
+            _base_amb_strs: Vec<CString>,
+            _rover_amb_strs: Vec<CString>,
+            _pos_sat_strs: Vec<CString>,
+            _base_pos_sat_strs: Vec<CString>,
+            _rover_pos_sat_strs: Vec<CString>,
+            observations: Vec<SidereonRtkDualFrequencySatelliteObservation>,
+            sat_pos: Vec<SidereonRtkArcPositionEntry>,
+            base_sat_pos: Vec<SidereonRtkArcPositionEntry>,
+            rover_sat_pos: Vec<SidereonRtkArcPositionEntry>,
+            gap_epoch: Option<Box<SidereonExactEpoch>>,
+            pred_epoch: Option<Box<SidereonExactEpoch>>,
+        }
+        let mut storage = Vec::with_capacity(built.epochs.len());
+        for ep in &built.epochs {
+            let sort_key = ep
+                .epoch_sort_key
+                .as_ref()
+                .map(|s| CString::new(s.as_str()).unwrap());
+            let sat_strs: Vec<CString> = ep
+                .observations
+                .iter()
+                .map(|o| CString::new(o.satellite_id.as_str()).unwrap())
+                .collect();
+            let base_amb_strs: Vec<CString> = ep
+                .observations
+                .iter()
+                .map(|o| CString::new(o.base.ambiguity_id.as_str()).unwrap())
+                .collect();
+            let rover_amb_strs: Vec<CString> = ep
+                .observations
+                .iter()
+                .map(|o| CString::new(o.rover.ambiguity_id.as_str()).unwrap())
+                .collect();
+            let pos_sat_strs: Vec<CString> = ep
+                .satellite_positions_m
+                .keys()
+                .map(|k| CString::new(k.as_str()).unwrap())
+                .collect();
+            let base_pos_sat_strs: Vec<CString> = ep
+                .base_satellite_positions_m
+                .keys()
+                .map(|k| CString::new(k.as_str()).unwrap())
+                .collect();
+            let rover_pos_sat_strs: Vec<CString> = ep
+                .rover_satellite_positions_m
+                .keys()
+                .map(|k| CString::new(k.as_str()).unwrap())
+                .collect();
+            let observations: Vec<_> = ep
+                .observations
+                .iter()
+                .enumerate()
+                .map(|(i, o)| SidereonRtkDualFrequencySatelliteObservation {
+                    sat_id: sat_strs[i].as_ptr(),
+                    base: SidereonRtkDualFrequencyObservation {
+                        ambiguity_id: base_amb_strs[i].as_ptr(),
+                        p1_m: o.base.p1_m,
+                        p2_m: o.base.p2_m,
+                        phi1_cycles: o.base.phi1_cycles,
+                        phi2_cycles: o.base.phi2_cycles,
+                        f1_hz: o.base.f1_hz,
+                        f2_hz: o.base.f2_hz,
+                        has_lli1: o.base.lli1.is_some(),
+                        lli1: o.base.lli1.unwrap_or(0),
+                        has_lli2: o.base.lli2.is_some(),
+                        lli2: o.base.lli2.unwrap_or(0),
+                    },
+                    rover: SidereonRtkDualFrequencyObservation {
+                        ambiguity_id: rover_amb_strs[i].as_ptr(),
+                        p1_m: o.rover.p1_m,
+                        p2_m: o.rover.p2_m,
+                        phi1_cycles: o.rover.phi1_cycles,
+                        phi2_cycles: o.rover.phi2_cycles,
+                        f1_hz: o.rover.f1_hz,
+                        f2_hz: o.rover.f2_hz,
+                        has_lli1: o.rover.lli1.is_some(),
+                        lli1: o.rover.lli1.unwrap_or(0),
+                        has_lli2: o.rover.lli2.is_some(),
+                        lli2: o.rover.lli2.unwrap_or(0),
+                    },
+                })
+                .collect();
+            let sat_pos: Vec<_> = ep
+                .satellite_positions_m
+                .values()
+                .zip(&pos_sat_strs)
+                .map(|(&pos, s)| SidereonRtkArcPositionEntry {
+                    id: s.as_ptr(),
+                    pos,
+                })
+                .collect();
+            let base_sat_pos: Vec<_> = ep
+                .base_satellite_positions_m
+                .values()
+                .zip(&base_pos_sat_strs)
+                .map(|(&pos, s)| SidereonRtkArcPositionEntry {
+                    id: s.as_ptr(),
+                    pos,
+                })
+                .collect();
+            let rover_sat_pos: Vec<_> = ep
+                .rover_satellite_positions_m
+                .values()
+                .zip(&rover_pos_sat_strs)
+                .map(|(&pos, s)| SidereonRtkArcPositionEntry {
+                    id: s.as_ptr(),
+                    pos,
+                })
+                .collect();
+            let gap_epoch = ep
+                .gap_epoch
+                .map(|inner| Box::new(SidereonExactEpoch { inner }));
+            let pred_epoch = ep
+                .prediction_epoch
+                .map(|inner| Box::new(SidereonExactEpoch { inner }));
+            storage.push(EpochStorage {
+                sort_key,
+                _sat_strs: sat_strs,
+                _base_amb_strs: base_amb_strs,
+                _rover_amb_strs: rover_amb_strs,
+                _pos_sat_strs: pos_sat_strs,
+                _base_pos_sat_strs: base_pos_sat_strs,
+                _rover_pos_sat_strs: rover_pos_sat_strs,
+                observations,
+                sat_pos,
+                base_sat_pos,
+                rover_sat_pos,
+                gap_epoch,
+                pred_epoch,
+            });
+        }
+        let c_epochs_v2: Vec<SidereonRtkDualFrequencyArcEpochV2> = built
+            .epochs
+            .iter()
+            .zip(&storage)
+            .map(|(ep, st)| SidereonRtkDualFrequencyArcEpochV2 {
+                legacy: SidereonRtkDualFrequencyArcEpoch {
+                    jd_whole: ep.jd_whole,
+                    jd_fraction: ep.jd_fraction,
+                    epoch_sort_key: st.sort_key.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+                    has_gap_time_s: ep.gap_time_s.is_some(),
+                    gap_time_s: ep.gap_time_s.unwrap_or(0.0),
+                    observations: st.observations.as_ptr(),
+                    observation_count: st.observations.len(),
+                    satellite_positions: st.sat_pos.as_ptr(),
+                    satellite_position_count: st.sat_pos.len(),
+                    base_satellite_positions: if st.base_sat_pos.is_empty() {
+                        ptr::null()
+                    } else {
+                        st.base_sat_pos.as_ptr()
+                    },
+                    base_satellite_position_count: st.base_sat_pos.len(),
+                    rover_satellite_positions: if st.rover_sat_pos.is_empty() {
+                        ptr::null()
+                    } else {
+                        st.rover_sat_pos.as_ptr()
+                    },
+                    rover_satellite_position_count: st.rover_sat_pos.len(),
+                    has_velocity_mps: ep.velocity_mps.is_some(),
+                    velocity_mps: ep.velocity_mps.unwrap_or([0.0; 3]),
+                    has_prediction_time: ep.prediction_time_s.is_some(),
+                    prediction_time_s: ep.prediction_time_s.unwrap_or(0.0),
+                },
+                has_gap_epoch: st.gap_epoch.is_some(),
+                gap_epoch: st
+                    .gap_epoch
+                    .as_deref()
+                    .map_or(ptr::null(), |e| e as *const SidereonExactEpoch),
+                has_prediction_epoch: st.pred_epoch.is_some(),
+                prediction_epoch: st
+                    .pred_epoch
+                    .as_deref()
+                    .map_or(ptr::null(), |e| e as *const SidereonExactEpoch),
+            })
+            .collect();
+        let _keep_alive = &storage;
+
+        unsafe {
+            let mut cfg = MaybeUninit::<SidereonRtkWideLaneFixedArcConfig>::uninit();
+            assert_eq!(
+                sidereon_rtk_wide_lane_fixed_arc_config_init(cfg.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut cfg = cfg.assume_init();
+            cfg.wide_lane.base_m = base_m;
+            cfg.ionosphere_free.base_m = base_m;
+            cfg.static_config.arc.base_m = base_m;
+            cfg.sequential_config.base_m = base_m;
+            cfg.static_config.arc.model.code_sigma_m = 2.0;
+            cfg.static_config.arc.model.phase_sigma_m = 0.01;
+            cfg.sequential_config.model.code_sigma_m = 2.0;
+            cfg.sequential_config.model.phase_sigma_m = 0.01;
+
+            // 1. Static branch
+            cfg.solve_branch = SidereonRtkWideLaneFixedArcSolveBranch::Static as u32;
+            let core_static_cfg =
+                rtk_wide_lane_fixed_arc_config_from_c("test", &cfg).expect("core static cfg");
+            let expected_static = solve_wide_lane_fixed_rtk_arc(&built.epochs, &core_static_cfg)
+                .expect("core static solve");
+            let mut c_static_sol: *mut SidereonRtkWideLaneFixedArcSolution = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_wide_lane_fixed_rtk_arc_v2(
+                    c_epochs_v2.as_ptr(),
+                    c_epochs_v2.len(),
+                    &cfg,
+                    &mut c_static_sol,
+                ),
+                SidereonStatus::Ok
+            );
+            let mut branch = 99u32;
+            assert_eq!(
+                sidereon_rtk_wide_lane_fixed_arc_solution_branch(c_static_sol, &mut branch),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                branch,
+                SidereonRtkWideLaneFixedArcSolveBranch::Static as u32
+            );
+            let mut md = MaybeUninit::<SidereonRtkWideLaneFixedArcMetadata>::uninit();
+            assert_eq!(
+                sidereon_rtk_wide_lane_fixed_arc_solution_metadata(c_static_sol, md.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let md = md.assume_init();
+            assert_eq!(
+                md.integer_method,
+                SidereonRtkWideLaneFixedArcIntegerMethod::WideLaneNarrowLaneLambda as u32
+            );
+            let mut has_static = false;
+            let mut static_handle: *mut SidereonRtkStaticArcSolution = ptr::null_mut();
+            assert_eq!(
+                sidereon_rtk_wide_lane_fixed_arc_solution_static(
+                    c_static_sol,
+                    &mut has_static,
+                    &mut static_handle,
+                ),
+                SidereonStatus::Ok
+            );
+            assert!(has_static && !static_handle.is_null());
+            let mut has_seq = true;
+            let mut seq_handle: *mut SidereonRtkArcSolution = ptr::null_mut();
+            assert_eq!(
+                sidereon_rtk_wide_lane_fixed_arc_solution_sequential(
+                    c_static_sol,
+                    &mut has_seq,
+                    &mut seq_handle,
+                ),
+                SidereonStatus::Ok
+            );
+            assert!(!has_seq && seq_handle.is_null());
+            if let RtkWideLaneFixedArcSolution::Static(exp) = &expected_static {
+                assert_eq!(
+                    (*static_handle)
+                        .inner
+                        .float_solution
+                        .baseline_m
+                        .map(f64::to_bits),
+                    exp.solution.float_solution.baseline_m.map(f64::to_bits)
+                );
+                assert_eq!(
+                    (*static_handle)
+                        .inner
+                        .fixed_solution
+                        .fixed_solution
+                        .baseline_m
+                        .map(f64::to_bits),
+                    exp.solution
+                        .fixed_solution
+                        .fixed_solution
+                        .baseline_m
+                        .map(f64::to_bits)
+                );
+            } else {
+                panic!("expected static branch");
+            }
+            let mut wl_handle: *mut SidereonRtkWideLaneArcSolution = ptr::null_mut();
+            let mut if_handle: *mut SidereonRtkIonosphereFreeArcSolution = ptr::null_mut();
+            assert_eq!(
+                sidereon_rtk_wide_lane_fixed_arc_solution_wide_lane(c_static_sol, &mut wl_handle),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_rtk_wide_lane_fixed_arc_solution_ionosphere_free(
+                    c_static_sol,
+                    &mut if_handle
+                ),
+                SidereonStatus::Ok
+            );
+            sidereon_rtk_wide_lane_arc_solution_free(wl_handle);
+            sidereon_rtk_ionosphere_free_arc_solution_free(if_handle);
+            sidereon_rtk_static_arc_solution_free(static_handle);
+            sidereon_rtk_wide_lane_fixed_arc_solution_free(c_static_sol);
+
+            // 2. Sequential branch
+            cfg.solve_branch = SidereonRtkWideLaneFixedArcSolveBranch::Sequential as u32;
+            let core_seq_cfg =
+                rtk_wide_lane_fixed_arc_config_from_c("test", &cfg).expect("core seq cfg");
+            let expected_seq = solve_wide_lane_fixed_rtk_arc(&built.epochs, &core_seq_cfg)
+                .expect("core sequential solve");
+            let mut c_seq_sol: *mut SidereonRtkWideLaneFixedArcSolution = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_wide_lane_fixed_rtk_arc_v2(
+                    c_epochs_v2.as_ptr(),
+                    c_epochs_v2.len(),
+                    &cfg,
+                    &mut c_seq_sol,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_rtk_wide_lane_fixed_arc_solution_branch(c_seq_sol, &mut branch),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                branch,
+                SidereonRtkWideLaneFixedArcSolveBranch::Sequential as u32
+            );
+            let mut md_seq = MaybeUninit::<SidereonRtkWideLaneFixedArcMetadata>::uninit();
+            assert_eq!(
+                sidereon_rtk_wide_lane_fixed_arc_solution_metadata(c_seq_sol, md_seq.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let md_seq = md_seq.assume_init();
+            assert_eq!(
+                md_seq.integer_method,
+                SidereonRtkWideLaneFixedArcIntegerMethod::WideLaneNarrowLaneSequential as u32
+            );
+            assert_eq!(
+                sidereon_rtk_wide_lane_fixed_arc_solution_sequential(
+                    c_seq_sol,
+                    &mut has_seq,
+                    &mut seq_handle,
+                ),
+                SidereonStatus::Ok
+            );
+            assert!(has_seq && !seq_handle.is_null());
+            if let RtkWideLaneFixedArcSolution::Sequential(exp) = &expected_seq {
+                assert_eq!((*seq_handle).inner.epochs.len(), exp.solution.epochs.len());
+                for (g, e) in (*seq_handle).inner.epochs.iter().zip(&exp.solution.epochs) {
+                    assert_eq!(
+                        g.reported_baseline_m.map(f64::to_bits),
+                        e.reported_baseline_m.map(f64::to_bits)
+                    );
+                }
+            } else {
+                panic!("expected sequential branch");
+            }
+            sidereon_rtk_arc_solution_free(seq_handle);
+            sidereon_rtk_wide_lane_fixed_arc_solution_free(c_seq_sol);
         }
     }
 }

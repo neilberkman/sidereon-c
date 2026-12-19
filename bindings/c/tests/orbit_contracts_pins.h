@@ -1,4 +1,4 @@
-/* sidereon-core revision 7694336d9e25022fcb10df1485304e1762f84f54 */
+/* sidereon-core revision 5fcff301b860baa5a94c49ba6056d1e5a1ab9d06 */
 #ifndef SIDEREON_ORBIT_CONTRACTS_PINS_H
 #define SIDEREON_ORBIT_CONTRACTS_PINS_H
 #include <stdint.h>

@@ -2455,7 +2455,7 @@ fn ssr_reference_point_from_c(
     }
 }
 
-fn ssr_fallback_from_c(
+pub(crate) fn ssr_fallback_from_c(
     fn_name: &str,
     missing_action: u32,
     allow_regional_provider: bool,
@@ -2537,7 +2537,7 @@ fn ssr_policy_report(
     result
 }
 
-fn ssr_size_policy_from_c(
+pub(crate) fn ssr_size_policy_from_c(
     fn_name: &str,
     size_policy: u32,
 ) -> Result<sidereon_core::ssr::SsrCorrectionSizePolicy, SidereonStatus> {

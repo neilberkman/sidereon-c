@@ -6,6 +6,13 @@ pub struct SidereonSbasBlock {
     pub(crate) inner: SbasBlock,
 }
 
+/// An owned SBAS ionospheric grid (`sidereon_core::sbas::SbasIonoGrid`).
+/// Create with `sidereon_sbas_store_iono_grid` or `sidereon_sbas_iono_grid_from_igps`
+/// and release with `sidereon_sbas_iono_grid_free`.
+pub struct SidereonSbasIonoGrid {
+    pub(crate) inner: sidereon_core::sbas::SbasIonoGrid,
+}
+
 /// One timestamped SBAS text-log block. The payload bytes are owned by the
 /// parent `SidereonSbasLogBlocks` handle and copied with its bytes accessor.
 #[repr(C)]
@@ -435,6 +442,16 @@ pub struct SidereonSbasIgp {
     pub vertical_delay_m: f64,
     pub has_give_variance_m2: bool,
     pub give_variance_m2: f64,
+}
+
+/// SBAS ionospheric grid point with its reference epoch (`SbasIgp`).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonSbasIgpV2 {
+    /// Grid latitude, longitude, vertical delay, and optional GIVE variance.
+    pub base: SidereonSbasIgp,
+    /// Reference epoch of this IGP, seconds since J2000.
+    pub t0_j2000_s: f64,
 }
 
 /// Decoded SBAS PRN mask message payload.
@@ -1586,6 +1603,170 @@ pub unsafe extern "C" fn sidereon_sbas_store_iono_slant_delay_m(
     )
 }
 
+/// Clone the SBAS ionospheric grid currently assembled for `geo_sat_id` out of
+/// `store` as an owned `SidereonSbasIonoGrid` handle. Release it with
+/// `sidereon_sbas_iono_grid_free`.
+///
+/// If the store holds no grid for `geo_sat_id`, `*out_present` is set to false
+/// and `*out_grid` is set to NULL.
+///
+/// Safety: `store` must be a live handle; `geo_sat_id` must be a bounded
+/// null-terminated satellite token; `out_present` and `out_grid` must be valid
+/// writable pointers.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sbas_store_iono_grid(
+    store: *const SidereonSbasCorrectionStore,
+    geo_sat_id: *const c_char,
+    out_present: *mut bool,
+    out_grid: *mut *mut SidereonSbasIonoGrid,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_sbas_store_iono_grid";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_present = c_try!(require_out(out_present, OP, "out_present"));
+        *out_present = false;
+        let out_grid = c_try!(require_out(out_grid, OP, "out_grid"));
+        *out_grid = ptr::null_mut();
+        let store = c_try!(require_ref(store, OP, "store"));
+        let geo = c_try!(parse_satellite_token(OP, geo_sat_id));
+        if let Some(grid) = store.inner.iono_grid(geo) {
+            *out_present = true;
+            write_boxed_handle(
+                out_grid,
+                SidereonSbasIonoGrid {
+                    inner: grid.clone(),
+                },
+            );
+        }
+        SidereonStatus::Ok
+    })
+}
+
+/// Construct an owned `SidereonSbasIonoGrid` directly from IGP records and an
+/// IODI value (`SbasIonoGrid::new`), preserving each IGP's reference epoch
+/// `t0_j2000_s`. Release with `sidereon_sbas_iono_grid_free`.
+///
+/// Safety: `igps` must point to `igp_count` readable `SidereonSbasIgpV2` rows
+/// (or be NULL when `igp_count == 0`); `out_grid` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sbas_iono_grid_from_igps(
+    iodi: u8,
+    igps: *const SidereonSbasIgpV2,
+    igp_count: usize,
+    out_grid: *mut *mut SidereonSbasIonoGrid,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_sbas_iono_grid_from_igps";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_grid = c_try!(require_out(out_grid, OP, "out_grid"));
+        *out_grid = ptr::null_mut();
+        let slice = c_try!(require_slice(igps, igp_count, OP, "igps"));
+        let mut core_igps = Vec::with_capacity(slice.len());
+        for row in slice {
+            core_igps.push(sidereon_core::sbas::SbasIgp {
+                lat_deg: row.base.lat_deg,
+                lon_deg: row.base.lon_deg,
+                vertical_delay_m: row.base.vertical_delay_m,
+                give_variance_m2: row
+                    .base
+                    .has_give_variance_m2
+                    .then_some(row.base.give_variance_m2),
+                t0_j2000_s: row.t0_j2000_s,
+            });
+        }
+        write_boxed_handle(
+            out_grid,
+            SidereonSbasIonoGrid {
+                inner: sidereon_core::sbas::SbasIonoGrid::new(core_igps, iodi),
+            },
+        );
+        SidereonStatus::Ok
+    })
+}
+
+/// Read the IODI byte of an owned `SidereonSbasIonoGrid`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sbas_iono_grid_iodi(
+    grid: *const SidereonSbasIonoGrid,
+    out_iodi: *mut u8,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_sbas_iono_grid_iodi";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_iodi, OP, "out_iodi"));
+        *out = 0;
+        let grid = c_try!(require_ref(grid, OP, "grid"));
+        *out = grid.inner.iodi;
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy the IGP entries (including each IGP's `t0_j2000_s` reference epoch) of
+/// an owned `SidereonSbasIonoGrid` using the variable-length output contract.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sbas_iono_grid_igps(
+    grid: *const SidereonSbasIonoGrid,
+    out: *mut SidereonSbasIgpV2,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_sbas_iono_grid_igps";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let grid = c_try!(require_ref(grid, OP, "grid"));
+        let values: Vec<SidereonSbasIgpV2> =
+            grid.inner.igps().iter().map(sbas_igp_v2_to_c).collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &values,
+            out,
+            len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate the SBAS slant ionospheric delay in metres from an owned
+/// `SidereonSbasIonoGrid`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sbas_iono_grid_slant_delay_m(
+    grid: *const SidereonSbasIonoGrid,
+    receiver: *const SidereonGeodetic,
+    elevation_rad: f64,
+    azimuth_rad: f64,
+    frequency_hz: f64,
+    out_present: *mut bool,
+    out_delay_m: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_sbas_iono_grid_slant_delay_m";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_present = c_try!(require_out(out_present, OP, "out_present"));
+        *out_present = false;
+        let out = c_try!(require_out(out_delay_m, OP, "out_delay_m"));
+        *out = 0.0;
+        let grid = c_try!(require_ref(grid, OP, "grid"));
+        let receiver = c_try!(require_ref(receiver, OP, "receiver"));
+        let receiver = c_try!(geodetic_to_wgs84(OP, "receiver", *receiver));
+        if let Some(delay) =
+            grid.inner
+                .slant_delay_m(receiver, elevation_rad, azimuth_rad, frequency_hz)
+        {
+            *out_present = true;
+            *out = delay;
+        }
+        SidereonStatus::Ok
+    })
+}
+
+/// Release an owned `SidereonSbasIonoGrid`. Passing NULL is a no-op.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sbas_iono_grid_free(grid: *mut SidereonSbasIonoGrid) {
+    ffi_boundary("sidereon_sbas_iono_grid_free", (), || {
+        free_boxed(grid);
+    });
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_sbas_corrected_state(
     broadcast: *const SidereonBroadcastEphemeris,
@@ -2131,7 +2312,10 @@ fn sbas_wire_form_from_c(fn_name: &str, form: u32) -> Result<SbasWireForm, Sider
     }
 }
 
-fn sbas_solve_mode_from_c(fn_name: &str, mode: u32) -> Result<SbasSolveMode, SidereonStatus> {
+pub(crate) fn sbas_solve_mode_from_c(
+    fn_name: &str,
+    mode: u32,
+) -> Result<SbasSolveMode, SidereonStatus> {
     match mode {
         value if value == SidereonSbasSolveMode::MixedAugmentation as u32 => {
             Ok(SbasSolveMode::MixedAugmentation)
@@ -2210,6 +2394,13 @@ fn sbas_igp_to_c(value: &SbasIgp) -> SidereonSbasIgp {
         vertical_delay_m: value.vertical_delay_m,
         has_give_variance_m2: value.give_variance_m2.is_some(),
         give_variance_m2: value.give_variance_m2.unwrap_or(0.0),
+    }
+}
+
+fn sbas_igp_v2_to_c(value: &SbasIgp) -> SidereonSbasIgpV2 {
+    SidereonSbasIgpV2 {
+        base: sbas_igp_to_c(value),
+        t0_j2000_s: value.t0_j2000_s,
     }
 }
 

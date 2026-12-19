@@ -191,6 +191,22 @@ pub enum SidereonEngineErrorFamily {
     Relpos = 90,
     /// UTC and TAI conversion.
     TimeCoverage = 91,
+    /// Shared covariance-ellipse and integrity-metric primitives.
+    Integrity = 92,
+    /// IGS satellite metadata SINEX parsing and value construction.
+    SatMetadata = 93,
+    /// Broadcast ephemeris parameter fitting and accuracy evaluation.
+    BroadcastFit = 94,
+    /// Broadcast record quantization onto transmitted field grids.
+    BroadcastQuantize = 95,
+    /// Eclipse-season and GNSS yaw-turn season search.
+    EclipseSeason = 96,
+    /// Orbit and clock prediction-quality assessment and continuity.
+    PredictionQuality = 97,
+    /// Galileo HAS MT1 codec and ingestion failure.
+    Has = 98,
+    /// Satellite maneuver, clock-jump, and post-event recovery failure.
+    SatelliteEvents = 99,
     /// A family introduced by a later library version.
     Unknown = 999,
 }
@@ -324,6 +340,14 @@ impl SidereonEngineErrorFamily {
             Self::PppFilter => "ppp_filter",
             Self::Relpos => "relpos",
             Self::TimeCoverage => "time_coverage",
+            Self::Integrity => "integrity",
+            Self::SatMetadata => "sat_metadata",
+            Self::BroadcastFit => "broadcast_fit",
+            Self::BroadcastQuantize => "broadcast_quantize",
+            Self::EclipseSeason => "eclipse_season",
+            Self::PredictionQuality => "prediction_quality",
+            Self::Has => "has",
+            Self::SatelliteEvents => "satellite_events",
             Self::Unknown => "unknown",
         }
     }
@@ -1491,7 +1515,7 @@ fn continuity_option_rejection_name(
     }
 }
 
-fn continuity_options_error_value(
+pub(crate) fn continuity_options_error_value(
     error: &sidereon_core::ephemeris::ContinuityOptionsError,
 ) -> Value {
     rtk_node(

@@ -344,7 +344,7 @@ fn map_attitude_error(operation: &str, error: GnssAttitudeError) -> SidereonStat
 
 /// Owned GNSS satellite attitude law. Release with sidereon_gnss_attitude_law_free.
 pub struct SidereonGnssAttitudeLaw {
-    inner: GnssAttitudeLaw,
+    pub(crate) inner: GnssAttitudeLaw,
 }
 
 unsafe fn new_law(
@@ -986,7 +986,7 @@ pub struct SidereonOrbitAttitudeTrajectory {
 }
 
 impl SidereonOrbitAttitudeTrajectory {
-    fn core<'a>(
+    pub(crate) fn core<'a>(
         &'a self,
         default_orientation: &'a TdbEarthOrientationProvider,
     ) -> gnss::OrbitAttitudeTrajectory<'a> {

@@ -1347,6 +1347,319 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_strategy(
     })
 }
 
+/// Solve a float PPP arc from raw epochs using SPP auto-initialization against
+/// any `EphemerisSource + ObservableEphemerisSource` described by
+/// `SidereonEphemerisSourceRef`. Delegates to
+/// `sidereon_core::precise_positioning::solve_ppp_auto_init_float`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_with_source(
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    float_config: *const SidereonPppFloatConfig,
+    options: *const SidereonPppAutoInitOptions,
+    out_solution: *mut *mut SidereonPppFloatSolution,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_solve_ppp_auto_init_float_with_source";
+    struct Visitor<'a> {
+        epochs: &'a [PppFloatEpoch],
+        auto_options: PppAutoInitOptions,
+        solve_config: PppFloatSolveConfigInner,
+    }
+    impl
+        crate::ephemeris_source::ObservableSourceVisitor<
+            Result<PppFloatSolutionInner, sidereon_core::precise_positioning::PppAutoInitError>,
+        > for Visitor<'_>
+    {
+        fn visit<S>(
+            self,
+            source: &S,
+        ) -> Result<PppFloatSolutionInner, sidereon_core::precise_positioning::PppAutoInitError>
+        where
+            S: EphemerisSource + ObservableEphemerisSource,
+        {
+            solve_ppp_auto_init_float(source, self.epochs, self.auto_options, self.solve_config)
+        }
+    }
+    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_solution, FN, "out_solution"));
+        *out = ptr::null_mut();
+        let config = c_try!(require_ref(float_config, FN, "float_config"));
+        let options = c_try!(require_ref(options, FN, "options"));
+        let epochs = c_try!(ppp_epochs_from_c(FN, config.epochs, config.epoch_count));
+        let solve_config = c_try!(ppp_float_config_from_c(FN, config));
+        let auto_options = ppp_auto_init_options_from_c(options);
+        let outcome = c_try!(crate::ephemeris_source::with_observable_ephemeris_source(
+            FN,
+            source,
+            Visitor {
+                epochs: &epochs,
+                auto_options,
+                solve_config,
+            },
+        ));
+        match outcome {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonPppFloatSolution { inner });
+                SidereonStatus::Ok
+            }
+            Err(error) => {
+                set_last_error(format!("{FN}: {error}"));
+                crate::engine_error::record_engine_error(
+                    crate::engine_error::SidereonEngineErrorFamily::PppAutoInit,
+                    FN,
+                    ppp_auto_init_error_value(&error),
+                );
+                SidereonStatus::Solve
+            }
+        }
+    })
+}
+
+/// Solve a float PPP arc with the selected auto-init strategy against any
+/// `EphemerisSource + ObservableEphemerisSource` described by
+/// `SidereonEphemerisSourceRef`. Delegates to
+/// `sidereon_core::precise_positioning::solve_ppp_auto_init_float_with_strategy`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_with_source_and_strategy(
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    float_config: *const SidereonPppFloatConfig,
+    options: *const SidereonPppAutoInitOptions,
+    strategy: u32,
+    out_solution: *mut *mut SidereonPppFloatSolution,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_solve_ppp_auto_init_float_with_source_and_strategy";
+    struct Visitor<'a> {
+        epochs: &'a [PppFloatEpoch],
+        auto_options: PppAutoInitOptions,
+        solve_config: PppFloatSolveConfigInner,
+        strategy: PppAutoInitStrategy,
+    }
+    impl
+        crate::ephemeris_source::ObservableSourceVisitor<
+            Result<PppFloatSolutionInner, sidereon_core::precise_positioning::PppAutoInitError>,
+        > for Visitor<'_>
+    {
+        fn visit<S>(
+            self,
+            source: &S,
+        ) -> Result<PppFloatSolutionInner, sidereon_core::precise_positioning::PppAutoInitError>
+        where
+            S: EphemerisSource + ObservableEphemerisSource,
+        {
+            solve_ppp_auto_init_float_with_strategy(
+                source,
+                self.epochs,
+                self.auto_options,
+                self.solve_config,
+                self.strategy,
+            )
+        }
+    }
+    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_solution, FN, "out_solution"));
+        *out = ptr::null_mut();
+        let config = c_try!(require_ref(float_config, FN, "float_config"));
+        let options = c_try!(require_ref(options, FN, "options"));
+        let epochs = c_try!(ppp_epochs_from_c(FN, config.epochs, config.epoch_count));
+        let solve_config = c_try!(ppp_float_config_from_c(FN, config));
+        let auto_options = ppp_auto_init_options_from_c(options);
+        let strategy = c_try!(ppp_auto_init_strategy_from_c(FN, strategy));
+        let outcome = c_try!(crate::ephemeris_source::with_observable_ephemeris_source(
+            FN,
+            source,
+            Visitor {
+                epochs: &epochs,
+                auto_options,
+                solve_config,
+                strategy,
+            },
+        ));
+        match outcome {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonPppFloatSolution { inner });
+                SidereonStatus::Ok
+            }
+            Err(error) => {
+                set_last_error(format!("{FN}: {error}"));
+                crate::engine_error::record_engine_error(
+                    crate::engine_error::SidereonEngineErrorFamily::PppAutoInit,
+                    FN,
+                    ppp_auto_init_error_value(&error),
+                );
+                SidereonStatus::Solve
+            }
+        }
+    })
+}
+
+/// Solve an integer-fixed PPP arc from raw epochs using SPP auto-initialization
+/// against any `EphemerisSource + ObservableEphemerisSource` described by
+/// `SidereonEphemerisSourceRef`. Delegates to
+/// `sidereon_core::precise_positioning::solve_ppp_auto_init_fixed`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_source(
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    float_config: *const SidereonPppFloatConfig,
+    fixed_config: *const SidereonPppFixedConfig,
+    options: *const SidereonPppAutoInitOptions,
+    out_solution: *mut *mut SidereonPppFixedSolution,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_solve_ppp_auto_init_fixed_with_source";
+    struct Visitor<'a> {
+        epochs: &'a [PppFloatEpoch],
+        auto_options: PppAutoInitOptions,
+        float_solve_config: PppFloatSolveConfigInner,
+        fixed_solve_config: PppFixedSolveConfigInner,
+    }
+    impl
+        crate::ephemeris_source::ObservableSourceVisitor<
+            Result<PppFixedSolutionInner, sidereon_core::precise_positioning::PppAutoInitError>,
+        > for Visitor<'_>
+    {
+        fn visit<S>(
+            self,
+            source: &S,
+        ) -> Result<PppFixedSolutionInner, sidereon_core::precise_positioning::PppAutoInitError>
+        where
+            S: EphemerisSource + ObservableEphemerisSource,
+        {
+            solve_ppp_auto_init_fixed(
+                source,
+                self.epochs,
+                self.auto_options,
+                self.float_solve_config,
+                self.fixed_solve_config,
+            )
+        }
+    }
+    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_solution, FN, "out_solution"));
+        *out = ptr::null_mut();
+        let float_config = c_try!(require_ref(float_config, FN, "float_config"));
+        let fixed_config = c_try!(require_ref(fixed_config, FN, "fixed_config"));
+        let options = c_try!(require_ref(options, FN, "options"));
+        let epochs = c_try!(ppp_epochs_from_c(
+            FN,
+            float_config.epochs,
+            float_config.epoch_count,
+        ));
+        let float_solve_config = c_try!(ppp_float_config_from_c(FN, float_config));
+        let fixed_solve_config = c_try!(ppp_fixed_config_from_c(FN, fixed_config));
+        let auto_options = ppp_auto_init_options_from_c(options);
+        let outcome = c_try!(crate::ephemeris_source::with_observable_ephemeris_source(
+            FN,
+            source,
+            Visitor {
+                epochs: &epochs,
+                auto_options,
+                float_solve_config,
+                fixed_solve_config,
+            },
+        ));
+        match outcome {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonPppFixedSolution { inner });
+                SidereonStatus::Ok
+            }
+            Err(error) => {
+                set_last_error(format!("{FN}: {error}"));
+                crate::engine_error::record_engine_error(
+                    crate::engine_error::SidereonEngineErrorFamily::PppAutoInit,
+                    FN,
+                    ppp_auto_init_error_value(&error),
+                );
+                SidereonStatus::Solve
+            }
+        }
+    })
+}
+
+/// Solve an integer-fixed PPP arc with the selected auto-init strategy against
+/// any `EphemerisSource + ObservableEphemerisSource` described by
+/// `SidereonEphemerisSourceRef`. Delegates to
+/// `sidereon_core::precise_positioning::solve_ppp_auto_init_fixed_with_strategy`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_source_and_strategy(
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    float_config: *const SidereonPppFloatConfig,
+    fixed_config: *const SidereonPppFixedConfig,
+    options: *const SidereonPppAutoInitOptions,
+    strategy: u32,
+    out_solution: *mut *mut SidereonPppFixedSolution,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_solve_ppp_auto_init_fixed_with_source_and_strategy";
+    struct Visitor<'a> {
+        epochs: &'a [PppFloatEpoch],
+        auto_options: PppAutoInitOptions,
+        float_solve_config: PppFloatSolveConfigInner,
+        fixed_solve_config: PppFixedSolveConfigInner,
+        strategy: PppAutoInitStrategy,
+    }
+    impl
+        crate::ephemeris_source::ObservableSourceVisitor<
+            Result<PppFixedSolutionInner, sidereon_core::precise_positioning::PppAutoInitError>,
+        > for Visitor<'_>
+    {
+        fn visit<S>(
+            self,
+            source: &S,
+        ) -> Result<PppFixedSolutionInner, sidereon_core::precise_positioning::PppAutoInitError>
+        where
+            S: EphemerisSource + ObservableEphemerisSource,
+        {
+            solve_ppp_auto_init_fixed_with_strategy(
+                source,
+                self.epochs,
+                self.auto_options,
+                self.float_solve_config,
+                self.fixed_solve_config,
+                self.strategy,
+            )
+        }
+    }
+    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_solution, FN, "out_solution"));
+        *out = ptr::null_mut();
+        let float_config = c_try!(require_ref(float_config, FN, "float_config"));
+        let fixed_config = c_try!(require_ref(fixed_config, FN, "fixed_config"));
+        let options = c_try!(require_ref(options, FN, "options"));
+        let epochs = c_try!(ppp_epochs_from_c(
+            FN,
+            float_config.epochs,
+            float_config.epoch_count,
+        ));
+        let float_solve_config = c_try!(ppp_float_config_from_c(FN, float_config));
+        let fixed_solve_config = c_try!(ppp_fixed_config_from_c(FN, fixed_config));
+        let auto_options = ppp_auto_init_options_from_c(options);
+        let strategy = c_try!(ppp_auto_init_strategy_from_c(FN, strategy));
+        let outcome = c_try!(crate::ephemeris_source::with_observable_ephemeris_source(
+            FN,
+            source,
+            Visitor {
+                epochs: &epochs,
+                auto_options,
+                float_solve_config,
+                fixed_solve_config,
+                strategy,
+            },
+        ));
+        match outcome {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonPppFixedSolution { inner });
+                SidereonStatus::Ok
+            }
+            Err(error) => {
+                set_last_error(format!("{FN}: {error}"));
+                crate::engine_error::record_engine_error(
+                    crate::engine_error::SidereonEngineErrorFamily::PppAutoInit,
+                    FN,
+                    ppp_auto_init_error_value(&error),
+                );
+                SidereonStatus::Solve
+            }
+        }
+    })
+}
+
 /// Solve a sequential RTK baseline arc from raw rover+base epochs. On success
 /// writes a newly owned solution handle to *out_solution. Release it with
 /// sidereon_rtk_arc_solution_free. Delegates to
@@ -2298,7 +2611,7 @@ unsafe fn rtk_arc_epochs_v2_from_c(
     Ok(converted)
 }
 
-fn rtk_static_arc_config_from_c(
+pub(crate) fn rtk_static_arc_config_from_c(
     fn_name: &str,
     config: &SidereonRtkStaticArcConfig,
 ) -> Result<RtkStaticArcConfig, SidereonStatus> {
@@ -2848,7 +3161,7 @@ unsafe fn rtk_arc_observations_from_c(
     Ok(out)
 }
 
-unsafe fn rtk_arc_config_from_c(
+pub(crate) unsafe fn rtk_arc_config_from_c(
     fn_name: &str,
     config: &SidereonRtkArcConfig,
 ) -> Result<RtkArcConfig, SidereonStatus> {
@@ -3883,5 +4196,465 @@ mod tests {
             assert_eq!(info.payload_len, 0);
         }
         clear_engine_error();
+    }
+
+    #[test]
+    fn ppp_auto_init_with_source_matches_core_across_ephemeris_sources() {
+        use crate::ephemeris_source::{
+            sidereon_ephemeris_source_ref_broadcast,
+            sidereon_ephemeris_source_ref_precise_artifact,
+            sidereon_ephemeris_source_ref_precise_interpolant, sidereon_ephemeris_source_ref_sp3,
+            SidereonEphemerisSourceRef,
+        };
+        use crate::precise::{
+            sidereon_precise_ephemeris_interpolant_free, SidereonPreciseEphemerisInterpolant,
+        };
+        use crate::precise_artifact::{
+            sidereon_precise_interpolant_artifact_free, SidereonPreciseInterpolantArtifact,
+        };
+        use sidereon_core::ephemeris::{
+            MmapPreciseEphemerisInterpolant, PreciseEphemerisInterpolant,
+        };
+        use std::ffi::CString;
+        use std::mem::MaybeUninit;
+        use std::path::PathBuf;
+
+        const C_LIGHT: f64 = 299_792_458.0;
+
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let sp3_bytes = std::fs::read(
+            manifest.join("tests/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"),
+        )
+        .expect("read SP3");
+        let nav_bytes =
+            std::fs::read(manifest.join("tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
+                .expect("read NAV");
+
+        unsafe {
+            let mut sp3: *mut SidereonSp3 = ptr::null_mut();
+            let mut nav: *mut SidereonBroadcastEphemeris = ptr::null_mut();
+            assert_eq!(
+                sidereon_sp3_load(sp3_bytes.as_ptr(), sp3_bytes.len(), &mut sp3),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_broadcast_ephemeris_parse_nav(
+                    nav_bytes.as_ptr(),
+                    nav_bytes.len(),
+                    &mut nav,
+                ),
+                SidereonStatus::Ok
+            );
+
+            // Build PreciseEphemerisInterpolant + MmapPreciseEphemerisInterpolant from SP3
+            let interp_core = PreciseEphemerisInterpolant::from_sp3(&(*sp3).inner);
+            let mmap_bytes = interp_core.to_mmap_store_bytes().expect("mmap bytes");
+            let artifact_core =
+                MmapPreciseEphemerisInterpolant::from_vec(mmap_bytes).expect("open mmap artifact");
+
+            let interp_handle = Box::into_raw(Box::new(SidereonPreciseEphemerisInterpolant {
+                inner: interp_core,
+            }));
+            let artifact_handle = Box::into_raw(Box::new(SidereonPreciseInterpolantArtifact {
+                inner: artifact_core,
+            }));
+
+            // Generate 3 clean synthetic epochs at Esbjerg from the SP3 orbits & clocks so
+            // SP3, PreciseInterpolant, PreciseArtifact, and Broadcast all solve cleanly.
+            let rx_ecef = [3_545_677.12, 526_096.24, 5_232_117.85];
+            let rx_clock_m = 12.5;
+            let sats: Vec<String> = (1u8..=32).map(|p| format!("G{p:02}")).collect();
+            let base_t = 646_329_600.0; // 2020-06-25 00:00:00 GPST
+            let jd_whole = 2_459_025.5;
+            let wl_m = 0.106_953_378_142_146_7;
+
+            let mut core_epochs = Vec::new();
+            let mut c_sat_strings: Vec<Vec<CString>> = Vec::new();
+            let mut c_obs_rows: Vec<Vec<SidereonPppObservation>> = Vec::new();
+            let mut active_sats: Vec<String> = Vec::new();
+            for step in 0..3usize {
+                let dt = (step as f64) * 30.0;
+                let t_rx = base_t + dt;
+                let civil = CivilDateTime {
+                    year: 2020,
+                    month: 6,
+                    day: 25,
+                    hour: 0,
+                    minute: (step as u8) / 2,
+                    second: ((step % 2) as f64) * 30.0,
+                };
+                let mut obs_core = Vec::new();
+                let mut s_strs = Vec::new();
+                let mut obs_c = Vec::new();
+                for (k, sat_name) in sats.iter().enumerate() {
+                    let sat_c = CString::new(sat_name.as_str()).unwrap();
+                    let req = SidereonRangePredictionRequest {
+                        sat_id: sat_c.as_ptr(),
+                        receiver_ecef_m: rx_ecef,
+                        t_rx_j2000_s: t_rx,
+                    };
+                    let mut pred = MaybeUninit::<SidereonRangePrediction>::uninit();
+                    if sidereon_sp3_predict_ranges(sp3, &req, 1, ptr::null(), pred.as_mut_ptr())
+                        != SidereonStatus::Ok
+                    {
+                        continue;
+                    }
+                    let pred = pred.assume_init();
+                    if !pred.has_sat_clock_s {
+                        continue;
+                    }
+                    let mut az_el = SidereonAzimuthElevationRad::default();
+                    let _ = sidereon_azimuth_elevation_rtklib(
+                        rx_ecef.as_ptr(),
+                        pred.sat_pos_ecef_m.as_ptr(),
+                        &mut az_el,
+                    );
+                    if az_el.elevation_rad.to_degrees() < 10.0 {
+                        continue;
+                    }
+                    let sat_id: GnssSatelliteId = sat_name.parse().unwrap();
+                    let integer_cycles = (k as i64) + 5;
+                    let pr_m = pred.geometric_range_m - pred.sat_clock_s * C_LIGHT + rx_clock_m;
+                    let code_m = pr_m;
+                    let phase_m = pr_m + (integer_cycles as f64) * wl_m;
+                    if !active_sats.iter().any(|s| s == sat_name) {
+                        active_sats.push(sat_name.clone());
+                    }
+                    obs_core.push(PppFloatObservation {
+                        sat: sat_id,
+                        satellite_id: sat_name.clone(),
+                        ambiguity_id: sat_name.clone(),
+                        code_m,
+                        phase_m,
+                        freq1_hz: 1_575_420_000.0,
+                        freq2_hz: 1_227_600_000.0,
+                        signals: None,
+                        glonass_channel: None,
+                    });
+                    s_strs.push(sat_c);
+                    obs_c.push(SidereonPppObservation {
+                        sat_id: ptr::null(),
+                        ambiguity_id: ptr::null(),
+                        code_m,
+                        phase_m,
+                        freq1_hz: 1_575_420_000.0,
+                        freq2_hz: 1_227_600_000.0,
+                        code1_signal: ptr::null(),
+                        code2_signal: ptr::null(),
+                        phase1_signal: ptr::null(),
+                        phase2_signal: ptr::null(),
+                        has_glonass_channel: false,
+                        glonass_channel: 0,
+                    });
+                }
+                for (o, s) in obs_c.iter_mut().zip(&s_strs) {
+                    o.sat_id = s.as_ptr();
+                    o.ambiguity_id = s.as_ptr();
+                }
+                core_epochs.push(PppFloatEpoch {
+                    epoch: civil,
+                    jd_whole,
+                    jd_fraction: dt / 86_400.0,
+                    t_rx_j2000_s: t_rx,
+                    observations: obs_core,
+                });
+                c_sat_strings.push(s_strs);
+                c_obs_rows.push(obs_c);
+            }
+            assert!(active_sats.len() >= 5, "need >= 5 visible GPS satellites");
+
+            let c_epochs: Vec<SidereonPppEpoch> = core_epochs
+                .iter()
+                .zip(&c_obs_rows)
+                .map(|(e, rows)| SidereonPppEpoch {
+                    civil: SidereonPppCivilDateTime {
+                        year: e.epoch.year,
+                        month: e.epoch.month,
+                        day: e.epoch.day,
+                        hour: e.epoch.hour,
+                        minute: e.epoch.minute,
+                        second: e.epoch.second,
+                    },
+                    jd_whole: e.jd_whole,
+                    jd_fraction: e.jd_fraction,
+                    t_rx_j2000_s: e.t_rx_j2000_s,
+                    observations: rows.as_ptr(),
+                    observation_count: rows.len(),
+                })
+                .collect();
+
+            let zero_clocks = vec![0.0_f64; c_epochs.len()];
+            let wl_cstrings: Vec<CString> = active_sats
+                .iter()
+                .map(|s| CString::new(s.as_str()).unwrap())
+                .collect();
+            let wl_entries: Vec<SidereonPppFloatMapEntry> = wl_cstrings
+                .iter()
+                .map(|s| SidereonPppFloatMapEntry {
+                    id: s.as_ptr(),
+                    value: wl_m,
+                })
+                .collect();
+            let offset_entries: Vec<SidereonPppFloatMapEntry> = wl_cstrings
+                .iter()
+                .map(|s| SidereonPppFloatMapEntry {
+                    id: s.as_ptr(),
+                    value: 0.0,
+                })
+                .collect();
+
+            let float_cfg = SidereonPppFloatConfig {
+                epochs: c_epochs.as_ptr(),
+                epoch_count: c_epochs.len(),
+                initial_state: SidereonPppFloatState {
+                    position_m: [0.0; 3],
+                    clocks_m: zero_clocks.as_ptr(),
+                    clock_count: zero_clocks.len(),
+                    ambiguities_m: ptr::null(),
+                    ambiguity_count: 0,
+                    ztd_m: 0.0,
+                    tropo_gradient_north_m: 0.0,
+                    tropo_gradient_east_m: 0.0,
+                },
+                weights: SidereonPppMeasurementWeights {
+                    code: 1.0,
+                    phase: 100.0,
+                    elevation_weighting: false,
+                },
+                tropo: SidereonPppTroposphereOptions {
+                    enabled: false,
+                    pressure_hpa: 1013.25,
+                    temperature_k: 288.15,
+                    relative_humidity: 0.5,
+                    estimate_ztd: false,
+                    estimate_tropo_gradients: false,
+                    mapping: SidereonPppTropoMapping::Niell as u32,
+                    vmf_sample_count: 0,
+                    vmf_samples: [SidereonPppVmfSiteSample {
+                        mjd: 0.0,
+                        ah: 0.0,
+                        aw: 0.0,
+                    }; SIDEREON_PPP_VMF_SITE_MAX_SAMPLES],
+                },
+                corrections: SidereonPppRangeCorrections {
+                    receiver_antenna: ptr::null(),
+                    sat_clock_relativity: false,
+                    satellite_clock_records: ptr::null(),
+                    satellite_clock_record_count: 0,
+                    solid_earth_tide: false,
+                    phase_windup: false,
+                    satellite_antenna: false,
+                },
+                options: SidereonPppFloatOptions {
+                    max_iterations: 12,
+                    position_tolerance_m: 1.0e-4,
+                    clock_tolerance_m: 1.0e-4,
+                    ambiguity_tolerance_m: 1.0e-4,
+                    ztd_tolerance_m: 1.0e-4,
+                },
+                has_elevation_cutoff_deg: false,
+                elevation_cutoff_deg: 0.0,
+                residual_screen: false,
+            };
+
+            let fixed_cfg = SidereonPppFixedConfig {
+                epochs: c_epochs.as_ptr(),
+                epoch_count: c_epochs.len(),
+                weights: float_cfg.weights,
+                tropo: float_cfg.tropo,
+                corrections: float_cfg.corrections,
+                options: float_cfg.options,
+                has_elevation_cutoff_deg: false,
+                elevation_cutoff_deg: 0.0,
+                ambiguity: SidereonPppFixedAmbiguityOptions {
+                    wavelengths_m: wl_entries.as_ptr(),
+                    wavelength_count: wl_entries.len(),
+                    offsets_m: offset_entries.as_ptr(),
+                    offset_count: offset_entries.len(),
+                    ratio_threshold: 2.0,
+                },
+            };
+
+            let mut auto_opts = MaybeUninit::<SidereonPppAutoInitOptions>::uninit();
+            assert_eq!(
+                sidereon_ppp_auto_init_options_init(auto_opts.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut auto_opts = auto_opts.assume_init();
+            auto_opts.spp_troposphere = false;
+
+            let core_auto_opts = ppp_auto_init_options_from_c(&auto_opts);
+            let core_float_cfg = ppp_float_config_from_c("test", &float_cfg).expect("float cfg");
+            let core_fixed_cfg = ppp_fixed_config_from_c("test", &fixed_cfg).expect("fixed cfg");
+
+            let mut sp3_ref = MaybeUninit::<SidereonEphemerisSourceRef>::uninit();
+            let mut interp_ref = MaybeUninit::<SidereonEphemerisSourceRef>::uninit();
+            let mut artifact_ref = MaybeUninit::<SidereonEphemerisSourceRef>::uninit();
+            let mut nav_ref = MaybeUninit::<SidereonEphemerisSourceRef>::uninit();
+            assert_eq!(
+                sidereon_ephemeris_source_ref_sp3(sp3, sp3_ref.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_ephemeris_source_ref_precise_interpolant(
+                    interp_handle,
+                    interp_ref.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_ephemeris_source_ref_precise_artifact(
+                    artifact_handle,
+                    artifact_ref.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_ephemeris_source_ref_broadcast(nav, nav_ref.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let sp3_ref = sp3_ref.assume_init();
+            let interp_ref = interp_ref.assume_init();
+            let artifact_ref = artifact_ref.assume_init();
+            let nav_ref = nav_ref.assume_init();
+
+            // Float & Fixed on PreciseInterpolant (non-SP3 source)
+            let exp_interp_float = solve_ppp_auto_init_float(
+                &(*interp_handle).inner,
+                &core_epochs,
+                core_auto_opts,
+                core_float_cfg.clone(),
+            )
+            .expect("core interp float");
+            let mut got_interp_float: *mut SidereonPppFloatSolution = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_ppp_auto_init_float_with_source(
+                    &interp_ref,
+                    &float_cfg,
+                    &auto_opts,
+                    &mut got_interp_float,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                (*got_interp_float).inner.position_m.map(f64::to_bits),
+                exp_interp_float.position_m.map(f64::to_bits)
+            );
+            sidereon_ppp_float_solution_free(got_interp_float);
+
+            // Float with strategy on MmapPreciseEphemerisInterpolant
+            let exp_art_float = solve_ppp_auto_init_float_with_strategy(
+                &(*artifact_handle).inner,
+                &core_epochs,
+                core_auto_opts,
+                core_float_cfg.clone(),
+                PppAutoInitStrategy::Canonical,
+            )
+            .expect("core artifact float");
+            let mut got_art_float: *mut SidereonPppFloatSolution = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_ppp_auto_init_float_with_source_and_strategy(
+                    &artifact_ref,
+                    &float_cfg,
+                    &auto_opts,
+                    SidereonPppAutoInitStrategy::Canonical as u32,
+                    &mut got_art_float,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                (*got_art_float).inner.position_m.map(f64::to_bits),
+                exp_art_float.position_m.map(f64::to_bits)
+            );
+            sidereon_ppp_float_solution_free(got_art_float);
+
+            // Fixed on PreciseInterpolant
+            let exp_interp_fixed = solve_ppp_auto_init_fixed(
+                &(*interp_handle).inner,
+                &core_epochs,
+                core_auto_opts,
+                core_float_cfg.clone(),
+                core_fixed_cfg.clone(),
+            )
+            .expect("core interp fixed");
+            let mut got_interp_fixed: *mut SidereonPppFixedSolution = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_ppp_auto_init_fixed_with_source(
+                    &interp_ref,
+                    &float_cfg,
+                    &fixed_cfg,
+                    &auto_opts,
+                    &mut got_interp_fixed,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                (*got_interp_fixed).inner.position_m.map(f64::to_bits),
+                exp_interp_fixed.position_m.map(f64::to_bits)
+            );
+            sidereon_ppp_fixed_solution_free(got_interp_fixed);
+
+            // Fixed with strategy on SP3
+            let exp_sp3_fixed = solve_ppp_auto_init_fixed_with_strategy(
+                &(*sp3).inner,
+                &core_epochs,
+                core_auto_opts,
+                core_float_cfg.clone(),
+                core_fixed_cfg.clone(),
+                PppAutoInitStrategy::Reference,
+            )
+            .expect("core sp3 fixed");
+            let mut got_sp3_fixed: *mut SidereonPppFixedSolution = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_ppp_auto_init_fixed_with_source_and_strategy(
+                    &sp3_ref,
+                    &float_cfg,
+                    &fixed_cfg,
+                    &auto_opts,
+                    SidereonPppAutoInitStrategy::Reference as u32,
+                    &mut got_sp3_fixed,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                (*got_sp3_fixed).inner.position_m.map(f64::to_bits),
+                exp_sp3_fixed.position_m.map(f64::to_bits)
+            );
+            sidereon_ppp_fixed_solution_free(got_sp3_fixed);
+
+            // Broadcast source dispatch matches core outcome
+            let exp_nav_float = solve_ppp_auto_init_float(
+                (*nav).inner.as_ref(),
+                &core_epochs,
+                core_auto_opts,
+                core_float_cfg,
+            );
+            let mut got_nav_float: *mut SidereonPppFloatSolution = ptr::null_mut();
+            let nav_status = sidereon_solve_ppp_auto_init_float_with_source(
+                &nav_ref,
+                &float_cfg,
+                &auto_opts,
+                &mut got_nav_float,
+            );
+            match exp_nav_float {
+                Ok(exp) => {
+                    assert_eq!(nav_status, SidereonStatus::Ok);
+                    assert_eq!(
+                        (*got_nav_float).inner.position_m.map(f64::to_bits),
+                        exp.position_m.map(f64::to_bits)
+                    );
+                    sidereon_ppp_float_solution_free(got_nav_float);
+                }
+                Err(_) => {
+                    assert_eq!(nav_status, SidereonStatus::Solve);
+                    assert!(got_nav_float.is_null());
+                }
+            }
+
+            sidereon_precise_interpolant_artifact_free(artifact_handle);
+            sidereon_precise_ephemeris_interpolant_free(interp_handle);
+            sidereon_broadcast_ephemeris_free(nav);
+            sidereon_sp3_free(sp3);
+        }
     }
 }
