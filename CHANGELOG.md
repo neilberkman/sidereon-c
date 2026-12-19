@@ -20,6 +20,7 @@
 
 - Depend on the published `sidereon` and `sidereon-core` 4.6.0 releases and `trust-region-least-squares` 0.13.1.
 - The scenario determinism fingerprint from `sidereon_scenario_simulation_summary` and the JSON bytes from `sidereon_scenario_simulation_json` include the engine version. Both change with 4.6.0 even for identical scenario inputs.
+- The default NTRIP `User-Agent` product also contains the engine version and is now `sidereon/4.6.0`.
 
 ## [4.5.1] - 2026-12-18
 
