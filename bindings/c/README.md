@@ -1516,6 +1516,18 @@ Default SPP uses RTKLIB demo5 `estpos` iteration; reduced-orbit fits and SPP
 trust-region stages use SciPy's unbounded trust-region reflective formulation
 with Reference BLAS/LAPACK 3.12.1.
 
+## Unreleased API additions
+
+| Area | Entry points and behavior |
+| --- | --- |
+| IGS satellite metadata | `sidereon_satellite_metadata_parse`, `sidereon_satellite_metadata_*`, `sidereon_constellation_from_sat_metadata_at`, `sidereon_constellation_merge_sat_metadata_at`, and `sidereon_dated_catalog_to_constellation` expose SINEX satellite metadata parsing, dated SVN/PRN/reassignment queries, and dated constellation catalogs. |
+| Broadcast ephemeris fitting | `sidereon_fit_broadcast_ephemeris`, `sidereon_broadcast_record_fit_accuracy`, and `sidereon_quantize_broadcast_record` fit and quantize GPS LNAV and CNAV parameter sets against any `SidereonEphemerisSourceRef`. |
+| Eclipse and yaw-turn seasons | `sidereon_eclipse_seasons`, `sidereon_eclipse_season_gnss_turn_seasons`, `sidereon_eclipse_season_geometry`, `sidereon_eclipse_season_gnss_turn_limits`, and `sidereon_eclipse_season_constellation_{serial,parallel}` compute eclipse seasons, shadow passes, and GNSS yaw-turn seasons. |
+| Prediction quality | `sidereon_prediction_quality_assess`, `sidereon_prediction_quality_continuity`, `sidereon_prediction_span_*`, and `sidereon_receiver_grid_*` evaluate orbit, clock, SISRE, and line-of-sight errors over an Earth-fixed receiver grid. |
+| Satellite events | `sidereon_sp3_orbit_events`, `sidereon_sp3_clock_events`, `sidereon_clock_series_jumps`, `sidereon_broadcast_events`, `sidereon_satellite_event_report_*`, `sidereon_satellite_timeline_*`, `sidereon_satellite_event_*`, and `sidereon_post_event_broadcast_seed` detect maneuvers, clock jumps, and broadcast outages, split event-free fit arcs, combine reports, and seed post-event broadcast states. |
+| Polymorphic ephemeris & GNSS solvers | `SidereonEphemerisSourceRef`, `sidereon_*_position_optional_clock_selected_at_j2000_s`, `sidereon_geometry_quality_classify`, `SidereonSbasIonoGrid` (`SidereonSbasIgpV2`), `SidereonSppInputsV3`, `sidereon_fde_solve_*_v2`/`_with_source`, `sidereon_solve_ppp_auto_init_{float,fixed}_with_source{,_and_strategy}`, `sidereon_{spp_inputs,solve_spp}_from_rinex_obs_with_source{,_and_models,_v2}`, and `sidereon_solve_wide_lane_fixed_rtk_arc{,_v2}` (Static and Sequential branches). |
+| Galileo HAS, integrity, frame, tolerances, orbit fit | `sidereon_has_*`, `sidereon_ssr_store_ingest_has_mt1{,_with_report}`, `sidereon_integrity_*`, `sidereon_frame_geocentric_{up,east,neu_basis}`, `sidereon_tolerances`, and the remaining `sidereon_fit_*` precise-orbit entry points. |
+
 ## 4.2.0 API
 
 | Area | Entry points and behavior |

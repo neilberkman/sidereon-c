@@ -348,6 +348,199 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_broadcast(
     )
 }
 
+/// Run fault detection and exclusion against an SP3 precise product using the
+/// full `SidereonSppInputsV3` input struct (supporting BeiDou Klobuchar,
+/// Galileo NeQuick-G, SBAS ionospheric grid, GLONASS FDMA channels, QZSS clock
+/// and troposphere model selection).
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fde_solve_spp_v2(
+    sp3: *const SidereonSp3,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    options: *const SidereonFdeOptions,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fde_solve_spp_v2";
+    fde_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+        *out_solution = ptr::null_mut();
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
+        let options = c_try!(require_ref(options, OP, "options"));
+        c_try!(reject_unusable_max_gdop(OP, &inputs.base.policy));
+        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
+        run_fde(
+            OP,
+            &sp3.inner,
+            solve_inputs,
+            inputs.base.base.with_geodetic,
+            options,
+            out_solution,
+        )
+    })
+}
+
+/// Run fault detection and exclusion against a broadcast navigation ephemeris
+/// using the full `SidereonSppInputsV3` input struct (supporting BeiDou
+/// Klobuchar, Galileo NeQuick-G, SBAS ionospheric grid, GLONASS FDMA channels,
+/// QZSS clock and troposphere model selection).
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fde_solve_broadcast_v2(
+    broadcast: *const SidereonBroadcastEphemeris,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    options: *const SidereonFdeOptions,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fde_solve_broadcast_v2";
+    fde_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+        *out_solution = ptr::null_mut();
+        let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
+        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
+        let options = c_try!(require_ref(options, OP, "options"));
+        c_try!(reject_unusable_max_gdop(OP, &inputs.base.policy));
+        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
+        run_fde(
+            OP,
+            broadcast.inner.as_ref(),
+            solve_inputs,
+            inputs.base.base.with_geodetic,
+            options,
+            out_solution,
+        )
+    })
+}
+
+/// Run fault detection and exclusion against any ephemeris source described by
+/// `SidereonEphemerisSourceRef` using the full `SidereonSppInputsV3` struct.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fde_solve_with_source(
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    options: *const SidereonFdeOptions,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fde_solve_with_source";
+    fde_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_ptr = out_solution;
+        let out_ref = c_try!(require_out(out_ptr, OP, "out_solution"));
+        *out_ref = ptr::null_mut();
+        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
+        let options = c_try!(require_ref(options, OP, "options"));
+        c_try!(reject_unusable_max_gdop(OP, &inputs.base.policy));
+        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
+        let with_geodetic = inputs.base.base.with_geodetic;
+        match crate::ephemeris_source::with_ephemeris_source(OP, source, |eph| {
+            run_fde(OP, eph, solve_inputs, with_geodetic, options, out_ptr)
+        }) {
+            Ok(status) => status,
+            Err(status) => status,
+        }
+    })
+}
+
+/// Run robust fault detection and exclusion against an SP3 precise product
+/// using `SidereonSppInputsV3`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_robust_fde_solve_spp_v2(
+    sp3: *const SidereonSp3,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    robust: *const SidereonSppRobustConfig,
+    options: *const SidereonFdeOptions,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_robust_fde_solve_spp_v2";
+    fde_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+        *out_solution = ptr::null_mut();
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
+        let robust = c_try!(require_ref(robust, OP, "robust"));
+        let options = c_try!(require_ref(options, OP, "options"));
+        c_try!(reject_unusable_max_gdop(OP, &inputs.base.policy));
+        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
+        run_robust_fde(
+            OP,
+            &sp3.inner,
+            solve_inputs,
+            inputs.base.base.with_geodetic,
+            robust_config_value_from_c(robust),
+            options,
+            out_solution,
+        )
+    })
+}
+
+/// Run robust fault detection and exclusion against a broadcast navigation
+/// ephemeris using `SidereonSppInputsV3`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_robust_fde_solve_broadcast_v2(
+    broadcast: *const SidereonBroadcastEphemeris,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    robust: *const SidereonSppRobustConfig,
+    options: *const SidereonFdeOptions,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_robust_fde_solve_broadcast_v2";
+    fde_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+        *out_solution = ptr::null_mut();
+        let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
+        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
+        let robust = c_try!(require_ref(robust, OP, "robust"));
+        let options = c_try!(require_ref(options, OP, "options"));
+        c_try!(reject_unusable_max_gdop(OP, &inputs.base.policy));
+        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
+        run_robust_fde(
+            OP,
+            broadcast.inner.as_ref(),
+            solve_inputs,
+            inputs.base.base.with_geodetic,
+            robust_config_value_from_c(robust),
+            options,
+            out_solution,
+        )
+    })
+}
+
+/// Run robust fault detection and exclusion against any ephemeris source
+/// described by `SidereonEphemerisSourceRef` using `SidereonSppInputsV3`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_robust_fde_solve_with_source(
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    robust: *const SidereonSppRobustConfig,
+    options: *const SidereonFdeOptions,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_robust_fde_solve_with_source";
+    fde_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_ptr = out_solution;
+        let out_ref = c_try!(require_out(out_ptr, OP, "out_solution"));
+        *out_ref = ptr::null_mut();
+        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
+        let robust = c_try!(require_ref(robust, OP, "robust"));
+        let options = c_try!(require_ref(options, OP, "options"));
+        c_try!(reject_unusable_max_gdop(OP, &inputs.base.policy));
+        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
+        let with_geodetic = inputs.base.base.with_geodetic;
+        let robust_cfg = robust_config_value_from_c(robust);
+        match crate::ephemeris_source::with_ephemeris_source(OP, source, |eph| {
+            run_robust_fde(
+                OP,
+                eph,
+                solve_inputs,
+                with_geodetic,
+                robust_cfg,
+                options,
+                out_ptr,
+            )
+        }) {
+            Ok(status) => status,
+            Err(status) => status,
+        }
+    })
+}
+
 /// Copy the surviving receiver solution out of an FDE solution into a newly owned
 /// SidereonSppSolution, so the full spp solution accessors apply. Release the new
 /// handle with sidereon_spp_solution_free.
@@ -851,5 +1044,431 @@ fn fde_unresolved_reason_to_c(reason: FdeUnresolvedReason) -> SidereonFdeUnresol
         // `FdeUnresolvedReason` is non-exhaustive; the message names the
         // variant a later engine adds.
         _ => SidereonFdeUnresolvedReason::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod broadcast_fde_v2_tests {
+    use super::*;
+    use crate::ephemeris_source::{
+        sidereon_ephemeris_source_ref_broadcast, SidereonEphemerisSourceRef,
+    };
+    use crate::sbas::{
+        sidereon_sbas_iono_grid_free, sidereon_sbas_iono_grid_from_igps,
+        sidereon_sbas_iono_grid_igps, sidereon_sbas_iono_grid_iodi, SidereonSbasIgp,
+        SidereonSbasIgpV2, SidereonSbasIonoGrid,
+    };
+    use crate::spp::{
+        sidereon_spp_inputs_v3_init, SidereonSppInputsV3, SIDEREON_SPP_INPUTS_V3_ABI_VERSION,
+    };
+    use std::ffi::CString;
+    use std::mem::MaybeUninit;
+    use std::path::PathBuf;
+
+    #[test]
+    fn fde_solve_broadcast_v2_matches_core_for_all_solve_input_channels() {
+        let nav_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+        let obs_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx");
+        let nav_bytes = std::fs::read(&nav_path).expect("read ESBC nav");
+        let obs_bytes = std::fs::read(&obs_path).expect("read ESBC obs");
+
+        let mut broadcast: *mut SidereonBroadcastEphemeris = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_broadcast_ephemeris_parse_nav(
+                    nav_bytes.as_ptr(),
+                    nav_bytes.len(),
+                    &mut broadcast,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let obs_text = std::str::from_utf8(&obs_bytes).expect("utf8 obs");
+        let obs_core = sidereon::parse_rinex_obs(obs_text).expect("parse ESBC obs");
+        let nav_core = unsafe { (*broadcast).inner.as_ref() };
+
+        let mut rinex_opts =
+            sidereon::RinexSppOptions::default_for(&obs_core).expect("default_for");
+        rinex_opts.galileo_ionosphere = sidereon::GalileoIonosphereModel::NequickG;
+        let assembled = sidereon::spp_inputs_from_rinex_obs(&obs_core, nav_core, &rinex_opts)
+            .expect("assemble");
+        let mut base_inputs = assembled[0].inputs.clone();
+        // Ensure all four channels are populated to exercise every field of SolveInputs:
+        // 1) BeiDou Klobuchar, 2) Galileo NeQuick-G, 3) GLONASS channels, 4) optional SBAS iono grid.
+        if base_inputs.beidou_klobuchar.is_none() {
+            base_inputs.beidou_klobuchar = Some(KlobucharCoeffs {
+                alpha: [1.1e-8, 2.2e-8, -5.9e-8, 0.0],
+                beta: [9.0e4, 1.6e4, -1.3e5, 0.0],
+            });
+        }
+        if base_inputs.galileo_nequick.is_none() {
+            base_inputs.galileo_nequick = Some(GalileoNequickCoeffs {
+                ai0: 42.5,
+                ai1: 0.12,
+                ai2: -0.002,
+            });
+        }
+        // Inject a large outlier on one satellite so FDE performs an exclusion.
+        if let Some(obs) = base_inputs.observations.first_mut() {
+            obs.pseudorange_m += 250.0;
+        }
+
+        // Case A: BeiDou Klobuchar + Galileo NeQuick-G + GLONASS channels (no SBAS grid)
+        let sat_cstrings: Vec<CString> = base_inputs
+            .observations
+            .iter()
+            .map(|o| CString::new(o.satellite_id.to_string()).unwrap())
+            .collect();
+        let c_obs: Vec<SidereonObservation> = base_inputs
+            .observations
+            .iter()
+            .zip(&sat_cstrings)
+            .map(|(o, s)| SidereonObservation {
+                sat_id: s.as_ptr(),
+                pseudorange_m: o.pseudorange_m,
+            })
+            .collect();
+        let c_glonass: Vec<SidereonGlonassChannel> = base_inputs
+            .glonass_channels
+            .iter()
+            .map(|(&slot, &channel)| SidereonGlonassChannel { slot, channel })
+            .collect();
+
+        let mut inputs_v3 = MaybeUninit::<SidereonSppInputsV3>::uninit();
+        assert_eq!(
+            unsafe { sidereon_spp_inputs_v3_init(inputs_v3.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let mut inputs_v3 = unsafe { inputs_v3.assume_init() };
+        assert_eq!(inputs_v3.abi_version, SIDEREON_SPP_INPUTS_V3_ABI_VERSION);
+        inputs_v3.base.base.observations = c_obs.as_ptr();
+        inputs_v3.base.base.observation_count = c_obs.len();
+        inputs_v3.base.base.t_rx_j2000_s = base_inputs.t_rx_j2000_s;
+        inputs_v3.base.base.t_rx_second_of_day_s = base_inputs.t_rx_second_of_day_s;
+        inputs_v3.base.base.day_of_year = base_inputs.day_of_year;
+        inputs_v3.base.base.initial_guess = base_inputs.initial_guess;
+        inputs_v3.base.base.ionosphere = base_inputs.corrections.ionosphere;
+        inputs_v3.base.base.troposphere = base_inputs.corrections.troposphere;
+        inputs_v3.base.base.klobuchar_alpha = base_inputs.klobuchar.alpha;
+        inputs_v3.base.base.klobuchar_beta = base_inputs.klobuchar.beta;
+        inputs_v3.base.base.pressure_hpa = base_inputs.met.pressure_hpa;
+        inputs_v3.base.base.temperature_k = base_inputs.met.temperature_k;
+        inputs_v3.base.base.relative_humidity = base_inputs.met.relative_humidity;
+        inputs_v3.base.base.with_geodetic = true;
+        if let Some(bds) = base_inputs.beidou_klobuchar {
+            inputs_v3.base.beidou_klobuchar_enabled = true;
+            inputs_v3.base.beidou_klobuchar_alpha = bds.alpha;
+            inputs_v3.base.beidou_klobuchar_beta = bds.beta;
+        }
+        if let Some(gal) = base_inputs.galileo_nequick {
+            inputs_v3.galileo_nequick = SidereonGalileoNequickCoeffs {
+                present: true,
+                ai0: gal.ai0,
+                ai1: gal.ai1,
+                ai2: gal.ai2,
+            };
+        }
+        inputs_v3.base.glonass_channels = if c_glonass.is_empty() {
+            ptr::null()
+        } else {
+            c_glonass.as_ptr()
+        };
+        inputs_v3.base.glonass_channel_count = c_glonass.len();
+
+        let mut fde_opts = MaybeUninit::<SidereonFdeOptions>::uninit();
+        assert_eq!(
+            unsafe { sidereon_fde_options_init(fde_opts.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let fde_opts = unsafe { fde_opts.assume_init() };
+
+        let expected = fde_spp(nav_core, &base_inputs, true, &FdeSppOptions::default())
+            .expect("core fde_spp without sbas");
+
+        let mut c_sol: *mut SidereonFdeSolution = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_fde_solve_broadcast_v2(broadcast, &inputs_v3, &fde_opts, &mut c_sol)
+            },
+            SidereonStatus::Ok
+        );
+        let got = unsafe { &*c_sol };
+        assert_eq!(got.iterations, expected.iterations);
+        assert_eq!(got.excluded, expected.excluded);
+        assert_eq!(
+            got.solution.position.x_m.to_bits(),
+            expected.solution.position.x_m.to_bits()
+        );
+        assert_eq!(
+            got.solution.position.y_m.to_bits(),
+            expected.solution.position.y_m.to_bits()
+        );
+        assert_eq!(
+            got.solution.position.z_m.to_bits(),
+            expected.solution.position.z_m.to_bits()
+        );
+        assert_eq!(
+            got.raim.test_statistic.to_bits(),
+            expected.raim.test_statistic.to_bits()
+        );
+        unsafe { sidereon_fde_solution_free(c_sol) };
+
+        // Case B: Supply a covering SBAS ionospheric grid around Esbjerg (~55N, 8E)
+        // with a real 2020 reference epoch (non-zero t0_j2000_s), verifying both
+        // round-trip preservation of t0_j2000_s and bit-exact SPP + FDE variance
+        // weighting against core (and that t0_j2000_s == 0.0 differs).
+        let igp_epoch_s = base_inputs.t_rx_j2000_s - 60.0;
+        let mut c_igps = Vec::new();
+        let mut core_igps = Vec::new();
+        let mut core_igps_zero_t0 = Vec::new();
+        for lat in [40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 75.0] {
+            for lon in [-20.0, -10.0, -5.0, 0.0, 5.0, 10.0, 15.0, 20.0, 30.0, 40.0] {
+                c_igps.push(SidereonSbasIgpV2 {
+                    base: SidereonSbasIgp {
+                        lat_deg: lat,
+                        lon_deg: lon,
+                        vertical_delay_m: 2.5,
+                        has_give_variance_m2: true,
+                        give_variance_m2: 0.25,
+                    },
+                    t0_j2000_s: igp_epoch_s,
+                });
+                core_igps.push(sidereon_core::sbas::SbasIgp {
+                    lat_deg: lat,
+                    lon_deg: lon,
+                    vertical_delay_m: 2.5,
+                    give_variance_m2: Some(0.25),
+                    t0_j2000_s: igp_epoch_s,
+                });
+                core_igps_zero_t0.push(sidereon_core::sbas::SbasIgp {
+                    lat_deg: lat,
+                    lon_deg: lon,
+                    vertical_delay_m: 2.5,
+                    give_variance_m2: Some(0.25),
+                    t0_j2000_s: 0.0,
+                });
+            }
+        }
+        let mut sbas_grid: *mut SidereonSbasIonoGrid = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_sbas_iono_grid_from_igps(3, c_igps.as_ptr(), c_igps.len(), &mut sbas_grid)
+            },
+            SidereonStatus::Ok
+        );
+        let mut got_iodi = 0u8;
+        assert_eq!(
+            unsafe { sidereon_sbas_iono_grid_iodi(sbas_grid, &mut got_iodi) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(got_iodi, 3);
+        let (mut written, mut required) = (0usize, 0usize);
+        assert_eq!(
+            unsafe {
+                sidereon_sbas_iono_grid_igps(
+                    sbas_grid,
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(required, c_igps.len());
+        let mut round_tripped = vec![c_igps[0]; required];
+        assert_eq!(
+            unsafe {
+                sidereon_sbas_iono_grid_igps(
+                    sbas_grid,
+                    round_tripped.as_mut_ptr(),
+                    round_tripped.len(),
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(written, c_igps.len());
+        for row in &round_tripped {
+            assert_eq!(row.t0_j2000_s.to_bits(), igp_epoch_s.to_bits());
+        }
+
+        let mut with_sbas_inputs = base_inputs.clone();
+        with_sbas_inputs.sbas_iono = Some(sidereon_core::sbas::SbasIonoGrid::new(core_igps, 3));
+        let mut with_zero_t0_inputs = base_inputs.clone();
+        with_zero_t0_inputs.sbas_iono =
+            Some(sidereon_core::sbas::SbasIonoGrid::new(core_igps_zero_t0, 3));
+        inputs_v3.sbas_iono = sbas_grid;
+
+        let expected_sbas = fde_spp(nav_core, &with_sbas_inputs, true, &FdeSppOptions::default())
+            .expect("core fde_spp with sbas");
+        let expected_zero_t0 = fde_spp(
+            nav_core,
+            &with_zero_t0_inputs,
+            true,
+            &FdeSppOptions::default(),
+        )
+        .expect("core fde_spp with zero t0");
+        assert_ne!(
+            expected_sbas.solution.position.x_m.to_bits(),
+            expected_zero_t0.solution.position.x_m.to_bits(),
+            "non-zero t0_j2000_s must change weighted SBAS FDE position relative to t0=0"
+        );
+
+        let mut src = MaybeUninit::<SidereonEphemerisSourceRef>::uninit();
+        assert_eq!(
+            unsafe { sidereon_ephemeris_source_ref_broadcast(broadcast, src.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let src = unsafe { src.assume_init() };
+
+        let mut c_sol_sbas: *mut SidereonFdeSolution = ptr::null_mut();
+        assert_eq!(
+            unsafe { sidereon_fde_solve_with_source(&src, &inputs_v3, &fde_opts, &mut c_sol_sbas) },
+            SidereonStatus::Ok
+        );
+        let got_sbas = unsafe { &*c_sol_sbas };
+        assert_eq!(got_sbas.iterations, expected_sbas.iterations);
+        assert_eq!(got_sbas.excluded, expected_sbas.excluded);
+        assert_eq!(
+            got_sbas.solution.position.x_m.to_bits(),
+            expected_sbas.solution.position.x_m.to_bits()
+        );
+        assert_eq!(
+            got_sbas.solution.position.y_m.to_bits(),
+            expected_sbas.solution.position.y_m.to_bits()
+        );
+        assert_eq!(
+            got_sbas.solution.position.z_m.to_bits(),
+            expected_sbas.solution.position.z_m.to_bits()
+        );
+
+        // Also pin sidereon_solve_spp_v3 bit-for-bit with non-zero t0_j2000_s.
+        let expected_spp = sidereon::solve_spp(
+            nav_core,
+            &with_sbas_inputs,
+            true,
+            sidereon_core::positioning::SolvePolicy::default(),
+        )
+        .expect("core spp with sbas");
+        let mut c_spp_sbas: *mut SidereonSppSolution = ptr::null_mut();
+        assert_eq!(
+            unsafe { crate::spp::sidereon_solve_spp_v3(&src, &inputs_v3, &mut c_spp_sbas) },
+            SidereonStatus::Ok
+        );
+        let got_spp = unsafe { &(*c_spp_sbas).inner };
+        assert_eq!(
+            got_spp.position.x_m.to_bits(),
+            expected_spp.position.x_m.to_bits()
+        );
+        assert_eq!(
+            got_spp.position.y_m.to_bits(),
+            expected_spp.position.y_m.to_bits()
+        );
+        assert_eq!(
+            got_spp.position.z_m.to_bits(),
+            expected_spp.position.z_m.to_bits()
+        );
+
+        // Case C: All 6 FDE V2/source entry points reject enabled max_gdop in
+        // inputs.base.policy.validation (per SidereonSppInputsV2::policy contract).
+        let sp3_bytes = std::fs::read(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"),
+        )
+        .expect("read SP3");
+        let mut sp3: *mut SidereonSp3 = ptr::null_mut();
+        assert_eq!(
+            unsafe { sidereon_sp3_load(sp3_bytes.as_ptr(), sp3_bytes.len(), &mut sp3) },
+            SidereonStatus::Ok
+        );
+        let mut bad_policy_inputs = inputs_v3;
+        bad_policy_inputs.base.policy.use_validation_options = true;
+        bad_policy_inputs.base.policy.validation.max_gdop_enabled = true;
+        bad_policy_inputs.base.policy.validation.max_gdop = 10.0;
+        let robust_cfg = bad_policy_inputs.base.robust;
+
+        let mut rejected_sol: *mut SidereonFdeSolution = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_fde_solve_spp_v2(sp3, &bad_policy_inputs, &fde_opts, &mut rejected_sol)
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(rejected_sol.is_null());
+        assert_eq!(
+            unsafe {
+                sidereon_fde_solve_broadcast_v2(
+                    broadcast,
+                    &bad_policy_inputs,
+                    &fde_opts,
+                    &mut rejected_sol,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(rejected_sol.is_null());
+        assert_eq!(
+            unsafe {
+                sidereon_fde_solve_with_source(
+                    &src,
+                    &bad_policy_inputs,
+                    &fde_opts,
+                    &mut rejected_sol,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(rejected_sol.is_null());
+        assert_eq!(
+            unsafe {
+                sidereon_robust_fde_solve_spp_v2(
+                    sp3,
+                    &bad_policy_inputs,
+                    &robust_cfg,
+                    &fde_opts,
+                    &mut rejected_sol,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(rejected_sol.is_null());
+        assert_eq!(
+            unsafe {
+                sidereon_robust_fde_solve_broadcast_v2(
+                    broadcast,
+                    &bad_policy_inputs,
+                    &robust_cfg,
+                    &fde_opts,
+                    &mut rejected_sol,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(rejected_sol.is_null());
+        assert_eq!(
+            unsafe {
+                sidereon_robust_fde_solve_with_source(
+                    &src,
+                    &bad_policy_inputs,
+                    &robust_cfg,
+                    &fde_opts,
+                    &mut rejected_sol,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(rejected_sol.is_null());
+
+        unsafe {
+            sidereon_sp3_free(sp3);
+            sidereon_spp_solution_free(c_spp_sbas);
+            sidereon_fde_solution_free(c_sol_sbas);
+            sidereon_sbas_iono_grid_free(sbas_grid);
+            sidereon_broadcast_ephemeris_free(broadcast);
+        }
     }
 }

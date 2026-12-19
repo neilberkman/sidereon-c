@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added
+
+- Add IGS satellite metadata SINEX parsing and dated identity queries (`SidereonSvn`, `SidereonMetadataEpoch`, `SidereonMetadataValidity`, `SidereonSatelliteMetadata`, `SidereonSatelliteIdentityList`, `sidereon_satellite_metadata_*`), plus dated constellation catalog builders and overlays (`SidereonDatedCatalog`, `sidereon_constellation_from_sat_metadata_at`, `sidereon_constellation_merge_sat_metadata_at`, `sidereon_dated_catalog_to_constellation`) with `SIDEREON_ENGINE_ERROR_FAMILY_SAT_METADATA`.
+- Add GPS LNAV and CNAV broadcast ephemeris fitting, accuracy evaluation, and broadcast field quantization (`SIDEREON_GPS_CNAV_A_REF_M`, `SIDEREON_GPS_CNAV_OMEGA_DOT_REF_SEMICIRCLES_S`, `SidereonBroadcastFitMessage`, `SidereonBroadcastFitOptions`, `SidereonBroadcastFit`, `sidereon_fit_broadcast_ephemeris`, `sidereon_broadcast_record_fit_accuracy`, `sidereon_quantize_broadcast_record`) with `SIDEREON_ENGINE_ERROR_FAMILY_BROADCAST_FIT` and `SIDEREON_ENGINE_ERROR_FAMILY_BROADCAST_QUANTIZE`.
+- Add eclipse seasons, shadow passes, season geometry, GNSS yaw-turn limits and seasons, and serial/parallel constellation sweeps (`SidereonSeasonOptions`, `SidereonSeasonGeometry`, `SidereonEclipseSeasons`, `SidereonGnssTurnLimits`, `SidereonGnssTurnSeasons`, `SidereonConstellationSeasons`, `sidereon_eclipse_season_*`, `sidereon_eclipse_seasons*`) with `SIDEREON_ENGINE_ERROR_FAMILY_ECLIPSE_SEASON`.
+- Add prediction quality assessment and inter-prediction continuity over receiver grids (`SidereonPredictionSpan`, `SidereonReceiverGrid`, `SidereonPredictionQualityOptions`, `SidereonPredictionQualityReport`, `SidereonPredictionContinuityReport`, `sidereon_prediction_quality_assess`, `sidereon_prediction_quality_continuity`) with `SIDEREON_ENGINE_ERROR_FAMILY_PREDICTION_QUALITY`.
+- Add satellite maneuver, clock-jump, and broadcast-outage event detection, event-free fit arcs, report combination, and post-event broadcast state recovery (`SidereonSp3OrbitEventOptions`, `SidereonGapFitOptions`, `SidereonClockJumpOptions`, `SidereonBroadcastEventOptions`, `SidereonSatelliteEventReport`, `SidereonSatelliteTimeline`, `SidereonSatelliteEvent`, `SidereonPostEventSeed`, `sidereon_sp3_orbit_events`, `sidereon_sp3_clock_events`, `sidereon_clock_series_jumps`, `sidereon_broadcast_events`, `sidereon_satellite_event_report_combine`, `sidereon_satellite_timeline_clean_history_after_s`, `sidereon_satellite_{event_report,timeline}_event_free_arcs`, `sidereon_post_event_broadcast_seed`, `sidereon_post_event_seed_history_s_at`) with `SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS`.
+- Add polymorphic ephemeris-source descriptors (`SidereonEphemerisSourceRef`) and optional-clock queries (`sidereon_*_position_optional_clock_selected_at_j2000_s`) across SP3, broadcast, precise interpolant, memory-mapped artifact, SBAS-corrected, and SSR-corrected sources.
+- Add `sidereon_geometry_quality_classify` and `SidereonGeometryQualityThresholds`, `SidereonSbasIonoGrid` with epoch-preserving `SidereonSbasIgpV2` grid IGP accessors, `SidereonSppInputsV3`, `sidereon_solve_spp_v3`, and `sidereon_fde_solve_*_v2` / `_with_source` carrying BeiDou Klobuchar, Galileo NeQuick-G, SBAS ionospheric grid, and GLONASS channel inputs.
+- Add polymorphic PPP auto-init float/fixed (`sidereon_solve_ppp_auto_init_{float,fixed}_with_source{,_and_strategy}`), polymorphic RINEX OBS SPP assembly/solve (`sidereon_{spp_inputs,solve_spp}_from_rinex_obs_with_source{,_and_models,_v2}`), and arc-level wide-lane fixed RTK (`sidereon_solve_wide_lane_fixed_rtk_arc{,_v2}`) supporting both `Static` and `Sequential` branches.
+- Add Galileo HAS MT1 codec (including `sidereon_has_mt1_context_mask_system_{satellites,signals,cell_mask}`) and SSR store ingestion (`SidereonHasMt1Message`, `SidereonHasMt1Context`, `SidereonHasIngestionReport`, `sidereon_has_*`, `sidereon_ssr_store_ingest_has_mt1{,_with_report}`), geocentric NEU frame helpers (`sidereon_frame_geocentric_{up,east,neu_basis}`), standalone integrity math helpers (`sidereon_integrity_*`), named kernel tolerances (`SIDEREON_TOLERANCE_*`, `SidereonTolerances`, `sidereon_tolerances`), and the remaining `orbit_determination` validity, initial-state, multi-satellite, and oriented state-sample fitting entry points.
+
+### Changed
+
+- Pin `sidereon`, `sidereon-core`, and `trust-region-least-squares` dependencies to engine revision `96d5c34beb8461e28cccf9d02dec0541f78f8030`.
+
 ## [4.5.1] - 2026-12-18
 
 ### Changed

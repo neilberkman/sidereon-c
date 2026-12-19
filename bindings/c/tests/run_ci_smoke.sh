@@ -440,3 +440,17 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
 "${target_dir}/reference_models_smoke_ci" \
     "${here}/fixtures/sp3/IGS0OPSFIN_20261200945_02H30M_15M_ORB.SP3" \
     "${here}/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"
+
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" "${here}/new_surface_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${target_dir}/new_surface_smoke_ci"
+"${target_dir}/new_surface_smoke_ci" \
+    "${here}/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3" \
+    "${here}/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx" \
+    "${here}/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx" \
+    "${here}/fixtures/sat_metadata/igs_satellite_metadata.snx" \
+    "${here}/fixtures/sp3/IGS0OPSFIN_20240040000_01D_15M_ORB_G03_G04_G05.SP3" \
+    "${here}/fixtures/sp3/IGS0OPSFIN_20240050000_01D_15M_ORB_G03_G04_G05.SP3" \
+    "${here}/fixtures/sp3/IGS0OPSFIN_20240060000_01D_15M_ORB_G03_G04_G05.SP3" \
+    "${here}/fixtures/nav/BRDC00IGS_R_20240050000_01D_MN_G03_G04_G05.rnx"

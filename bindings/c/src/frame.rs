@@ -984,3 +984,213 @@ pub unsafe extern "C" fn sidereon_frame_itrs_to_topocentric_skyfield(
         }
     })
 }
+
+/// Geocentric local vertical unit vector at a receiver ECEF position in metres
+/// (`sidereon::frame::geocentric_up`). A zero-length position degenerates to `+Z`.
+///
+/// Safety: position_ecef_m and out_up must each point to three doubles.
+/// In-place aliasing (`position_ecef_m == out_up`) is supported.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_geocentric_up(
+    position_ecef_m: *const f64,
+    out_up: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_frame_geocentric_up";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_up = c_try!(require_out_f64_array::<3>(out_up, OP, "out_up"));
+        let position = match read_vec3(OP, "position_ecef_m", position_ecef_m) {
+            Ok(v) => v,
+            Err(status) => {
+                out_up.write([0.0; 3]);
+                return status;
+            }
+        };
+        out_up.write(sidereon::frame::geocentric_up(position));
+        SidereonStatus::Ok
+    })
+}
+
+/// Geocentric local east unit vector for a given local vertical vector
+/// (`sidereon::frame::geocentric_east`). Degenerates to `+X` when `up` is parallel to `Z`.
+///
+/// Safety: up and out_east must each point to three doubles.
+/// In-place aliasing (`up == out_east`) is supported.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_geocentric_east(
+    up: *const f64,
+    out_east: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_frame_geocentric_east";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_east = c_try!(require_out_f64_array::<3>(out_east, OP, "out_east"));
+        let up = match read_vec3(OP, "up", up) {
+            Ok(v) => v,
+            Err(status) => {
+                out_east.write([0.0; 3]);
+                return status;
+            }
+        };
+        out_east.write(sidereon::frame::geocentric_east(up));
+        SidereonStatus::Ok
+    })
+}
+
+/// Geocentric local North-East-Up unit basis at a receiver ECEF position in metres
+/// (`sidereon::frame::geocentric_neu_basis`).
+///
+/// Safety: position_ecef_m must point to three doubles; out_north, out_east, and
+/// out_up must point to disjoint writable arrays of three doubles each.
+/// `position_ecef_m` may alias one of the output arrays.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_geocentric_neu_basis(
+    position_ecef_m: *const f64,
+    out_north: *mut f64,
+    out_east: *mut f64,
+    out_up: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_frame_geocentric_neu_basis";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        if !out_north.is_null() && !out_east.is_null() && !out_up.is_null() {
+            let outputs = [
+                Some((
+                    c_try!(checked_output_range(OP, out_north, 3, "out_north")),
+                    "out_north",
+                )),
+                Some((
+                    c_try!(checked_output_range(OP, out_east, 3, "out_east")),
+                    "out_east",
+                )),
+                Some((
+                    c_try!(checked_output_range(OP, out_up, 3, "out_up")),
+                    "out_up",
+                )),
+            ];
+            c_try!(reject_overlapping_optional_outputs(OP, &outputs));
+        }
+        let out_north = c_try!(require_out_f64_array::<3>(out_north, OP, "out_north"));
+        let out_east = c_try!(require_out_f64_array::<3>(out_east, OP, "out_east"));
+        let out_up = c_try!(require_out_f64_array::<3>(out_up, OP, "out_up"));
+        let position = match read_vec3(OP, "position_ecef_m", position_ecef_m) {
+            Ok(v) => v,
+            Err(status) => {
+                out_north.write([0.0; 3]);
+                out_east.write([0.0; 3]);
+                out_up.write([0.0; 3]);
+                return status;
+            }
+        };
+        let (north, east, up) = sidereon::frame::geocentric_neu_basis(position);
+        out_north.write(north);
+        out_east.write(east);
+        out_up.write(up);
+        SidereonStatus::Ok
+    })
+}
+
+#[cfg(test)]
+mod geocentric_basis_tests {
+    use super::*;
+
+    #[test]
+    fn geocentric_basis_matches_engine_bit_for_bit() {
+        let samples = [
+            [4_075_578.385, 931_852.890, 4_801_570.154],
+            [0.0, 0.0, 6_356_752.314_245],
+            [0.0, 0.0, 0.0],
+            [-2_706_115.2, -4_261_059.5, 3_885_725.4],
+        ];
+        for pos in samples {
+            let expected_up = sidereon::frame::geocentric_up(pos);
+            let expected_east = sidereon::frame::geocentric_east(expected_up);
+            let (expected_n, expected_e, expected_u) = sidereon::frame::geocentric_neu_basis(pos);
+
+            let mut up = [0.0; 3];
+            assert_eq!(
+                unsafe { sidereon_frame_geocentric_up(pos.as_ptr(), up.as_mut_ptr()) },
+                SidereonStatus::Ok
+            );
+            assert_eq!(up.map(f64::to_bits), expected_up.map(f64::to_bits));
+
+            let mut east = [0.0; 3];
+            assert_eq!(
+                unsafe { sidereon_frame_geocentric_east(up.as_ptr(), east.as_mut_ptr()) },
+                SidereonStatus::Ok
+            );
+            assert_eq!(east.map(f64::to_bits), expected_east.map(f64::to_bits));
+
+            let mut n = [0.0; 3];
+            let mut e = [0.0; 3];
+            let mut u = [0.0; 3];
+            assert_eq!(
+                unsafe {
+                    sidereon_frame_geocentric_neu_basis(
+                        pos.as_ptr(),
+                        n.as_mut_ptr(),
+                        e.as_mut_ptr(),
+                        u.as_mut_ptr(),
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            assert_eq!(n.map(f64::to_bits), expected_n.map(f64::to_bits));
+            assert_eq!(e.map(f64::to_bits), expected_e.map(f64::to_bits));
+            assert_eq!(u.map(f64::to_bits), expected_u.map(f64::to_bits));
+        }
+
+        // Overlap rejection.
+        let pos = [4_075_578.385, 931_852.890, 4_801_570.154];
+        let mut buf = [0.0; 3];
+        let mut other = [0.0; 3];
+        assert_eq!(
+            unsafe {
+                sidereon_frame_geocentric_neu_basis(
+                    pos.as_ptr(),
+                    buf.as_mut_ptr(),
+                    buf.as_mut_ptr(),
+                    other.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+
+        // In-place input/output aliasing preserves exact results without corruption.
+        let expected_up = sidereon::frame::geocentric_up(pos);
+        let expected_east = sidereon::frame::geocentric_east(expected_up);
+        let (expected_n, expected_e, expected_u) = sidereon::frame::geocentric_neu_basis(pos);
+
+        let mut alias_up = pos;
+        assert_eq!(
+            unsafe { sidereon_frame_geocentric_up(alias_up.as_ptr(), alias_up.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(alias_up.map(f64::to_bits), expected_up.map(f64::to_bits));
+
+        let mut alias_east = expected_up;
+        assert_eq!(
+            unsafe { sidereon_frame_geocentric_east(alias_east.as_ptr(), alias_east.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            alias_east.map(f64::to_bits),
+            expected_east.map(f64::to_bits)
+        );
+
+        let mut alias_n = pos;
+        let mut e = [0.0; 3];
+        let mut u = [0.0; 3];
+        assert_eq!(
+            unsafe {
+                sidereon_frame_geocentric_neu_basis(
+                    alias_n.as_ptr(),
+                    alias_n.as_mut_ptr(),
+                    e.as_mut_ptr(),
+                    u.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(alias_n.map(f64::to_bits), expected_n.map(f64::to_bits));
+        assert_eq!(e.map(f64::to_bits), expected_e.map(f64::to_bits));
+        assert_eq!(u.map(f64::to_bits), expected_u.map(f64::to_bits));
+    }
+}

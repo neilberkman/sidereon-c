@@ -806,19 +806,38 @@ position and velocity evaluation.
 - **GNSS measurements.** Carrier-phase combinations (wide-lane, narrow-lane,
   Melbourne-Wubbena, ionosphere-free), cycle-slip detection, carrier smoothing,
   Doppler, and C/A-code generation, correlation, and acquisition search.
-- **Ephemeris and time.** Broadcast ephemeris with fallback selection, SP3
-  precise products, JPL SPK (DAF/.bsp) sampling, one sampling contract across
-  broadcast, precise, and SSR-corrected sources, solving with
-  precise-to-broadcast fallback and staleness reporting, scale-aware time
-  conversions, and Earth-orientation handling.
+- **Ephemeris and time.** Broadcast ephemeris with fallback selection, GPS LNAV
+  and CNAV broadcast ephemeris fitting and quantization
+  (`sidereon_fit_broadcast_ephemeris`, `sidereon_quantize_broadcast_record`),
+  SP3 precise products, JPL SPK (DAF/.bsp) sampling, one polymorphic
+  `SidereonEphemerisSourceRef` sampling and optional-clock contract across
+  broadcast, precise, SBAS-corrected, and SSR-corrected sources, prediction
+  quality and continuity over receiver grids (`sidereon_prediction_quality_*`),
+  solving with precise-to-broadcast fallback and staleness reporting,
+  scale-aware time conversions, and Earth-orientation handling.
+- **Satellite metadata and dated catalogs.** IGS satellite metadata SINEX
+  parsing and dated SVN/PRN/block/mass/CoM/eccentricity/power queries
+  (`sidereon_satellite_metadata_*`), plus dated constellation catalog
+  construction and overlay (`sidereon_constellation_from_sat_metadata_at`,
+  `sidereon_constellation_merge_sat_metadata_at`).
 - **Orbital mechanics.** Classical, equinoctial, and modified-equinoctial
   element conversions, anomaly conversions, Lambert transfer solutions, initial
   orbit determination (Gauss, Gibbs, Herrick-Gibbs), and relative motion in
   RSW / RTN / RIC / LVLH frames with Clohessy-Wiltshire propagation.
-- **Geometry and events.** Coordinate-frame transforms, look angles, ground
-  tracks (including `sidereon_tle_batch_ground_tracks`,
-  `sidereon_tle_batch_look_angles`, and `sidereon_satellite_constellation_*`),
-  eclipse, conjunction screening with collision probability, and angular measures:
+- **Geometry and events.** Coordinate-frame transforms and geocentric NEU basis
+  helpers, geometry observability classification
+  (`sidereon_geometry_quality_classify`), look angles, ground tracks (including
+  `sidereon_tle_batch_ground_tracks`, `sidereon_tle_batch_look_angles`, and
+  `sidereon_satellite_constellation_*`), eclipse seasons, shadow passes, and
+  GNSS yaw-turn seasons (`sidereon_eclipse_seasons*`,
+  `sidereon_eclipse_season_*`), satellite maneuver, clock-jump, and broadcast
+  outage detection with event-free arcs and post-event broadcast seeding
+  (`sidereon_sp3_orbit_events`, `sidereon_sp3_clock_events`,
+  `sidereon_clock_series_jumps`, `sidereon_broadcast_events`,
+  `sidereon_satellite_event_report_*`, `sidereon_satellite_timeline_*`,
+  `sidereon_post_event_broadcast_seed`), conjunction screening with collision
+  probability, integrity and error-ellipse helpers (`sidereon_integrity_*`),
+  named kernel tolerances (`sidereon_tolerances`), and angular measures:
   separation, position angle, phase angle, beta angle, parallactic angle.
 - **Observation and almanac.** Astrometric and apparent places (RA/Dec,
   azimuth/elevation with optional refraction, aberration, and light deflection)
