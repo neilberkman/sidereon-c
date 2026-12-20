@@ -4680,17 +4680,44 @@ unsafe fn trls_options_from_c(
         _ => return Err(extra_invalid_arg(op, "invalid trust-region subproblem")),
     };
     let step = match options.diff_step {
-        0 => DiffStep::Default,
-        1 => DiffStep::Scalar(options.diff_step_scalar),
-        2 => DiffStep::PerParameter(
-            require_slice(
-                options.diff_step_values,
-                options.diff_step_len,
-                op,
-                "diff_step_values",
-            )?
-            .to_vec(),
-        ),
+        0 => {
+            if options.diff_step_scalar != 0.0
+                || !options.diff_step_values.is_null()
+                || options.diff_step_len != 0
+            {
+                return Err(extra_invalid_arg(
+                    op,
+                    "diff_step_scalar and diff_step_values must be unset when diff_step is Default",
+                ));
+            }
+            DiffStep::Default
+        }
+        1 => {
+            if !options.diff_step_values.is_null() || options.diff_step_len != 0 {
+                return Err(extra_invalid_arg(
+                    op,
+                    "diff_step_values must be null and diff_step_len 0 when diff_step is Scalar",
+                ));
+            }
+            DiffStep::Scalar(options.diff_step_scalar)
+        }
+        2 => {
+            if options.diff_step_scalar != 0.0 {
+                return Err(extra_invalid_arg(
+                    op,
+                    "diff_step_scalar must be 0 when diff_step is PerParameter",
+                ));
+            }
+            DiffStep::PerParameter(
+                require_slice(
+                    options.diff_step_values,
+                    options.diff_step_len,
+                    op,
+                    "diff_step_values",
+                )?
+                .to_vec(),
+            )
+        }
         _ => return Err(extra_invalid_arg(op, "invalid finite difference step")),
     };
     let scaling = match options.diff_step_scaling {
@@ -4850,6 +4877,103 @@ fn dense_optimization_minpack_and_diff_step_match_engine() {
             sidereon_solve_data_problem_with_options(&input, &options, &mut handle),
             SidereonStatus::Ok
         );
+        let actual = &(*handle).inner;
+        assert_eq!(actual.x[0].to_bits(), expected.x[0].to_bits());
+        assert_eq!(actual.cost.to_bits(), expected.cost.to_bits());
+        sidereon_trls_solution_free(handle);
+    }
+}
+
+#[test]
+fn trls_solve_options_refuse_inactive_diff_step_fields() {
+    let a = [1.0, 2.0, 3.0];
+    let b = [0.4, 0.8, 1.2];
+    let x0 = [0.1];
+    let step_vals = [1e-6];
+    let mut input = std::mem::MaybeUninit::uninit();
+    unsafe {
+        assert_eq!(
+            sidereon_data_problem_init(SidereonTrlsKind::Linear as u32, input.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let mut input = input.assume_init();
+        input.a = a.as_ptr();
+        input.a_len = a.len();
+        input.b = b.as_ptr();
+        input.b_len = b.len();
+        input.m = 3;
+        input.n = 1;
+        input.x0 = x0.as_ptr();
+        input.x0_len = x0.len();
+
+        let mut handle = ptr::null_mut();
+
+        // Default with non-zero scalar (finite and NaN) or values/len must fail.
+        for bad_scalar in [1e-6, f64::NAN, f64::INFINITY] {
+            let mut opts = sidereon_trls_solve_options_v1_default();
+            opts.diff_step_scalar = bad_scalar;
+            assert_eq!(
+                sidereon_solve_data_problem_with_options(&input, &opts, &mut handle),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(handle.is_null());
+        }
+        let mut opts = sidereon_trls_solve_options_v1_default();
+        opts.diff_step_values = step_vals.as_ptr();
+        opts.diff_step_len = 1;
+        assert_eq!(
+            sidereon_solve_data_problem_with_options(&input, &opts, &mut handle),
+            SidereonStatus::InvalidArgument
+        );
+
+        // Scalar with non-null values or non-zero len must fail.
+        let mut opts = sidereon_trls_solve_options_v1_default();
+        opts.diff_step = SidereonDiffStep::Scalar as u32;
+        opts.diff_step_scalar = 1e-6;
+        opts.diff_step_values = step_vals.as_ptr();
+        assert_eq!(
+            sidereon_solve_data_problem_with_options(&input, &opts, &mut handle),
+            SidereonStatus::InvalidArgument
+        );
+        opts.diff_step_values = ptr::null();
+        opts.diff_step_len = 1;
+        assert_eq!(
+            sidereon_solve_data_problem_with_options(&input, &opts, &mut handle),
+            SidereonStatus::InvalidArgument
+        );
+
+        // PerParameter with non-zero scalar (including NaN) must fail.
+        for bad_scalar in [1e-6, f64::NAN] {
+            let mut opts = sidereon_trls_solve_options_v1_default();
+            opts.diff_step = SidereonDiffStep::PerParameter as u32;
+            opts.diff_step_scalar = bad_scalar;
+            opts.diff_step_values = step_vals.as_ptr();
+            opts.diff_step_len = 1;
+            assert_eq!(
+                sidereon_solve_data_problem_with_options(&input, &opts, &mut handle),
+                SidereonStatus::InvalidArgument
+            );
+        }
+
+        // Valid PerParameter succeeds and matches engine bit for bit.
+        let mut opts = sidereon_trls_solve_options_v1_default();
+        opts.diff_step = SidereonDiffStep::PerParameter as u32;
+        opts.diff_step_values = step_vals.as_ptr();
+        opts.diff_step_len = 1;
+        assert_eq!(
+            sidereon_solve_data_problem_with_options(&input, &opts, &mut handle),
+            SidereonStatus::Ok
+        );
+        let parsed = data_problem_from_c("test", &input).unwrap();
+        let expected = solve_model_with_host_and_options(
+            &parsed.kind,
+            &parsed.x0,
+            &NetlibNumerics,
+            &parsed
+                .options()
+                .with_diff_step(DiffStep::PerParameter(vec![1e-6])),
+        )
+        .unwrap();
         let actual = &(*handle).inner;
         assert_eq!(actual.x[0].to_bits(), expected.x[0].to_bits());
         assert_eq!(actual.cost.to_bits(), expected.cost.to_bits());

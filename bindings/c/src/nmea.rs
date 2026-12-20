@@ -2331,6 +2331,12 @@ pub unsafe extern "C" fn sidereon_nmea_write_vtg(
         },
         || {
             let v = require_ref(options, OP, "options")?;
+            if v.present & !0x0f != 0 {
+                return Err(extra_invalid_arg(
+                    OP,
+                    "unrecognized present bits in VTG options",
+                ));
+            }
             let talker = nmea_talker_from_c(OP, &v.talker)?;
             let value = Vtg {
                 course_true_deg: nmea_present(v.present, 0, v.course_true_deg),
@@ -2364,6 +2370,12 @@ pub unsafe extern "C" fn sidereon_nmea_write_gst(
         },
         || {
             let v = require_ref(options, OP, "options")?;
+            if v.present & !0x7f != 0 {
+                return Err(extra_invalid_arg(
+                    OP,
+                    "unrecognized present bits in GST options",
+                ));
+            }
             let talker = nmea_talker_from_c(OP, &v.talker)?;
             let time = if v.time.is_null() {
                 None
@@ -2419,4 +2431,82 @@ fn extended_nmea_rewrite_preserves_proprietary_fields() {
     );
     assert_eq!(written, required);
     assert_eq!(&out[..written], expected.as_bytes());
+}
+
+#[test]
+fn nmea_vtg_and_gst_reject_unrecognized_present_bits() {
+    let mut out = [0u8; 128];
+    let (mut written, mut required) = (9, 9);
+    let mut vtg = SidereonNmeaVtgOptionsV1 {
+        talker: [b'G' as c_char, b'P' as c_char, 0],
+        present: 0x10,
+        faa_mode: b'A',
+        course_true_deg: 54.7,
+        course_magnetic_deg: 34.4,
+        speed_kn: 5.5,
+        speed_kmh: 10.2,
+    };
+    unsafe {
+        assert_eq!(
+            sidereon_nmea_write_vtg(
+                &vtg,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!((written, required), (0, 0));
+        vtg.present = 0x0f;
+        assert_eq!(
+            sidereon_nmea_write_vtg(
+                &vtg,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        assert!(written > 0);
+    }
+
+    let mut gst = SidereonNmeaGstOptionsV1 {
+        talker: [b'G' as c_char, b'N' as c_char, 0],
+        present: 0x80,
+        time: ptr::null(),
+        rms_range_residual_m: 1.5,
+        semi_major_error_m: 2.0,
+        semi_minor_error_m: 1.0,
+        orientation_deg: 45.0,
+        latitude_sigma_m: 0.8,
+        longitude_sigma_m: 0.9,
+        altitude_sigma_m: 1.4,
+    };
+    unsafe {
+        assert_eq!(
+            sidereon_nmea_write_gst(
+                &gst,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!((written, required), (0, 0));
+        gst.present = 0x7f;
+        assert_eq!(
+            sidereon_nmea_write_gst(
+                &gst,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        assert!(written > 0);
+    }
 }

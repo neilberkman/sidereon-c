@@ -322,8 +322,12 @@ pub unsafe extern "C" fn sidereon_eop_file_free(file: *mut SidereonEopFile) {
 }
 
 /// Options for projecting parsed EOP rows to time and frame tables. Flags
-/// take 0 or 1. The default includes predictions, prefers Bulletin B, uses
-/// pole rates and substitutes zero for blank optional values.
+/// take 0 or 1. Initialize with sidereon_eop_conversion_options_v1_default.
+/// `prefer_bulletin_b` and `include_predictions` apply only to finals tables;
+/// `use_pole_rates` applies only to C04 tables in `sidereon_eop_to_iers2010_provider`;
+/// `skip_missing_lod` and `skip_missing_celestial_pole` apply only to
+/// `sidereon_eop_to_iers2010_provider`. Changing an inactive flag from its
+/// default value is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 #[repr(C)]
 #[non_exhaustive]
 #[derive(Clone, Copy)]
@@ -346,46 +350,191 @@ pub extern "C" fn sidereon_eop_conversion_options_v1_default() -> SidereonEopCon
     }
 }
 
-unsafe fn eop_options(
+fn eop_flag_bool(op: &str, name: &str, value: u8) -> Result<bool, SidereonStatus> {
+    match value {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(eop_invalid(op, format!("invalid {name} flag"))),
+    }
+}
+
+fn eop_missing_policy(
+    op: &str,
+    name: &str,
+    value: u8,
+) -> Result<MissingFieldPolicy, SidereonStatus> {
+    Ok(if eop_flag_bool(op, name, value)? {
+        MissingFieldPolicy::SkipRow
+    } else {
+        MissingFieldPolicy::Zero
+    })
+}
+
+fn require_default_inactive_flag(
+    op: &str,
+    name: &str,
+    value: u8,
+    default: u8,
+    context: &str,
+) -> Result<(), SidereonStatus> {
+    if value != default {
+        return Err(eop_invalid(
+            op,
+            format!("{name} does not apply to {context}; leave it at its default ({default})"),
+        ));
+    }
+    Ok(())
+}
+
+unsafe fn finals_iers2010_options(
     op: &str,
     options: *const SidereonEopConversionOptionsV1,
-) -> Result<(FinalsConversionOptions, C04ConversionOptions), SidereonStatus> {
-    let options = options
-        .as_ref()
-        .copied()
-        .unwrap_or_else(|| sidereon_eop_conversion_options_v1_default());
-    if [
-        options.prefer_bulletin_b,
-        options.include_predictions,
-        options.use_pole_rates,
-        options.skip_missing_lod,
-        options.skip_missing_celestial_pole,
-    ]
-    .into_iter()
-    .any(|value| value > 1)
-    {
-        return Err(eop_invalid(op, "invalid conversion flag"));
-    }
-    let missing = |skip| {
-        if skip == 1 {
-            MissingFieldPolicy::SkipRow
-        } else {
-            MissingFieldPolicy::Zero
-        }
+) -> Result<FinalsConversionOptions, SidereonStatus> {
+    let Some(options) = options.as_ref() else {
+        return Ok(FinalsConversionOptions::new());
     };
-    let lod = missing(options.skip_missing_lod);
-    let pole = missing(options.skip_missing_celestial_pole);
-    Ok((
-        FinalsConversionOptions::new()
-            .with_prefer_bulletin_b(options.prefer_bulletin_b == 1)
-            .with_include_predictions(options.include_predictions == 1)
-            .with_missing_lod(lod)
-            .with_missing_celestial_pole(pole),
-        C04ConversionOptions::new()
-            .with_use_pole_rates(options.use_pole_rates == 1)
-            .with_missing_lod(lod)
-            .with_missing_celestial_pole(pole),
-    ))
+    let defaults = sidereon_eop_conversion_options_v1_default();
+    let prefer_bulletin_b = eop_flag_bool(op, "prefer_bulletin_b", options.prefer_bulletin_b)?;
+    let include_predictions =
+        eop_flag_bool(op, "include_predictions", options.include_predictions)?;
+    require_default_inactive_flag(
+        op,
+        "use_pole_rates",
+        options.use_pole_rates,
+        defaults.use_pole_rates,
+        "finals tables",
+    )?;
+    let lod = eop_missing_policy(op, "skip_missing_lod", options.skip_missing_lod)?;
+    let pole = eop_missing_policy(
+        op,
+        "skip_missing_celestial_pole",
+        options.skip_missing_celestial_pole,
+    )?;
+    Ok(FinalsConversionOptions::new()
+        .with_prefer_bulletin_b(prefer_bulletin_b)
+        .with_include_predictions(include_predictions)
+        .with_missing_lod(lod)
+        .with_missing_celestial_pole(pole))
+}
+
+unsafe fn c04_iers2010_options(
+    op: &str,
+    options: *const SidereonEopConversionOptionsV1,
+) -> Result<C04ConversionOptions, SidereonStatus> {
+    let Some(options) = options.as_ref() else {
+        return Ok(C04ConversionOptions::new());
+    };
+    let defaults = sidereon_eop_conversion_options_v1_default();
+    require_default_inactive_flag(
+        op,
+        "prefer_bulletin_b",
+        options.prefer_bulletin_b,
+        defaults.prefer_bulletin_b,
+        "C04 tables",
+    )?;
+    require_default_inactive_flag(
+        op,
+        "include_predictions",
+        options.include_predictions,
+        defaults.include_predictions,
+        "C04 tables",
+    )?;
+    let use_pole_rates = eop_flag_bool(op, "use_pole_rates", options.use_pole_rates)?;
+    let lod = eop_missing_policy(op, "skip_missing_lod", options.skip_missing_lod)?;
+    let pole = eop_missing_policy(
+        op,
+        "skip_missing_celestial_pole",
+        options.skip_missing_celestial_pole,
+    )?;
+    Ok(C04ConversionOptions::new()
+        .with_use_pole_rates(use_pole_rates)
+        .with_missing_lod(lod)
+        .with_missing_celestial_pole(pole))
+}
+
+unsafe fn finals_series_options(
+    op: &str,
+    options: *const SidereonEopConversionOptionsV1,
+    context: &str,
+) -> Result<FinalsConversionOptions, SidereonStatus> {
+    let Some(options) = options.as_ref() else {
+        return Ok(FinalsConversionOptions::new());
+    };
+    let defaults = sidereon_eop_conversion_options_v1_default();
+    let prefer_bulletin_b = eop_flag_bool(op, "prefer_bulletin_b", options.prefer_bulletin_b)?;
+    let include_predictions =
+        eop_flag_bool(op, "include_predictions", options.include_predictions)?;
+    require_default_inactive_flag(
+        op,
+        "use_pole_rates",
+        options.use_pole_rates,
+        defaults.use_pole_rates,
+        context,
+    )?;
+    require_default_inactive_flag(
+        op,
+        "skip_missing_lod",
+        options.skip_missing_lod,
+        defaults.skip_missing_lod,
+        context,
+    )?;
+    require_default_inactive_flag(
+        op,
+        "skip_missing_celestial_pole",
+        options.skip_missing_celestial_pole,
+        defaults.skip_missing_celestial_pole,
+        context,
+    )?;
+    Ok(FinalsConversionOptions::new()
+        .with_prefer_bulletin_b(prefer_bulletin_b)
+        .with_include_predictions(include_predictions))
+}
+
+unsafe fn reject_non_default_c04_series_options(
+    op: &str,
+    options: *const SidereonEopConversionOptionsV1,
+    context: &str,
+) -> Result<(), SidereonStatus> {
+    let Some(options) = options.as_ref() else {
+        return Ok(());
+    };
+    let defaults = sidereon_eop_conversion_options_v1_default();
+    require_default_inactive_flag(
+        op,
+        "prefer_bulletin_b",
+        options.prefer_bulletin_b,
+        defaults.prefer_bulletin_b,
+        context,
+    )?;
+    require_default_inactive_flag(
+        op,
+        "include_predictions",
+        options.include_predictions,
+        defaults.include_predictions,
+        context,
+    )?;
+    require_default_inactive_flag(
+        op,
+        "use_pole_rates",
+        options.use_pole_rates,
+        defaults.use_pole_rates,
+        context,
+    )?;
+    require_default_inactive_flag(
+        op,
+        "skip_missing_lod",
+        options.skip_missing_lod,
+        defaults.skip_missing_lod,
+        context,
+    )?;
+    require_default_inactive_flag(
+        op,
+        "skip_missing_celestial_pole",
+        options.skip_missing_celestial_pole,
+        defaults.skip_missing_celestial_pole,
+        context,
+    )?;
+    Ok(())
 }
 
 fn eop_leap_steps(
@@ -414,10 +563,15 @@ pub unsafe extern "C" fn sidereon_eop_to_iers2010_provider(
         *out = ptr::null_mut();
         let file = c_try!(require_ref(file, OP, "file"));
         let leaps = c_try!(eop_leap_steps(OP, leap_file.as_ref()));
-        let (finals, c04) = c_try!(eop_options(OP, options));
         let result = match &file.inner {
-            EopRows::Finals(table) => table.to_iers2010_provider_with_leap_seconds(leaps, &finals),
-            EopRows::C04(table) => table.to_iers2010_provider_with_leap_seconds(leaps, &c04),
+            EopRows::Finals(table) => {
+                let finals = c_try!(finals_iers2010_options(OP, options));
+                table.to_iers2010_provider_with_leap_seconds(leaps, &finals)
+            }
+            EopRows::C04(table) => {
+                let c04 = c_try!(c04_iers2010_options(OP, options));
+                table.to_iers2010_provider_with_leap_seconds(leaps, &c04)
+            }
             _ => return eop_invalid(OP, "expected an Earth orientation file"),
         };
         let inner = c_try!(result.map_err(|e| eop_error(OP, e)));
@@ -448,16 +602,29 @@ pub unsafe extern "C" fn sidereon_timescales_from_scale_with_eop(
         let file = c_try!(require_ref(file, OP, "file"));
         let out = c_try!(require_out(out, OP, "out"));
         let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
-        let (finals, _) = c_try!(eop_options(OP, options));
         let ut1 = match &file.inner {
-            EopRows::Finals(table) => table.to_ut1_entries(&finals),
-            EopRows::C04(table) => c_try!(table.to_ut1_entries().map_err(|e| eop_error(OP, e))),
+            EopRows::Finals(table) => {
+                let finals = c_try!(finals_series_options(
+                    OP,
+                    options,
+                    "finals time-scale conversion"
+                ));
+                table.to_ut1_entries(&finals)
+            }
+            EopRows::C04(table) => {
+                c_try!(reject_non_default_c04_series_options(
+                    OP,
+                    options,
+                    "C04 time-scale conversion"
+                ));
+                c_try!(table.to_ut1_entries().map_err(|e| eop_error(OP, e)))
+            }
             _ => return eop_invalid(OP, "expected an Earth orientation file"),
         };
         let leaps = c_try!(eop_leap_steps(OP, leap_file.as_ref()));
-        let tables = c_try!(
-            TimeTables::new(&leaps, &ut1).map_err(|e| crate::time::map_time_coverage_error(OP, e))
-        );
+        let tables =
+            c_try!(TimeTables::new(&leaps, &ut1)
+                .map_err(|e| crate::time::map_time_coverage_error(OP, e)));
         let result = c_try!(CoreTimeScales::from_scale_with_tables(
             scale,
             civil.year,
@@ -553,10 +720,23 @@ pub unsafe extern "C" fn sidereon_eop_to_polar_motion_provider(
         *out = ptr::null_mut();
         let file = c_try!(require_ref(file, OP, "file"));
         let leaps = c_try!(eop_leap_steps(OP, leap_file.as_ref()));
-        let (finals, _) = c_try!(eop_options(OP, options));
         let converted = match &file.inner {
-            EopRows::Finals(table) => table.to_polar_motion_provider(leaps, &finals),
-            EopRows::C04(table) => table.to_polar_motion_provider(leaps),
+            EopRows::Finals(table) => {
+                let finals = c_try!(finals_series_options(
+                    OP,
+                    options,
+                    "finals polar-motion conversion"
+                ));
+                table.to_polar_motion_provider(leaps, &finals)
+            }
+            EopRows::C04(table) => {
+                c_try!(reject_non_default_c04_series_options(
+                    OP,
+                    options,
+                    "C04 polar-motion conversion"
+                ));
+                table.to_polar_motion_provider(leaps)
+            }
             _ => return eop_invalid(OP, "expected an Earth orientation file"),
         };
         let inner = c_try!(converted.map_err(|e| eop_error(OP, e)));
@@ -689,5 +869,152 @@ fn eop_errors_record_engine_families_and_clear_stale_state() {
         );
         assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
         sidereon_eop_file_free(handle);
+    }
+}
+
+#[test]
+fn eop_conversion_options_refuse_inactive_flags() {
+    let finals_bytes = include_bytes!("../tests/fixtures/eop/finals2000A_daily_excerpt.txt");
+    let c04_bytes = include_bytes!("../tests/fixtures/eop/eopc04_20_excerpt.txt");
+    let civil = SidereonClockCivilEpoch {
+        year: 2026,
+        month: 11,
+        day: 16,
+        hour: 12,
+        minute: 0,
+        second: 0.0,
+    };
+    unsafe {
+        let mut finals = ptr::null_mut();
+        let mut c04 = ptr::null_mut();
+        assert_eq!(
+            sidereon_eop_file_parse(
+                finals_bytes.as_ptr(),
+                finals_bytes.len(),
+                SidereonEopFileFormat::Finals2000a as u32,
+                &mut finals
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_eop_file_parse(
+                c04_bytes.as_ptr(),
+                c04_bytes.len(),
+                SidereonEopFileFormat::Eop20C04 as u32,
+                &mut c04
+            ),
+            SidereonStatus::Ok
+        );
+
+        let mut iers = ptr::null_mut();
+        let mut pm = ptr::null_mut();
+        let mut ts = std::mem::MaybeUninit::uninit();
+
+        // Finals -> IERS2010 refuses non-default use_pole_rates.
+        let mut opts = sidereon_eop_conversion_options_v1_default();
+        opts.use_pole_rates = 0;
+        assert_eq!(
+            sidereon_eop_to_iers2010_provider(finals, ptr::null(), &opts, &mut iers),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(iers.is_null());
+
+        // C04 -> IERS2010 refuses non-default prefer_bulletin_b and include_predictions,
+        // while accepting active use_pole_rates = 0.
+        let mut opts = sidereon_eop_conversion_options_v1_default();
+        opts.prefer_bulletin_b = 0;
+        assert_eq!(
+            sidereon_eop_to_iers2010_provider(c04, ptr::null(), &opts, &mut iers),
+            SidereonStatus::InvalidArgument
+        );
+        let mut opts = sidereon_eop_conversion_options_v1_default();
+        opts.include_predictions = 0;
+        assert_eq!(
+            sidereon_eop_to_iers2010_provider(c04, ptr::null(), &opts, &mut iers),
+            SidereonStatus::InvalidArgument
+        );
+        let mut opts = sidereon_eop_conversion_options_v1_default();
+        opts.use_pole_rates = 0;
+        assert_eq!(
+            sidereon_eop_to_iers2010_provider(c04, ptr::null(), &opts, &mut iers),
+            SidereonStatus::Ok
+        );
+        crate::iers2010::sidereon_iers2010_earth_orientation_provider_free(iers);
+
+        // Finals -> timescales / polar motion refuse non-default skip_missing_lod,
+        // skip_missing_celestial_pole, and use_pole_rates.
+        for bad in [
+            {
+                let mut o = sidereon_eop_conversion_options_v1_default();
+                o.skip_missing_lod = 1;
+                o
+            },
+            {
+                let mut o = sidereon_eop_conversion_options_v1_default();
+                o.skip_missing_celestial_pole = 1;
+                o
+            },
+            {
+                let mut o = sidereon_eop_conversion_options_v1_default();
+                o.use_pole_rates = 0;
+                o
+            },
+        ] {
+            assert_eq!(
+                sidereon_timescales_from_scale_with_eop(
+                    SidereonTimeScale::Utc as u32,
+                    civil,
+                    finals,
+                    ptr::null(),
+                    &bad,
+                    ts.as_mut_ptr()
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(
+                sidereon_eop_to_polar_motion_provider(finals, ptr::null(), &bad, &mut pm),
+                SidereonStatus::InvalidArgument
+            );
+        }
+
+        // C04 -> timescales / polar motion accept NULL or default, refuse any non-default flag.
+        let defaults = sidereon_eop_conversion_options_v1_default();
+        assert_eq!(
+            sidereon_timescales_from_scale_with_eop(
+                SidereonTimeScale::Utc as u32,
+                civil,
+                c04,
+                ptr::null(),
+                &defaults,
+                ts.as_mut_ptr()
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_eop_to_polar_motion_provider(c04, ptr::null(), &defaults, &mut pm),
+            SidereonStatus::Ok
+        );
+        sidereon_eop_polar_motion_provider_free(pm);
+
+        let mut opts = defaults;
+        opts.use_pole_rates = 0;
+        assert_eq!(
+            sidereon_timescales_from_scale_with_eop(
+                SidereonTimeScale::Utc as u32,
+                civil,
+                c04,
+                ptr::null(),
+                &opts,
+                ts.as_mut_ptr()
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!(
+            sidereon_eop_to_polar_motion_provider(c04, ptr::null(), &opts, &mut pm),
+            SidereonStatus::InvalidArgument
+        );
+
+        sidereon_eop_file_free(finals);
+        sidereon_eop_file_free(c04);
     }
 }
