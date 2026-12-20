@@ -1093,23 +1093,64 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delay_results_at_instants(
     policy: SidereonIonexSlantPolicy,
     out_rows: *mut SidereonIonexInstantSlantRowResult,
 ) -> SidereonStatus {
-    const FN: &str = "sidereon_ionex_slant_delay_results_at_instants";
-    ffi_boundary(FN, SidereonStatus::Panic, || {
-        c_try!(require_out_slice(out_rows, count, FN, "out_rows"));
+    ionex_instant_slant_results_batch(
+        "sidereon_ionex_slant_delay_results_at_instants",
+        ionex,
+        requests,
+        count,
+        ptr::null(),
+        policy,
+        out_rows,
+    )
+}
+
+/// Evaluate with an optional receiver ellipsoidal height for each request.
+/// receiver_heights is NULL or points to count entries, parallel to requests.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ionex_slant_delay_results_at_instants_v2(
+    ionex: *const SidereonIonex,
+    requests: *const SidereonIonexInstantSlantRequest,
+    count: usize,
+    receiver_heights: *const SidereonIonexReceiverHeight,
+    policy: SidereonIonexSlantPolicy,
+    out_rows: *mut SidereonIonexInstantSlantRowResult,
+) -> SidereonStatus {
+    ionex_instant_slant_results_batch(
+        "sidereon_ionex_slant_delay_results_at_instants_v2",
+        ionex,
+        requests,
+        count,
+        receiver_heights,
+        policy,
+        out_rows,
+    )
+}
+
+unsafe fn ionex_instant_slant_results_batch(
+    op: &str,
+    ionex: *const SidereonIonex,
+    requests: *const SidereonIonexInstantSlantRequest,
+    count: usize,
+    receiver_heights: *const SidereonIonexReceiverHeight,
+    policy: SidereonIonexSlantPolicy,
+    out_rows: *mut SidereonIonexInstantSlantRowResult,
+) -> SidereonStatus {
+    ffi_boundary(op, SidereonStatus::Panic, || {
+        c_try!(require_out_slice(out_rows, count, op, "out_rows"));
         if count != 0 && !ionex.is_null() {
-            let output = c_try!(checked_output_range(FN, out_rows, count, "out_rows"));
+            let output = c_try!(checked_output_range(op, out_rows, count, "out_rows"));
             let product = c_try!(checked_output_range(
-                FN,
+                op,
                 ionex as *mut SidereonIonex,
                 1,
                 "ionex"
             ));
             c_try!(reject_overlapping_outputs(
-                FN, output, product, "out_rows", "ionex"
+                op, output, product, "out_rows", "ionex"
             ));
         }
         let requests_result =
-            require_slice(requests, count, FN, "requests").map(|rows| rows.to_vec());
+            require_slice(requests, count, op, "requests").map(|rows| rows.to_vec());
         for idx in 0..count {
             out_rows.add(idx).write(SidereonIonexInstantSlantRowResult {
                 is_ok: false,
@@ -1124,25 +1165,26 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delay_results_at_instants(
         } else {
             std::slice::from_raw_parts_mut(out_rows, count)
         };
-        let ionex = c_try!(require_ref(ionex, FN, "ionex"));
+        let ionex = c_try!(require_ref(ionex, op, "ionex"));
         let requests = c_try!(requests_result);
-        let policy = c_try!(ionex_slant_policy_from_c(FN, policy));
-        for (request, row) in requests.iter().zip(rows.iter_mut()) {
-            let instant = match clock_epoch_from_c(FN, "request.epoch", &request.epoch) {
+        let policy = c_try!(ionex_slant_policy_from_c(op, policy));
+        let heights = c_try!(ionex_height_slice(op, receiver_heights, count));
+        for (index, (request, row)) in requests.iter().zip(rows.iter_mut()).enumerate() {
+            let instant = match clock_epoch_from_c(op, "request.epoch", &request.epoch) {
                 Ok(instant) => instant,
                 Err(status) => {
                     row.status = status;
                     continue;
                 }
             };
-            let receiver = match Wgs84Geodetic::new(
-                request.lat_deg * IONO_DEG_TO_RAD,
-                request.lon_deg * IONO_DEG_TO_RAD,
-                0.0,
+            let receiver = match ionex_receiver(
+                request.lat_deg,
+                request.lon_deg,
+                ionex_height_at(heights, index),
             ) {
                 Ok(receiver) => receiver,
                 Err(error) => {
-                    set_last_error(format!("{FN}: receiver: {error}"));
+                    set_last_error(format!("{op}: receiver: {error}"));
                     row.status = SidereonStatus::InvalidArgument;
                     row.error = invalid_input_error();
                     continue;
@@ -1168,7 +1210,7 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delay_results_at_instants(
                     } else {
                         row.error = ionex_slant_error_to_c(&error).0;
                     }
-                    row.status = map_iono_error(FN, error);
+                    row.status = map_iono_error(op, error);
                 }
             }
         }
@@ -1195,20 +1237,62 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delay_results_at_instants_owned(
     policy: SidereonIonexSlantPolicy,
     out_results: *mut *mut SidereonIonexInstantSlantResultList,
 ) -> SidereonStatus {
-    const FN: &str = "sidereon_ionex_slant_delay_results_at_instants_owned";
-    ffi_boundary(FN, SidereonStatus::Panic, || {
-        let out_results = c_try!(require_out(out_results, FN, "out_results"));
+    ionex_instant_slant_owned_batch(
+        "sidereon_ionex_slant_delay_results_at_instants_owned",
+        ionex,
+        requests,
+        count,
+        ptr::null(),
+        policy,
+        out_results,
+    )
+}
+
+/// Evaluate with an optional receiver ellipsoidal height for each request.
+/// receiver_heights is NULL or points to count entries, parallel to requests.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ionex_slant_delay_results_at_instants_owned_v2(
+    ionex: *const SidereonIonex,
+    requests: *const SidereonIonexInstantSlantRequest,
+    count: usize,
+    receiver_heights: *const SidereonIonexReceiverHeight,
+    policy: SidereonIonexSlantPolicy,
+    out_results: *mut *mut SidereonIonexInstantSlantResultList,
+) -> SidereonStatus {
+    ionex_instant_slant_owned_batch(
+        "sidereon_ionex_slant_delay_results_at_instants_owned_v2",
+        ionex,
+        requests,
+        count,
+        receiver_heights,
+        policy,
+        out_results,
+    )
+}
+
+unsafe fn ionex_instant_slant_owned_batch(
+    op: &str,
+    ionex: *const SidereonIonex,
+    requests: *const SidereonIonexInstantSlantRequest,
+    count: usize,
+    receiver_heights: *const SidereonIonexReceiverHeight,
+    policy: SidereonIonexSlantPolicy,
+    out_results: *mut *mut SidereonIonexInstantSlantResultList,
+) -> SidereonStatus {
+    ffi_boundary(op, SidereonStatus::Panic, || {
+        let out_results = c_try!(require_out(out_results, op, "out_results"));
         *out_results = ptr::null_mut();
-        let ionex = c_try!(require_ref(ionex, FN, "ionex"));
-        let requests = c_try!(require_slice(requests, count, FN, "requests"));
-        let policy = c_try!(ionex_slant_policy_from_c(FN, policy));
+        let ionex = c_try!(require_ref(ionex, op, "ionex"));
+        let requests = c_try!(require_slice(requests, count, op, "requests"));
+        let policy = c_try!(ionex_slant_policy_from_c(op, policy));
+        let heights = c_try!(ionex_height_slice(op, receiver_heights, count));
         let declared_other_code = match &ionex.inner.header().mapping_function {
             Some(IonexMappingFunction::Other(code)) => code.clone(),
             _ => String::new(),
         };
         let mut rows = Vec::with_capacity(count);
-        for request in requests {
-            let instant = match clock_epoch_from_c(FN, "request.epoch", &request.epoch) {
+        for (index, request) in requests.iter().enumerate() {
+            let instant = match clock_epoch_from_c(op, "request.epoch", &request.epoch) {
                 Ok(instant) => instant,
                 Err(status) => {
                     rows.push(IonexInstantSlantResultRow {
@@ -1225,14 +1309,14 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delay_results_at_instants_owned(
                     continue;
                 }
             };
-            let receiver = match Wgs84Geodetic::new(
-                request.lat_deg * IONO_DEG_TO_RAD,
-                request.lon_deg * IONO_DEG_TO_RAD,
-                0.0,
+            let receiver = match ionex_receiver(
+                request.lat_deg,
+                request.lon_deg,
+                ionex_height_at(heights, index),
             ) {
                 Ok(receiver) => receiver,
                 Err(error) => {
-                    set_last_error(format!("{FN}: receiver: {error}"));
+                    set_last_error(format!("{op}: receiver: {error}"));
                     rows.push(IonexInstantSlantResultRow {
                         view: SidereonIonexInstantSlantRowResult {
                             is_ok: false,
@@ -1287,7 +1371,7 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delay_results_at_instants_owned(
                         sidereon_core::Error::IonexEpoch(error) => ionex_epoch_error_to_c(error),
                         _ => no_ionex_epoch_error(),
                     };
-                    let status = map_iono_error(FN, error.clone());
+                    let status = map_iono_error(op, error.clone());
                     rows.push(IonexInstantSlantResultRow {
                         view: SidereonIonexInstantSlantRowResult {
                             is_ok: false,
@@ -1590,33 +1674,66 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delays(
     count: usize,
     out_delays_m: *mut f64,
 ) -> SidereonStatus {
-    ffi_boundary("sidereon_ionex_slant_delays", SidereonStatus::Panic, || {
+    ionex_slant_delays_batch(
+        "sidereon_ionex_slant_delays",
+        ionex,
+        requests,
+        count,
+        ptr::null(),
+        out_delays_m,
+    )
+}
+
+/// Evaluate with an optional receiver ellipsoidal height for each request.
+/// receiver_heights is NULL or points to count entries, parallel to requests.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ionex_slant_delays_v2(
+    ionex: *const SidereonIonex,
+    requests: *const SidereonIonexSlantRequest,
+    count: usize,
+    receiver_heights: *const SidereonIonexReceiverHeight,
+    out_delays_m: *mut f64,
+) -> SidereonStatus {
+    ionex_slant_delays_batch(
+        "sidereon_ionex_slant_delays_v2",
+        ionex,
+        requests,
+        count,
+        receiver_heights,
+        out_delays_m,
+    )
+}
+
+unsafe fn ionex_slant_delays_batch(
+    op: &str,
+    ionex: *const SidereonIonex,
+    requests: *const SidereonIonexSlantRequest,
+    count: usize,
+    receiver_heights: *const SidereonIonexReceiverHeight,
+    out_delays_m: *mut f64,
+) -> SidereonStatus {
+    ffi_boundary(op, SidereonStatus::Panic, || {
         // The writable array is validated and cleared before the read-only
         // arguments are looked at. Checking `ionex` or `requests` first would
         // return on a null one while a perfectly good output buffer still held
         // whatever the caller left in it, which is not what this route's plain
         // convenience contract promises.
-        c_try!(require_out_slice(
-            out_delays_m,
-            count,
-            "sidereon_ionex_slant_delays",
-            "out_delays_m"
-        ));
+        c_try!(require_out_slice(out_delays_m, count, op, "out_delays_m"));
         if count != 0 && !ionex.is_null() {
             let output = c_try!(checked_output_range(
-                "sidereon_ionex_slant_delays",
+                op,
                 out_delays_m,
                 count,
                 "out_delays_m",
             ));
             let product = c_try!(checked_output_range(
-                "sidereon_ionex_slant_delays",
+                op,
                 ionex as *mut SidereonIonex,
                 1,
                 "ionex",
             ));
             c_try!(reject_overlapping_outputs(
-                "sidereon_ionex_slant_delays",
+                op,
                 output,
                 product,
                 "out_delays_m",
@@ -1624,8 +1741,7 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delays(
             ));
         }
         let requests_result =
-            require_slice(requests, count, "sidereon_ionex_slant_delays", "requests")
-                .map(|rows| rows.to_vec());
+            require_slice(requests, count, op, "requests").map(|rows| rows.to_vec());
         for idx in 0..count {
             out_delays_m.add(idx).write(0.0);
         }
@@ -1634,19 +1750,17 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delays(
         } else {
             std::slice::from_raw_parts_mut(out_delays_m, count)
         };
-        let ionex = c_try!(require_ref(ionex, "sidereon_ionex_slant_delays", "ionex"));
+        let ionex = c_try!(require_ref(ionex, op, "ionex"));
         let req_slice = c_try!(requests_result);
-        let core_requests = c_try!(convert_slant_requests(
-            "sidereon_ionex_slant_delays",
-            &req_slice
-        ));
+        let heights = c_try!(ionex_height_slice(op, receiver_heights, count));
+        let core_requests = c_try!(convert_slant_requests(op, &req_slice, heights));
         match ionex_slant_delays(&ionex.inner, &core_requests, out_slice) {
             Ok(()) => SidereonStatus::Ok,
             Err(err) => {
                 for out in out_slice.iter_mut() {
                     *out = 0.0;
                 }
-                map_iono_error("sidereon_ionex_slant_delays", err)
+                map_iono_error(op, err)
             }
         }
     })
@@ -1706,137 +1820,160 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delay_results(
     policy: SidereonIonexSlantPolicy,
     out_results: *mut *mut SidereonIonexSlantResultList,
 ) -> SidereonStatus {
-    ffi_boundary(
+    ionex_slant_results_batch(
         "sidereon_ionex_slant_delay_results",
-        SidereonStatus::Panic,
-        || {
-            let out_results = c_try!(require_out(
-                out_results,
-                "sidereon_ionex_slant_delay_results",
-                "out_results"
-            ));
-            *out_results = ptr::null_mut();
-            let ionex = c_try!(require_ref(
-                ionex,
-                "sidereon_ionex_slant_delay_results",
-                "ionex"
-            ));
-            let req_slice = c_try!(require_slice(
-                requests,
-                count,
-                "sidereon_ionex_slant_delay_results",
-                "requests"
-            ));
-            let core_policy = c_try!(ionex_slant_policy_from_c(
-                "sidereon_ionex_slant_delay_results",
-                policy
-            ));
+        ionex,
+        requests,
+        count,
+        ptr::null(),
+        policy,
+        out_results,
+    )
+}
 
-            // IonexAssumedMapping::Other names the case without carrying the
-            // code's text, which the engine keeps only in
-            // IonexHeader::mapping_function. A successful row under the
-            // single-layer factor would otherwise reach that text only through
-            // the live product, so the list takes its own copy here and a row
-            // keeps its mapping context after the product and header are freed.
-            let declared_other_code = match &ionex.inner.header().mapping_function {
-                Some(IonexMappingFunction::Other(code)) => code.clone(),
-                _ => String::new(),
-            };
+/// Evaluate with an optional receiver ellipsoidal height for each request.
+/// receiver_heights is NULL or points to count entries, parallel to requests.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ionex_slant_delay_results_v2(
+    ionex: *const SidereonIonex,
+    requests: *const SidereonIonexSlantRequest,
+    count: usize,
+    receiver_heights: *const SidereonIonexReceiverHeight,
+    policy: SidereonIonexSlantPolicy,
+    out_results: *mut *mut SidereonIonexSlantResultList,
+) -> SidereonStatus {
+    ionex_slant_results_batch(
+        "sidereon_ionex_slant_delay_results_v2",
+        ionex,
+        requests,
+        count,
+        receiver_heights,
+        policy,
+        out_results,
+    )
+}
 
-            // A row whose receiver geometry the engine rejects has no core
-            // request to evaluate, so the rows are marshalled first and the
-            // engine batch runs over the ones that marshalled. Both kinds of
-            // row keep their input position.
-            let mut marshalled: Vec<bool> = Vec::with_capacity(count);
-            let mut accepted: Vec<IonexSlantRequest> = Vec::new();
-            let mut rejected: Vec<IonexSlantResultRow> = Vec::new();
-            for request in req_slice {
-                match slant_request_to_core("sidereon_ionex_slant_delay_results", request) {
-                    Ok(core_request) => {
-                        accepted.push(core_request);
-                        marshalled.push(true);
-                    }
-                    Err(message) => {
-                        rejected.push(refused_row(
-                            SidereonStatus::InvalidArgument,
-                            invalid_input_error(),
-                            message,
-                            String::new(),
-                        ));
-                        marshalled.push(false);
-                    }
+unsafe fn ionex_slant_results_batch(
+    op: &str,
+    ionex: *const SidereonIonex,
+    requests: *const SidereonIonexSlantRequest,
+    count: usize,
+    receiver_heights: *const SidereonIonexReceiverHeight,
+    policy: SidereonIonexSlantPolicy,
+    out_results: *mut *mut SidereonIonexSlantResultList,
+) -> SidereonStatus {
+    ffi_boundary(op, SidereonStatus::Panic, || {
+        let out_results = c_try!(require_out(out_results, op, "out_results"));
+        *out_results = ptr::null_mut();
+        let ionex = c_try!(require_ref(ionex, op, "ionex"));
+        let req_slice = c_try!(require_slice(requests, count, op, "requests"));
+        let heights = c_try!(ionex_height_slice(op, receiver_heights, count));
+        let core_policy = c_try!(ionex_slant_policy_from_c(op, policy));
+
+        // IonexAssumedMapping::Other names the case without carrying the
+        // code's text, which the engine keeps only in
+        // IonexHeader::mapping_function. A successful row under the
+        // single-layer factor would otherwise reach that text only through
+        // the live product, so the list takes its own copy here and a row
+        // keeps its mapping context after the product and header are freed.
+        let declared_other_code = match &ionex.inner.header().mapping_function {
+            Some(IonexMappingFunction::Other(code)) => code.clone(),
+            _ => String::new(),
+        };
+
+        // A row whose receiver geometry the engine rejects has no core
+        // request to evaluate, so the rows are marshalled first and the
+        // engine batch runs over the ones that marshalled. Both kinds of
+        // row keep their input position.
+        let mut marshalled: Vec<bool> = Vec::with_capacity(count);
+        let mut accepted: Vec<IonexSlantRequest> = Vec::new();
+        let mut rejected: Vec<IonexSlantResultRow> = Vec::new();
+        for (index, request) in req_slice.iter().enumerate() {
+            match slant_request_with_receiver_height(op, request, ionex_height_at(heights, index)) {
+                Ok(core_request) => {
+                    accepted.push(core_request);
+                    marshalled.push(true);
+                }
+                Err(message) => {
+                    rejected.push(refused_row(
+                        SidereonStatus::InvalidArgument,
+                        invalid_input_error(),
+                        message,
+                        String::new(),
+                    ));
+                    marshalled.push(false);
                 }
             }
+        }
 
-            let evaluated = ionex_slant_delay_results(&ionex.inner, &accepted, core_policy);
-            let mut evaluated = evaluated.into_iter();
-            let mut refused = rejected.into_iter();
-            let mut ordered: Vec<IonexSlantResultRow> = Vec::with_capacity(count);
-            for accepted_row in marshalled {
-                let row = if accepted_row {
-                    match evaluated.next() {
-                        Some(Ok(evaluation)) => {
-                            let view = SidereonIonexSlantRowResult {
-                                is_ok: true,
-                                status: SidereonStatus::Ok,
-                                evaluation: ionex_slant_delay_evaluation_to_c(evaluation),
-                                error: no_ionex_slant_error(),
-                            };
-                            let status = view.evaluation.status;
-                            let mapping_code = if status.has_assumed_mapping
-                                && status.assumed_mapping == SidereonIonexAssumedMappingKind::Other
-                            {
-                                declared_other_code.clone()
-                            } else {
-                                String::new()
-                            };
-                            IonexSlantResultRow {
-                                view,
-                                message: String::new(),
-                                mapping_code,
-                            }
+        let evaluated = ionex_slant_delay_results(&ionex.inner, &accepted, core_policy);
+        let mut evaluated = evaluated.into_iter();
+        let mut refused = rejected.into_iter();
+        let mut ordered: Vec<IonexSlantResultRow> = Vec::with_capacity(count);
+        for accepted_row in marshalled {
+            let row = if accepted_row {
+                match evaluated.next() {
+                    Some(Ok(evaluation)) => {
+                        let view = SidereonIonexSlantRowResult {
+                            is_ok: true,
+                            status: SidereonStatus::Ok,
+                            evaluation: ionex_slant_delay_evaluation_to_c(evaluation),
+                            error: no_ionex_slant_error(),
+                        };
+                        let status = view.evaluation.status;
+                        let mapping_code = if status.has_assumed_mapping
+                            && status.assumed_mapping == SidereonIonexAssumedMappingKind::Other
+                        {
+                            declared_other_code.clone()
+                        } else {
+                            String::new()
+                        };
+                        IonexSlantResultRow {
+                            view,
+                            message: String::new(),
+                            mapping_code,
                         }
-                        Some(Err(err)) => {
-                            let (detail, mapping_code) = ionex_slant_error_to_c(&err);
-                            refused_row(
-                                ionex_error_status(&err),
-                                detail,
-                                err.to_string(),
-                                mapping_code,
-                            )
-                        }
-                        // The engine gives one result per request it was
-                        // handed, so this names a contract break rather than a
-                        // reachable state. It still fills the row instead of
-                        // dropping it, so the list stays one row per input.
-                        None => refused_row(
-                            SidereonStatus::Solve,
-                            unknown_ionex_slant_error(),
-                            "sidereon_ionex_slant_delay_results: the engine returned fewer \
+                    }
+                    Some(Err(err)) => {
+                        let (detail, mapping_code) = ionex_slant_error_to_c(&err);
+                        refused_row(
+                            ionex_error_status(&err),
+                            detail,
+                            err.to_string(),
+                            mapping_code,
+                        )
+                    }
+                    // The engine gives one result per request it was
+                    // handed, so this names a contract break rather than a
+                    // reachable state. It still fills the row instead of
+                    // dropping it, so the list stays one row per input.
+                    None => refused_row(
+                        SidereonStatus::Solve,
+                        unknown_ionex_slant_error(),
+                        "sidereon_ionex_slant_delay_results: the engine returned fewer \
                              results than requests"
-                                .to_owned(),
-                            String::new(),
-                        ),
-                    }
-                } else {
-                    match refused.next() {
-                        Some(row) => row,
-                        None => refused_row(
-                            SidereonStatus::Solve,
-                            unknown_ionex_slant_error(),
-                            "sidereon_ionex_slant_delay_results: a rejected row lost its detail"
-                                .to_owned(),
-                            String::new(),
-                        ),
-                    }
-                };
-                ordered.push(row);
-            }
+                            .to_owned(),
+                        String::new(),
+                    ),
+                }
+            } else {
+                match refused.next() {
+                    Some(row) => row,
+                    None => refused_row(
+                        SidereonStatus::Solve,
+                        unknown_ionex_slant_error(),
+                        "sidereon_ionex_slant_delay_results: a rejected row lost its detail"
+                            .to_owned(),
+                        String::new(),
+                    ),
+                }
+            };
+            ordered.push(row);
+        }
 
-            write_boxed_handle(out_results, SidereonIonexSlantResultList { rows: ordered });
-            SidereonStatus::Ok
-        },
-    )
+        write_boxed_handle(out_results, SidereonIonexSlantResultList { rows: ordered });
+        SidereonStatus::Ok
+    })
 }
 
 /// Release an IONEX slant-delay result list. Passing NULL is a no-op.
@@ -7334,13 +7471,16 @@ unsafe fn require_out_slice<T>(
 fn convert_slant_requests(
     fn_name: &str,
     requests: &[SidereonIonexSlantRequest],
+    heights: &[SidereonIonexReceiverHeight],
 ) -> Result<Vec<IonexSlantRequest>, SidereonStatus> {
     let mut out = Vec::with_capacity(requests.len());
-    for request in requests {
-        let core_request = slant_request_to_core(fn_name, request).map_err(|message| {
-            set_last_error(message);
-            SidereonStatus::InvalidArgument
-        })?;
+    for (index, request) in requests.iter().enumerate() {
+        let core_request =
+            slant_request_with_receiver_height(fn_name, request, ionex_height_at(heights, index))
+                .map_err(|message| {
+                set_last_error(message);
+                SidereonStatus::InvalidArgument
+            })?;
         out.push(core_request);
     }
     Ok(out)
@@ -7350,16 +7490,13 @@ fn convert_slant_requests(
 /// degree-valued receiver position and line of sight to the radians the engine
 /// takes. The error is the message the engine gave for the receiver position,
 /// which a batch row keeps rather than only leaving in the thread-local slot.
-fn slant_request_to_core(
+fn slant_request_with_receiver_height(
     fn_name: &str,
     request: &SidereonIonexSlantRequest,
+    height: SidereonIonexReceiverHeight,
 ) -> Result<IonexSlantRequest, String> {
-    let receiver = Wgs84Geodetic::new(
-        request.lat_deg * IONO_DEG_TO_RAD,
-        request.lon_deg * IONO_DEG_TO_RAD,
-        0.0,
-    )
-    .map_err(|err| format!("{fn_name}: receiver: {err}"))?;
+    let receiver = ionex_receiver(request.lat_deg, request.lon_deg, height)
+        .map_err(|err| format!("{fn_name}: receiver: {err}"))?;
     Ok(IonexSlantRequest::new(
         receiver,
         request.elevation_deg * IONO_DEG_TO_RAD,
@@ -13032,4 +13169,102 @@ mod tests {
             assert_eq!(actual.utc_j2000_s, utc_s);
         }
     }
+}
+
+/// Ellipsoidal receiver height for one IONEX batch request.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy, Default)]
+pub struct SidereonIonexReceiverHeight {
+    /// 0 selects sea level and 1 supplies height_m.
+    pub present: u8,
+    pub height_m: f64,
+}
+
+unsafe fn ionex_height_slice<'a>(
+    op: &str,
+    heights: *const SidereonIonexReceiverHeight,
+    count: usize,
+) -> Result<&'a [SidereonIonexReceiverHeight], SidereonStatus> {
+    if heights.is_null() {
+        Ok(&[])
+    } else {
+        require_slice(heights, count, op, "receiver_heights")
+    }
+}
+
+fn ionex_height_at(
+    heights: &[SidereonIonexReceiverHeight],
+    index: usize,
+) -> SidereonIonexReceiverHeight {
+    heights.get(index).copied().unwrap_or_default()
+}
+
+fn ionex_receiver(
+    lat_deg: f64,
+    lon_deg: f64,
+    height: SidereonIonexReceiverHeight,
+) -> Result<Wgs84Geodetic, String> {
+    let height_m = match height.present {
+        0 => 0.0,
+        1 => height.height_m,
+        _ => return Err("invalid receiver height presence flag".to_owned()),
+    };
+    Wgs84Geodetic::new(
+        lat_deg * IONO_DEG_TO_RAD,
+        lon_deg * IONO_DEG_TO_RAD,
+        height_m,
+    )
+    .map_err(|error| error.to_string())
+}
+
+#[test]
+fn ionex_batch_receiver_height_uses_engine_bits() {
+    let data = include_bytes!("../tests/fixtures/ionex/synthetic_2map_7x7.20i");
+    let ionex = SidereonIonex {
+        inner: Ionex::parse(data).unwrap(),
+    };
+    let request = SidereonIonexSlantRequest {
+        lat_deg: 0.0,
+        lon_deg: 0.0,
+        azimuth_deg: 0.0,
+        elevation_deg: 6.5,
+        epoch_j2000_s: ionex.inner.map_epochs_s()[0],
+        frequency_hz: 1_575_420_000.0,
+    };
+    let mut delays = [0.0; 2];
+    let heights = [
+        SidereonIonexReceiverHeight {
+            present: 1,
+            height_m: 424.0,
+        },
+        SidereonIonexReceiverHeight::default(),
+    ];
+    let requests = [request; 2];
+    let core_requests = heights.map(|height| {
+        let receiver = Wgs84Geodetic::new(0.0, 0.0, height.height_m).unwrap();
+        IonexSlantRequest::new(
+            receiver,
+            6.5 * IONO_DEG_TO_RAD,
+            0.0,
+            ionex_epoch_from_j2000_seconds(request.epoch_j2000_s),
+            request.frequency_hz,
+        )
+    });
+    let mut expected = [0.0; 2];
+    ionex_slant_delays(&ionex.inner, &core_requests, &mut expected).unwrap();
+    assert_eq!(
+        unsafe {
+            sidereon_ionex_slant_delays_v2(
+                &ionex,
+                requests.as_ptr(),
+                2,
+                heights.as_ptr(),
+                delays.as_mut_ptr(),
+            )
+        },
+        SidereonStatus::Ok
+    );
+    assert_eq!(delays.map(f64::to_bits), expected.map(f64::to_bits));
+    assert_ne!(delays[0].to_bits(), delays[1].to_bits());
 }

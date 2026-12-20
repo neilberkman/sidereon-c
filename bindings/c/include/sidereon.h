@@ -21258,6 +21258,17 @@ typedef struct SidereonIonexInstantSlantRequest {
 } SidereonIonexInstantSlantRequest;
 
 /**
+ * Ellipsoidal receiver height for one IONEX batch request.
+ */
+typedef struct SidereonIonexReceiverHeight {
+    /**
+     * 0 selects sea level and 1 supplies height_m.
+     */
+    uint8_t present;
+    double height_m;
+} SidereonIonexReceiverHeight;
+
+/**
  * One row of an owned IONEX slant-delay result list.
  *
  * `is_ok` selects which of the two payloads carries meaning: a successful row
@@ -49692,6 +49703,39 @@ enum SidereonStatus sidereon_ionex_slant_delay_results_at_instants_owned(const s
                                                                          struct SidereonIonexInstantSlantResultList **out_results);
 
 /**
+ * Evaluate with an optional receiver ellipsoidal height for each request.
+ * receiver_heights is NULL or points to count entries, parallel to requests.
+ */
+enum SidereonStatus sidereon_ionex_slant_delay_results_at_instants_owned_v2(const struct SidereonIonex *ionex,
+                                                                            const struct SidereonIonexInstantSlantRequest *requests,
+                                                                            size_t count,
+                                                                            const struct SidereonIonexReceiverHeight *receiver_heights,
+                                                                            struct SidereonIonexSlantPolicy policy,
+                                                                            struct SidereonIonexInstantSlantResultList **out_results);
+
+/**
+ * Evaluate with an optional receiver ellipsoidal height for each request.
+ * receiver_heights is NULL or points to count entries, parallel to requests.
+ */
+enum SidereonStatus sidereon_ionex_slant_delay_results_at_instants_v2(const struct SidereonIonex *ionex,
+                                                                      const struct SidereonIonexInstantSlantRequest *requests,
+                                                                      size_t count,
+                                                                      const struct SidereonIonexReceiverHeight *receiver_heights,
+                                                                      struct SidereonIonexSlantPolicy policy,
+                                                                      struct SidereonIonexInstantSlantRowResult *out_rows);
+
+/**
+ * Evaluate with an optional receiver ellipsoidal height for each request.
+ * receiver_heights is NULL or points to count entries, parallel to requests.
+ */
+enum SidereonStatus sidereon_ionex_slant_delay_results_v2(const struct SidereonIonex *ionex,
+                                                          const struct SidereonIonexSlantRequest *requests,
+                                                          size_t count,
+                                                          const struct SidereonIonexReceiverHeight *receiver_heights,
+                                                          struct SidereonIonexSlantPolicy policy,
+                                                          struct SidereonIonexSlantResultList **out_results);
+
+/**
  * IONEX slant delay under an explicit coverage policy tag, with the engine
  * default strict missing-node policy and single-layer mapping.
  *
@@ -49783,6 +49827,16 @@ enum SidereonStatus sidereon_ionex_slant_delays(const struct SidereonIonex *ione
                                                 const struct SidereonIonexSlantRequest *requests,
                                                 size_t count,
                                                 double *out_delays_m);
+
+/**
+ * Evaluate with an optional receiver ellipsoidal height for each request.
+ * receiver_heights is NULL or points to count entries, parallel to requests.
+ */
+enum SidereonStatus sidereon_ionex_slant_delays_v2(const struct SidereonIonex *ionex,
+                                                   const struct SidereonIonexSlantRequest *requests,
+                                                   size_t count,
+                                                   const struct SidereonIonexReceiverHeight *receiver_heights,
+                                                   double *out_delays_m);
 
 /**
  * Construct the default composite IONEX slant-delay policy: Strict coverage,
