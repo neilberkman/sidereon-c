@@ -36,11 +36,16 @@ use std::str::{self, FromStr};
 use std::sync::Arc;
 
 use sidereon::passes::{
+    find_exact_passes_batch_parallel_with_validity, find_exact_passes_batch_serial_with_validity,
+    find_exact_passes_for_satellite, find_exact_passes_for_satellite_with_validity,
     find_passes_for_satellite, ground_track, ground_track_batch_parallel,
-    ground_track_batch_serial, look_angle_arc, look_angle_batch_parallel, look_angle_batch_serial,
+    ground_track_batch_serial, look_angle_arc, look_angle_arc_at_instants,
+    look_angle_arc_at_instants_with_validity, look_angle_batch_at_instants_parallel_with_validity,
+    look_angle_batch_at_instants_serial_with_validity, look_angle_batch_parallel,
+    look_angle_batch_serial, pass_instant_to_utc_epoch as core_pass_instant_to_utc_epoch,
     propagate_teme_arc, propagate_teme_batch_parallel, propagate_teme_batch_serial,
-    visible_from_satellites, GroundStation, LookAngle, LookAngleError, PassError,
-    PassFinderOptions, UtcInstant, VisibleSatellite,
+    visible_from_satellites, ExactSatellitePass, GroundStation, LookAngle, LookAngleError,
+    PassError, PassFinderOptions, UtcInstant, VisibleSatellite,
 };
 use sidereon::propagator::api::{IntegratorOptions, PropagationContext};
 use sidereon::propagator::{
@@ -108,7 +113,8 @@ use sidereon_core::astro::time::{
 };
 use sidereon_core::astro::{Spk, SpkState};
 use sidereon_core::atmosphere::ionosphere::{
-    galileo_nequick_g_native, ionex_slant_delay_results, ionex_slant_delay_with_policy,
+    galileo_nequick_g_native, ionex_slant_delay_at_rtklib_epoch, ionex_slant_delay_results,
+    ionex_slant_delay_with_policy, ionex_slant_delay_with_policy_at_rtklib_epoch,
     ionex_slant_delays, klobuchar_native, nequick_g_delay_m, nequick_g_stec_tecu,
     GalileoNequickCoeffs, GalileoNequickEval, Ionex, IonexAssumedMapping, IonexCoverageError,
     IonexCoveragePolicy, IonexHeader, IonexMappingDeclaration, IonexMappingFunction,
