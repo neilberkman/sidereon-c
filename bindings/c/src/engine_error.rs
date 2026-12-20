@@ -217,6 +217,10 @@ pub enum SidereonEngineErrorFamily {
     IgsErp = 103,
     /// Earth orientation or leap-second file parsing or conversion failure.
     EopFile = 104,
+    /// ISO 8601 or RFC 3339 timestamp parsing or formatting failure.
+    Iso8601 = 105,
+    /// CCSDS 301.0-B-4 CDS or CUC binary time code failure.
+    CcsdsTime = 106,
     /// A family introduced by a later library version.
     Unknown = 999,
 }
@@ -363,8 +367,90 @@ impl SidereonEngineErrorFamily {
             Self::GnssAlmanac => "gnss_almanac",
             Self::IgsErp => "igs_erp",
             Self::EopFile => "eop_file",
+            Self::Iso8601 => "iso8601",
+            Self::CcsdsTime => "ccsds_time",
             Self::Unknown => "unknown",
         }
+    }
+}
+
+pub(crate) fn iso8601_error_value(error: &sidereon_core::astro::time::Iso8601Error) -> Value {
+    use sidereon_core::astro::time::Iso8601Error as E;
+    match error {
+        E::UnexpectedEnd { position, expected } => rtk_node(
+            "unexpected_end",
+            json!({"position": position, "expected": expected}),
+        ),
+        E::UnexpectedSyntax { position, expected } => rtk_node(
+            "unexpected_syntax",
+            json!({"position": position, "expected": expected}),
+        ),
+        E::TrailingCharacters { position } => {
+            rtk_node("trailing_characters", json!({"position": position}))
+        }
+        E::InvalidDate { position, reason } => rtk_node(
+            "invalid_date",
+            json!({"position": position, "reason": reason}),
+        ),
+        E::InvalidTime { position, reason } => rtk_node(
+            "invalid_time",
+            json!({"position": position, "reason": reason}),
+        ),
+        E::InvalidOffset { position, reason } => rtk_node(
+            "invalid_offset",
+            json!({"position": position, "reason": reason}),
+        ),
+        E::OffsetRequiresUtc { position, scale } => rtk_node(
+            "offset_requires_utc",
+            json!({"position": position, "scale": scale.abbrev()}),
+        ),
+        E::MissingUtcDesignator { position } => {
+            rtk_node("missing_utc_designator", json!({"position": position}))
+        }
+        E::UnformattableInstant { reason } => {
+            rtk_node("unformattable_instant", json!({"reason": reason}))
+        }
+        E::InvalidPrecision { digits, max } => {
+            rtk_node("invalid_precision", json!({"digits": digits, "max": max}))
+        }
+        other => rtk_node("unknown", json!({"message": other.to_string()})),
+    }
+}
+
+pub(crate) fn ccsds_time_error_value(error: &sidereon_core::astro::time::CcsdsTimeError) -> Value {
+    use sidereon_core::astro::time::CcsdsTimeError as E;
+    match error {
+        E::EmptyInput => rtk_node("empty_input", json!({})),
+        E::Truncated { expected, actual } => {
+            rtk_node("truncated", json!({"expected": expected, "actual": actual}))
+        }
+        E::TrailingBytes { expected, actual } => rtk_node(
+            "trailing_bytes",
+            json!({"expected": expected, "actual": actual}),
+        ),
+        E::UnsupportedCodeId { code_id } => {
+            rtk_node("unsupported_code_id", json!({"code_id": code_id}))
+        }
+        E::UnsupportedExtension => rtk_node("unsupported_extension", json!({})),
+        E::ReservedSubmillisCode => rtk_node("reserved_submillis_code", json!({})),
+        E::MissingAgencyEpoch => rtk_node("missing_agency_epoch", json!({})),
+        E::InvalidCounter { field, value, max } => rtk_node(
+            "invalid_counter",
+            json!({"field": field, "value": value, "max": max}),
+        ),
+        E::InvalidFormat { field, reason } => {
+            rtk_node("invalid_format", json!({"field": field, "reason": reason}))
+        }
+        E::UnsupportedScale { expected, actual } => rtk_node(
+            "unsupported_scale",
+            json!({"expected": expected, "actual": actual.abbrev()}),
+        ),
+        E::InvalidLeapSecond { mjd, millis_of_day } => rtk_node(
+            "invalid_leap_second",
+            json!({"mjd": mjd, "millis_of_day": millis_of_day}),
+        ),
+        E::OutOfRange { reason } => rtk_node("out_of_range", json!({"reason": reason})),
+        other => rtk_node("unknown", json!({"message": other.to_string()})),
     }
 }
 
@@ -6124,6 +6210,8 @@ mod tests {
             (SidereonEngineErrorFamily::Nmea, 65, "nmea"),
             (SidereonEngineErrorFamily::TleFit, 66, "tle_fit"),
             (SidereonEngineErrorFamily::Iod, 67, "iod"),
+            (SidereonEngineErrorFamily::Iso8601, 105, "iso8601"),
+            (SidereonEngineErrorFamily::CcsdsTime, 106, "ccsds_time"),
             (SidereonEngineErrorFamily::Unknown, 999, "unknown"),
         ];
 
