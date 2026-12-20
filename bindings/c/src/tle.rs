@@ -2463,6 +2463,82 @@ pub unsafe extern "C" fn sidereon_tle_look_angles_at_instants_with_validity(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+unsafe fn tle_batch_look_angles_at_instants_impl(
+    fn_name: &str,
+    tles: *const SidereonTlePair,
+    tle_count: usize,
+    station: *const SidereonGroundStation,
+    instants: *const SidereonClockEpoch,
+    instant_count: usize,
+    opsmode: u32,
+    parallel: bool,
+    options: *const SidereonLookAngleOptionsV1,
+    out_degraded: *mut u32,
+    out_batch: *mut *mut SidereonTleBatchLookAngles,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        if !out_batch.is_null() && !out_degraded.is_null() {
+            let out_range = c_try!(checked_output_range(fn_name, out_batch, 1, "out_batch"));
+            let deg_range = c_try!(checked_output_range(
+                fn_name,
+                out_degraded,
+                1,
+                "out_degraded"
+            ));
+            c_try!(reject_overlapping_outputs(
+                fn_name,
+                out_range,
+                deg_range,
+                "out_batch",
+                "out_degraded"
+            ));
+        }
+        let out_batch = c_try!(require_out(out_batch, fn_name, "out_batch"));
+        *out_batch = ptr::null_mut();
+        if !out_degraded.is_null() {
+            *out_degraded = SidereonUt1Degradation::None as u32;
+        }
+        let satellites = c_try!(tle_pair_satellites_from_c(
+            fn_name, tles, tle_count, opsmode
+        ));
+        let station = c_try!(require_ref(station, fn_name, "station"));
+        let validity = c_try!(look_angle_options_v1_from_c(fn_name, options));
+        let core_instants = c_try!(clock_epochs_from_c(fn_name, instants, instant_count));
+        let epoch_count = core_instants.len();
+        let ground_station = ground_station_from_c(station);
+        let results = if parallel {
+            look_angle_batch_at_instants_parallel_with_validity(
+                &satellites,
+                ground_station,
+                &core_instants,
+                validity,
+            )
+        } else {
+            look_angle_batch_at_instants_serial_with_validity(
+                &satellites,
+                ground_station,
+                &core_instants,
+                validity,
+            )
+        };
+        let mut inner = Vec::with_capacity(results.len());
+        let mut first_degraded = None;
+        for result in results {
+            let validated = c_try!(result.map_err(|err| map_look_angle_error(fn_name, err)));
+            if first_degraded.is_none() {
+                first_degraded = validated.degraded;
+            }
+            inner.push(validated.value);
+        }
+        if !out_degraded.is_null() {
+            *out_degraded = SidereonUt1Degradation::from_core(first_degraded) as u32;
+        }
+        write_boxed_handle(out_batch, SidereonTleBatchLookAngles { epoch_count, inner });
+        SidereonStatus::Ok
+    })
+}
+
 /// Compute topocentric look angles for a fleet of TLEs over a shared grid of
 /// full-precision scale-tagged instants under strict UT1 validity. Delegates
 /// to `look_angle_batch_at_instants_serial` or `_parallel`. Release the handle
@@ -2483,7 +2559,9 @@ pub unsafe extern "C" fn sidereon_tle_batch_look_angles_at_instants(
     parallel: bool,
     out_batch: *mut *mut SidereonTleBatchLookAngles,
 ) -> SidereonStatus {
-    sidereon_tle_batch_look_angles_at_instants_with_validity(
+    const OP: &str = "sidereon_tle_batch_look_angles_at_instants";
+    tle_batch_look_angles_at_instants_impl(
+        OP,
         tles,
         tle_count,
         station,
@@ -2523,59 +2601,19 @@ pub unsafe extern "C" fn sidereon_tle_batch_look_angles_at_instants_with_validit
     out_batch: *mut *mut SidereonTleBatchLookAngles,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tle_batch_look_angles_at_instants_with_validity";
-    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
-        if !out_batch.is_null() && !out_degraded.is_null() {
-            let out_range = c_try!(checked_output_range(OP, out_batch, 1, "out_batch"));
-            let deg_range = c_try!(checked_output_range(OP, out_degraded, 1, "out_degraded"));
-            c_try!(reject_overlapping_outputs(
-                OP,
-                out_range,
-                deg_range,
-                "out_batch",
-                "out_degraded"
-            ));
-        }
-        let out_batch = c_try!(require_out(out_batch, OP, "out_batch"));
-        *out_batch = ptr::null_mut();
-        if !out_degraded.is_null() {
-            *out_degraded = SidereonUt1Degradation::None as u32;
-        }
-        let satellites = c_try!(tle_pair_satellites_from_c(OP, tles, tle_count, opsmode));
-        let station = c_try!(require_ref(station, OP, "station"));
-        let validity = c_try!(look_angle_options_v1_from_c(OP, options));
-        let core_instants = c_try!(clock_epochs_from_c(OP, instants, instant_count));
-        let epoch_count = core_instants.len();
-        let ground_station = ground_station_from_c(station);
-        let results = if parallel {
-            look_angle_batch_at_instants_parallel_with_validity(
-                &satellites,
-                ground_station,
-                &core_instants,
-                validity,
-            )
-        } else {
-            look_angle_batch_at_instants_serial_with_validity(
-                &satellites,
-                ground_station,
-                &core_instants,
-                validity,
-            )
-        };
-        let mut inner = Vec::with_capacity(results.len());
-        let mut first_degraded = None;
-        for result in results {
-            let validated = c_try!(result.map_err(|err| map_look_angle_error(OP, err)));
-            if first_degraded.is_none() {
-                first_degraded = validated.degraded;
-            }
-            inner.push(validated.value);
-        }
-        if !out_degraded.is_null() {
-            *out_degraded = SidereonUt1Degradation::from_core(first_degraded) as u32;
-        }
-        write_boxed_handle(out_batch, SidereonTleBatchLookAngles { epoch_count, inner });
-        SidereonStatus::Ok
-    })
+    tle_batch_look_angles_at_instants_impl(
+        OP,
+        tles,
+        tle_count,
+        station,
+        instants,
+        instant_count,
+        opsmode,
+        parallel,
+        options,
+        out_degraded,
+        out_batch,
+    )
 }
 
 /// Convert a full-precision pass event instant (`SidereonClockEpoch`) into a
@@ -4847,5 +4885,173 @@ mod tests {
             sidereon_tle_batch_exact_passes_free(ptr::null_mut());
             sidereon_tle_free(tle);
         }
+    }
+
+    #[test]
+    fn tle_batch_look_angles_at_instants_records_exact_operation_name() {
+        let l1 =
+            CString::new("1 25544U 98067A   18184.80969102  .00001614  00000-0  31745-4 0  9993")
+                .unwrap();
+        let l2 =
+            CString::new("2 25544  51.6414 295.8524 0003435 262.6267 204.2868 15.54005638121106")
+                .unwrap();
+        let pairs = [SidereonTlePair {
+            line1: l1.as_ptr(),
+            line2: l2.as_ptr(),
+        }];
+        let station = SidereonGroundStation {
+            latitude_deg: 37.7749,
+            longitude_deg: -122.4194,
+            altitude_m: 16.0,
+        };
+        let far_instant = Instant::parse_iso8601(
+            "2100-01-01T00:00:00Z",
+            TimeScale::Utc,
+            sidereon_core::astro::time::Iso8601Options::default(),
+        )
+        .unwrap();
+        let far_epoch = crate::rinex_clock::instant_to_clock_epoch(&far_instant);
+
+        let read_last_message = || -> String {
+            let needed = unsafe { crate::sidereon_last_error_message(ptr::null_mut(), 0) };
+            let mut buf = vec![0 as c_char; needed + 1];
+            let written =
+                unsafe { crate::sidereon_last_error_message(buf.as_mut_ptr(), buf.len()) };
+            assert_eq!(written, needed);
+            unsafe { CStr::from_ptr(buf.as_ptr()) }
+                .to_str()
+                .expect("utf-8 error message")
+                .to_string()
+        };
+
+        let read_engine_payload = || -> serde_json::Value {
+            let mut info = std::mem::MaybeUninit::<SidereonEngineErrorInfo>::uninit();
+            assert_eq!(
+                unsafe { sidereon_last_engine_error_info(info.as_mut_ptr()) },
+                SidereonStatus::Ok
+            );
+            let info = unsafe { info.assume_init() };
+            assert_eq!(info.family, SidereonEngineErrorFamily::LookAngle);
+
+            let mut written = 0;
+            let mut required = 0;
+            assert_eq!(
+                unsafe {
+                    sidereon_last_engine_error_payload(
+                        ptr::null_mut(),
+                        0,
+                        &mut written,
+                        &mut required,
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            assert_eq!(required, info.payload_len);
+            let mut bytes = vec![0u8; required];
+            assert_eq!(
+                unsafe {
+                    sidereon_last_engine_error_payload(
+                        bytes.as_mut_ptr(),
+                        bytes.len(),
+                        &mut written,
+                        &mut required,
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            assert_eq!(written, required);
+            serde_json::from_slice(&bytes).expect("valid retained engine error")
+        };
+
+        // Strict UT1 outside-coverage failure on sidereon_tle_batch_look_angles_at_instants.
+        let mut batch: *mut SidereonTleBatchLookAngles = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_tle_batch_look_angles_at_instants(
+                    pairs.as_ptr(),
+                    pairs.len(),
+                    &station,
+                    &far_epoch,
+                    1,
+                    SidereonTleOpsMode::Improved as u32,
+                    false,
+                    &mut batch,
+                )
+            },
+            SidereonStatus::Solve
+        );
+        assert!(batch.is_null());
+        let envelope = read_engine_payload();
+        assert_eq!(
+            envelope["operation"],
+            "sidereon_tle_batch_look_angles_at_instants"
+        );
+        assert_eq!(envelope["family"], "look_angle");
+        let msg = read_last_message();
+        assert!(
+            msg.starts_with("sidereon_tle_batch_look_angles_at_instants:"),
+            "unexpected error prefix: {msg}"
+        );
+
+        // Pre-engine null-pointer failure reports exact operation prefix and clears prior error.
+        assert_eq!(
+            unsafe {
+                sidereon_tle_batch_look_angles_at_instants(
+                    pairs.as_ptr(),
+                    pairs.len(),
+                    ptr::null(),
+                    &far_epoch,
+                    1,
+                    SidereonTleOpsMode::Improved as u32,
+                    false,
+                    &mut batch,
+                )
+            },
+            SidereonStatus::NullPointer
+        );
+        let msg = read_last_message();
+        assert!(
+            msg.starts_with("sidereon_tle_batch_look_angles_at_instants:"),
+            "unexpected error prefix: {msg}"
+        );
+        let mut info = std::mem::MaybeUninit::<SidereonEngineErrorInfo>::uninit();
+        assert_eq!(
+            unsafe { sidereon_last_engine_error_info(info.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            unsafe { info.assume_init() }.family,
+            SidereonEngineErrorFamily::None
+        );
+
+        // Companion _with_validity entry still records its own operation name.
+        assert_eq!(
+            unsafe {
+                sidereon_tle_batch_look_angles_at_instants_with_validity(
+                    pairs.as_ptr(),
+                    pairs.len(),
+                    &station,
+                    &far_epoch,
+                    1,
+                    SidereonTleOpsMode::Improved as u32,
+                    false,
+                    ptr::null(),
+                    ptr::null_mut(),
+                    &mut batch,
+                )
+            },
+            SidereonStatus::Solve
+        );
+        assert!(batch.is_null());
+        let envelope = read_engine_payload();
+        assert_eq!(
+            envelope["operation"],
+            "sidereon_tle_batch_look_angles_at_instants_with_validity"
+        );
+        let msg = read_last_message();
+        assert!(
+            msg.starts_with("sidereon_tle_batch_look_angles_at_instants_with_validity:"),
+            "unexpected error prefix: {msg}"
+        );
     }
 }
