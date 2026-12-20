@@ -10006,6 +10006,11 @@ typedef struct SidereonStaticPositionSolution SidereonStaticPositionSolution;
 typedef struct SidereonStaticReferenceStationSolution SidereonStaticReferenceStationSolution;
 
 /**
+ * Owned catalog screening report. Release with sidereon_tca_catalog_report_free.
+ */
+typedef struct SidereonTcaCatalogScreeningReport SidereonTcaCatalogScreeningReport;
+
+/**
  * A parsed CCSDS Tracking Data Message. Opaque to C. Create with
  * sidereon_tdm_parse_kvn, serialize with sidereon_tdm_to_kvn, and release
  * with sidereon_tdm_free.
@@ -31153,6 +31158,28 @@ typedef struct SidereonTcaScreeningHit {
 } SidereonTcaScreeningHit;
 
 /**
+ * Named TLE input. Name and both lines are NUL-terminated UTF-8 strings.
+ */
+typedef struct SidereonTcaCatalogEntry {
+    const char *name;
+    const char *line1;
+    const char *line2;
+    /**
+     * SidereonTleOpsMode code.
+     */
+    uint32_t opsmode;
+} SidereonTcaCatalogEntry;
+
+typedef struct SidereonTcaCatalogScreeningOptionsV1 {
+    struct SidereonTcaFinderOptions finder;
+    uint64_t max_grid_memory_bytes;
+    /**
+     * 0 selects serial execution and 1 selects parallel execution.
+     */
+    uint8_t parallel;
+} SidereonTcaCatalogScreeningOptionsV1;
+
+/**
  * One threshold-screening hit with Pc, mirroring
  * sidereon_core::astro::tca::TcaScreeningConjunctionHit.
  */
@@ -34975,6 +35002,23 @@ typedef struct SidereonSurfacePoint {
      */
     double longitude_deg;
 } SidereonSurfacePoint;
+
+typedef struct SidereonTcaCatalogHit {
+    uint64_t primary_index;
+    uint64_t secondary_index;
+    struct SidereonTcaCandidate candidate;
+} SidereonTcaCatalogHit;
+
+typedef struct SidereonTcaCatalogStageCounts {
+    uint64_t pairs_total;
+    uint64_t discarded_radial;
+    uint64_t discarded_orbit_geometry;
+    uint64_t discarded_time_window;
+    uint64_t discarded_grid;
+    uint64_t searched_pairs;
+    uint64_t unbounded_satellites;
+    uint64_t time_tiles;
+} SidereonTcaCatalogStageCounts;
 
 /**
  * Borrowed UTF-8 input text. A NULL pointer is valid only when len is zero.
@@ -62624,6 +62668,21 @@ enum SidereonStatus sidereon_screen_tca_candidates_from_tle_catalog(const char *
                                                                     size_t *out_required);
 
 /**
+ * Screen every unordered pair in a catalog. Invalid TLE or SGP4 records
+ * appear in the report's satellite errors. Hit indices refer to input rows.
+ * NULL options use the default finder, grid memory budget and serial execution.
+ */
+enum SidereonStatus sidereon_screen_tca_catalog(const struct SidereonTcaCatalogEntry *catalog,
+                                                size_t count,
+                                                double window_start_jd_whole,
+                                                double window_start_jd_fraction,
+                                                double window_end_jd_whole,
+                                                double window_end_jd_fraction,
+                                                double miss_distance_threshold_km,
+                                                const struct SidereonTcaCatalogScreeningOptionsV1 *options,
+                                                struct SidereonTcaCatalogScreeningReport **out);
+
+/**
  * Serially screen a primary TLE against a secondary TLE catalog and compute Pc
  * for each threshold breach. Variable-length output contract. Delegates to
  * sidereon_core::astro::tca::screen_tca_conjunctions_from_tle_catalog_serial.
@@ -68273,6 +68332,31 @@ enum SidereonStatus sidereon_tai_to_utc_jd(double part1, double part2, double *o
  * Safety: out must point to a double.
  */
 enum SidereonStatus sidereon_tai_utc_offset_s(double jd_utc, double *out);
+
+/**
+ * Copy a JSON array of satellite failures ordered by original input index.
+ */
+enum SidereonStatus sidereon_tca_catalog_report_errors_json(const struct SidereonTcaCatalogScreeningReport *report,
+                                                            uint8_t *out,
+                                                            size_t len,
+                                                            size_t *out_written,
+                                                            size_t *out_required);
+
+void sidereon_tca_catalog_report_free(struct SidereonTcaCatalogScreeningReport *report);
+
+/**
+ * Copy hits in input pair and TCA order, using the variable-length output contract.
+ */
+enum SidereonStatus sidereon_tca_catalog_report_hits(const struct SidereonTcaCatalogScreeningReport *report,
+                                                     struct SidereonTcaCatalogHit *out,
+                                                     size_t len,
+                                                     size_t *out_written,
+                                                     size_t *out_required);
+
+enum SidereonStatus sidereon_tca_catalog_report_stage_counts(const struct SidereonTcaCatalogScreeningReport *report,
+                                                             struct SidereonTcaCatalogStageCounts *out);
+
+struct SidereonTcaCatalogScreeningOptionsV1 sidereon_tca_catalog_screening_options_v1_default(void);
 
 /**
  * Compute Pc for an already-refined TCA candidate. Delegates to
