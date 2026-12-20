@@ -531,9 +531,24 @@ unsafe fn tropo_mapping_factors_at_rtklib_epoch_common(
     if !out_error.is_null() {
         *out_error = zero_tropo_mapping_error(elevation_rad);
     }
-    let model = c_try!(tropo_mapping_options_from_c(fn_name, options));
-    let receiver = c_try!(tropo_receiver(fn_name, "receiver", receiver));
-    let epoch = c_try!(tropo_rtklib_epoch_from_c(fn_name, "epoch", epoch));
+    let set_invalid_input = |status: SidereonStatus| {
+        if !out_error.is_null() {
+            *out_error = invalid_input_tropo_mapping_error(elevation_rad);
+        }
+        status
+    };
+    let model = match tropo_mapping_options_from_c(fn_name, options) {
+        Ok(model) => model,
+        Err(status) => return set_invalid_input(status),
+    };
+    let receiver = match tropo_receiver(fn_name, "receiver", receiver) {
+        Ok(receiver) => receiver,
+        Err(status) => return set_invalid_input(status),
+    };
+    let epoch = match tropo_rtklib_epoch_from_c(fn_name, "epoch", epoch) {
+        Ok(epoch) => epoch,
+        Err(status) => return set_invalid_input(status),
+    };
     match sidereon_core::atmosphere::troposphere::tropo_mapping_at_rtklib_epoch(
         model,
         elevation_rad,
@@ -549,7 +564,7 @@ unsafe fn tropo_mapping_factors_at_rtklib_epoch_common(
         }
         Err(err) => {
             if !out_error.is_null() {
-                *out_error = classify_tropo_mapping_error(elevation_rad);
+                *out_error = classify_tropo_mapping_error(elevation_rad, &err);
             }
             tropo_core_error(fn_name, err)
         }
@@ -588,12 +603,26 @@ fn zero_tropo_mapping_error(elevation_rad: f64) -> SidereonTropoMappingError {
     }
 }
 
-fn classify_tropo_mapping_error(elevation_rad: f64) -> SidereonTropoMappingError {
+fn invalid_input_tropo_mapping_error(elevation_rad: f64) -> SidereonTropoMappingError {
+    SidereonTropoMappingError {
+        kind: SidereonTropoMappingErrorKind::InvalidInput as u32,
+        elevation_rad,
+        min_elevation_rad: sidereon_core::atmosphere::troposphere::NIELL_MIN_MAPPING_ELEVATION_RAD,
+    }
+}
+
+fn classify_tropo_mapping_error(
+    elevation_rad: f64,
+    error: &sidereon_core::Error,
+) -> SidereonTropoMappingError {
     let min_elevation_rad = sidereon_core::atmosphere::troposphere::NIELL_MIN_MAPPING_ELEVATION_RAD;
-    let kind = if elevation_rad.is_finite() && elevation_rad < min_elevation_rad {
-        SidereonTropoMappingErrorKind::LowElevation
-    } else {
-        SidereonTropoMappingErrorKind::InvalidInput
+    let kind = match error {
+        sidereon_core::Error::InvalidInput(msg)
+            if msg == "elevation_rad below mapping validity" =>
+        {
+            SidereonTropoMappingErrorKind::LowElevation
+        }
+        _ => SidereonTropoMappingErrorKind::InvalidInput,
     };
     SidereonTropoMappingError {
         kind: kind as u32,
@@ -621,13 +650,20 @@ unsafe fn tropo_mapping_factors_common(
     if !out_error.is_null() {
         *out_error = zero_tropo_mapping_error(elevation_rad);
     }
-    let receiver = c_try!(tropo_receiver(fn_name, "receiver", receiver));
-    let epoch = c_try!(instant_from_jd_c(
-        fn_name,
-        epoch.scale,
-        epoch.jd_whole,
-        epoch.jd_fraction
-    ));
+    let set_invalid_input = |status: SidereonStatus| {
+        if !out_error.is_null() {
+            *out_error = invalid_input_tropo_mapping_error(elevation_rad);
+        }
+        status
+    };
+    let receiver = match tropo_receiver(fn_name, "receiver", receiver) {
+        Ok(receiver) => receiver,
+        Err(status) => return set_invalid_input(status),
+    };
+    let epoch = match instant_from_jd_c(fn_name, epoch.scale, epoch.jd_whole, epoch.jd_fraction) {
+        Ok(epoch) => epoch,
+        Err(status) => return set_invalid_input(status),
+    };
     match sidereon_core::atmosphere::troposphere::tropo_mapping(
         sidereon_core::atmosphere::troposphere::MappingModel::Niell,
         elevation_rad,
@@ -643,7 +679,7 @@ unsafe fn tropo_mapping_factors_common(
         }
         Err(err) => {
             if !out_error.is_null() {
-                *out_error = classify_tropo_mapping_error(elevation_rad);
+                *out_error = classify_tropo_mapping_error(elevation_rad, &err);
             }
             tropo_core_error(fn_name, err)
         }
@@ -1023,6 +1059,248 @@ mod tests {
         assert_eq!(
             unsafe { info.assume_init() }.family,
             SidereonEngineErrorFamily::None
+        );
+    }
+
+    #[test]
+    fn tropo_mapping_factors_checked_at_rtklib_epoch_classifies_all_errors() {
+        const OP: &str = "sidereon_tropo_mapping_factors_checked_at_rtklib_epoch";
+        let receiver = SidereonGeodetic {
+            lat_rad: 49.144_f64.to_radians(),
+            lon_rad: 12.879_f64.to_radians(),
+            height_m: 666.0,
+        };
+        let core_epoch = sidereon_core::astro::time::RtklibEpoch::from_civil(
+            2020,
+            6,
+            25,
+            4,
+            15,
+            12.345_678_901_234,
+        )
+        .unwrap();
+        let c_epoch = rtklib_epoch_to_c(core_epoch);
+        let valid_el = 25.0_f64.to_radians();
+        let low_el = 1.0_f64.to_radians();
+        let min_el = sidereon_core::atmosphere::troposphere::NIELL_MIN_MAPPING_ELEVATION_RAD;
+
+        let mut out = SidereonMappingFactors { dry: 0.0, wet: 0.0 };
+        let mut out_err = zero_tropo_mapping_error(0.0);
+
+        // (a) Invalid VMF1 ah/aw combined with 1-degree elevation must report InvalidInput
+        // matching core's validation order (model validated before elevation).
+        let invalid_vmf1_cases = [
+            (-0.01, 0.000_556_5, "mapping.vmf1.ah not positive"),
+            (f64::NAN, 0.000_556_5, "mapping.vmf1.ah not finite"),
+            (0.001_232_03, -0.01, "mapping.vmf1.aw not positive"),
+            (0.001_232_03, f64::NAN, "mapping.vmf1.aw not finite"),
+        ];
+        for (vmf1_ah, vmf1_aw, expected_msg) in invalid_vmf1_cases {
+            let opts = SidereonTropoMappingOptionsV1 {
+                abi_version: SIDEREON_TROPO_MAPPING_OPTIONS_V1_ABI,
+                model: SidereonTropoMappingModel::Vmf1 as u32,
+                vmf1_ah,
+                vmf1_aw,
+            };
+            assert_eq!(
+                unsafe {
+                    sidereon_tropo_mapping_factors_checked_at_rtklib_epoch(
+                        low_el,
+                        receiver,
+                        c_epoch,
+                        &opts,
+                        &mut out,
+                        &mut out_err,
+                    )
+                },
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(
+                out_err.kind,
+                SidereonTropoMappingErrorKind::InvalidInput as u32
+            );
+            assert_eq!(out_err.elevation_rad.to_bits(), low_el.to_bits());
+            assert_eq!(out_err.min_elevation_rad.to_bits(), min_el.to_bits());
+            assert_core_invalid_input_detail(OP, expected_msg);
+        }
+
+        // Valid VMF1 coefficients with 1-degree elevation still report LowElevation.
+        let valid_vmf1 = SidereonTropoMappingOptionsV1 {
+            abi_version: SIDEREON_TROPO_MAPPING_OPTIONS_V1_ABI,
+            model: SidereonTropoMappingModel::Vmf1 as u32,
+            vmf1_ah: 0.001_232_03,
+            vmf1_aw: 0.000_556_5,
+        };
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_checked_at_rtklib_epoch(
+                    low_el,
+                    receiver,
+                    c_epoch,
+                    &valid_vmf1,
+                    &mut out,
+                    &mut out_err,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!(
+            out_err.kind,
+            SidereonTropoMappingErrorKind::LowElevation as u32
+        );
+        assert_core_invalid_input_detail(OP, "elevation_rad below mapping validity");
+
+        // (b) Pre-core validation errors on epoch, receiver, and options set InvalidInput.
+        let bad_epoch_range = SidereonRtklibEpoch {
+            whole_j2000_s: 0,
+            fraction_s: 1.5,
+        };
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_checked_at_rtklib_epoch(
+                    valid_el,
+                    receiver,
+                    bad_epoch_range,
+                    ptr::null(),
+                    &mut out,
+                    &mut out_err,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!(
+            out_err.kind,
+            SidereonTropoMappingErrorKind::InvalidInput as u32
+        );
+        assert_core_invalid_input_detail(OP, "epoch.fraction out of range");
+
+        let bad_epoch_nan = SidereonRtklibEpoch {
+            whole_j2000_s: 0,
+            fraction_s: f64::NAN,
+        };
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_checked_at_rtklib_epoch(
+                    valid_el,
+                    receiver,
+                    bad_epoch_nan,
+                    ptr::null(),
+                    &mut out,
+                    &mut out_err,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!(
+            out_err.kind,
+            SidereonTropoMappingErrorKind::InvalidInput as u32
+        );
+        assert_core_invalid_input_detail(OP, "epoch.fraction not finite");
+
+        let bad_receiver = SidereonGeodetic {
+            lat_rad: 2.0,
+            lon_rad: 0.1,
+            height_m: 100.0,
+        };
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_checked_at_rtklib_epoch(
+                    valid_el,
+                    bad_receiver,
+                    c_epoch,
+                    ptr::null(),
+                    &mut out,
+                    &mut out_err,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!(
+            out_err.kind,
+            SidereonTropoMappingErrorKind::InvalidInput as u32
+        );
+        assert_input_detail(
+            OP,
+            "frame_value_invalid_input",
+            "lat_rad",
+            "must be in [-pi/2, pi/2]",
+        );
+
+        let bad_abi = SidereonTropoMappingOptionsV1 {
+            abi_version: 99,
+            model: SidereonTropoMappingModel::Niell as u32,
+            vmf1_ah: 0.0,
+            vmf1_aw: 0.0,
+        };
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_checked_at_rtklib_epoch(
+                    valid_el,
+                    receiver,
+                    c_epoch,
+                    &bad_abi,
+                    &mut out,
+                    &mut out_err,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!(
+            out_err.kind,
+            SidereonTropoMappingErrorKind::InvalidInput as u32
+        );
+        let mut info = std::mem::MaybeUninit::<SidereonEngineErrorInfo>::uninit();
+        assert_eq!(
+            unsafe { sidereon_last_engine_error_info(info.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            unsafe { info.assume_init() }.family,
+            SidereonEngineErrorFamily::None
+        );
+
+        let unknown_model = SidereonTropoMappingOptionsV1 {
+            abi_version: SIDEREON_TROPO_MAPPING_OPTIONS_V1_ABI,
+            model: 99,
+            vmf1_ah: 0.0,
+            vmf1_aw: 0.0,
+        };
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_checked_at_rtklib_epoch(
+                    valid_el,
+                    receiver,
+                    c_epoch,
+                    &unknown_model,
+                    &mut out,
+                    &mut out_err,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!(
+            out_err.kind,
+            SidereonTropoMappingErrorKind::InvalidInput as u32
+        );
+
+        // Checked Julian-date entry also sets InvalidInput on pre-core validation errors.
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_checked(
+                    valid_el,
+                    bad_receiver,
+                    4,
+                    2_451_545.0,
+                    0.0,
+                    &mut out,
+                    &mut out_err,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!(
+            out_err.kind,
+            SidereonTropoMappingErrorKind::InvalidInput as u32
         );
     }
 }
