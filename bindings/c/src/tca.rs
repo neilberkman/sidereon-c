@@ -1691,3 +1691,332 @@ mod tests {
         assert_eq!(payload, json!(null));
     }
 }
+
+/// Named TLE input. Name and both lines are NUL-terminated UTF-8 strings.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonTcaCatalogEntry {
+    pub name: *const c_char,
+    pub line1: *const c_char,
+    pub line2: *const c_char,
+    /// SidereonTleOpsMode code.
+    pub opsmode: u32,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonTcaCatalogScreeningOptionsV1 {
+    pub finder: SidereonTcaFinderOptions,
+    pub max_grid_memory_bytes: u64,
+    /// 0 selects serial execution and 1 selects parallel execution.
+    pub parallel: u8,
+}
+
+#[no_mangle]
+pub extern "C" fn sidereon_tca_catalog_screening_options_v1_default(
+) -> SidereonTcaCatalogScreeningOptionsV1 {
+    let core = core_tca::TcaCatalogScreeningOptions::default();
+    SidereonTcaCatalogScreeningOptionsV1 {
+        finder: SidereonTcaFinderOptions {
+            coarse_step_seconds: core.finder.coarse_step_seconds,
+            time_tolerance_seconds: core.finder.time_tolerance_seconds,
+        },
+        max_grid_memory_bytes: core.max_grid_memory_bytes as u64,
+        parallel: 0,
+    }
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonTcaCatalogHit {
+    pub primary_index: u64,
+    pub secondary_index: u64,
+    pub candidate: SidereonTcaCandidate,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonTcaCatalogStageCounts {
+    pub pairs_total: u64,
+    pub discarded_radial: u64,
+    pub discarded_orbit_geometry: u64,
+    pub discarded_time_window: u64,
+    pub discarded_grid: u64,
+    pub searched_pairs: u64,
+    pub unbounded_satellites: u64,
+    pub time_tiles: u64,
+}
+
+/// Owned catalog screening report. Release with sidereon_tca_catalog_report_free.
+pub struct SidereonTcaCatalogScreeningReport {
+    core: core_tca::TcaCatalogScreeningReport,
+    indices: Vec<usize>,
+    errors: Vec<(usize, serde_json::Value)>,
+}
+
+/// Screen every unordered pair in a catalog. Invalid TLE or SGP4 records
+/// appear in the report's satellite errors. Hit indices refer to input rows.
+/// NULL options use the default finder, grid memory budget and serial execution.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_screen_tca_catalog(
+    catalog: *const SidereonTcaCatalogEntry,
+    count: usize,
+    window_start_jd_whole: f64,
+    window_start_jd_fraction: f64,
+    window_end_jd_whole: f64,
+    window_end_jd_fraction: f64,
+    miss_distance_threshold_km: f64,
+    options: *const SidereonTcaCatalogScreeningOptionsV1,
+    out: *mut *mut SidereonTcaCatalogScreeningReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_screen_tca_catalog";
+    use serde_json::json;
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = ptr::null_mut();
+        let rows = c_try!(require_slice(catalog, count, OP, "catalog"));
+        let mut entries = Vec::with_capacity(count);
+        let mut indices = Vec::with_capacity(count);
+        let mut errors = Vec::new();
+        for (index, row) in rows.iter().enumerate() {
+            let name = c_try!(parse_bounded_c_string(OP, "name", row.name, 1024));
+            let line1 = c_try!(tle_line_from_c(OP, "line1", row.line1));
+            let line2 = c_try!(tle_line_from_c(OP, "line2", row.line2));
+            let mode = c_try!(tle_ops_mode_from_c(OP, row.opsmode));
+            match sidereon_tle::parse(&line1, &line2)
+                .and_then(|value| value.elements.to_element_set())
+            {
+                Ok(elements) => {
+                    entries.push(core_tca::TcaCatalogEntry::new(name, elements).with_opsmode(mode));
+                    indices.push(index);
+                }
+                Err(error) => errors.push((
+                    index,
+                    json!({
+                        "index": index, "name": name, "kind": "tle", "message": error.to_string(),
+                    }),
+                )),
+            }
+        }
+        let options = options
+            .as_ref()
+            .copied()
+            .unwrap_or_else(|| sidereon_tca_catalog_screening_options_v1_default());
+        let memory =
+            c_try!(usize::try_from(options.max_grid_memory_bytes)
+                .map_err(|e| extra_invalid_arg(OP, e)));
+        let config = core_tca::TcaCatalogScreeningOptions::new()
+            .with_finder(tca_finder_options_from_c(&options.finder))
+            .with_max_grid_memory_bytes(memory);
+        let window = core_tca::TcaWindow::new(
+            TcaJulianDate(window_start_jd_whole, window_start_jd_fraction),
+            TcaJulianDate(window_end_jd_whole, window_end_jd_fraction),
+        );
+        let evaluate = match options.parallel {
+            0 => core_tca::screen_tca_catalog_serial,
+            1 => core_tca::screen_tca_catalog_parallel,
+            _ => return extra_invalid_arg(OP, "invalid parallel flag"),
+        };
+        let core = c_try!(
+            evaluate(&entries, window, miss_distance_threshold_km, config)
+                .map_err(|e| map_tca_error(OP, e))
+        );
+        errors.extend(core.errors.iter().map(|error| {
+            let index = indices[error.index];
+            (index, json!({
+                "index": index, "name": error.name, "kind": "sgp4",
+                "error": crate::tle::sgp4_error_value(&error.error), "message": error.error.to_string(),
+            }))
+        }));
+        errors.sort_by_key(|(index, _)| *index);
+        write_boxed_handle(
+            out,
+            SidereonTcaCatalogScreeningReport {
+                core,
+                indices,
+                errors,
+            },
+        );
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy hits in input pair and TCA order, using the variable-length output contract.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tca_catalog_report_hits(
+    report: *const SidereonTcaCatalogScreeningReport,
+    out: *mut SidereonTcaCatalogHit,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tca_catalog_report_hits";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let report = c_try!(require_ref(report, OP, "report"));
+        let hits: Vec<_> = report
+            .core
+            .hits
+            .iter()
+            .map(|hit| SidereonTcaCatalogHit {
+                primary_index: report.indices[hit.primary_index] as u64,
+                secondary_index: report.indices[hit.secondary_index] as u64,
+                candidate: SidereonTcaCandidate::from_core(&hit.candidate),
+            })
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &hits,
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy a JSON array of satellite failures ordered by original input index.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tca_catalog_report_errors_json(
+    report: *const SidereonTcaCatalogScreeningReport,
+    out: *mut u8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tca_catalog_report_errors_json";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let report = c_try!(require_ref(report, OP, "report"));
+        let errors: Vec<_> = report.errors.iter().map(|(_, error)| error).collect();
+        let text = c_try!(serde_json::to_string(&errors).map_err(|e| extra_invalid_arg(OP, e)));
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            text.as_bytes(),
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tca_catalog_report_stage_counts(
+    report: *const SidereonTcaCatalogScreeningReport,
+    out: *mut SidereonTcaCatalogStageCounts,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tca_catalog_report_stage_counts";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let report = c_try!(require_ref(report, OP, "report"));
+        let out = c_try!(require_out(out, OP, "out"));
+        let stats = report.core.stats;
+        *out = SidereonTcaCatalogStageCounts {
+            pairs_total: stats.pairs_total,
+            discarded_radial: stats.discarded_radial,
+            discarded_orbit_geometry: stats.discarded_orbit_geometry,
+            discarded_time_window: stats.discarded_time_window,
+            discarded_grid: stats.discarded_grid,
+            searched_pairs: stats.searched_pairs,
+            unbounded_satellites: stats.unbounded_satellites as u64,
+            time_tiles: stats.time_tiles as u64,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tca_catalog_report_free(
+    report: *mut SidereonTcaCatalogScreeningReport,
+) {
+    free_boxed(report);
+}
+
+#[test]
+fn tca_catalog_iss_chaser_matches_engine() {
+    let line1 = c"1 25544U 98067A   18184.80969102  .00001614  00000-0  31745-4 0  9993";
+    let line2 = c"2 25544  51.6414 295.8524 0003435 262.6267 204.2868 15.54005638121106";
+    let chaser = c"2 25544  51.6414 295.8524 0003435 262.6267 202.7868 15.64005638121100";
+    let sat = Satellite::from_tle(line1.to_str().unwrap(), line2.to_str().unwrap()).unwrap();
+    let elements = |line: &CStr| {
+        Satellite::from_tle(line1.to_str().unwrap(), line.to_str().unwrap())
+            .unwrap()
+            .elements()
+            .clone()
+    };
+    let catalog = [
+        core_tca::TcaCatalogEntry::new("ISS", elements(line2)),
+        core_tca::TcaCatalogEntry::new("CHASER", elements(chaser)),
+    ];
+    let window =
+        core_tca::TcaWindow::from_start_and_duration_seconds(sat.epoch_jd(), 12_000.0).unwrap();
+    let expected = core_tca::screen_tca_catalog_serial(
+        &catalog,
+        window,
+        30.0,
+        core_tca::TcaCatalogScreeningOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(expected.hits.len(), 1);
+    let rows = [
+        SidereonTcaCatalogEntry {
+            name: c"ISS".as_ptr(),
+            line1: line1.as_ptr(),
+            line2: line2.as_ptr(),
+            opsmode: SidereonTleOpsMode::Improved as u32,
+        },
+        SidereonTcaCatalogEntry {
+            name: c"CHASER".as_ptr(),
+            line1: line1.as_ptr(),
+            line2: chaser.as_ptr(),
+            opsmode: SidereonTleOpsMode::Improved as u32,
+        },
+    ];
+    unsafe {
+        let mut handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_screen_tca_catalog(
+                rows.as_ptr(),
+                2,
+                window.start.0,
+                window.start.1,
+                window.end.0,
+                window.end.1,
+                30.0,
+                ptr::null(),
+                &mut handle
+            ),
+            SidereonStatus::Ok
+        );
+        let mut hit = std::mem::MaybeUninit::uninit();
+        let (mut written, mut required) = (0, 0);
+        assert_eq!(
+            sidereon_tca_catalog_report_hits(
+                handle,
+                hit.as_mut_ptr(),
+                1,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!((written, required), (1, 1));
+        let hit = hit.assume_init();
+        let expected = SidereonTcaCandidate::from_core(&expected.hits[0].candidate);
+        assert_eq!(
+            hit.candidate.miss_distance_km.to_bits(),
+            expected.miss_distance_km.to_bits()
+        );
+        assert_eq!(
+            hit.candidate.tca_time_jd_fraction.to_bits(),
+            expected.tca_time_jd_fraction.to_bits()
+        );
+        sidereon_tca_catalog_report_free(handle);
+    }
+}
