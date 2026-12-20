@@ -184,7 +184,7 @@ int main(int argc, char **argv) {
     CHECK(sidereon_celestrak_constellation_url(UINT32_MAX, 5, raw, sizeof raw, &written, &required) == SIDEREON_STATUS_INVALID_ARGUMENT);
     CHECK(sidereon_celestrak_constellation_url(0, UINT32_MAX, raw, sizeof raw, &written, &required) == SIDEREON_STATUS_INVALID_ARGUMENT);
     CHECK(sidereon_celestrak_group(UINT32_MAX, raw, sizeof raw, &written, &required) == SIDEREON_STATUS_INVALID_ARGUMENT);
-    const char hosts[] = "[\"www.aiub.unibe.ch\",\"download.aiub.unibe.ch\",\"zhw-b.s3.cloud.switch.ch\",\"navigation-office.esa.int\",\"isdc-data.gfz.de\",\"igs.bkg.bund.de\",\"igs.gnsswhu.cn\",\"s3.amazonaws.com\",\"celestrak.org\",\"cddis.nasa.gov\",\"urs.earthdata.nasa.gov\",\"www.navcen.uscg.gov\"]";
+    const char hosts[] = "[\"www.aiub.unibe.ch\",\"download.aiub.unibe.ch\",\"zhw-b.s3.cloud.switch.ch\",\"navigation-office.esa.int\",\"isdc-data.gfz.de\",\"igs.bkg.bund.de\",\"igs.gnsswhu.cn\",\"s3.amazonaws.com\",\"celestrak.org\",\"cddis.nasa.gov\",\"urs.earthdata.nasa.gov\",\"www.navcen.uscg.gov\",\"datacenter.iers.org\",\"hpiers.obspm.fr\",\"maia.usno.navy.mil\",\"data.iana.org\"]";
     uint8_t host_buffer[512];
     CHECK(sidereon_data_allowed_hosts(host_buffer, sizeof host_buffer, &written, &required) == SIDEREON_STATUS_OK);
     CHECK(written == strlen(hosts) && memcmp(host_buffer, hosts, written) == 0);
