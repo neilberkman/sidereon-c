@@ -221,6 +221,12 @@ pub enum SidereonEngineErrorFamily {
     Iso8601 = 105,
     /// CCSDS 301.0-B-4 CDS or CUC binary time code failure.
     CcsdsTime = 106,
+    /// Non-Earth body-fixed frame model, geometry, or frame-mismatch failure.
+    BodyFrame = 107,
+    /// NAIF binary PCK kernel parsing or evaluation failure.
+    Pck = 108,
+    /// Body-surface target observation failure, including observer speed limit.
+    BodyObserve = 109,
     /// A family introduced by a later library version.
     Unknown = 999,
 }
@@ -369,6 +375,9 @@ impl SidereonEngineErrorFamily {
             Self::EopFile => "eop_file",
             Self::Iso8601 => "iso8601",
             Self::CcsdsTime => "ccsds_time",
+            Self::BodyFrame => "body_frame",
+            Self::Pck => "pck",
+            Self::BodyObserve => "body_observe",
             Self::Unknown => "unknown",
         }
     }
@@ -6212,6 +6221,9 @@ mod tests {
             (SidereonEngineErrorFamily::Iod, 67, "iod"),
             (SidereonEngineErrorFamily::Iso8601, 105, "iso8601"),
             (SidereonEngineErrorFamily::CcsdsTime, 106, "ccsds_time"),
+            (SidereonEngineErrorFamily::BodyFrame, 107, "body_frame"),
+            (SidereonEngineErrorFamily::Pck, 108, "pck"),
+            (SidereonEngineErrorFamily::BodyObserve, 109, "body_observe"),
             (SidereonEngineErrorFamily::Unknown, 999, "unknown"),
         ];
 

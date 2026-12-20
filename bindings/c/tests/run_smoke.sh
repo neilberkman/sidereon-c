@@ -771,3 +771,19 @@ echo "== running exact_time_and_batch_smoke program =="
     "${nav_path}" \
     "${ionex_path}" \
     "${fixtures}/dted/tiles/n36_w106_1arc_v3.dt2"
+
+echo "== compiling body_frames_smoke program =="
+body_frames_out="${target_dir}/body_frames_smoke"
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" \
+    "${here}/body_frames_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${body_frames_out}"
+echo "== running body_frames_smoke program =="
+"${body_frames_out}" \
+    "${fixtures}/body_frames/moon_pa_de440_excerpt.bpc" \
+    "${fixtures}/body_frames/moon_pa_de421_excerpt.bpc" \
+    "${fixtures}/body_frames/earth_itrf93_excerpt.bpc" \
+    "${fixtures}/body_frames/synthetic_type3.bpc" \
+    "${fixtures}/body_frames/synthetic_type20.bpc" \
+    "${fixtures}/body_frames/moon_mars_de440s_excerpt.bsp"
