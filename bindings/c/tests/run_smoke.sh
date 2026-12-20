@@ -757,3 +757,17 @@ echo "== running release_47_smoke program =="
     "${fixtures}/eop/iers_leap-seconds.list" \
     "${nav_path}" \
     "${ionex_path}"
+
+echo "== compiling exact_time_and_batch_smoke program =="
+exact_time_and_batch_out="${target_dir}/exact_time_and_batch_smoke"
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" \
+    "${here}/exact_time_and_batch_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${exact_time_and_batch_out}"
+echo "== running exact_time_and_batch_smoke program =="
+"${exact_time_and_batch_out}" \
+    "${sp3_path}" \
+    "${nav_path}" \
+    "${ionex_path}" \
+    "${fixtures}/dted/tiles/n36_w106_1arc_v3.dt2"

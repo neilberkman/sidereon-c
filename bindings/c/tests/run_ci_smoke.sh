@@ -470,3 +470,13 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     "${here}/fixtures/eop/iers_leap-seconds.list" \
     "${here}/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx" \
     "${here}/fixtures/ionex/synthetic_2map_7x7.20i"
+
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" "${here}/exact_time_and_batch_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${target_dir}/exact_time_and_batch_smoke_ci"
+"${target_dir}/exact_time_and_batch_smoke_ci" \
+    "${here}/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3" \
+    "${here}/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx" \
+    "${here}/fixtures/ionex/synthetic_2map_7x7.20i" \
+    "${here}/fixtures/dted/tiles/n36_w106_1arc_v3.dt2"
