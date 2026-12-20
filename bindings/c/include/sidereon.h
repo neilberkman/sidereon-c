@@ -17727,6 +17727,24 @@ typedef struct SidereonTerrestrialPosition {
 } SidereonTerrestrialPosition;
 
 /**
+ * Published pole and model origin-rate bias. String fields are NUL-terminated.
+ */
+typedef struct SidereonPlateRotationPole {
+    char plate_code[5];
+    uint32_t reference_frame;
+    uint32_t site_count;
+    double omega_mas_per_year[3];
+    double omega_rad_per_year[3];
+    double omega_sigma_mas_per_year[3];
+    double angular_rate_deg_per_myr;
+    double angular_rate_sigma_deg_per_myr;
+    double residual_wrms_en_mm_per_year[2];
+    uint8_t has_origin_rate_bias;
+    double origin_rate_bias_mm_per_year[3];
+    double origin_rate_bias_sigma_mm_per_year[3];
+} SidereonPlateRotationPole;
+
+/**
  * Cartesian terrestrial station velocity in meters per year.
  */
 typedef struct SidereonTerrestrialVelocity {
@@ -44053,6 +44071,36 @@ enum SidereonStatus sidereon_frame_catalog_entry(uint32_t from,
                                                  struct SidereonHelmertTransform *out_transform);
 
 /**
+ * Compute plate displacement in ECEF metres for two decimal years.
+ */
+enum SidereonStatus sidereon_frame_catalog_plate_displacement(const struct SidereonTerrestrialPosition *position,
+                                                              const char *plate,
+                                                              uint32_t model,
+                                                              double from_epoch_year,
+                                                              double to_epoch_year,
+                                                              struct SidereonTerrestrialPosition *out);
+
+/**
+ * Copy the rotation poles for a SidereonPlateMotionModel using the
+ * variable-length output contract.
+ */
+enum SidereonStatus sidereon_frame_catalog_plate_motion_poles(uint32_t model,
+                                                              struct SidereonPlateRotationPole *out,
+                                                              size_t len,
+                                                              size_t *out_written,
+                                                              size_t *out_required);
+
+/**
+ * Plate velocity in metres per year. Use local_enu = 0 for XYZ or 1 for
+ * east, north, up. The plate string accepts a name or four-letter code.
+ */
+enum SidereonStatus sidereon_frame_catalog_plate_velocity(const struct SidereonTerrestrialPosition *position,
+                                                          const char *plate,
+                                                          uint32_t model,
+                                                          uint8_t local_enu,
+                                                          struct SidereonTerrestrialVelocity *out);
+
+/**
  * Propagate a terrestrial station position between decimal-year epochs.
  *
  * Safety: position, velocity, and out_position must point to their documented
@@ -44065,6 +44113,16 @@ enum SidereonStatus sidereon_frame_catalog_propagate_position(const struct Sider
                                                               struct SidereonTerrestrialPosition *out_position);
 
 /**
+ * Propagate an ECEF station position on a tectonic plate between decimal years.
+ */
+enum SidereonStatus sidereon_frame_catalog_propagate_position_on_plate(const struct SidereonTerrestrialPosition *position,
+                                                                       const char *plate,
+                                                                       uint32_t model,
+                                                                       double from_epoch_year,
+                                                                       double to_epoch_year,
+                                                                       struct SidereonTerrestrialPosition *out);
+
+/**
  * Transform a terrestrial position and optional velocity between frames.
  *
  * Safety: state and out_state must point to their documented storage.
@@ -44074,6 +44132,19 @@ enum SidereonStatus sidereon_frame_catalog_transform(const struct SidereonTerres
                                                      uint32_t to,
                                                      double epoch_year,
                                                      struct SidereonTerrestrialState *out_state);
+
+/**
+ * Transform a station position between terrestrial frames and decimal years
+ * using plate motion in the supplied model's reference frame.
+ */
+enum SidereonStatus sidereon_frame_catalog_transform_between_epochs(const struct SidereonTerrestrialPosition *position,
+                                                                    uint32_t from,
+                                                                    double source_epoch_year,
+                                                                    uint32_t to,
+                                                                    double target_epoch_year,
+                                                                    const char *plate,
+                                                                    uint32_t model,
+                                                                    struct SidereonTerrestrialState *out);
 
 /**
  * Propagate a station to a transform epoch, then transform it between frames.
