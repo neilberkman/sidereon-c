@@ -82,6 +82,24 @@ pub unsafe extern "C" fn sidereon_ecef_to_geodetic(
     })
 }
 
+/// TEME->GCRS rotation matrix, row-major in out_matrix (9 doubles). Maps a
+/// TEME position vector to GCRS via `r_gcrs = R * r_teme` and rotates a 3x3
+/// TEME position covariance into GCRS via `P_gcrs = R * P_teme * R^T`.
+/// Delegates to `sidereon_core::astro::frames::transforms::teme_to_gcrs_matrix`.
+///
+/// Safety: `ts` points to a `SidereonTimeScales`; `out_matrix` points to 9
+/// writable doubles.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_teme_to_gcrs_matrix(
+    ts: *const SidereonTimeScales,
+    out_matrix: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_frame_teme_to_gcrs_matrix";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        write_frame_matrix(OP, ts, out_matrix, ft::teme_to_gcrs_matrix)
+    })
+}
+
 /// GCRS->ITRS rotation matrix, row-major in out_matrix (9 doubles). Delegates to
 /// sidereon_core::astro::frames::transforms::gcrs_to_itrs_matrix.
 ///
@@ -1192,5 +1210,59 @@ mod geocentric_basis_tests {
         assert_eq!(alias_n.map(f64::to_bits), expected_n.map(f64::to_bits));
         assert_eq!(e.map(f64::to_bits), expected_e.map(f64::to_bits));
         assert_eq!(u.map(f64::to_bits), expected_u.map(f64::to_bits));
+    }
+
+    #[test]
+    fn frame_teme_to_gcrs_matrix_matches_engine_bitwise_and_error_paths() {
+        let mut ts = std::mem::MaybeUninit::<SidereonTimeScales>::uninit();
+        assert_eq!(
+            unsafe { sidereon_timescales_from_utc(2020, 7, 2, 17, 28, 42.0, ts.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let ts = unsafe { ts.assume_init() };
+        let core_ts = CoreTimeScales::from_utc(2020, 7, 2, 17, 28, 42.0).unwrap();
+        let expected = ft::teme_to_gcrs_matrix(&core_ts).unwrap();
+
+        let mut got = [0.0; 9];
+        assert_eq!(
+            unsafe { sidereon_frame_teme_to_gcrs_matrix(&ts, got.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        for row in 0..3 {
+            for col in 0..3 {
+                assert_eq!(got[row * 3 + col].to_bits(), expected[row][col].to_bits());
+            }
+        }
+
+        // Non-finite time scales fails with FrameTransform engine error.
+        let mut bad_ts = ts;
+        bad_ts.jd_tt = f64::NAN;
+        assert_eq!(
+            unsafe { sidereon_frame_teme_to_gcrs_matrix(&bad_ts, got.as_mut_ptr()) },
+            SidereonStatus::InvalidArgument
+        );
+        let mut info = std::mem::MaybeUninit::<SidereonEngineErrorInfo>::uninit();
+        assert_eq!(
+            unsafe { sidereon_last_engine_error_info(info.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            unsafe { info.assume_init() }.family,
+            SidereonEngineErrorFamily::FrameTransform
+        );
+
+        // Pre-engine null pointer error clears prior engine error.
+        assert_eq!(
+            unsafe { sidereon_frame_teme_to_gcrs_matrix(ptr::null(), got.as_mut_ptr()) },
+            SidereonStatus::NullPointer
+        );
+        assert_eq!(
+            unsafe { sidereon_last_engine_error_info(info.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            unsafe { info.assume_init() }.family,
+            SidereonEngineErrorFamily::None
+        );
     }
 }
