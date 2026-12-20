@@ -371,9 +371,8 @@ static void yaw_geometry_errors(void) {
     sample.velocity_m_s[1] = 1.0;
     sample.sun_position_m[1] = 1e100;
     sample.sun_position_m[2] = 0.0;
-    assert(sidereon_nominal_yaw(&sample, &yaw) == SIDEREON_STATUS_INVALID_ARGUMENT);
-    detail(SIDEREON_ENGINE_ERROR_FAMILY_GNSS_ATTITUDE, "non_finite",
-           "{\"field\":\"sun_position_m x (position_m x velocity_m_s)\"}");
+    assert(sidereon_nominal_yaw(&sample, &yaw) == SIDEREON_STATUS_OK);
+    assert(isfinite(yaw.yaw_rad) && isfinite(yaw.beta_rad));
 }
 
 static void eclipse_values_and_errors(void) {
