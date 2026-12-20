@@ -1,4 +1,4 @@
-/* sidereon-core revision 92dc295e732180d78f15e8e7bd00233fc646971c */
+/* sidereon-core revision 3a77edb9d44e4647e548e8359b1be1dd735d369d */
 /* SciPy references and sidereon-core C API expectations. */
 #ifndef SIDEREON_W5_CAPS_EXTRA_PINS_H
 #define SIDEREON_W5_CAPS_EXTRA_PINS_H
