@@ -1196,6 +1196,25 @@ typedef enum SidereonDtedTileErrorKind {
 } SidereonDtedTileErrorKind;
 
 /**
+ * Select the terms used for Eckstein-Hechler analytical propagation.
+ */
+enum SidereonEcksteinHechlerTerms
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_ECKSTEIN_HECHLER_TERMS_OREKIT = 0,
+    SIDEREON_ECKSTEIN_HECHLER_TERMS_PUBLISHED = 1,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonEcksteinHechlerTerms SidereonEcksteinHechlerTerms;
+#else
+typedef uint32_t SidereonEcksteinHechlerTerms;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
  * Yaw law mode.
  */
 typedef enum SidereonAttitudeMode {
@@ -41564,6 +41583,12 @@ enum SidereonStatus sidereon_eckstein_hechler_mean_elements(struct SidereonAnaly
                                                             struct SidereonMeanConversionOptions options,
                                                             struct SidereonEcksteinHechlerMeanElements *out);
 
+enum SidereonStatus sidereon_eckstein_hechler_mean_elements_with_terms(struct SidereonAnalyticCartesian state,
+                                                                       struct SidereonZonalHarmonics gravity,
+                                                                       struct SidereonMeanConversionOptions options,
+                                                                       uint32_t terms,
+                                                                       struct SidereonEcksteinHechlerMeanElements *out);
+
 /**
  * Convert mean elements to osculating elements at the same epoch.
  *
@@ -41572,6 +41597,11 @@ enum SidereonStatus sidereon_eckstein_hechler_mean_elements(struct SidereonAnaly
 enum SidereonStatus sidereon_eckstein_hechler_osculating_elements(struct SidereonCircularElements mean,
                                                                   struct SidereonZonalHarmonics gravity,
                                                                   struct SidereonCircularElements *out);
+
+enum SidereonStatus sidereon_eckstein_hechler_osculating_elements_with_terms(struct SidereonCircularElements mean,
+                                                                             struct SidereonZonalHarmonics gravity,
+                                                                             uint32_t terms,
+                                                                             struct SidereonCircularElements *out);
 
 /**
  * Evaluate inertial states in the order of the TDB epoch array.
@@ -41614,6 +41644,15 @@ enum SidereonStatus sidereon_eckstein_hechler_propagator_from_mean_elements(doub
                                                                             struct SidereonEcksteinHechlerPropagator **out);
 
 /**
+ * Create a propagator from mean elements with explicit theory terms.
+ */
+enum SidereonStatus sidereon_eckstein_hechler_propagator_from_mean_elements_with_terms(double epoch_tdb_seconds,
+                                                                                       struct SidereonCircularElements mean,
+                                                                                       struct SidereonZonalHarmonics gravity,
+                                                                                       uint32_t terms,
+                                                                                       struct SidereonEcksteinHechlerPropagator **out);
+
+/**
  * Read the zonal gravity coefficients.
  *
  * Safety: propagator is live and out points to writable disjoint storage.
@@ -41640,6 +41679,15 @@ enum SidereonStatus sidereon_eckstein_hechler_propagator_new(struct SidereonCart
                                                              struct SidereonEcksteinHechlerPropagator **out);
 
 /**
+ * Create a propagator from osculating state with explicit theory terms.
+ */
+enum SidereonStatus sidereon_eckstein_hechler_propagator_new_with_terms(struct SidereonCartesianState initial,
+                                                                        struct SidereonZonalHarmonics gravity,
+                                                                        struct SidereonMeanConversionOptions options,
+                                                                        uint32_t terms,
+                                                                        struct SidereonEcksteinHechlerPropagator **out);
+
+/**
  * Evaluate osculating elements at the TDB epoch.
  *
  * Safety: propagator is live and out points to writable disjoint storage.
@@ -41656,6 +41704,9 @@ enum SidereonStatus sidereon_eckstein_hechler_propagator_osculating_elements(con
 enum SidereonStatus sidereon_eckstein_hechler_propagator_propagate(const struct SidereonEcksteinHechlerPropagator *propagator,
                                                                    double epoch_tdb_seconds,
                                                                    struct SidereonCartesianState *out);
+
+enum SidereonStatus sidereon_eckstein_hechler_propagator_terms(const struct SidereonEcksteinHechlerPropagator *propagator,
+                                                               SidereonEcksteinHechlerTerms *out);
 
 /**
  * Evaluate the fraction in lunar shadow.
