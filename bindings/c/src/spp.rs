@@ -1422,6 +1422,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity(
                 doppler_count,
                 out_solution,
                 DopplerVelocityOptions::default(),
+                false,
             )
         },
     )
@@ -1458,6 +1459,7 @@ pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity(
                 doppler_count,
                 out_solution,
                 DopplerVelocityOptions::default(),
+                false,
             )
         },
     )
@@ -3407,6 +3409,7 @@ unsafe fn solve_spp_with_doppler_common<E>(
     doppler_count: usize,
     out_solution: *mut *mut SidereonSppDopplerSolution,
     options: DopplerVelocityOptions,
+    strict_default_policy: bool,
 ) -> SidereonStatus
 where
     E: EphemerisSource + ObservableEphemerisSource,
@@ -3414,7 +3417,15 @@ where
     let out_solution = c_try!(require_out(out_solution, fn_name, "out_solution"));
     *out_solution = ptr::null_mut();
     let inputs = c_try!(require_ref(inputs, fn_name, "inputs"));
-    c_try!(reject_unusable_max_gdop(fn_name, &inputs.policy));
+    if strict_default_policy {
+        c_try!(reject_non_default_solve_policy(
+            fn_name,
+            &inputs.policy,
+            "Doppler velocity solve",
+        ));
+    } else {
+        c_try!(reject_unusable_max_gdop(fn_name, &inputs.policy));
+    }
     let glonass_channels = c_try!(glonass_channels_from_c(fn_name, inputs));
     let solve_inputs = c_try!(build_spp_solve_inputs(
         fn_name,
@@ -7583,7 +7594,9 @@ fn doppler_options_from_c(
 }
 
 /// Solve SPP and Doppler velocity with an explicit Earth rotation convention.
-/// NULL options select RTKLIB resdop.
+/// NULL options select RTKLIB resdop. The solver uses the engine's built-in
+/// solve policy and refuses non-default `inputs.policy` settings with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity_v2(
     sp3: *const SidereonSp3,
@@ -7607,12 +7620,15 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity_v2(
             doppler_count,
             out_solution,
             config,
+            true,
         )
     })
 }
 
 /// Solve SPP and Doppler velocity with an explicit Earth rotation convention.
-/// NULL options select RTKLIB resdop.
+/// NULL options select RTKLIB resdop. The solver uses the engine's built-in
+/// solve policy and refuses non-default `inputs.policy` settings with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity_v2(
     broadcast: *const SidereonBroadcastEphemeris,
@@ -7636,6 +7652,7 @@ pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity_v2(
             doppler_count,
             out_solution,
             config,
+            true,
         )
     })
 }
@@ -7659,14 +7676,15 @@ pub struct SidereonSppPlacementOptionsV1 {
     pub beidou_if_bias_corrected: u8,
 }
 
-fn reject_non_default_placement_policy(
+fn reject_non_default_solve_policy(
     op: &str,
     policy: &SidereonSppSolvePolicy,
+    solve_kind: &str,
 ) -> Result<(), SidereonStatus> {
     if policy.coarse_search_enabled {
         return Err(extra_invalid_arg(
             op,
-            "policy.coarse_search_enabled is not supported by placement pseudorange solve",
+            format!("policy.coarse_search_enabled is not supported by {solve_kind}"),
         ));
     }
     if policy.use_validation_options {
@@ -7683,7 +7701,7 @@ fn reject_non_default_placement_policy(
         if !same {
             return Err(extra_invalid_arg(
                 op,
-                "non-default policy.validation is not supported by placement pseudorange solve",
+                format!("non-default policy.validation is not supported by {solve_kind}"),
             ));
         }
     }
@@ -7707,7 +7725,11 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_placement_pseudoranges(
         *out = ptr::null_mut();
         let inputs = c_try!(require_ref(inputs, OP, "inputs"));
         let placement = c_try!(require_ref(placement, OP, "placement"));
-        c_try!(reject_non_default_placement_policy(OP, &inputs.base.policy));
+        c_try!(reject_non_default_solve_policy(
+            OP,
+            &inputs.base.policy,
+            "placement pseudorange solve",
+        ));
         if placement.beidou_if_bias_corrected > 1 {
             return extra_invalid_arg(OP, "invalid BeiDou bias flag");
         }
@@ -8117,6 +8139,302 @@ fn spp_and_broadcast_doppler_velocity_v2_match_engine() {
             ),
             SidereonStatus::InvalidArgument
         );
+        crate::broadcast::sidereon_broadcast_ephemeris_free(nav_handle);
+    }
+}
+
+#[test]
+fn spp_and_broadcast_doppler_velocity_v2_refuse_non_default_policy() {
+    use sidereon_core::positioning::{
+        solve_with_doppler_velocity_with_options, DopplerEarthRotation, DopplerObservation,
+        DopplerVelocityOptions,
+    };
+
+    let sp3_text =
+        include_str!("../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3");
+    let nav_text = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+    let obs_text =
+        include_str!("../tests/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx");
+    let sp3 = Sp3::parse(sp3_text.as_bytes()).unwrap();
+    let broadcast = BroadcastEphemeris::from_nav(nav_text).unwrap();
+    let rinex_obs = sidereon::parse_rinex_obs(obs_text).unwrap();
+    let opts = sidereon_core::positioning::RinexSppOptions::default_for(&rinex_obs).unwrap();
+    let epoch_inputs = sidereon::spp_inputs_from_rinex_obs(&rinex_obs, &broadcast, &opts).unwrap();
+    let mut sample = epoch_inputs[0].inputs.clone();
+    sample.corrections.ionosphere = false;
+    sample.corrections.troposphere = false;
+    let gps_obs: Vec<_> = sample
+        .observations
+        .iter()
+        .filter(|o| o.satellite_id.system == GnssSystem::Gps)
+        .cloned()
+        .collect();
+    sample.observations = gps_obs.clone();
+    let core_doppler: Vec<DopplerObservation> = gps_obs
+        .iter()
+        .enumerate()
+        .map(|(i, o)| DopplerObservation {
+            satellite_id: o.satellite_id,
+            doppler_hz: -1500.0 + i as f64 * 375.0,
+            carrier_hz: sidereon_core::constants::F_L1_HZ,
+            sat_clock_drift_s_s: 0.0,
+        })
+        .collect();
+    let tokens: Vec<std::ffi::CString> = gps_obs
+        .iter()
+        .map(|o| std::ffi::CString::new(o.satellite_id.to_string()).unwrap())
+        .collect();
+    let c_obs: Vec<SidereonObservation> = gps_obs
+        .iter()
+        .zip(&tokens)
+        .map(|(o, t)| SidereonObservation {
+            sat_id: t.as_ptr(),
+            pseudorange_m: o.pseudorange_m,
+        })
+        .collect();
+    let c_doppler: Vec<SidereonSppDopplerObservation> = core_doppler
+        .iter()
+        .zip(&tokens)
+        .map(|(d, t)| SidereonSppDopplerObservation {
+            sat_id: t.as_ptr(),
+            doppler_hz: d.doppler_hz,
+            carrier_hz: d.carrier_hz,
+            sat_clock_drift_s_s: d.sat_clock_drift_s_s,
+        })
+        .collect();
+
+    let mut v2 = std::mem::MaybeUninit::uninit();
+    unsafe {
+        assert_eq!(
+            sidereon_spp_inputs_v2_init(v2.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let mut v2 = v2.assume_init();
+        v2.base.observations = c_obs.as_ptr();
+        v2.base.observation_count = c_obs.len();
+        v2.base.t_rx_j2000_s = sample.t_rx_j2000_s;
+        v2.base.t_rx_second_of_day_s = sample.t_rx_second_of_day_s;
+        v2.base.day_of_year = sample.day_of_year;
+        v2.base.initial_guess = sample.initial_guess;
+        v2.base.ionosphere = false;
+        v2.base.troposphere = false;
+        v2.base.pressure_hpa = sample.met.pressure_hpa;
+        v2.base.temperature_k = sample.met.temperature_k;
+        v2.base.relative_humidity = sample.met.relative_humidity;
+        v2.base.with_geodetic = true;
+
+        let sp3_handle = SidereonSp3 { inner: sp3 };
+        let mut nav_handle = ptr::null_mut();
+        assert_eq!(
+            crate::broadcast::sidereon_broadcast_ephemeris_parse_nav(
+                nav_text.as_ptr(),
+                nav_text.len(),
+                &mut nav_handle
+            ),
+            SidereonStatus::Ok
+        );
+        let dop_opts = SidereonDopplerVelocityOptionsV1 {
+            earth_rotation: SidereonDopplerEarthRotation::RangeDerivative as u32,
+        };
+        let core_opts = DopplerVelocityOptions::default()
+            .with_earth_rotation(DopplerEarthRotation::RangeDerivative);
+        let exp_sp3 = solve_with_doppler_velocity_with_options(
+            &sp3_handle.inner,
+            &sample,
+            &core_doppler,
+            true,
+            core_opts,
+        )
+        .unwrap();
+        let exp_nav = solve_with_doppler_velocity_with_options(
+            &broadcast,
+            &sample,
+            &core_doppler,
+            true,
+            core_opts,
+        )
+        .unwrap();
+
+        let mut bad_coarse = v2;
+        bad_coarse.policy.coarse_search_enabled = true;
+        bad_coarse.policy.coarse_search_seeds = 4;
+
+        let mut bad_gdop = v2;
+        bad_gdop.policy.validation.max_gdop_enabled = true;
+        bad_gdop.policy.validation.max_gdop = 20.0;
+
+        let mut bad_pdop = v2;
+        bad_pdop.policy.validation.max_pdop_enabled = true;
+        bad_pdop.policy.validation.max_pdop = 10.0;
+
+        let mut bad_min_radius = v2;
+        bad_min_radius.policy.validation.min_plausible_radius_m = 6_000_000.0;
+
+        let mut bad_max_radius = v2;
+        bad_max_radius.policy.validation.max_plausible_radius_m = 9_000_000.0;
+
+        let mut bad_rms = v2;
+        bad_rms.policy.validation.max_converged_residual_rms_m = 50.0;
+
+        let mut bad_rms_nan = v2;
+        bad_rms_nan.policy.validation.max_converged_residual_rms_m = f64::NAN;
+
+        for bad in [
+            &bad_coarse,
+            &bad_gdop,
+            &bad_pdop,
+            &bad_min_radius,
+            &bad_max_radius,
+            &bad_rms,
+            &bad_rms_nan,
+        ] {
+            let mut sol_sp3 = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_spp_with_doppler_velocity_v2(
+                    &sp3_handle,
+                    bad,
+                    c_doppler.as_ptr(),
+                    c_doppler.len(),
+                    &dop_opts,
+                    &mut sol_sp3
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(sol_sp3.is_null());
+
+            let mut sol_nav = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_broadcast_with_doppler_velocity_v2(
+                    nav_handle,
+                    bad,
+                    c_doppler.as_ptr(),
+                    c_doppler.len(),
+                    &dop_opts,
+                    &mut sol_nav
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(sol_nav.is_null());
+        }
+
+        // Inactive validation fields when use_validation_options == false are not checked,
+        // nor are inactive max_gdop/max_pdop/coarse_search_seeds values when disabled.
+        let mut inactive_validation = v2;
+        inactive_validation.policy.use_validation_options = false;
+        inactive_validation.policy.coarse_search_seeds = 16;
+        inactive_validation.policy.validation.max_gdop_enabled = true;
+        inactive_validation.policy.validation.max_gdop = f64::NAN;
+        inactive_validation.policy.validation.max_pdop_enabled = true;
+        inactive_validation.policy.validation.max_pdop = f64::INFINITY;
+        inactive_validation.policy.validation.min_plausible_radius_m = f64::NAN;
+        inactive_validation.policy.validation.max_plausible_radius_m = f64::INFINITY;
+        inactive_validation
+            .policy
+            .validation
+            .max_converged_residual_rms_m = f64::NAN;
+
+        let mut inactive_subfields = v2;
+        inactive_subfields.policy.coarse_search_seeds = 16;
+        inactive_subfields.policy.validation.max_gdop = f64::NAN;
+        inactive_subfields.policy.validation.max_pdop = f64::INFINITY;
+
+        for allowed in [&inactive_validation, &inactive_subfields] {
+            let mut sol_sp3 = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_spp_with_doppler_velocity_v2(
+                    &sp3_handle,
+                    allowed,
+                    c_doppler.as_ptr(),
+                    c_doppler.len(),
+                    &dop_opts,
+                    &mut sol_sp3
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                (*sol_sp3)
+                    .velocity
+                    .as_ref()
+                    .unwrap()
+                    .velocity_m_s
+                    .map(f64::to_bits),
+                exp_sp3
+                    .velocity
+                    .as_ref()
+                    .unwrap()
+                    .velocity_m_s
+                    .map(f64::to_bits)
+            );
+            sidereon_spp_doppler_solution_free(sol_sp3);
+
+            let mut sol_nav = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_broadcast_with_doppler_velocity_v2(
+                    nav_handle,
+                    allowed,
+                    c_doppler.as_ptr(),
+                    c_doppler.len(),
+                    &dop_opts,
+                    &mut sol_nav
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                (*sol_nav)
+                    .velocity
+                    .as_ref()
+                    .unwrap()
+                    .velocity_m_s
+                    .map(f64::to_bits),
+                exp_nav
+                    .velocity
+                    .as_ref()
+                    .unwrap()
+                    .velocity_m_s
+                    .map(f64::to_bits)
+            );
+            sidereon_spp_doppler_solution_free(sol_nav);
+        }
+
+        // V1 entry points preserve 4.6.0 behaviour (rejecting only enabled max_gdop).
+        let mut sol_v1_sp3 = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_with_doppler_velocity(
+                &sp3_handle,
+                &bad_pdop,
+                c_doppler.as_ptr(),
+                c_doppler.len(),
+                &mut sol_v1_sp3
+            ),
+            SidereonStatus::Ok
+        );
+        sidereon_spp_doppler_solution_free(sol_v1_sp3);
+
+        let mut sol_v1_nav = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_broadcast_with_doppler_velocity(
+                nav_handle,
+                &bad_coarse,
+                c_doppler.as_ptr(),
+                c_doppler.len(),
+                &mut sol_v1_nav
+            ),
+            SidereonStatus::Ok
+        );
+        sidereon_spp_doppler_solution_free(sol_v1_nav);
+
+        assert_eq!(
+            sidereon_solve_spp_with_doppler_velocity(
+                &sp3_handle,
+                &bad_gdop,
+                c_doppler.as_ptr(),
+                c_doppler.len(),
+                &mut sol_v1_sp3
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(sol_v1_sp3.is_null());
+
         crate::broadcast::sidereon_broadcast_ephemeris_free(nav_handle);
     }
 }

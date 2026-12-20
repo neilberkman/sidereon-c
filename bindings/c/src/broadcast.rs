@@ -4090,10 +4090,15 @@ pub unsafe extern "C" fn sidereon_broadcast_beidou_group_delays(
         let first = c_try!(beidou_signal(OP, first));
         let second = c_try!(beidou_signal(OP, second));
         let out = c_try!(require_out(out, OP, "out"));
+        let first_delay_m = delays.beidou_code_delay_m(first);
+        let second_delay_m = delays.beidou_code_delay_m(second);
+        if !first_delay_m.is_finite() || !second_delay_m.is_finite() {
+            return extra_invalid_arg(OP, "BeiDou group delay is not finite");
+        }
         let combined = delays.beidou_ionosphere_free_delay_m(first, second);
         *out = SidereonBeidouGroupDelay {
-            first_delay_m: delays.beidou_code_delay_m(first),
-            second_delay_m: delays.beidou_code_delay_m(second),
+            first_delay_m,
+            second_delay_m,
             first_frequency_hz: first.frequency_hz(),
             second_frequency_hz: second.frequency_hz(),
             has_ionosphere_free_delay: u8::from(combined.is_some()),
@@ -4498,4 +4503,218 @@ fn broadcast_options_beidou_if_code_and_transmission_times_match_engine() {
         assert_eq!(frame_rows[1].has_known, 0);
         assert_eq!(frame_rows[1].stated_s.to_bits(), 9.999e8_f64.to_bits());
     }
+}
+
+#[test]
+fn broadcast_beidou_group_delays_rejects_non_finite_and_overflowing_active_delays() {
+    fn empty_delays() -> SidereonBroadcastGroupDelays {
+        SidereonBroadcastGroupDelays {
+            has_gps_tgd_s: false,
+            gps_tgd_s: 0.0,
+            has_galileo_bgd_e5a_e1_s: false,
+            galileo_bgd_e5a_e1_s: 0.0,
+            has_galileo_bgd_e5b_e1_s: false,
+            galileo_bgd_e5b_e1_s: 0.0,
+            has_beidou_tgd1_s: false,
+            beidou_tgd1_s: 0.0,
+            has_beidou_tgd2_s: false,
+            beidou_tgd2_s: 0.0,
+            has_cnav_isc_l1ca_s: false,
+            cnav_isc_l1ca_s: 0.0,
+            has_cnav_isc_l2c_s: false,
+            cnav_isc_l2c_s: 0.0,
+            has_cnav_isc_l5i5_s: false,
+            cnav_isc_l5i5_s: 0.0,
+            has_cnav_isc_l5q5_s: false,
+            cnav_isc_l5q5_s: 0.0,
+            has_cnav_isc_l1cd_s: false,
+            cnav_isc_l1cd_s: 0.0,
+            has_cnav_isc_l1cp_s: false,
+            cnav_isc_l1cp_s: 0.0,
+        }
+    }
+
+    let b1i = SidereonBeidouSppSignal::B1i as u32;
+    let b2i = SidereonBeidouSppSignal::B2i as u32;
+    let b3i = SidereonBeidouSppSignal::B3i as u32;
+    let b1c = SidereonBeidouSppSignal::B1c as u32;
+
+    let sentinel = SidereonBeidouGroupDelay {
+        first_delay_m: 123.0,
+        second_delay_m: 456.0,
+        first_frequency_hz: 789.0,
+        second_frequency_hz: 1011.0,
+        has_ionosphere_free_delay: 7,
+        ionosphere_free_delay_m: 1213.0,
+    };
+
+    // Active non-finite or overflowing B1i / B2i delays must fail without writing NaN/inf into out.
+    for bad in [
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        1.0e305,
+        -1.0e305,
+    ] {
+        let mut d1 = empty_delays();
+        d1.has_beidou_tgd1_s = true;
+        d1.beidou_tgd1_s = bad;
+        for (first, second) in [(b1i, b2i), (b2i, b1i), (b1i, b3i)] {
+            let mut out = sentinel;
+            assert_eq!(
+                unsafe { sidereon_broadcast_beidou_group_delays(&d1, first, second, &mut out) },
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(
+                out.first_delay_m.to_bits(),
+                sentinel.first_delay_m.to_bits()
+            );
+            assert_eq!(
+                out.second_delay_m.to_bits(),
+                sentinel.second_delay_m.to_bits()
+            );
+        }
+
+        let mut d2 = empty_delays();
+        d2.has_beidou_tgd2_s = true;
+        d2.beidou_tgd2_s = bad;
+        for (first, second) in [(b1i, b2i), (b2i, b1i), (b3i, b2i)] {
+            let mut out = sentinel;
+            assert_eq!(
+                unsafe { sidereon_broadcast_beidou_group_delays(&d2, first, second, &mut out) },
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(
+                out.first_delay_m.to_bits(),
+                sentinel.first_delay_m.to_bits()
+            );
+            assert_eq!(
+                out.second_delay_m.to_bits(),
+                sentinel.second_delay_m.to_bits()
+            );
+        }
+    }
+
+    // Inactive and unselected fields must not be checked.
+    let mut inactive = empty_delays();
+    inactive.has_gps_tgd_s = true;
+    inactive.gps_tgd_s = f64::NAN;
+    inactive.has_galileo_bgd_e5a_e1_s = true;
+    inactive.galileo_bgd_e5a_e1_s = f64::INFINITY;
+    inactive.has_beidou_tgd1_s = false;
+    inactive.beidou_tgd1_s = f64::NAN;
+    inactive.has_beidou_tgd2_s = false;
+    inactive.beidou_tgd2_s = f64::INFINITY;
+    let core_inactive = broadcast_group_delays_from_c(&inactive);
+    let mut out = sentinel;
+    assert_eq!(
+        unsafe { sidereon_broadcast_beidou_group_delays(&inactive, b1i, b2i, &mut out) },
+        SidereonStatus::Ok
+    );
+    assert_eq!(
+        out.first_delay_m.to_bits(),
+        core_inactive
+            .beidou_code_delay_m(BeidouSppSignal::B1i)
+            .to_bits()
+    );
+    assert_eq!(
+        out.second_delay_m.to_bits(),
+        core_inactive
+            .beidou_code_delay_m(BeidouSppSignal::B2i)
+            .to_bits()
+    );
+    assert_eq!(out.has_ionosphere_free_delay, 1);
+    assert_eq!(
+        out.ionosphere_free_delay_m.to_bits(),
+        core_inactive
+            .beidou_ionosphere_free_delay_m(BeidouSppSignal::B1i, BeidouSppSignal::B2i)
+            .unwrap()
+            .to_bits()
+    );
+
+    // Unselected B2i with NaN/overflow is ignored when querying (B1i, B3i).
+    let mut only_b1i = empty_delays();
+    only_b1i.has_beidou_tgd1_s = true;
+    only_b1i.beidou_tgd1_s = 1.25e-8;
+    only_b1i.has_beidou_tgd2_s = true;
+    only_b1i.beidou_tgd2_s = f64::NAN;
+    let core_b1i = broadcast_group_delays_from_c(&only_b1i);
+    assert_eq!(
+        unsafe { sidereon_broadcast_beidou_group_delays(&only_b1i, b1i, b3i, &mut out) },
+        SidereonStatus::Ok
+    );
+    assert_eq!(
+        out.first_delay_m.to_bits(),
+        core_b1i.beidou_code_delay_m(BeidouSppSignal::B1i).to_bits()
+    );
+    assert_eq!(
+        out.second_delay_m.to_bits(),
+        core_b1i.beidou_code_delay_m(BeidouSppSignal::B3i).to_bits()
+    );
+    assert_eq!(out.has_ionosphere_free_delay, 1);
+    assert_eq!(
+        out.ionosphere_free_delay_m.to_bits(),
+        core_b1i
+            .beidou_ionosphere_free_delay_m(BeidouSppSignal::B1i, BeidouSppSignal::B3i)
+            .unwrap()
+            .to_bits()
+    );
+
+    // Unselected B1i and B2i with NaN/overflow are ignored when querying (B3i, B1c).
+    let mut both_bad = empty_delays();
+    both_bad.has_beidou_tgd1_s = true;
+    both_bad.beidou_tgd1_s = f64::NAN;
+    both_bad.has_beidou_tgd2_s = true;
+    both_bad.beidou_tgd2_s = 1.0e305;
+    let core_both_bad = broadcast_group_delays_from_c(&both_bad);
+    assert_eq!(
+        unsafe { sidereon_broadcast_beidou_group_delays(&both_bad, b3i, b1c, &mut out) },
+        SidereonStatus::Ok
+    );
+    assert_eq!(
+        out.first_delay_m.to_bits(),
+        core_both_bad
+            .beidou_code_delay_m(BeidouSppSignal::B3i)
+            .to_bits()
+    );
+    assert_eq!(
+        out.second_delay_m.to_bits(),
+        core_both_bad
+            .beidou_code_delay_m(BeidouSppSignal::B1c)
+            .to_bits()
+    );
+    assert_eq!(out.has_ionosphere_free_delay, 1);
+    assert_eq!(
+        out.ionosphere_free_delay_m.to_bits(),
+        core_both_bad
+            .beidou_ionosphere_free_delay_m(BeidouSppSignal::B3i, BeidouSppSignal::B1c)
+            .unwrap()
+            .to_bits()
+    );
+
+    // Finite individual delays whose ionosphere-free combination overflows f64 report
+    // finite code delays and has_ionosphere_free_delay = 0 matching the engine.
+    let mut large_finite = empty_delays();
+    large_finite.has_beidou_tgd1_s = true;
+    large_finite.beidou_tgd1_s = 5.0e299;
+    let core_large = broadcast_group_delays_from_c(&large_finite);
+    assert!(core_large
+        .beidou_code_delay_m(BeidouSppSignal::B1i)
+        .is_finite());
+    assert!(core_large
+        .beidou_ionosphere_free_delay_m(BeidouSppSignal::B1i, BeidouSppSignal::B2i)
+        .is_none());
+    assert_eq!(
+        unsafe { sidereon_broadcast_beidou_group_delays(&large_finite, b1i, b2i, &mut out) },
+        SidereonStatus::Ok
+    );
+    assert_eq!(
+        out.first_delay_m.to_bits(),
+        core_large
+            .beidou_code_delay_m(BeidouSppSignal::B1i)
+            .to_bits()
+    );
+    assert_eq!(out.second_delay_m.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(out.has_ionosphere_free_delay, 0);
+    assert_eq!(out.ionosphere_free_delay_m.to_bits(), 0.0_f64.to_bits());
 }
