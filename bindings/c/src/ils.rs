@@ -894,3 +894,101 @@ mod tests {
         clear_engine_error();
     }
 }
+
+use sidereon_core::ils::{lambda_ils_search_with_options, LambdaSearchError, LambdaSearchOptions};
+
+/// LAMBDA's largest supported iteration limit.
+pub const SIDEREON_MAX_LAMBDA_SEARCH_ITERATIONS: u64 = 10_000_000;
+const _: () = assert!(
+    SIDEREON_MAX_LAMBDA_SEARCH_ITERATIONS as usize
+        == sidereon_core::ils::MAX_LAMBDA_SEARCH_ITERATIONS
+);
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonLambdaSearchOptionsV1 {
+    /// Total iteration budget, including recovery. Defaults to 1,000,000.
+    pub iteration_limit: u64,
+}
+
+#[no_mangle]
+pub extern "C" fn sidereon_lambda_search_options_v1_default() -> SidereonLambdaSearchOptionsV1 {
+    SidereonLambdaSearchOptionsV1 {
+        iteration_limit: LambdaSearchOptions::default().iteration_limit as u64,
+    }
+}
+
+/// Resolve ambiguities with a bounded LAMBDA search. Exhaustion records
+/// iteration_limit_exceeded and its limit in the ILS engine-error details.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_lambda_ils_search_with_options(
+    float_cycles: *const f64,
+    n: usize,
+    covariance: *const f64,
+    covariance_len: usize,
+    ratio_threshold: f64,
+    options: *const SidereonLambdaSearchOptionsV1,
+    out_fixed: *mut i64,
+    out_result: *mut SidereonIlsResult,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_lambda_ils_search_with_options";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let floats = c_try!(require_slice(float_cycles, n, OP, "float_cycles"));
+        let covariance = c_try!(ils_covariance_from_c(OP, n, covariance, covariance_len));
+        let mut core = LambdaSearchOptions::default();
+        if let Some(options) = options.as_ref() {
+            core.iteration_limit = c_try!(
+                usize::try_from(options.iteration_limit).map_err(|e| extra_invalid_arg(OP, e))
+            );
+        }
+        match lambda_ils_search_with_options(floats, &covariance, ratio_threshold, core) {
+            Ok(result) => {
+                c_try!(write_ils_result(OP, &result, out_fixed, out_result));
+                SidereonStatus::Ok
+            }
+            Err(LambdaSearchError::Ils(error)) => ils_error_to_status(OP, error),
+            Err(error @ LambdaSearchError::IterationLimitExceeded { limit, .. }) => {
+                record_engine_error(
+                    SidereonEngineErrorFamily::Ils,
+                    OP,
+                    serde_json::json!({
+                        "kind": "iteration_limit_exceeded", "fields": { "limit": limit },
+                    }),
+                );
+                extra_invalid_arg(OP, error)
+            }
+            Err(error) => extra_invalid_arg(OP, error),
+        }
+    })
+}
+
+#[test]
+fn lambda_options_expose_iteration_limit() {
+    let values = [0.0, 0.0];
+    let covariance = [1.0, 0.0, 0.0, 1.0];
+    let options = SidereonLambdaSearchOptionsV1 { iteration_limit: 1 };
+    let mut fixed = [0; 2];
+    let mut result = std::mem::MaybeUninit::uninit();
+    assert_eq!(
+        unsafe {
+            sidereon_lambda_ils_search_with_options(
+                values.as_ptr(),
+                2,
+                covariance.as_ptr(),
+                4,
+                3.0,
+                &options,
+                fixed.as_mut_ptr(),
+                result.as_mut_ptr(),
+            )
+        },
+        SidereonStatus::InvalidArgument
+    );
+    let mut expected = LambdaSearchOptions::default();
+    expected.iteration_limit = 1;
+    assert!(matches!(
+        lambda_ils_search_with_options(&values, &[vec![1.0, 0.0], vec![0.0, 1.0]], 3.0, expected),
+        Err(LambdaSearchError::IterationLimitExceeded { limit: 1 })
+    ));
+}
