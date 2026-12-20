@@ -6398,7 +6398,11 @@ mod gp_access_tests {
                 "celestrak.org",
                 "cddis.nasa.gov",
                 "urs.earthdata.nasa.gov",
-                "www.navcen.uscg.gov"
+                "www.navcen.uscg.gov",
+                "datacenter.iers.org",
+                "hpiers.obspm.fr",
+                "maia.usno.navy.mil",
+                "data.iana.org",
             ]
         );
         assert_eq!(
@@ -7066,4 +7070,41 @@ mod output_reset_tests {
         );
         assert!(tle.is_null());
     }
+}
+
+/// Resolve an Earth-orientation product by catalog code. The JSON record
+/// carries its filename, archive URL and cache-relative path.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_data_earth_orientation_product_json(
+    code: *const c_char,
+    out: *mut u8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_data_earth_orientation_product_json";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let code = c_try!(parse_bounded_c_string(OP, "code", code, 64));
+        let Some(product) = core_data::EarthOrientationProduct::from_code(&code) else {
+            set_last_error(format!("{OP}: unknown Earth orientation product {code}"));
+            return SidereonStatus::InvalidToken;
+        };
+        let value = serde_json::json!({
+            "code": product.code(),
+            "filename": core_data::earth_orientation_filename(product),
+            "archive_url": core_data::earth_orientation_archive_url(product),
+            "cache_relpath": core_data::earth_orientation_cache_relpath(product),
+        })
+        .to_string();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            value.as_bytes(),
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
 }

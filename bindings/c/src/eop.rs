@@ -1,0 +1,527 @@
+use super::*;
+use serde_json::{json, Value};
+use sidereon_core::astro::time::eop::{
+    parse_eop_14_c04, parse_eop_20_c04, parse_finals2000a, parse_finals_iau1980,
+    parse_iers_leap_second_dat, parse_leap_seconds_list, parse_tai_utc_dat, C04ConversionOptions,
+    C04Table, EopFileError, EopFlag, FinalsConversionOptions, FinalsTable, LeapSecondFile,
+    MissingFieldPolicy,
+};
+use sidereon_core::astro::time::scales::{LeapSecondEntry, TimeTables};
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonEopFileFormat {
+    Finals2000a = 0,
+    FinalsIau1980 = 1,
+    Eop20C04 = 2,
+    Eop14C04 = 3,
+    LeapSecondsList = 4,
+    IersLeapSecondDat = 5,
+    TaiUtcDat = 6,
+}
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonEopFileErrorKind {
+    None = 0,
+    NotUtf8 = 1,
+    Empty = 2,
+    MalformedLine = 3,
+    NonFinite = 4,
+    MissingChecksum = 5,
+    ChecksumMismatch = 6,
+    NonMonotonicEpoch = 7,
+    Conversion = 8,
+    Unknown = 255,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonEopFileError {
+    pub kind: SidereonEopFileErrorKind,
+    /// One-based line number, or 0 when inapplicable.
+    pub line: u64,
+}
+
+const NO_EOP_ERROR: SidereonEopFileError = SidereonEopFileError {
+    kind: SidereonEopFileErrorKind::None,
+    line: 0,
+};
+
+thread_local! {
+    static LAST_EOP_ERROR: std::cell::Cell<SidereonEopFileError> =
+        const { std::cell::Cell::new(NO_EOP_ERROR) };
+}
+
+#[no_mangle]
+pub extern "C" fn sidereon_last_eop_file_error() -> SidereonEopFileError {
+    LAST_EOP_ERROR.get()
+}
+
+fn eop_invalid(op: &str, reason: impl std::fmt::Display) -> SidereonStatus {
+    set_last_error(format!("{op}: {reason}"));
+    SidereonStatus::InvalidArgument
+}
+
+fn eop_error(op: &str, error: EopFileError) -> SidereonStatus {
+    use SidereonEopFileErrorKind as Kind;
+    let (kind, line) = match &error {
+        EopFileError::NotUtf8 => (Kind::NotUtf8, 0),
+        EopFileError::Empty => (Kind::Empty, 0),
+        EopFileError::MalformedLine { line, .. } => (Kind::MalformedLine, *line),
+        EopFileError::NonFinite { line, .. } => (Kind::NonFinite, *line),
+        EopFileError::MissingChecksum => (Kind::MissingChecksum, 0),
+        EopFileError::ChecksumMismatch { line, .. } => (Kind::ChecksumMismatch, *line),
+        EopFileError::NonMonotonicEpoch { line, .. } => (Kind::NonMonotonicEpoch, *line),
+        EopFileError::Conversion { .. } => (Kind::Conversion, 0),
+        _ => (Kind::Unknown, 0),
+    };
+    LAST_EOP_ERROR.set(SidereonEopFileError {
+        kind,
+        line: line as u64,
+    });
+    eop_invalid(op, error)
+}
+
+enum EopRows {
+    Finals(FinalsTable),
+    C04(C04Table),
+    Leap(LeapSecondFile),
+}
+
+/// Parsed Earth-orientation or leap-second file. Release with sidereon_eop_file_free.
+pub struct SidereonEopFile {
+    inner: EopRows,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_eop_file_parse(
+    data: *const u8,
+    len: usize,
+    format: u32,
+    out: *mut *mut SidereonEopFile,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_eop_file_parse";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        LAST_EOP_ERROR.set(NO_EOP_ERROR);
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = ptr::null_mut();
+        let bytes = c_try!(require_slice(data, len, OP, "data"));
+        let result = match format {
+            0 => parse_finals2000a(bytes).map(EopRows::Finals),
+            1 => parse_finals_iau1980(bytes).map(EopRows::Finals),
+            2 => parse_eop_20_c04(bytes).map(EopRows::C04),
+            3 => parse_eop_14_c04(bytes).map(EopRows::C04),
+            4 => parse_leap_seconds_list(bytes).map(EopRows::Leap),
+            5 => parse_iers_leap_second_dat(bytes).map(EopRows::Leap),
+            6 => parse_tai_utc_dat(bytes).map(EopRows::Leap),
+            _ => return eop_invalid(OP, "invalid EOP file format"),
+        };
+        let inner = c_try!(result.map_err(|e| eop_error(OP, e)));
+        write_boxed_handle(out, SidereonEopFile { inner });
+        SidereonStatus::Ok
+    })
+}
+
+fn eop_flag(flag: Option<EopFlag>) -> Option<&'static str> {
+    match flag {
+        Some(EopFlag::Final) => Some("I"),
+        Some(EopFlag::Predicted) => Some("P"),
+        _ => None,
+    }
+}
+
+fn eop_row_json(table: &EopRows, index: usize) -> Option<Value> {
+    match table {
+        EopRows::Finals(table) => table.rows.get(index).map(|row| {
+            json!({
+                    "year": row.year,
+                    "month": row.month,
+                    "day": row.day,
+                    "mjd": row.mjd,
+                    "mjd_utc": row.mjd_utc,
+                    "pm_x_a_arcsec": row.pm_x_a_arcsec,
+                    "pm_x_a_sigma_arcsec": row.pm_x_a_sigma_arcsec,
+                    "pm_y_a_arcsec": row.pm_y_a_arcsec,
+                    "pm_y_a_sigma_arcsec": row.pm_y_a_sigma_arcsec,
+                    "ut1_utc_a_s": row.ut1_utc_a_s,
+                    "ut1_utc_a_sigma_s": row.ut1_utc_a_sigma_s,
+                    "lod_a_ms": row.lod_a_ms,
+                    "lod_a_sigma_ms": row.lod_a_sigma_ms,
+                    "dx_a_mas": row.dx_a_mas,
+                    "dx_a_sigma_mas": row.dx_a_sigma_mas,
+                    "dy_a_mas": row.dy_a_mas,
+                    "dy_a_sigma_mas": row.dy_a_sigma_mas,
+                    "dpsi_a_mas": row.dpsi_a_mas,
+                    "dpsi_a_sigma_mas": row.dpsi_a_sigma_mas,
+                    "deps_a_mas": row.deps_a_mas,
+                    "deps_a_sigma_mas": row.deps_a_sigma_mas,
+                    "pm_x_b_arcsec": row.pm_x_b_arcsec,
+                    "pm_y_b_arcsec": row.pm_y_b_arcsec,
+                    "ut1_utc_b_s": row.ut1_utc_b_s,
+                    "dx_b_mas": row.dx_b_mas,
+                    "dy_b_mas": row.dy_b_mas,
+                    "dpsi_b_mas": row.dpsi_b_mas,
+                    "deps_b_mas": row.deps_b_mas,
+                    "pm_flag_a": eop_flag(row.pm_flag_a),
+                    "ut1_flag_a": eop_flag(row.ut1_flag_a),
+                    "celestial_flag_a": eop_flag(row.celestial_flag_a),
+            })
+        }),
+        EopRows::C04(table) => table.rows.get(index).map(|row| {
+            json!({
+                    "year": row.year,
+                    "month": row.month,
+                    "day": row.day,
+                    "hour": row.hour,
+                    "mjd": row.mjd,
+                    "mjd_utc": row.mjd_utc,
+                    "pm_x_arcsec": row.pm_x_arcsec,
+                    "pm_x_sigma_arcsec": row.pm_x_sigma_arcsec,
+                    "pm_y_arcsec": row.pm_y_arcsec,
+                    "pm_y_sigma_arcsec": row.pm_y_sigma_arcsec,
+                    "ut1_utc_s": row.ut1_utc_s,
+                    "ut1_utc_sigma_s": row.ut1_utc_sigma_s,
+                    "lod_s": row.lod_s,
+                    "lod_sigma_s": row.lod_sigma_s,
+                    "dx_arcsec": row.dx_arcsec,
+                    "dx_sigma_arcsec": row.dx_sigma_arcsec,
+                    "dy_arcsec": row.dy_arcsec,
+                    "dy_sigma_arcsec": row.dy_sigma_arcsec,
+                    "dpsi_arcsec": row.dpsi_arcsec,
+                    "dpsi_sigma_arcsec": row.dpsi_sigma_arcsec,
+                    "deps_arcsec": row.deps_arcsec,
+                    "deps_sigma_arcsec": row.deps_sigma_arcsec,
+                    "pm_x_rate_arcsec_per_day": row.pm_x_rate_arcsec_per_day,
+                    "pm_x_rate_sigma_arcsec_per_day": row.pm_x_rate_sigma_arcsec_per_day,
+                    "pm_y_rate_arcsec_per_day": row.pm_y_rate_arcsec_per_day,
+                    "pm_y_rate_sigma_arcsec_per_day": row.pm_y_rate_sigma_arcsec_per_day,
+            })
+        }),
+        EopRows::Leap(table) => table.entries.get(index).map(|row| {
+            json!({
+                    "mjd_utc": row.mjd_utc,
+                    "year": row.year,
+                    "month": row.month,
+                    "day": row.day,
+                    "tai_utc_s": row.tai_utc_s,
+                    "ntp_seconds": row.ntp_seconds,
+                    "drift_ref_mjd": row.drift_ref_mjd,
+                    "drift_rate_s_per_day": row.drift_rate_s_per_day,
+            })
+        }),
+    }
+}
+
+/// Read format metadata and row count. For leap-second files this also
+/// reports update and expiration information if declared.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_eop_file_info_json(
+    file: *const SidereonEopFile,
+    out: *mut u8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_eop_file_info_json";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let file = c_try!(require_ref(file, OP, "file"));
+        let value = match &file.inner {
+            EopRows::Finals(table) => json!({
+                "convention": format!("{:?}", table.convention), "row_count": table.rows.len(),
+                "first_predicted_mjd": table.first_predicted_mjd(), "last_bulletin_b_mjd": table.last_bulletin_b_mjd(),
+            }),
+            EopRows::C04(table) => json!({
+                "series": format!("{:?}", table.series), "convention": format!("{:?}", table.convention),
+                "row_count": table.rows.len(),
+            }),
+            EopRows::Leap(table) => json!({
+                "format": format!("{:?}", table.format), "row_count": table.entries.len(),
+                "updated_ntp_s": table.updated_ntp_s, "expires_ntp_s": table.expires_ntp_s,
+                "expires_mjd": table.expires_mjd, "expires_date": table.expires_date,
+                "sha1_digest": table.sha1_digest,
+            }),
+        }.to_string();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            value.as_bytes(),
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Read one row with its published column units. Blank columns are null.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_eop_file_row_json(
+    file: *const SidereonEopFile,
+    index: usize,
+    out: *mut u8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_eop_file_row_json";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let file = c_try!(require_ref(file, OP, "file"));
+        let Some(value) = eop_row_json(&file.inner, index) else {
+            return eop_invalid(OP, "row index out of bounds");
+        };
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            value.to_string().as_bytes(),
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Look up the file's TAI - UTC offset including pre-1972 drift when present.
+/// has_value reports whether the epoch is covered.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_eop_tai_minus_utc_at_mjd(
+    file: *const SidereonEopFile,
+    mjd_utc: f64,
+    out: *mut f64,
+    has_value: *mut u8,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_eop_tai_minus_utc_at_mjd";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let file = c_try!(require_ref(file, OP, "file"));
+        let out = c_try!(require_out(out, OP, "out"));
+        let has_value = c_try!(require_out(has_value, OP, "has_value"));
+        let EopRows::Leap(table) = &file.inner else {
+            return eop_invalid(OP, "expected a leap-second file");
+        };
+        if !mjd_utc.is_finite() {
+            return eop_invalid(OP, "MJD must be finite");
+        }
+        let offset = table.tai_minus_utc_at_mjd(mjd_utc);
+        *out = offset.unwrap_or(0.0);
+        *has_value = u8::from(offset.is_some());
+        SidereonStatus::Ok
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_eop_file_free(file: *mut SidereonEopFile) {
+    free_boxed(file);
+}
+
+/// Options for projecting parsed EOP rows to time and frame tables. Flags
+/// take 0 or 1. The default includes predictions, prefers Bulletin B, uses
+/// pole rates and substitutes zero for blank optional values.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonEopConversionOptionsV1 {
+    pub prefer_bulletin_b: u8,
+    pub include_predictions: u8,
+    pub use_pole_rates: u8,
+    pub skip_missing_lod: u8,
+    pub skip_missing_celestial_pole: u8,
+}
+
+#[no_mangle]
+pub extern "C" fn sidereon_eop_conversion_options_v1_default() -> SidereonEopConversionOptionsV1 {
+    SidereonEopConversionOptionsV1 {
+        prefer_bulletin_b: 1,
+        include_predictions: 1,
+        use_pole_rates: 1,
+        skip_missing_lod: 0,
+        skip_missing_celestial_pole: 0,
+    }
+}
+
+unsafe fn eop_options(
+    op: &str,
+    options: *const SidereonEopConversionOptionsV1,
+) -> Result<(FinalsConversionOptions, C04ConversionOptions), SidereonStatus> {
+    let options = options
+        .as_ref()
+        .copied()
+        .unwrap_or_else(|| sidereon_eop_conversion_options_v1_default());
+    if [
+        options.prefer_bulletin_b,
+        options.include_predictions,
+        options.use_pole_rates,
+        options.skip_missing_lod,
+        options.skip_missing_celestial_pole,
+    ]
+    .into_iter()
+    .any(|value| value > 1)
+    {
+        return Err(eop_invalid(op, "invalid conversion flag"));
+    }
+    let missing = |skip| {
+        if skip == 1 {
+            MissingFieldPolicy::SkipRow
+        } else {
+            MissingFieldPolicy::Zero
+        }
+    };
+    let lod = missing(options.skip_missing_lod);
+    let pole = missing(options.skip_missing_celestial_pole);
+    Ok((
+        FinalsConversionOptions::new()
+            .with_prefer_bulletin_b(options.prefer_bulletin_b == 1)
+            .with_include_predictions(options.include_predictions == 1)
+            .with_missing_lod(lod)
+            .with_missing_celestial_pole(pole),
+        C04ConversionOptions::new()
+            .with_use_pole_rates(options.use_pole_rates == 1)
+            .with_missing_lod(lod)
+            .with_missing_celestial_pole(pole),
+    ))
+}
+
+fn eop_leap_steps(
+    op: &str,
+    file: Option<&SidereonEopFile>,
+) -> Result<Vec<LeapSecondEntry>, SidereonStatus> {
+    match file.map(|file| &file.inner) {
+        Some(EopRows::Leap(table)) => Ok(table.to_leap_second_entries()),
+        None => Ok(TimeTables::embedded().leap_seconds.to_vec()),
+        _ => Err(eop_invalid(op, "expected a leap-second file")),
+    }
+}
+
+/// Build an IERS 2010 provider for the frame and propagation APIs. NULL leap
+/// file uses the embedded leap-second table. NULL options use defaults.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_eop_to_iers2010_provider(
+    file: *const SidereonEopFile,
+    leap_file: *const SidereonEopFile,
+    options: *const SidereonEopConversionOptionsV1,
+    out: *mut *mut SidereonIers2010EarthOrientationProvider,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_eop_to_iers2010_provider";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        LAST_EOP_ERROR.set(NO_EOP_ERROR);
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = ptr::null_mut();
+        let file = c_try!(require_ref(file, OP, "file"));
+        let leaps = c_try!(eop_leap_steps(OP, leap_file.as_ref()));
+        let (finals, c04) = c_try!(eop_options(OP, options));
+        let result = match &file.inner {
+            EopRows::Finals(table) => table.to_iers2010_provider_with_leap_seconds(leaps, &finals),
+            EopRows::C04(table) => table.to_iers2010_provider_with_leap_seconds(leaps, &c04),
+            _ => return eop_invalid(OP, "expected an Earth orientation file"),
+        };
+        let inner = c_try!(result.map_err(|e| eop_error(OP, e)));
+        write_boxed_handle(
+            out,
+            SidereonIers2010EarthOrientationProvider {
+                inner: Arc::new(inner),
+            },
+        );
+        SidereonStatus::Ok
+    })
+}
+
+/// Calculate split time scales using the supplied Earth orientation table and
+/// optional leap-second file. NULL leap file uses embedded leap seconds.
+/// The resulting SidereonTimeScales can be passed to the frame functions.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_timescales_from_scale_with_eop(
+    scale: u32,
+    civil: SidereonClockCivilEpoch,
+    file: *const SidereonEopFile,
+    leap_file: *const SidereonEopFile,
+    options: *const SidereonEopConversionOptionsV1,
+    out: *mut SidereonTimeScales,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_timescales_from_scale_with_eop";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        LAST_EOP_ERROR.set(NO_EOP_ERROR);
+        let file = c_try!(require_ref(file, OP, "file"));
+        let out = c_try!(require_out(out, OP, "out"));
+        let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
+        let (finals, _) = c_try!(eop_options(OP, options));
+        let ut1 = match &file.inner {
+            EopRows::Finals(table) => table.to_ut1_entries(&finals),
+            EopRows::C04(table) => c_try!(table.to_ut1_entries().map_err(|e| eop_error(OP, e))),
+            _ => return eop_invalid(OP, "expected an Earth orientation file"),
+        };
+        let leaps = c_try!(eop_leap_steps(OP, leap_file.as_ref()));
+        let tables = c_try!(TimeTables::new(&leaps, &ut1).map_err(|e| eop_invalid(OP, e)));
+        let result = c_try!(CoreTimeScales::from_scale_with_tables(
+            scale,
+            civil.year,
+            i32::from(civil.month),
+            i32::from(civil.day),
+            i32::from(civil.hour),
+            i32::from(civil.minute),
+            civil.second,
+            tables,
+        )
+        .map_err(|e| eop_invalid(OP, e)));
+        *out = SidereonTimeScales::from_core(&result);
+        SidereonStatus::Ok
+    })
+}
+
+#[test]
+fn eop_finals_and_loaded_time_scales_match_engine() {
+    let bytes = include_bytes!("../tests/fixtures/eop/finals2000A_daily_excerpt.txt");
+    let core = parse_finals2000a(bytes).unwrap();
+    let row = core
+        .rows
+        .iter()
+        .find(|row| row.ut1_utc_a_s.is_some())
+        .unwrap();
+    let civil = SidereonClockCivilEpoch {
+        year: row.year,
+        month: row.month,
+        day: row.day,
+        hour: 0,
+        minute: 0,
+        second: 0.0,
+    };
+    let ut1 = core.to_ut1_entries(&FinalsConversionOptions::default());
+    let tables = TimeTables::new(TimeTables::embedded().leap_seconds, &ut1).unwrap();
+    let expected = CoreTimeScales::from_utc_with_tables(
+        civil.year,
+        i32::from(civil.month),
+        i32::from(civil.day),
+        0,
+        0,
+        0.0,
+        tables,
+    )
+    .unwrap();
+    unsafe {
+        let mut handle = ptr::null_mut();
+        let mut out = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_eop_file_parse(bytes.as_ptr(), bytes.len(), 0, &mut handle),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_timescales_from_scale_with_eop(
+                SidereonTimeScale::Utc as u32,
+                civil,
+                handle,
+                ptr::null(),
+                ptr::null(),
+                out.as_mut_ptr()
+            ),
+            SidereonStatus::Ok
+        );
+        let out = out.assume_init();
+        assert_eq!(out.ut1_fraction.to_bits(), expected.ut1_fraction.to_bits());
+        assert_eq!(out.tt_fraction.to_bits(), expected.tt_fraction.to_bits());
+        sidereon_eop_file_free(handle);
+    }
+}

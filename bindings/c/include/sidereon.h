@@ -2261,6 +2261,30 @@ typedef enum SidereonEngineErrorFamily {
     SIDEREON_ENGINE_ERROR_FAMILY_UNKNOWN = 999,
 } SidereonEngineErrorFamily;
 
+enum SidereonEopFileErrorKind
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_EOP_FILE_ERROR_KIND_NONE = 0,
+    SIDEREON_EOP_FILE_ERROR_KIND_NOT_UTF8 = 1,
+    SIDEREON_EOP_FILE_ERROR_KIND_EMPTY = 2,
+    SIDEREON_EOP_FILE_ERROR_KIND_MALFORMED_LINE = 3,
+    SIDEREON_EOP_FILE_ERROR_KIND_NON_FINITE = 4,
+    SIDEREON_EOP_FILE_ERROR_KIND_MISSING_CHECKSUM = 5,
+    SIDEREON_EOP_FILE_ERROR_KIND_CHECKSUM_MISMATCH = 6,
+    SIDEREON_EOP_FILE_ERROR_KIND_NON_MONOTONIC_EPOCH = 7,
+    SIDEREON_EOP_FILE_ERROR_KIND_CONVERSION = 8,
+    SIDEREON_EOP_FILE_ERROR_KIND_UNKNOWN = 255,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonEopFileErrorKind SidereonEopFileErrorKind;
+#else
+typedef uint32_t SidereonEopFileErrorKind;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
 /**
  * Why an FDE solve ended with a fault still detected
  * (sidereon_core::quality::FdeUnresolvedReason).
@@ -8960,6 +8984,11 @@ typedef struct SidereonEclipseSeasons SidereonEclipseSeasons;
  * sidereon_egm96_15m_geoid_free.
  */
 typedef struct SidereonEgm96FifteenMinuteGeoid SidereonEgm96FifteenMinuteGeoid;
+
+/**
+ * Parsed Earth-orientation or leap-second file. Release with sidereon_eop_file_free.
+ */
+typedef struct SidereonEopFile SidereonEopFile;
 
 /**
  * Numerical Cartesian-state ephemeris. Opaque to C. Create with
@@ -15988,6 +16017,19 @@ typedef struct SidereonEncounterFrame {
 } SidereonEncounterFrame;
 
 /**
+ * Options for projecting parsed EOP rows to time and frame tables. Flags
+ * take 0 or 1. The default includes predictions, prefers Bulletin B, uses
+ * pole rates and substitutes zero for blank optional values.
+ */
+typedef struct SidereonEopConversionOptionsV1 {
+    uint8_t prefer_bulletin_b;
+    uint8_t include_predictions;
+    uint8_t use_pole_rates;
+    uint8_t skip_missing_lod;
+    uint8_t skip_missing_celestial_pole;
+} SidereonEopConversionOptionsV1;
+
+/**
  * A 2D confidence ellipse from a 2x2 covariance block. Mirrors the core
  * `ErrorEllipse2`.
  */
@@ -20993,6 +21035,14 @@ typedef struct SidereonEngineErrorInfo {
      */
     size_t payload_len;
 } SidereonEngineErrorInfo;
+
+typedef struct SidereonEopFileError {
+    SidereonEopFileErrorKind kind;
+    /**
+     * One-based line number, or 0 when inapplicable.
+     */
+    uint64_t line;
+} SidereonEopFileError;
 
 /**
  * The state the most recent FDE solve on this thread stopped in with a fault
@@ -40191,6 +40241,16 @@ enum SidereonStatus sidereon_data_distribution_location(const char *center,
                                                         struct SidereonDistributionLocation *out_location);
 
 /**
+ * Resolve an Earth-orientation product by catalog code. The JSON record
+ * carries its filename, archive URL and cache-relative path.
+ */
+enum SidereonStatus sidereon_data_earth_orientation_product_json(const char *code,
+                                                                 uint8_t *out,
+                                                                 size_t len,
+                                                                 size_t *out_written,
+                                                                 size_t *out_required);
+
+/**
  * Parse an archive listing body and copy the newest published issue of one
  * center + product family as a JSON object, or JSON `null` when the listing
  * is readable but holds no object of the line.
@@ -42362,6 +42422,53 @@ enum SidereonStatus sidereon_encounter_frame(const double *r1_km,
 enum SidereonStatus sidereon_encounter_plane_covariance(const struct SidereonEncounterFrame *frame,
                                                         const double *cov_km2,
                                                         double *out);
+
+struct SidereonEopConversionOptionsV1 sidereon_eop_conversion_options_v1_default(void);
+
+void sidereon_eop_file_free(struct SidereonEopFile *file);
+
+/**
+ * Read format metadata and row count. For leap-second files this also
+ * reports update and expiration information if declared.
+ */
+enum SidereonStatus sidereon_eop_file_info_json(const struct SidereonEopFile *file,
+                                                uint8_t *out,
+                                                size_t len,
+                                                size_t *out_written,
+                                                size_t *out_required);
+
+enum SidereonStatus sidereon_eop_file_parse(const uint8_t *data,
+                                            size_t len,
+                                            uint32_t format,
+                                            struct SidereonEopFile **out);
+
+/**
+ * Read one row with its published column units. Blank columns are null.
+ */
+enum SidereonStatus sidereon_eop_file_row_json(const struct SidereonEopFile *file,
+                                               size_t index,
+                                               uint8_t *out,
+                                               size_t len,
+                                               size_t *out_written,
+                                               size_t *out_required);
+
+/**
+ * Look up the file's TAI - UTC offset including pre-1972 drift when present.
+ * has_value reports whether the epoch is covered.
+ */
+enum SidereonStatus sidereon_eop_tai_minus_utc_at_mjd(const struct SidereonEopFile *file,
+                                                      double mjd_utc,
+                                                      double *out,
+                                                      uint8_t *has_value);
+
+/**
+ * Build an IERS 2010 provider for the frame and propagation APIs. NULL leap
+ * file uses the embedded leap-second table. NULL options use defaults.
+ */
+enum SidereonStatus sidereon_eop_to_iers2010_provider(const struct SidereonEopFile *file,
+                                                      const struct SidereonEopFile *leap_file,
+                                                      const struct SidereonEopConversionOptionsV1 *options,
+                                                      struct SidereonIers2010EarthOrientationProvider **out);
 
 /**
  * Write the number of epochs in a numerical ephemeris to *out_count.
@@ -49533,6 +49640,8 @@ enum SidereonStatus sidereon_last_engine_error_payload(uint8_t *out,
                                                        size_t len,
                                                        size_t *out_written,
                                                        size_t *out_required);
+
+struct SidereonEopFileError sidereon_last_eop_file_error(void);
 
 /**
  * Copy the current thread's last error message into buf as a null-terminated
@@ -69352,6 +69461,18 @@ enum SidereonStatus sidereon_timescale_offset_at_s(uint32_t from,
  * Safety: out_offset_s must point to a double.
  */
 enum SidereonStatus sidereon_timescale_offset_s(uint32_t from, uint32_t to, double *out_offset_s);
+
+/**
+ * Calculate split time scales using the supplied Earth orientation table and
+ * optional leap-second file. NULL leap file uses embedded leap seconds.
+ * The resulting SidereonTimeScales can be passed to the frame functions.
+ */
+enum SidereonStatus sidereon_timescales_from_scale_with_eop(uint32_t scale,
+                                                            struct SidereonClockCivilEpoch civil,
+                                                            const struct SidereonEopFile *file,
+                                                            const struct SidereonEopFile *leap_file,
+                                                            const struct SidereonEopConversionOptionsV1 *options,
+                                                            struct SidereonTimeScales *out);
 
 /**
  * Resolve the split-Julian-date time scales for a UTC calendar instant.
