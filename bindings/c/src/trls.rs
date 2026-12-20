@@ -732,3 +732,57 @@ fn trls_summary(result: &TrfResult) -> SidereonTrlsSummary {
         m: result.fun.len(),
     }
 }
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonTrustRegionSubproblem {
+    SciPy = 0,
+    MinpackLmpar = 1,
+}
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonDiffStep {
+    Default = 0,
+    Scalar = 1,
+    PerParameter = 2,
+}
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonFiniteDiffScaling {
+    Unscaled = 0,
+    FromXScale = 1,
+}
+
+/// Additional trust-region iteration options for a SidereonDataProblem.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonTrlsSolveOptionsV1 {
+    /// SidereonTrustRegionSubproblem code.
+    pub subproblem: u32,
+    /// SidereonDiffStep code.
+    pub diff_step: u32,
+    /// SidereonFiniteDiffScaling code.
+    pub diff_step_scaling: u32,
+    pub diff_step_scalar: f64,
+    /// Vector of relative steps for SidereonDiffStep PerParameter.
+    pub diff_step_values: *const f64,
+    pub diff_step_len: usize,
+}
+
+#[no_mangle]
+pub extern "C" fn sidereon_trls_solve_options_v1_default() -> SidereonTrlsSolveOptionsV1 {
+    SidereonTrlsSolveOptionsV1 {
+        subproblem: SidereonTrustRegionSubproblem::SciPy as u32,
+        diff_step: SidereonDiffStep::Default as u32,
+        diff_step_scaling: SidereonFiniteDiffScaling::Unscaled as u32,
+        diff_step_scalar: 0.0,
+        diff_step_values: ptr::null(),
+        diff_step_len: 0,
+    }
+}

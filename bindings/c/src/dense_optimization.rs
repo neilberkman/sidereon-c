@@ -1,0 +1,606 @@
+use super::*;
+use crate::engine_error::{
+    engine_error_operation_boundary, record_engine_error, SidereonEngineErrorFamily,
+};
+use serde_json::json;
+use trust_region_least_squares::lsq_linear::{
+    lsq_linear_bvls, BvlsOptions, BvlsResult, LeastSquaresStart, LinearLeastSquaresError,
+};
+use trust_region_least_squares::nnls::{nnls_with_options, NnlsOptions, NnlsResult};
+use trust_region_least_squares::qp::{solve_dense_qp, QpConstraint, QpError, QpOptions, QpResult};
+
+/// Row-major design matrix and right-hand side for a dense linear fit.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonDenseLinearProblem {
+    pub a: *const f64,
+    pub b: *const f64,
+    pub rows: usize,
+    pub columns: usize,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonLinearLeastSquaresOptionsV1 {
+    /// BVLS optimality and relative cost tolerance.
+    pub tolerance: f64,
+    /// Zero selects the solver's default iteration budget.
+    pub max_iterations: u64,
+    /// Optional warm-start parameters of length columns.
+    pub start_parameters: *const f64,
+    /// Optional warm-start active mask of length columns. Supply only one
+    /// start. Mask values are -1 lower bound, 0 free, and 1 upper bound.
+    pub start_active_mask: *const i8,
+}
+
+#[no_mangle]
+pub extern "C" fn sidereon_linear_least_squares_options_v1_default(
+) -> SidereonLinearLeastSquaresOptionsV1 {
+    SidereonLinearLeastSquaresOptionsV1 {
+        tolerance: BvlsOptions::default().tol,
+        max_iterations: 0,
+        start_parameters: ptr::null(),
+        start_active_mask: ptr::null(),
+    }
+}
+
+enum LinearFit {
+    Bvls(BvlsResult),
+    Nnls(NnlsResult),
+}
+
+/// Owned result of BVLS or NNLS. Release with sidereon_linear_least_squares_free.
+pub struct SidereonLinearLeastSquares {
+    inner: LinearFit,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonLinearLeastSquaresSummary {
+    /// 0 for BVLS and 1 for NNLS.
+    pub kind: u32,
+    pub factorizations: u64,
+    /// BVLS-only fields.
+    pub cost: f64,
+    pub optimality: f64,
+    pub iterations: u64,
+    /// BVLS status: 0 budget, 1 optimality, 2 cost change, 3 unconstrained.
+    pub status: u8,
+    /// NNLS-only residual norm.
+    pub residual_norm: f64,
+}
+
+fn linear_error(op: &str, error: LinearLeastSquaresError) -> SidereonStatus {
+    let (kind, fields, status) = match &error {
+        LinearLeastSquaresError::InvalidArgument { argument, reason } => (
+            "invalid_argument",
+            json!({"argument": argument, "reason": reason}),
+            SidereonStatus::InvalidArgument,
+        ),
+        LinearLeastSquaresError::NumericalFailure { operation } => (
+            "numerical_failure",
+            json!({"operation": operation}),
+            SidereonStatus::Solve,
+        ),
+        LinearLeastSquaresError::IterationLimit { limit } => (
+            "iteration_limit",
+            json!({"limit": limit}),
+            SidereonStatus::Solve,
+        ),
+        _ => ("unknown", json!({}), SidereonStatus::Solve),
+    };
+    record_engine_error(
+        SidereonEngineErrorFamily::Trls,
+        op,
+        json!({"kind": kind, "fields": fields}),
+    );
+    set_last_error(format!("{op}: {error}"));
+    status
+}
+
+unsafe fn linear_fit(
+    op: &str,
+    problem: *const SidereonDenseLinearProblem,
+    options: *const SidereonLinearLeastSquaresOptionsV1,
+    out: *mut *mut SidereonLinearLeastSquares,
+    solve: impl FnOnce(&[f64], &[f64], usize, usize, BvlsOptions) -> Result<LinearFit, SidereonStatus>,
+) -> SidereonStatus {
+    engine_error_operation_boundary(op, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, op, "out"));
+        *out = ptr::null_mut();
+        let problem = c_try!(require_ref(problem, op, "problem"));
+        let (rows, cols) = (problem.rows, problem.columns);
+        let a_len = c_try!(rows
+            .checked_mul(cols)
+            .ok_or_else(|| extra_invalid_arg(op, "matrix size overflow")));
+        let a = c_try!(require_slice(problem.a, a_len, op, "a"));
+        let b = c_try!(require_slice(problem.b, rows, op, "b"));
+        let mut core = BvlsOptions::default();
+        if let Some(options) = options.as_ref() {
+            let limit = c_try!(
+                usize::try_from(options.max_iterations).map_err(|e| extra_invalid_arg(op, e))
+            );
+            core = BvlsOptions::new(options.tolerance, (limit != 0).then_some(limit));
+            core.start = match (
+                options.start_parameters.is_null(),
+                options.start_active_mask.is_null(),
+            ) {
+                (true, true) => None,
+                (false, true) => Some(LeastSquaresStart::Parameters(
+                    c_try!(require_slice(
+                        options.start_parameters,
+                        cols,
+                        op,
+                        "start parameters"
+                    ))
+                    .to_vec(),
+                )),
+                (true, false) => Some(LeastSquaresStart::ActiveMask(
+                    c_try!(require_slice(
+                        options.start_active_mask,
+                        cols,
+                        op,
+                        "start active mask"
+                    ))
+                    .to_vec(),
+                )),
+                (false, false) => return extra_invalid_arg(op, "supply only one starting point"),
+            };
+        }
+        let inner = c_try!(solve(a, b, rows, cols, core));
+        write_boxed_handle(out, SidereonLinearLeastSquares { inner });
+        SidereonStatus::Ok
+    })
+}
+
+/// Solve bounded-variable least squares. Bounds each contain columns values.
+/// Infinite bounds omit that side. Equal finite bounds fix a parameter.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_lsq_linear_bvls(
+    problem: *const SidereonDenseLinearProblem,
+    lb: *const f64,
+    ub: *const f64,
+    options: *const SidereonLinearLeastSquaresOptionsV1,
+    out: *mut *mut SidereonLinearLeastSquares,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_lsq_linear_bvls";
+    linear_fit(OP, problem, options, out, |a, b, m, n, options| {
+        let lb = require_slice(lb, n, OP, "lb")?;
+        let ub = require_slice(ub, n, OP, "ub")?;
+        lsq_linear_bvls(a, b, m, n, lb, ub, &options)
+            .map(LinearFit::Bvls)
+            .map_err(|e| linear_error(OP, e))
+    })
+}
+
+/// Solve nonnegative least squares with an optional warm start.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_nnls(
+    problem: *const SidereonDenseLinearProblem,
+    options: *const SidereonLinearLeastSquaresOptionsV1,
+    out: *mut *mut SidereonLinearLeastSquares,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_nnls";
+    linear_fit(OP, problem, options, out, |a, b, m, n, options| {
+        nnls_with_options(
+            a,
+            b,
+            m,
+            n,
+            &NnlsOptions::new(options.max_iter, options.start),
+        )
+        .map(LinearFit::Nnls)
+        .map_err(|e| linear_error(OP, e))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_linear_least_squares_summary(
+    solution: *const SidereonLinearLeastSquares,
+    out: *mut SidereonLinearLeastSquaresSummary,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_linear_least_squares_summary";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let fit = c_try!(require_ref(solution, OP, "solution"));
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = match &fit.inner {
+            LinearFit::Bvls(fit) => SidereonLinearLeastSquaresSummary {
+                kind: 0,
+                factorizations: fit.factorizations as u64,
+                cost: fit.cost,
+                optimality: fit.optimality,
+                iterations: fit.nit as u64,
+                status: fit.status as u8,
+                residual_norm: 0.0,
+            },
+            LinearFit::Nnls(fit) => SidereonLinearLeastSquaresSummary {
+                kind: 1,
+                factorizations: fit.factorizations as u64,
+                cost: 0.0,
+                optimality: 0.0,
+                iterations: 0,
+                status: 0,
+                residual_norm: fit.residual_norm,
+            },
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy parameters (field 0) or BVLS residuals (field 1).
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_linear_least_squares_values(
+    solution: *const SidereonLinearLeastSquares,
+    field: u32,
+    out: *mut f64,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_linear_least_squares_values";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let fit = c_try!(require_ref(solution, OP, "solution"));
+        let values = match (&fit.inner, field) {
+            (LinearFit::Bvls(fit), 0) => &fit.x,
+            (LinearFit::Bvls(fit), 1) => &fit.fun,
+            (LinearFit::Nnls(fit), 0) => &fit.x,
+            _ => return extra_invalid_arg(OP, "invalid solution field"),
+        };
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            values,
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_linear_least_squares_active_mask(
+    solution: *const SidereonLinearLeastSquares,
+    out: *mut i8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_linear_least_squares_active_mask";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let fit = c_try!(require_ref(solution, OP, "solution"));
+        let mask = match &fit.inner {
+            LinearFit::Bvls(fit) => &fit.active_mask,
+            LinearFit::Nnls(fit) => &fit.active_mask,
+        };
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            mask,
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_linear_least_squares_free(
+    solution: *mut SidereonLinearLeastSquares,
+) {
+    free_boxed(solution);
+}
+
+/// A row-major constraint matrix and right-hand side. A block with zero rows
+/// can use null pointers.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonDenseQpConstraintBlock {
+    pub matrix: *const f64,
+    pub rhs: *const f64,
+    pub rows: usize,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonDenseQpProblem {
+    /// Symmetric row-major Hessian with variables squared entries.
+    pub hessian: *const f64,
+    pub linear: *const f64,
+    pub lower_bounds: *const f64,
+    pub upper_bounds: *const f64,
+    pub variables: usize,
+    pub equalities: SidereonDenseQpConstraintBlock,
+    /// Inequality rows use G x >= rhs.
+    pub inequalities: SidereonDenseQpConstraintBlock,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonDenseQpOptionsV1 {
+    pub tolerance: f64,
+    pub max_steps: u64,
+}
+
+#[no_mangle]
+pub extern "C" fn sidereon_dense_qp_options_v1_default() -> SidereonDenseQpOptionsV1 {
+    let options = QpOptions::default();
+    SidereonDenseQpOptionsV1 {
+        tolerance: options.tolerance,
+        max_steps: options.max_steps as u64,
+    }
+}
+
+/// Owned quadratic program optimum. Release with sidereon_dense_qp_free.
+pub struct SidereonDenseQp {
+    inner: QpResult,
+}
+
+fn qp_error(op: &str, error: QpError) -> SidereonStatus {
+    let (kind, fields, status) = match &error {
+        QpError::InvalidArgument { argument, reason } => (
+            "invalid_argument",
+            json!({"argument": argument, "reason": reason}),
+            SidereonStatus::InvalidArgument,
+        ),
+        QpError::StepLimit { limit } => {
+            ("step_limit", json!({"limit": limit}), SidereonStatus::Solve)
+        }
+        QpError::Infeasible => ("infeasible", json!({}), SidereonStatus::Solve),
+        QpError::Unbounded => ("unbounded", json!({}), SidereonStatus::Solve),
+        QpError::NonConvex => ("non_convex", json!({}), SidereonStatus::Solve),
+        QpError::SemidefiniteHessian => ("semidefinite_hessian", json!({}), SidereonStatus::Solve),
+        QpError::Cycling => ("cycling", json!({}), SidereonStatus::Solve),
+        QpError::NumericalFailure => ("numerical_failure", json!({}), SidereonStatus::Solve),
+        _ => ("unknown", json!({}), SidereonStatus::Solve),
+    };
+    record_engine_error(
+        SidereonEngineErrorFamily::Trls,
+        op,
+        json!({"kind": kind, "fields": fields}),
+    );
+    set_last_error(format!("{op}: {error}"));
+    status
+}
+
+unsafe fn qp_block<'a>(
+    op: &str,
+    block: SidereonDenseQpConstraintBlock,
+    n: usize,
+) -> Result<Option<(&'a [f64], &'a [f64])>, SidereonStatus> {
+    let size = block
+        .rows
+        .checked_mul(n)
+        .ok_or_else(|| extra_invalid_arg(op, "constraint matrix size overflow"))?;
+    let matrix = require_slice(block.matrix, size, op, "constraint matrix")?;
+    let rhs = require_slice(block.rhs, block.rows, op, "constraint rhs")?;
+    Ok((block.rows != 0).then_some((matrix, rhs)))
+}
+
+/// Minimize 0.5 x^T H x + c^T x subject to supplied constraints and bounds.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_dense_qp(
+    problem: *const SidereonDenseQpProblem,
+    options: *const SidereonDenseQpOptionsV1,
+    out: *mut *mut SidereonDenseQp,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_dense_qp";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = ptr::null_mut();
+        let problem = c_try!(require_ref(problem, OP, "problem"));
+        let n = problem.variables;
+        let size = c_try!(n
+            .checked_mul(n)
+            .ok_or_else(|| extra_invalid_arg(OP, "Hessian size overflow")));
+        let h = c_try!(require_slice(problem.hessian, size, OP, "hessian"));
+        let c = c_try!(require_slice(problem.linear, n, OP, "linear"));
+        let lb = c_try!(require_slice(problem.lower_bounds, n, OP, "lower bounds"));
+        let ub = c_try!(require_slice(problem.upper_bounds, n, OP, "upper bounds"));
+        let eq = c_try!(qp_block(OP, problem.equalities, n));
+        let ineq = c_try!(qp_block(OP, problem.inequalities, n));
+        let mut core = QpOptions::default();
+        if let Some(options) = options.as_ref() {
+            let steps =
+                c_try!(usize::try_from(options.max_steps).map_err(|e| extra_invalid_arg(OP, e)));
+            core = QpOptions::new(options.tolerance, steps);
+        }
+        let inner =
+            c_try!(solve_dense_qp(h, c, eq, ineq, lb, ub, &core).map_err(|e| qp_error(OP, e)));
+        write_boxed_handle(out, SidereonDenseQp { inner });
+        SidereonStatus::Ok
+    })
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonDenseQpSummary {
+    pub objective: f64,
+    pub steps: u64,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_dense_qp_summary(
+    solution: *const SidereonDenseQp,
+    out: *mut SidereonDenseQpSummary,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_dense_qp_summary";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let fit = &c_try!(require_ref(solution, OP, "solution")).inner;
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonDenseQpSummary {
+            objective: fit.objective,
+            steps: fit.steps as u64,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonDenseQpValues {
+    Parameters = 0,
+    EqualityMultipliers = 1,
+    InequalityMultipliers = 2,
+    LowerMultipliers = 3,
+    UpperMultipliers = 4,
+}
+
+/// Copy the selected vector of parameters or constraint multipliers.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_dense_qp_values(
+    solution: *const SidereonDenseQp,
+    field: u32,
+    out: *mut f64,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_dense_qp_values";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let fit = &c_try!(require_ref(solution, OP, "solution")).inner;
+        let values = match field {
+            0 => &fit.x,
+            1 => &fit.equality_multipliers,
+            2 => &fit.inequality_multipliers,
+            3 => &fit.lower_multipliers,
+            4 => &fit.upper_multipliers,
+            _ => return extra_invalid_arg(OP, "invalid QP result field"),
+        };
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            values,
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonDenseQpConstraintKind {
+    Equality = 0,
+    Inequality = 1,
+    LowerBound = 2,
+    UpperBound = 3,
+    FixedBound = 4,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonDenseQpConstraint {
+    pub kind: SidereonDenseQpConstraintKind,
+    /// Zero-based index into the corresponding constraint block or bounds.
+    pub index: u64,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_dense_qp_active_set(
+    solution: *const SidereonDenseQp,
+    out: *mut SidereonDenseQpConstraint,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_dense_qp_active_set";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let fit = &c_try!(require_ref(solution, OP, "solution")).inner;
+        use SidereonDenseQpConstraintKind as Kind;
+        let active = c_try!(fit
+            .active_set
+            .iter()
+            .map(|row| {
+                let (kind, index) = match *row {
+                    QpConstraint::Equality(i) => (Kind::Equality, i),
+                    QpConstraint::Inequality(i) => (Kind::Inequality, i),
+                    QpConstraint::LowerBound(i) => (Kind::LowerBound, i),
+                    QpConstraint::UpperBound(i) => (Kind::UpperBound, i),
+                    QpConstraint::FixedBound(i) => (Kind::FixedBound, i),
+                    _ => return Err(extra_invalid_arg(OP, "unknown active constraint")),
+                };
+                Ok(SidereonDenseQpConstraint {
+                    kind,
+                    index: index as u64,
+                })
+            })
+            .collect::<Result<Vec<_>, _>>());
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &active,
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_dense_qp_free(solution: *mut SidereonDenseQp) {
+    free_boxed(solution);
+}
+
+#[test]
+fn dense_optimization_warm_bvls_matches_engine() {
+    let a = [1.0, 0.0, 0.0, 1.0];
+    let b = [4.0, -1.0];
+    let lb = [0.0, 0.0];
+    let ub = [2.0, f64::INFINITY];
+    let start = [0, -1];
+    let problem = SidereonDenseLinearProblem {
+        a: a.as_ptr(),
+        b: b.as_ptr(),
+        rows: 2,
+        columns: 2,
+    };
+    let mut options = sidereon_linear_least_squares_options_v1_default();
+    options.start_active_mask = start.as_ptr();
+    let mut core = BvlsOptions::default();
+    core.start = Some(LeastSquaresStart::ActiveMask(start.to_vec()));
+    let expected = lsq_linear_bvls(&a, &b, 2, 2, &lb, &ub, &core).unwrap();
+    unsafe {
+        let mut handle = ptr::null_mut();
+        let mut x = [0.0; 2];
+        let (mut written, mut required) = (0, 0);
+        assert_eq!(
+            sidereon_lsq_linear_bvls(&problem, lb.as_ptr(), ub.as_ptr(), &options, &mut handle),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_linear_least_squares_values(
+                handle,
+                0,
+                x.as_mut_ptr(),
+                2,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(written, 2);
+        assert_eq!(
+            x.map(f64::to_bits).as_slice(),
+            expected.x.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+        );
+        sidereon_linear_least_squares_free(handle);
+    }
+}
