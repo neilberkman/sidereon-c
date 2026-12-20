@@ -2020,3 +2020,40 @@ fn tca_catalog_iss_chaser_matches_engine() {
         sidereon_tca_catalog_report_free(handle);
     }
 }
+
+/// Copy one hit's primary (0) or secondary (1) name as UTF-8 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tca_catalog_report_hit_name(
+    report: *const SidereonTcaCatalogScreeningReport,
+    hit_index: usize,
+    secondary: u8,
+    out: *mut u8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tca_catalog_report_hit_name";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let report = c_try!(require_ref(report, OP, "report"));
+        let hit = c_try!(report
+            .core
+            .hits
+            .get(hit_index)
+            .ok_or_else(|| extra_invalid_arg(OP, "invalid hit index")));
+        let name = match secondary {
+            0 => &hit.primary_name,
+            1 => &hit.secondary_name,
+            _ => return extra_invalid_arg(OP, "invalid secondary flag"),
+        };
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            name.as_bytes(),
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}

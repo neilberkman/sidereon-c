@@ -461,16 +461,7 @@ unsafe fn polygon_result(
     ffi_boundary(op, SidereonStatus::Panic, || {
         let polygon = c_try!(require_ref(polygon, op, "polygon"));
         let out = c_try!(require_out(out, op, "out"));
-        let options = match options.as_ref() {
-            Some(value) if value.reverse <= 1 && value.signed_area <= 1 => {
-                GeodesicPolygonOptions::new(value.reverse == 1, value.signed_area == 1)
-            }
-            None => GeodesicPolygonOptions::default(),
-            _ => {
-                set_last_error(format!("{op}: invalid polygon options"));
-                return SidereonStatus::InvalidArgument;
-            }
-        };
+        let options = c_try!(polygon_options(op, options.as_ref()));
         *out =
             c_try!(compute(&polygon.inner, options).map_err(|e| map_geodesic_error(op, e))).into();
         SidereonStatus::Ok
@@ -585,5 +576,87 @@ fn geodesic_polygon_octant_matches_engine() {
             expected.area_m2.unwrap().to_bits()
         );
         sidereon_geodesic_polygon_free(polygon);
+    }
+}
+
+/// A building block for a polygon with separate exterior and hole rings.
+/// Each vertex contains latitude and longitude in degrees.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonGeodesicRing {
+    pub vertices_deg: *const [f64; 2],
+    pub count: usize,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonGeodesicPolygonWithHolesResult {
+    pub exterior_area_m2: f64,
+    pub holes_area_m2: f64,
+    pub area_m2: f64,
+    pub perimeter_m: f64,
+    pub hole_count: u64,
+}
+
+unsafe fn geodesic_ring(
+    op: &str,
+    ring: SidereonGeodesicRing,
+) -> Result<Vec<(f64, f64)>, SidereonStatus> {
+    Ok(
+        require_slice(ring.vertices_deg, ring.count, op, "vertices_deg")?
+            .iter()
+            .map(|&[lat, lon]| (lat, lon))
+            .collect(),
+    )
+}
+
+/// Measure a polygon with an exterior ring and zero or more hole rings.
+/// NULL ellipsoid selects WGS84. NULL options use signed exterior area.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_polygon_with_holes_area_perimeter(
+    ellipsoid: *const SidereonGeodesicEllipsoid,
+    exterior: SidereonGeodesicRing,
+    holes: *const SidereonGeodesicRing,
+    hole_count: usize,
+    options: *const SidereonGeodesicPolygonOptionsV1,
+    out: *mut SidereonGeodesicPolygonWithHolesResult,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geodesic_polygon_with_holes_area_perimeter";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let exterior = c_try!(geodesic_ring(OP, exterior));
+        let holes = c_try!(require_slice(holes, hole_count, OP, "holes"));
+        let holes = c_try!(holes
+            .iter()
+            .map(|&ring| geodesic_ring(OP, ring))
+            .collect::<Result<Vec<_>, _>>());
+        let holes: Vec<_> = holes.iter().map(Vec::as_slice).collect();
+        let options = c_try!(polygon_options(OP, options.as_ref()));
+        let value = c_try!(selected_ellipsoid(ellipsoid.as_ref())
+            .polygon_with_holes_area_perimeter_with(&exterior, &holes, options,)
+            .map_err(|e| map_geodesic_error(OP, e)));
+        *out = SidereonGeodesicPolygonWithHolesResult {
+            exterior_area_m2: value.exterior_area_m2,
+            holes_area_m2: value.holes_area_m2,
+            area_m2: value.area_m2,
+            perimeter_m: value.perimeter_m,
+            hole_count: value.hole_count as u64,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+fn polygon_options(
+    op: &str,
+    options: Option<&SidereonGeodesicPolygonOptionsV1>,
+) -> Result<GeodesicPolygonOptions, SidereonStatus> {
+    match options {
+        Some(value) if value.reverse <= 1 && value.signed_area <= 1 => Ok(
+            GeodesicPolygonOptions::new(value.reverse == 1, value.signed_area == 1),
+        ),
+        None => Ok(GeodesicPolygonOptions::default()),
+        _ => Err(extra_invalid_arg(op, "invalid polygon options")),
     }
 }

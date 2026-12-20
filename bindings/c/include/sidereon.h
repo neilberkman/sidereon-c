@@ -9355,6 +9355,12 @@ typedef struct SidereonEgm96FifteenMinuteGeoid SidereonEgm96FifteenMinuteGeoid;
 typedef struct SidereonEopFile SidereonEopFile;
 
 /**
+ * Skyfield-style Earth orientation with caller-loaded polar motion and UT1.
+ * Release with sidereon_eop_polar_motion_provider_free.
+ */
+typedef struct SidereonEopPolarMotionProvider SidereonEopPolarMotionProvider;
+
+/**
  * Numerical Cartesian-state ephemeris. Opaque to C. Create with
  * sidereon_propagate_state and release with sidereon_ephemeris_free.
  */
@@ -12741,7 +12747,8 @@ typedef struct SidereonBroadcastOptionsV1 {
 typedef struct SidereonBroadcastTransmissionTime {
     struct SidereonSatelliteToken satellite;
     /**
-     * 0 is Keplerian broadcast, 1 GLONASS, and 2 SBAS.
+     * 0 is Keplerian broadcast, 1 GLONASS, 2 SBAS, 3 system time offset,
+     * and 4 Earth orientation.
      */
     uint32_t record_kind;
     uint64_t record_index;
@@ -16501,6 +16508,48 @@ typedef struct SidereonEopConversionOptionsV1 {
 } SidereonEopConversionOptionsV1;
 
 /**
+ * Earth orientation at one instant. Matrices use row-major order.
+ */
+typedef struct SidereonEarthOrientation {
+    /**
+     * Time scales at the instant and UT1 coverage status.
+     */
+    struct SidereonTimeScales time_scales;
+    /**
+     * Polar motion X and Y in radians.
+     */
+    double polar_motion_rad[2];
+    /**
+     * Earth spin vector in ITRF, in radians per second.
+     */
+    double earth_rotation_vector_itrf_rad_s[3];
+    /**
+     * Rotation from GCRF to ITRF.
+     */
+    double gcrf_to_itrf_matrix[3][3];
+    /**
+     * Rotation from ITRF to GCRF.
+     */
+    double itrf_to_gcrf_matrix[3][3];
+    /**
+     * Time derivative of the GCRF to ITRF rotation.
+     */
+    double gcrf_to_itrf_rotation_rate_matrix[3][3];
+    /**
+     * Time derivative of the ITRF to GCRF rotation.
+     */
+    double itrf_to_gcrf_rotation_rate_matrix[3][3];
+    /**
+     * Whether an IERS 2010 rotation quaternion is available.
+     */
+    bool has_iers2010_quaternion;
+    /**
+     * IERS 2010 rotation quaternion in scalar-first order when available.
+     */
+    double iers2010_quaternion[4];
+} SidereonEarthOrientation;
+
+/**
  * A 2D confidence ellipse from a 2x2 covariance block. Mirrors the core
  * `ErrorEllipse2`.
  */
@@ -19309,6 +19358,23 @@ typedef struct SidereonGeodesicPolygonResult {
 } SidereonGeodesicPolygonResult;
 
 /**
+ * A building block for a polygon with separate exterior and hole rings.
+ * Each vertex contains latitude and longitude in degrees.
+ */
+typedef struct SidereonGeodesicRing {
+    const double (*vertices_deg)[2];
+    size_t count;
+} SidereonGeodesicRing;
+
+typedef struct SidereonGeodesicPolygonWithHolesResult {
+    double exterior_area_m2;
+    double holes_area_m2;
+    double area_m2;
+    double perimeter_m;
+    uint64_t hole_count;
+} SidereonGeodesicPolygonWithHolesResult;
+
+/**
  * One position sample in a station time series.
  */
 typedef struct SidereonGeodeticPositionSample {
@@ -20688,48 +20754,6 @@ typedef struct SidereonIcgemTimeVariableTerm {
      */
     double valid_until_tt_seconds;
 } SidereonIcgemTimeVariableTerm;
-
-/**
- * Earth orientation at one instant. Matrices use row-major order.
- */
-typedef struct SidereonEarthOrientation {
-    /**
-     * Time scales at the instant and UT1 coverage status.
-     */
-    struct SidereonTimeScales time_scales;
-    /**
-     * Polar motion X and Y in radians.
-     */
-    double polar_motion_rad[2];
-    /**
-     * Earth spin vector in ITRF, in radians per second.
-     */
-    double earth_rotation_vector_itrf_rad_s[3];
-    /**
-     * Rotation from GCRF to ITRF.
-     */
-    double gcrf_to_itrf_matrix[3][3];
-    /**
-     * Rotation from ITRF to GCRF.
-     */
-    double itrf_to_gcrf_matrix[3][3];
-    /**
-     * Time derivative of the GCRF to ITRF rotation.
-     */
-    double gcrf_to_itrf_rotation_rate_matrix[3][3];
-    /**
-     * Time derivative of the ITRF to GCRF rotation.
-     */
-    double itrf_to_gcrf_rotation_rate_matrix[3][3];
-    /**
-     * Whether an IERS 2010 rotation quaternion is available.
-     */
-    bool has_iers2010_quaternion;
-    /**
-     * IERS 2010 rotation quaternion in scalar-first order when available.
-     */
-    double iers2010_quaternion[4];
-} SidereonEarthOrientation;
 
 typedef struct SidereonIgsErpEvalOptionsV1 {
     /**
@@ -43244,6 +43268,15 @@ enum SidereonStatus sidereon_eop_file_row_json(const struct SidereonEopFile *fil
                                                size_t *out_written,
                                                size_t *out_required);
 
+void sidereon_eop_polar_motion_provider_free(struct SidereonEopPolarMotionProvider *provider);
+
+/**
+ * Evaluate terrestrial orientation at TDB seconds since J2000.
+ */
+enum SidereonStatus sidereon_eop_polar_motion_provider_orientation_at_tdb_seconds(const struct SidereonEopPolarMotionProvider *provider,
+                                                                                  double epoch_tdb_seconds,
+                                                                                  struct SidereonEarthOrientation *out);
+
 /**
  * Look up the file's TAI - UTC offset including pre-1972 drift when present.
  * has_value reports whether the epoch is covered.
@@ -43261,6 +43294,15 @@ enum SidereonStatus sidereon_eop_to_iers2010_provider(const struct SidereonEopFi
                                                       const struct SidereonEopFile *leap_file,
                                                       const struct SidereonEopConversionOptionsV1 *options,
                                                       struct SidereonIers2010EarthOrientationProvider **out);
+
+/**
+ * Build a polar-motion-series provider from a C04 or finals table.
+ * NULL leap file uses embedded leap seconds.
+ */
+enum SidereonStatus sidereon_eop_to_polar_motion_provider(const struct SidereonEopFile *file,
+                                                          const struct SidereonEopFile *leap_file,
+                                                          const struct SidereonEopConversionOptionsV1 *options,
+                                                          struct SidereonEopPolarMotionProvider **out);
 
 /**
  * Write the number of epochs in a numerical ephemeris to *out_count.
@@ -46087,6 +46129,17 @@ enum SidereonStatus sidereon_geodesic_polygon_test_point(const struct SidereonGe
                                                          double lon_deg,
                                                          const struct SidereonGeodesicPolygonOptionsV1 *options,
                                                          struct SidereonGeodesicPolygonResult *out);
+
+/**
+ * Measure a polygon with an exterior ring and zero or more hole rings.
+ * NULL ellipsoid selects WGS84. NULL options use signed exterior area.
+ */
+enum SidereonStatus sidereon_geodesic_polygon_with_holes_area_perimeter(const struct SidereonGeodesicEllipsoid *ellipsoid,
+                                                                        struct SidereonGeodesicRing exterior,
+                                                                        const struct SidereonGeodesicRing *holes,
+                                                                        size_t hole_count,
+                                                                        const struct SidereonGeodesicPolygonOptionsV1 *options,
+                                                                        struct SidereonGeodesicPolygonWithHolesResult *out);
 
 /**
  * Detect candidate displacement steps. Uses the variable-length output
@@ -58267,6 +58320,18 @@ enum SidereonStatus sidereon_rinex_lint_summary(const struct SidereonRinexLintRe
                                                 struct SidereonRinexLintSummary *out_summary);
 
 /**
+ * Read the transmission times of RINEX 4 system time offset and Earth
+ * orientation frames, in original file order. Record indices refer to body
+ * entries, including entries of other kinds. Stated sentinel values are kept.
+ */
+enum SidereonStatus sidereon_rinex_nav_frame_transmission_times(const uint8_t *data,
+                                                                size_t data_len,
+                                                                struct SidereonBroadcastTransmissionTime *out,
+                                                                size_t len,
+                                                                size_t *out_written,
+                                                                size_t *out_required);
+
+/**
  * Write the number of records in a raw NAV record list.
  *
  * Safety: records is a live handle; out_count points to a size_t.
@@ -65281,6 +65346,7 @@ enum SidereonStatus sidereon_solve_spp_with_doppler_velocity_v2(const struct Sid
 /**
  * Solve SPP with raw code for satellite placement and the observations in
  * inputs for fitting. The first supplied raw code per satellite is used.
+ * The reference placement solver uses its built-in solve policy.
  */
 enum SidereonStatus sidereon_solve_spp_with_placement_pseudoranges(const struct SidereonEphemerisSourceRef *source,
                                                                    const struct SidereonSppInputsV3 *inputs,
@@ -69195,6 +69261,17 @@ enum SidereonStatus sidereon_tca_catalog_report_errors_json(const struct Sidereo
                                                             size_t *out_required);
 
 void sidereon_tca_catalog_report_free(struct SidereonTcaCatalogScreeningReport *report);
+
+/**
+ * Copy one hit's primary (0) or secondary (1) name as UTF-8 bytes.
+ */
+enum SidereonStatus sidereon_tca_catalog_report_hit_name(const struct SidereonTcaCatalogScreeningReport *report,
+                                                         size_t hit_index,
+                                                         uint8_t secondary,
+                                                         uint8_t *out,
+                                                         size_t len,
+                                                         size_t *out_written,
+                                                         size_t *out_required);
 
 /**
  * Copy hits in input pair and TCA order, using the variable-length output contract.

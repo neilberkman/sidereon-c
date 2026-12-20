@@ -2290,3 +2290,58 @@ fn regional_geoid_readers_and_methods_match_engine() {
         unsafe { sidereon_geoid_grid_free(handle) };
     }
 }
+
+#[test]
+fn regional_geoid_frame_checked_height_matches_engine() {
+    let bytes = include_bytes!("../tests/fixtures/geoid/geoid18_prvi_window_le.bin");
+    let reference = SidereonGeoidReferenceV1 {
+        reference_frame: c"NAD 83(2011)".as_ptr(),
+        vertical_datum: c"PRVD02".as_ptr(),
+        model_name: c"GEOID18".as_ptr(),
+        model_year: ptr::null(),
+        reference_ellipsoid: ptr::null(),
+        tide_system: ptr::null(),
+        epsg_code: ptr::null(),
+        prescribed_interpolation: 3,
+    };
+    let mut handle = ptr::null_mut();
+    unsafe {
+        assert_eq!(
+            sidereon_geoid_grid_from_ngs_bin(bytes.as_ptr(), bytes.len(), &reference, &mut handle),
+            SidereonStatus::Ok
+        );
+        let core =
+            GeoidGrid::from_ngs_bin_with_reference(bytes, GeoidReference::geoid18_prvi()).unwrap();
+        let mut query = SidereonGeoidQueryV1 {
+            kind: SidereonGeoidQueryKind::OrthometricHeight as u32,
+            method: SidereonGeoidInterpolation::NgsIntgSpline as u32,
+            latitude: core.lat_min_deg() + core.dlat_deg() * 3.4,
+            longitude: core.lon_min_deg() + core.dlon_deg() * 3.7,
+            height_m: 424.0,
+            coordinate_frame: reference.reference_frame,
+            degrees: 1,
+            allow_gap: 1,
+        };
+        let expected = core
+            .orthometric_height_checked_deg(
+                query.height_m,
+                query.latitude,
+                query.longitude,
+                &GeoidReferenceFrame::Nad83_2011,
+                GeoidInterpolation::NgsIntgSpline,
+            )
+            .unwrap();
+        let mut actual = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_geoid_grid_query(handle, &query, actual.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        assert_eq!(actual.assume_init().value_m.to_bits(), expected.to_bits());
+        query.coordinate_frame = c"WGS 84".as_ptr();
+        assert_eq!(
+            sidereon_geoid_grid_query(handle, &query, actual.as_mut_ptr()),
+            SidereonStatus::InvalidArgument
+        );
+        sidereon_geoid_grid_free(handle);
+    }
+}
