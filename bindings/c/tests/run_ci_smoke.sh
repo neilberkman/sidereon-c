@@ -454,3 +454,19 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     "${here}/fixtures/sp3/IGS0OPSFIN_20240050000_01D_15M_ORB_G03_G04_G05.SP3" \
     "${here}/fixtures/sp3/IGS0OPSFIN_20240060000_01D_15M_ORB_G03_G04_G05.SP3" \
     "${here}/fixtures/nav/BRDC00IGS_R_20240050000_01D_MN_G03_G04_G05.rnx"
+
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" "${here}/release_47_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${target_dir}/release_47_smoke_ci"
+"${target_dir}/release_47_smoke_ci" \
+    "${here}/fixtures/dted/tiles" \
+    "${here}/fixtures/geoid/geoid18_prvi_window.gtx" \
+    "${here}/fixtures/geoid/nrcan_ht2_nodata_window.gtx" \
+    "${here}/fixtures/gnss_almanac/navcen_2026_w402.al3" \
+    "${here}/fixtures/igs_erp/jpl10007.erp" \
+    "${here}/fixtures/eop/finals2000A_daily_excerpt.txt" \
+    "${here}/fixtures/eop/eopc04_20_excerpt.txt" \
+    "${here}/fixtures/eop/iers_leap-seconds.list" \
+    "${here}/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx" \
+    "${here}/fixtures/ionex/synthetic_2map_7x7.20i"

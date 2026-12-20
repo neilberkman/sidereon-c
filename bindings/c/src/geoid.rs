@@ -2690,3 +2690,277 @@ fn geoid_query_undulation_rejects_frame_and_clears_stale_errors() {
         sidereon_geoid_grid_free(handle);
     }
 }
+
+#[test]
+fn geoid_from_samples_metadata_radians_and_nodata_gap_match_engine() {
+    // 1. from_samples covering NodeCentered/CellCentered, SouthToNorth/NorthToSouth,
+    // all length units, nodata sentinel, reference_text (all 7 fields), and prescribed_interpolation.
+    let values = [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, -999.0];
+    let reference = SidereonGeoidReferenceV1 {
+        reference_frame: c"WGS 84".as_ptr(),
+        vertical_datum: c"EGM2008".as_ptr(),
+        model_name: c"SAMPLE_GRID".as_ptr(),
+        model_year: c"2024".as_ptr(),
+        reference_ellipsoid: c"WGS 84".as_ptr(),
+        tide_system: c"tide-free".as_ptr(),
+        epsg_code: c"EPSG:3855".as_ptr(),
+        prescribed_interpolation: SidereonGeoidInterpolation::NgsBiquadratic as i32,
+    };
+    for (reg_code, reg) in [
+        (0u32, GridRegistration::NodeCentered),
+        (1u32, GridRegistration::CellCentered),
+    ] {
+        for (order_code, order) in [
+            (0u32, GridRowOrder::SouthToNorth),
+            (1u32, GridRowOrder::NorthToSouth),
+        ] {
+            for (unit_code, unit) in [
+                (0u32, GeoidLengthUnit::Meters),
+                (1u32, GeoidLengthUnit::Millimeters),
+                (2u32, GeoidLengthUnit::Centimeters),
+                (3u32, GeoidLengthUnit::Feet),
+                (4u32, GeoidLengthUnit::UsSurveyFeet),
+            ] {
+                let spec = SidereonGeoidGridSpecV1 {
+                    lat_min_deg: 10.0,
+                    lon_min_deg: 20.0,
+                    dlat_deg: 1.0,
+                    dlon_deg: 1.0,
+                    n_lat: 3,
+                    n_lon: 3,
+                    registration: reg_code,
+                    row_order: order_code,
+                    unit: unit_code,
+                    has_nodata: 1,
+                    nodata: -999.0,
+                    reference: &reference,
+                };
+                let mut core_spec = GeoidGridSpec::new(10.0, 20.0, 1.0, 1.0, 3, 3);
+                core_spec.registration = reg;
+                core_spec.row_order = order;
+                core_spec.unit = unit;
+                let mut core_ref = GeoidReference::new(
+                    GeoidReferenceFrame::Wgs84,
+                    VerticalDatum::parse_label("EGM2008"),
+                );
+                core_ref.model_name = Some("SAMPLE_GRID".to_owned());
+                core_ref.model_year = Some("2024".to_owned());
+                core_ref.reference_ellipsoid = Some("WGS 84".to_owned());
+                core_ref.tide_system = Some("tide-free".to_owned());
+                core_ref.epsg_code = Some("EPSG:3855".to_owned());
+                core_ref.prescribed_interpolation = Some(GeoidInterpolation::NgsBiquadratic);
+                core_spec.reference = core_ref;
+                let expected_grid =
+                    GeoidGrid::from_samples(&core_spec, &values, Some(-999.0)).unwrap();
+
+                let mut handle = ptr::null_mut();
+                unsafe {
+                    assert_eq!(
+                        sidereon_geoid_grid_from_samples(
+                            &spec,
+                            values.as_ptr(),
+                            values.len(),
+                            &mut handle
+                        ),
+                        SidereonStatus::Ok
+                    );
+                    let lat: f64 = 10.75;
+                    let lon: f64 = 20.6;
+                    let q_rad = SidereonGeoidQueryV1 {
+                        kind: SidereonGeoidQueryKind::Undulation as u32,
+                        method: SidereonGeoidInterpolation::Bilinear as u32,
+                        latitude: lat.to_radians(),
+                        longitude: lon.to_radians(),
+                        height_m: 0.0,
+                        coordinate_frame: ptr::null(),
+                        degrees: 0,
+                        allow_gap: 0,
+                    };
+                    let mut out = std::mem::MaybeUninit::uninit();
+                    let status = sidereon_geoid_grid_query(handle, &q_rad, out.as_mut_ptr());
+                    match expected_grid.undulation_checked_rad(
+                        lat.to_radians(),
+                        lon.to_radians(),
+                        GeoidInterpolation::Bilinear,
+                    ) {
+                        Ok(exp) => {
+                            assert_eq!(status, SidereonStatus::Ok);
+                            let out = out.assume_init();
+                            assert_eq!(out.has_value, 1);
+                            assert_eq!(out.value_m.to_bits(), exp.to_bits());
+                        }
+                        Err(GeoidLookupError::NoData) => {
+                            assert_eq!(status, SidereonStatus::InvalidArgument);
+                        }
+                        Err(other) => panic!("unexpected engine error: {other}"),
+                    }
+
+                    // Check reference_text (all 7 fields) and prescribed_interpolation once.
+                    if reg_code == 0 && order_code == 0 && unit_code == 0 {
+                        let expected_texts = [
+                            "WGS 84",
+                            "EGM2008",
+                            "SAMPLE_GRID",
+                            "2024",
+                            "WGS 84",
+                            "tide-free",
+                            "EPSG:3855",
+                        ];
+                        for (field, exp_str) in expected_texts.iter().enumerate() {
+                            let mut buf = [0u8; 64];
+                            let (mut written, mut required) = (0, 0);
+                            assert_eq!(
+                                sidereon_geoid_grid_reference_text(
+                                    handle,
+                                    field as u32,
+                                    buf.as_mut_ptr(),
+                                    buf.len(),
+                                    &mut written,
+                                    &mut required
+                                ),
+                                SidereonStatus::Ok
+                            );
+                            assert_eq!((written, required), (exp_str.len(), exp_str.len()));
+                            assert_eq!(&buf[..written], exp_str.as_bytes());
+                        }
+                        let mut prescribed = -99;
+                        assert_eq!(
+                            sidereon_geoid_grid_prescribed_interpolation(handle, &mut prescribed),
+                            SidereonStatus::Ok
+                        );
+                        assert_eq!(
+                            prescribed,
+                            SidereonGeoidInterpolation::NgsBiquadratic as i32
+                        );
+
+                        // Check EllipsoidalHeight & OrthometricHeight in radians.
+                        for (kind, exp) in [
+                            (
+                                SidereonGeoidQueryKind::OrthometricHeight as u32,
+                                expected_grid
+                                    .orthometric_height_checked_rad(
+                                        250.0,
+                                        10.6_f64.to_radians(),
+                                        20.4_f64.to_radians(),
+                                        &GeoidReferenceFrame::Wgs84,
+                                        GeoidInterpolation::Bilinear,
+                                    )
+                                    .unwrap(),
+                            ),
+                            (
+                                SidereonGeoidQueryKind::EllipsoidalHeight as u32,
+                                expected_grid
+                                    .ellipsoidal_height_checked_rad(
+                                        250.0,
+                                        10.6_f64.to_radians(),
+                                        20.4_f64.to_radians(),
+                                        &GeoidReferenceFrame::Wgs84,
+                                        GeoidInterpolation::Bilinear,
+                                    )
+                                    .unwrap(),
+                            ),
+                        ] {
+                            let q = SidereonGeoidQueryV1 {
+                                kind,
+                                method: SidereonGeoidInterpolation::Bilinear as u32,
+                                latitude: 10.6_f64.to_radians(),
+                                longitude: 20.4_f64.to_radians(),
+                                height_m: 250.0,
+                                coordinate_frame: c"WGS 84".as_ptr(),
+                                degrees: 0,
+                                allow_gap: 0,
+                            };
+                            assert_eq!(
+                                sidereon_geoid_grid_query(handle, &q, out.as_mut_ptr()),
+                                SidereonStatus::Ok
+                            );
+                            assert_eq!(out.assume_init().value_m.to_bits(), exp.to_bits());
+                        }
+                    }
+                    sidereon_geoid_grid_free(handle);
+                }
+            }
+        }
+    }
+
+    // 2. Real NRCAN HT2 no-data GTX fixture: allow_gap = 0 fails with GeoidLookup::no_data,
+    // allow_gap = 1 returns Ok with has_value = 0.
+    let nodata_gtx = include_bytes!("../tests/fixtures/geoid/nrcan_ht2_nodata_window.gtx");
+    let core_nodata = GeoidGrid::from_proj_gtx(nodata_gtx).unwrap();
+    let mut nodata_pt = None;
+    'search: for i in 0..core_nodata.n_lat() {
+        for j in 0..core_nodata.n_lon() {
+            let lat = core_nodata.lat_min_deg() + core_nodata.dlat_deg() * i as f64;
+            let lon = core_nodata.lon_min_deg() + core_nodata.dlon_deg() * j as f64;
+            if matches!(
+                core_nodata.undulation_checked_deg(lat, lon, GeoidInterpolation::Bilinear),
+                Err(GeoidLookupError::NoData)
+            ) {
+                nodata_pt = Some((lat, lon));
+                break 'search;
+            }
+        }
+    }
+    let (gap_lat, gap_lon) = nodata_pt.expect("fixture contains a no-data node");
+    let mut handle = ptr::null_mut();
+    unsafe {
+        assert_eq!(
+            sidereon_geoid_grid_from_proj_gtx(
+                nodata_gtx.as_ptr(),
+                nodata_gtx.len(),
+                0,
+                &mut handle
+            ),
+            SidereonStatus::Ok
+        );
+        let mut prescribed = 99;
+        assert_eq!(
+            sidereon_geoid_grid_prescribed_interpolation(handle, &mut prescribed),
+            SidereonStatus::Ok
+        );
+        let exp_prescribed = match core_nodata.reference().prescribed_interpolation {
+            Some(GeoidInterpolation::Bilinear) => SidereonGeoidInterpolation::Bilinear as i32,
+            Some(GeoidInterpolation::BilinearProjFused) => {
+                SidereonGeoidInterpolation::BilinearProjFused as i32
+            }
+            Some(GeoidInterpolation::NgsBiquadratic) => {
+                SidereonGeoidInterpolation::NgsBiquadratic as i32
+            }
+            Some(GeoidInterpolation::NgsIntgSpline) => {
+                SidereonGeoidInterpolation::NgsIntgSpline as i32
+            }
+            _ => -1,
+        };
+        assert_eq!(prescribed, exp_prescribed);
+
+        let mut q = SidereonGeoidQueryV1 {
+            kind: SidereonGeoidQueryKind::Undulation as u32,
+            method: SidereonGeoidInterpolation::Bilinear as u32,
+            latitude: gap_lat,
+            longitude: gap_lon,
+            height_m: 0.0,
+            coordinate_frame: ptr::null(),
+            degrees: 1,
+            allow_gap: 0,
+        };
+        let mut out = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_geoid_grid_query(handle, &q, out.as_mut_ptr()),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::GeoidLookup);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "no_data");
+
+        q.allow_gap = 1;
+        assert_eq!(
+            sidereon_geoid_grid_query(handle, &q, out.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let out = out.assume_init();
+        assert_eq!(out.has_value, 0);
+        assert_eq!(out.value_m.to_bits(), 0.0_f64.to_bits());
+        sidereon_geoid_grid_free(handle);
+    }
+}

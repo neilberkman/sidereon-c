@@ -737,3 +737,23 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -o "${reference_models_out}"
 echo "== running reference_models_smoke program =="
 "${reference_models_out}" "${sp3_surface_path}" "${nav_path}"
+
+echo "== compiling release_47_smoke program =="
+release_47_out="${target_dir}/release_47_smoke"
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" \
+    "${here}/release_47_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${release_47_out}"
+echo "== running release_47_smoke program =="
+"${release_47_out}" \
+    "${fixtures}/dted/tiles" \
+    "${fixtures}/geoid/geoid18_prvi_window.gtx" \
+    "${fixtures}/geoid/nrcan_ht2_nodata_window.gtx" \
+    "${fixtures}/gnss_almanac/navcen_2026_w402.al3" \
+    "${fixtures}/igs_erp/jpl10007.erp" \
+    "${fixtures}/eop/finals2000A_daily_excerpt.txt" \
+    "${fixtures}/eop/eopc04_20_excerpt.txt" \
+    "${fixtures}/eop/iers_leap-seconds.list" \
+    "${nav_path}" \
+    "${ionex_path}"

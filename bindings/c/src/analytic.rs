@@ -1333,3 +1333,165 @@ fn eckstein_hechler_published_terms_match_engine() {
     );
     assert_eq!(actual.ey.to_bits(), expected.ey.to_bits());
 }
+
+#[test]
+fn eckstein_hechler_propagator_and_mean_elements_with_terms_match_engine() {
+    let mean = SidereonCircularElements {
+        a_km: 7200.0,
+        ex: 0.001,
+        ey: 0.003,
+        i_rad: 0.9,
+        raan_rad: 0.8,
+        mean_latitude_argument_rad: 0.3,
+    };
+    let gravity = sidereon_zonal_harmonics_earth();
+    let conv_opts = sidereon_mean_conversion_options_eckstein_hechler_default();
+    let epoch = 100.0;
+    let query_epoch = 5_400.0;
+
+    for (code, core_terms) in [
+        (0u32, EcksteinHechlerTerms::Orekit),
+        (1u32, EcksteinHechlerTerms::Published),
+    ] {
+        // 1. from_mean_elements_with_terms + terms + propagate
+        let core_from_mean = EcksteinHechlerPropagator::from_mean_elements_with_terms(
+            epoch,
+            mean.into(),
+            &gravity.into(),
+            core_terms,
+        )
+        .unwrap();
+        let exp_state = core_from_mean.propagate(query_epoch).unwrap();
+
+        let mut prop = ptr::null_mut();
+        unsafe {
+            assert_eq!(
+                sidereon_eckstein_hechler_propagator_from_mean_elements_with_terms(
+                    epoch, mean, gravity, code, &mut prop
+                ),
+                SidereonStatus::Ok
+            );
+            let mut got_terms = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_eckstein_hechler_propagator_terms(prop, got_terms.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            assert_eq!(got_terms.assume_init() as u32, code);
+
+            let mut state = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_eckstein_hechler_propagator_propagate(
+                    prop,
+                    query_epoch,
+                    state.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            let state = state.assume_init();
+            assert_eq!(
+                state.position_km.map(f64::to_bits),
+                [
+                    exp_state.position_km[0].to_bits(),
+                    exp_state.position_km[1].to_bits(),
+                    exp_state.position_km[2].to_bits(),
+                ]
+            );
+            assert_eq!(
+                state.velocity_km_s.map(f64::to_bits),
+                [
+                    exp_state.velocity_km_s[0].to_bits(),
+                    exp_state.velocity_km_s[1].to_bits(),
+                    exp_state.velocity_km_s[2].to_bits(),
+                ]
+            );
+            sidereon_eckstein_hechler_propagator_free(prop);
+
+            // 2. new_with_terms from the osculating Cartesian state
+            let init_cart = cartesian_state_to_c(&core_from_mean.propagate(epoch).unwrap());
+            let core_from_state = EcksteinHechlerPropagator::new_with_terms(
+                &cartesian_state_from_c(&init_cart),
+                &gravity.into(),
+                conv_opts.into(),
+                core_terms,
+            )
+            .unwrap();
+            let exp_state2 = core_from_state.propagate(query_epoch).unwrap();
+            assert_eq!(
+                sidereon_eckstein_hechler_propagator_new_with_terms(
+                    init_cart, gravity, conv_opts, code, &mut prop
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_eckstein_hechler_propagator_terms(prop, got_terms.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            assert_eq!(got_terms.assume_init() as u32, code);
+            let mut state2_slot = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_eckstein_hechler_propagator_propagate(
+                    prop,
+                    query_epoch,
+                    state2_slot.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            let state2 = state2_slot.assume_init();
+            assert_eq!(
+                state2.position_km.map(f64::to_bits),
+                [
+                    exp_state2.position_km[0].to_bits(),
+                    exp_state2.position_km[1].to_bits(),
+                    exp_state2.position_km[2].to_bits(),
+                ]
+            );
+            assert_eq!(
+                state2.velocity_km_s.map(f64::to_bits),
+                [
+                    exp_state2.velocity_km_s[0].to_bits(),
+                    exp_state2.velocity_km_s[1].to_bits(),
+                    exp_state2.velocity_km_s[2].to_bits(),
+                ]
+            );
+            sidereon_eckstein_hechler_propagator_free(prop);
+
+            // 3. mean_elements_with_terms
+            let analytic_cart = SidereonAnalyticCartesian {
+                position_km: init_cart.position_km,
+                velocity_km_s: init_cart.velocity_km_s,
+            };
+            let exp_mean = analytic::eckstein_hechler_mean_elements_with_terms(
+                &CartesianState::new(0.0, init_cart.position_km, init_cart.velocity_km_s),
+                &gravity.into(),
+                conv_opts.into(),
+                core_terms,
+            )
+            .unwrap();
+            let mut got_mean = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_eckstein_hechler_mean_elements_with_terms(
+                    analytic_cart,
+                    gravity,
+                    conv_opts,
+                    code,
+                    got_mean.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            let got_mean = got_mean.assume_init();
+            assert_eq!(got_mean.iterations, exp_mean.iterations);
+            assert_eq!(
+                got_mean.elements.a_km.to_bits(),
+                exp_mean.elements.a_km.to_bits()
+            );
+            assert_eq!(
+                got_mean.elements.ey.to_bits(),
+                exp_mean.elements.ey.to_bits()
+            );
+            assert_eq!(
+                got_mean.elements.mean_latitude_argument_rad.to_bits(),
+                exp_mean.elements.mean_latitude_argument_rad.to_bits()
+            );
+        }
+    }
+}

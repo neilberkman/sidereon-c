@@ -7927,3 +7927,196 @@ fn spp_placement_pseudoranges_refuses_non_default_policy_and_matches_engine() {
         crate::broadcast::sidereon_broadcast_ephemeris_free(b_handle);
     }
 }
+
+#[test]
+fn spp_and_broadcast_doppler_velocity_v2_match_engine() {
+    use sidereon_core::positioning::{
+        solve_with_doppler_velocity_with_options, DopplerEarthRotation, DopplerObservation,
+        DopplerVelocityOptions,
+    };
+
+    let sp3_text =
+        include_str!("../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3");
+    let nav_text = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+    let obs_text =
+        include_str!("../tests/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx");
+    let sp3 = Sp3::parse(sp3_text.as_bytes()).unwrap();
+    let broadcast = BroadcastEphemeris::from_nav(nav_text).unwrap();
+    let rinex_obs = sidereon::parse_rinex_obs(obs_text).unwrap();
+    let opts = sidereon_core::positioning::RinexSppOptions::default_for(&rinex_obs).unwrap();
+    let epoch_inputs = sidereon::spp_inputs_from_rinex_obs(&rinex_obs, &broadcast, &opts).unwrap();
+    let mut sample = epoch_inputs[0].inputs.clone();
+    sample.corrections.ionosphere = false;
+    sample.corrections.troposphere = false;
+
+    // Synthesize finite Doppler observations from the observed GPS satellites.
+    let gps_obs: Vec<_> = sample
+        .observations
+        .iter()
+        .filter(|o| o.satellite_id.system == GnssSystem::Gps)
+        .cloned()
+        .collect();
+    sample.observations = gps_obs.clone();
+    let core_doppler: Vec<DopplerObservation> = gps_obs
+        .iter()
+        .enumerate()
+        .map(|(i, o)| DopplerObservation {
+            satellite_id: o.satellite_id,
+            doppler_hz: -1500.0 + i as f64 * 375.0,
+            carrier_hz: sidereon_core::constants::F_L1_HZ,
+            sat_clock_drift_s_s: 0.0,
+        })
+        .collect();
+    let tokens: Vec<std::ffi::CString> = gps_obs
+        .iter()
+        .map(|o| std::ffi::CString::new(o.satellite_id.to_string()).unwrap())
+        .collect();
+    let c_obs: Vec<SidereonObservation> = gps_obs
+        .iter()
+        .zip(&tokens)
+        .map(|(o, t)| SidereonObservation {
+            sat_id: t.as_ptr(),
+            pseudorange_m: o.pseudorange_m,
+        })
+        .collect();
+    let c_doppler: Vec<SidereonSppDopplerObservation> = core_doppler
+        .iter()
+        .zip(&tokens)
+        .map(|(d, t)| SidereonSppDopplerObservation {
+            sat_id: t.as_ptr(),
+            doppler_hz: d.doppler_hz,
+            carrier_hz: d.carrier_hz,
+            sat_clock_drift_s_s: d.sat_clock_drift_s_s,
+        })
+        .collect();
+
+    let mut v2 = std::mem::MaybeUninit::uninit();
+    unsafe {
+        assert_eq!(
+            sidereon_spp_inputs_v2_init(v2.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let mut v2 = v2.assume_init();
+        v2.base.observations = c_obs.as_ptr();
+        v2.base.observation_count = c_obs.len();
+        v2.base.t_rx_j2000_s = sample.t_rx_j2000_s;
+        v2.base.t_rx_second_of_day_s = sample.t_rx_second_of_day_s;
+        v2.base.day_of_year = sample.day_of_year;
+        v2.base.initial_guess = sample.initial_guess;
+        v2.base.ionosphere = false;
+        v2.base.troposphere = false;
+        v2.base.pressure_hpa = sample.met.pressure_hpa;
+        v2.base.temperature_k = sample.met.temperature_k;
+        v2.base.relative_humidity = sample.met.relative_humidity;
+        v2.base.with_geodetic = true;
+
+        let sp3_handle = SidereonSp3 { inner: sp3 };
+        let mut nav_handle = ptr::null_mut();
+        assert_eq!(
+            crate::broadcast::sidereon_broadcast_ephemeris_parse_nav(
+                nav_text.as_ptr(),
+                nav_text.len(),
+                &mut nav_handle
+            ),
+            SidereonStatus::Ok
+        );
+
+        for (code, rotation) in [
+            (
+                SidereonDopplerEarthRotation::RtklibResdop as u32,
+                DopplerEarthRotation::RtklibResdop,
+            ),
+            (
+                SidereonDopplerEarthRotation::RangeDerivative as u32,
+                DopplerEarthRotation::RangeDerivative,
+            ),
+        ] {
+            let dop_opts = SidereonDopplerVelocityOptionsV1 {
+                earth_rotation: code,
+            };
+            let core_opts = DopplerVelocityOptions::default().with_earth_rotation(rotation);
+
+            // SP3 route
+            let exp_sp3 = solve_with_doppler_velocity_with_options(
+                &sp3_handle.inner,
+                &sample,
+                &core_doppler,
+                true,
+                core_opts,
+            )
+            .unwrap();
+            let mut sol_sp3 = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_spp_with_doppler_velocity_v2(
+                    &sp3_handle,
+                    &v2,
+                    c_doppler.as_ptr(),
+                    c_doppler.len(),
+                    &dop_opts,
+                    &mut sol_sp3
+                ),
+                SidereonStatus::Ok
+            );
+            let got_vel = (*sol_sp3).velocity.as_ref().unwrap();
+            let exp_vel = exp_sp3.velocity.as_ref().unwrap();
+            assert_eq!(
+                got_vel.velocity_m_s.map(f64::to_bits),
+                exp_vel.velocity_m_s.map(f64::to_bits)
+            );
+            assert_eq!(
+                got_vel.clock_drift_s_s.to_bits(),
+                exp_vel.clock_drift_s_s.to_bits()
+            );
+            sidereon_spp_doppler_solution_free(sol_sp3);
+
+            // Broadcast route
+            let exp_nav = solve_with_doppler_velocity_with_options(
+                &broadcast,
+                &sample,
+                &core_doppler,
+                true,
+                core_opts,
+            )
+            .unwrap();
+            let mut sol_nav = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_broadcast_with_doppler_velocity_v2(
+                    nav_handle,
+                    &v2,
+                    c_doppler.as_ptr(),
+                    c_doppler.len(),
+                    &dop_opts,
+                    &mut sol_nav
+                ),
+                SidereonStatus::Ok
+            );
+            let got_vel = (*sol_nav).velocity.as_ref().unwrap();
+            let exp_vel = exp_nav.velocity.as_ref().unwrap();
+            assert_eq!(
+                got_vel.velocity_m_s.map(f64::to_bits),
+                exp_vel.velocity_m_s.map(f64::to_bits)
+            );
+            assert_eq!(
+                got_vel.clock_drift_s_s.to_bits(),
+                exp_vel.clock_drift_s_s.to_bits()
+            );
+            sidereon_spp_doppler_solution_free(sol_nav);
+        }
+
+        // Invalid earth_rotation code rejected.
+        let bad = SidereonDopplerVelocityOptionsV1 { earth_rotation: 9 };
+        let mut sol = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_broadcast_with_doppler_velocity_v2(
+                nav_handle,
+                &v2,
+                c_doppler.as_ptr(),
+                c_doppler.len(),
+                &bad,
+                &mut sol
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        crate::broadcast::sidereon_broadcast_ephemeris_free(nav_handle);
+    }
+}

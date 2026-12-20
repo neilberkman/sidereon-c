@@ -354,3 +354,161 @@ fn igs_erp_errors_record_engine_family_and_clear_stale_state() {
         sidereon_igs_erp_free(handle);
     }
 }
+
+#[test]
+fn igs_erp_records_provider_and_regularized_zonal_tides_match_engine() {
+    use sidereon_core::astro::frames::EarthOrientationProvider;
+
+    // 1. Regularized UT1R/LODR series (jpl10007.erp): refused by default, restored with flag = 1.
+    let jpl_bytes = include_bytes!("../tests/fixtures/igs_erp/jpl10007.erp");
+    let core_jpl = IgsErpFile::parse_bytes(jpl_bytes).unwrap();
+    let mjd = core_jpl.records[2].mjd_utc + 0.25;
+    unsafe {
+        let mut handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_igs_erp_parse(jpl_bytes.as_ptr(), jpl_bytes.len(), &mut handle),
+            SidereonStatus::Ok
+        );
+
+        // records_json preserves header conventions, correlations, and row count.
+        let (mut written, mut required) = (0, 0);
+        assert_eq!(
+            sidereon_igs_erp_records_json(handle, ptr::null_mut(), 0, &mut written, &mut required),
+            SidereonStatus::Ok
+        );
+        let mut buf = vec![0u8; required];
+        assert_eq!(
+            sidereon_igs_erp_records_json(
+                handle,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        let parsed: serde_json::Value = serde_json::from_slice(&buf[..written]).unwrap();
+        assert_eq!(parsed["version"], 2);
+        assert_eq!(parsed["ut1_convention"], "Ut1rMinusUtc");
+        assert_eq!(parsed["lod_convention"], "LodR");
+        assert_eq!(
+            parsed["records"].as_array().unwrap().len(),
+            core_jpl.records.len()
+        );
+        assert!(parsed["records"][0]["correlations"]["xy"].is_f64());
+
+        // Default evaluation refuses regularized UT1R with IgsErp::zonal_tides_removed.
+        let mut val = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_igs_erp_evaluate_at_utc_mjd(handle, mjd, ptr::null(), val.as_mut_ptr()),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::IgsErp);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "zonal_tides_removed");
+        assert_eq!(detail["error"]["fields"]["ut1"], "Ut1rMinusUtc");
+        assert_eq!(detail["error"]["fields"]["lod"], "LodR");
+
+        // to_iers2010_provider(restore_zonal_tides = 0) also refuses regularized series.
+        let mut provider = ptr::null_mut();
+        assert_eq!(
+            sidereon_igs_erp_to_iers2010_provider(handle, 0, &mut provider),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(provider.is_null());
+
+        // Restoring IERS 2010 zonal tides matches engine evaluate_at_utc_mjd bit for bit.
+        let restore_opts = SidereonIgsErpEvalOptionsV1 {
+            restore_zonal_tides: 1,
+            extrapolate: 0,
+        };
+        let mut core_opts = ErpEvalOptions::new();
+        core_opts.zonal_tide_policy = ErpZonalTidePolicy::RestoreIers2010;
+        let exp_val = core_jpl.evaluate_at_utc_mjd(mjd, core_opts).unwrap();
+        assert_eq!(
+            sidereon_igs_erp_evaluate_at_utc_mjd(handle, mjd, &restore_opts, val.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let mut val = val.assume_init();
+        assert_eq!(val.zonal_tides_restored, 1);
+        assert_eq!(val.extrapolated, 0);
+        assert_eq!(
+            val.ut1_minus_utc_s.to_bits(),
+            exp_val.ut1_minus_utc_s.to_bits()
+        );
+        assert_eq!(
+            val.ut1_minus_tai_s.to_bits(),
+            exp_val.ut1_minus_tai_s.to_bits()
+        );
+        assert_eq!(val.lod_s_d.to_bits(), exp_val.lod_s_d.to_bits());
+        assert_eq!(val.xp_rad.to_bits(), exp_val.xp_rad.to_bits());
+        assert_eq!(val.yp_rad.to_bits(), exp_val.yp_rad.to_bits());
+
+        // Extrapolation outside coverage matches engine ExtrapolateRtklib bit for bit.
+        let extrap_opts = SidereonIgsErpEvalOptionsV1 {
+            restore_zonal_tides: 1,
+            extrapolate: 1,
+        };
+        core_opts.out_of_range_policy = ErpOutOfRangePolicy::ExtrapolateRtklib;
+        let late_mjd = core_jpl.records.last().unwrap().mjd_utc + 1.0;
+        let exp_extrap = core_jpl.evaluate_at_utc_mjd(late_mjd, core_opts).unwrap();
+        assert_eq!(
+            sidereon_igs_erp_evaluate_at_utc_mjd(
+                handle,
+                late_mjd,
+                &extrap_opts,
+                val_slot(&mut val)
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(val.extrapolated, 1);
+        assert_eq!(
+            val.ut1_minus_utc_s.to_bits(),
+            exp_extrap.ut1_minus_utc_s.to_bits()
+        );
+
+        // to_iers2010_provider(restore_zonal_tides = 1) matches engine orientation bit for bit.
+        assert_eq!(
+            sidereon_igs_erp_to_iers2010_provider(handle, 1, &mut provider),
+            SidereonStatus::Ok
+        );
+        let core_prov = core_jpl
+            .to_iers2010_provider(ErpZonalTidePolicy::RestoreIers2010)
+            .unwrap();
+        let tdb_s = (mjd - 51544.5) * 86_400.0;
+        let exp_ori = core_prov.orientation_at_tdb_seconds(tdb_s).unwrap();
+        let mut ori = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            crate::iers2010::sidereon_iers2010_earth_orientation_provider_orientation_at_tdb_seconds(
+                provider,
+                tdb_s,
+                ori.as_mut_ptr()
+            ),
+            SidereonStatus::Ok
+        );
+        let ori = ori.assume_init();
+        let exp_pole = exp_ori.polar_motion();
+        assert_eq!(
+            ori.polar_motion_rad.map(f64::to_bits),
+            [exp_pole.xp_rad.to_bits(), exp_pole.yp_rad.to_bits()]
+        );
+        assert_eq!(
+            ori.earth_rotation_vector_itrf_rad_s.map(f64::to_bits),
+            exp_ori.earth_rotation_vector_itrf_rad_s().map(f64::to_bits)
+        );
+        assert_eq!(
+            ori.gcrf_to_itrf_matrix.map(|row| row.map(f64::to_bits)),
+            exp_ori
+                .gcrf_to_itrf_matrix()
+                .map(|row| row.map(f64::to_bits))
+        );
+        crate::iers2010::sidereon_iers2010_earth_orientation_provider_free(provider);
+        sidereon_igs_erp_free(handle);
+    }
+}
+
+#[cfg(test)]
+fn val_slot(v: &mut SidereonIgsErpValue) -> *mut SidereonIgsErpValue {
+    v as *mut SidereonIgsErpValue
+}

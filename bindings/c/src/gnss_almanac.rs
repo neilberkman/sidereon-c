@@ -547,3 +547,121 @@ fn gnss_almanac_errors_record_engine_family_and_clear_stale_state() {
         sidereon_gnss_almanac_free(handle);
     }
 }
+
+#[test]
+fn gnss_almanac_new_write_and_satellite_state_match_engine() {
+    let sem_text = include_str!("../tests/fixtures/gnss_almanac/navcen_2026_w402.al3");
+    let expected =
+        GnssAlmanac::parse_sem_with_reference_week(sem_text, 2450, AlmanacParseOptions::default())
+            .unwrap();
+    let c_records: Vec<SidereonGnssAlmanacRecord> = expected
+        .records
+        .iter()
+        .map(SidereonGnssAlmanacRecord::from)
+        .collect();
+    let mut handle = ptr::null_mut();
+    unsafe {
+        assert_eq!(
+            sidereon_gnss_almanac_new(
+                SidereonGnssAlmanacFormat::Sem as u32,
+                c_records.as_ptr(),
+                c_records.len(),
+                &mut handle
+            ),
+            SidereonStatus::Ok
+        );
+
+        // 1. Write SEM (continuous and mod-1024, custom and NULL title) and YUMA, compare bytes.
+        let constructed = GnssAlmanac::new(AlmanacFormat::Sem, expected.records.clone());
+        for week_mod in [0u8, 1u8] {
+            let core_opts = AlmanacWriteOptions::new().with_week_modulo_1024(week_mod == 1);
+            let exp_sem = constructed
+                .to_sem_with_options("TEST.ALM", core_opts)
+                .unwrap();
+            let (mut written, mut required) = (0, 0);
+            assert_eq!(
+                sidereon_gnss_almanac_write(
+                    handle,
+                    SidereonGnssAlmanacFormat::Sem as u32,
+                    week_mod,
+                    c"TEST.ALM".as_ptr(),
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!((written, required), (0, exp_sem.len()));
+            let mut buf = vec![0u8; required];
+            assert_eq!(
+                sidereon_gnss_almanac_write(
+                    handle,
+                    SidereonGnssAlmanacFormat::Sem as u32,
+                    week_mod,
+                    c"TEST.ALM".as_ptr(),
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(written, exp_sem.len());
+            assert_eq!(buf.as_slice(), exp_sem.as_bytes());
+
+            let exp_yuma = constructed.to_yuma_with_options(core_opts).unwrap();
+            let mut ybuf = vec![0u8; exp_yuma.len()];
+            assert_eq!(
+                sidereon_gnss_almanac_write(
+                    handle,
+                    SidereonGnssAlmanacFormat::Yuma as u32,
+                    week_mod,
+                    ptr::null(),
+                    ybuf.as_mut_ptr(),
+                    ybuf.len(),
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(written, exp_yuma.len());
+            assert_eq!(ybuf.as_slice(), exp_yuma.as_bytes());
+        }
+
+        // 2. Satellite state evaluation matches AlmanacRecord::satellite_state_at bit for bit.
+        // GPS week 2450, toa_s + 3600 s expressed as Julian date in GPST.
+        let rec0 = &expected.records[0];
+        let gpst_s = f64::from(rec0.week) * 604_800.0 + rec0.toa_s + 3600.0;
+        let jd_gps = 2_444_244.5 + gpst_s / 86_400.0;
+        let jd_whole = jd_gps.floor();
+        let jd_fraction = jd_gps - jd_whole;
+        let c_epoch = SidereonClockEpoch {
+            scale: SidereonTimeScale::Gpst as u32,
+            representation: crate::rinex_clock::SidereonRinexClockInstantRepresentation::JulianDate
+                as u32,
+            jd_whole,
+            jd_fraction,
+            nanos_high: 0,
+            nanos_low: 0,
+        };
+        let core_epoch = clock_epoch_from_c("test", "epoch", &c_epoch).unwrap();
+        let exp_state = rec0.satellite_state_at(core_epoch).unwrap();
+        let mut actual = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_gnss_almanac_satellite_state_at(handle, 0, &c_epoch, actual.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let actual = actual.assume_init();
+        assert_eq!(
+            actual.position_ecef_m.map(f64::to_bits),
+            exp_state.position_ecef_m.as_array().map(f64::to_bits)
+        );
+        assert_eq!(
+            actual.clock_bias_s.to_bits(),
+            exp_state.clock_bias_s.to_bits()
+        );
+        assert_eq!(actual.tk_s.to_bits(), exp_state.tk_s.to_bits());
+        sidereon_gnss_almanac_free(handle);
+    }
+}

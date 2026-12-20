@@ -1315,3 +1315,180 @@ fn plate_velocity_alice_springs_matches_engine() {
         );
     }
 }
+
+#[test]
+fn plate_motion_poles_displacement_propagation_and_epoch_transform_match_engine() {
+    let position = SidereonTerrestrialPosition {
+        position_m: [-4_052_052.735, 4_212_835.980, -2_545_104.589],
+    };
+    let core_pos = TerrestrialPositionM::from_array(position.position_m).unwrap();
+    for (model_code, core_model) in [
+        (0u32, PlateMotionModel::Itrf2014Pmm),
+        (1u32, PlateMotionModel::Itrf2020Pmm),
+        (2u32, PlateMotionModel::Itrf2020PmmRotationOnly),
+    ] {
+        // 1. plate_motion_poles
+        let exp_poles = core_model.poles();
+        let exp_bias = core_model.origin_rate_bias();
+        let (mut written, mut required) = (0, 0);
+        unsafe {
+            assert_eq!(
+                sidereon_frame_catalog_plate_motion_poles(
+                    model_code,
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!((written, required), (0, exp_poles.len()));
+            let mut poles = vec![std::mem::zeroed::<SidereonPlateRotationPole>(); required];
+            assert_eq!(
+                sidereon_frame_catalog_plate_motion_poles(
+                    model_code,
+                    poles.as_mut_ptr(),
+                    poles.len(),
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(written, exp_poles.len());
+            for (actual, exp) in poles.iter().zip(exp_poles) {
+                let code = CStr::from_ptr(actual.plate_code.as_ptr()).to_str().unwrap();
+                assert_eq!(code, exp.plate.code());
+                assert_eq!(actual.site_count, exp.site_count as u32);
+                assert_eq!(
+                    actual.omega_mas_per_year.map(f64::to_bits),
+                    exp.omega_mas_per_year.map(f64::to_bits)
+                );
+                assert_eq!(
+                    actual.omega_rad_per_year.map(f64::to_bits),
+                    exp.omega_rad_per_year().map(f64::to_bits)
+                );
+                assert_eq!(
+                    actual.angular_rate_deg_per_myr.to_bits(),
+                    exp.angular_rate_deg_per_myr.to_bits()
+                );
+                assert_eq!(actual.has_origin_rate_bias, u8::from(exp_bias.is_some()));
+                if let Some(bias) = exp_bias {
+                    assert_eq!(
+                        actual.origin_rate_bias_mm_per_year.map(f64::to_bits),
+                        bias.translation_mm_per_year.map(f64::to_bits)
+                    );
+                }
+            }
+
+            // 2. plate_velocity XYZ (local_enu = 0)
+            let mut vel = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_frame_catalog_plate_velocity(
+                    &position,
+                    c"Australia".as_ptr(),
+                    model_code,
+                    0,
+                    vel.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            let exp_vel = plate_velocity(core_pos, TectonicPlate::Australia, core_model).unwrap();
+            assert_eq!(
+                vel.assume_init().velocity_m_per_year.map(f64::to_bits),
+                exp_vel.as_array().map(f64::to_bits)
+            );
+
+            // 3. plate_displacement
+            let mut disp = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_frame_catalog_plate_displacement(
+                    &position,
+                    c"AUST".as_ptr(),
+                    model_code,
+                    2015.0,
+                    2026.5,
+                    disp.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            let exp_disp = plate_displacement(
+                core_pos,
+                TectonicPlate::Australia,
+                core_model,
+                2015.0,
+                2026.5,
+            )
+            .unwrap();
+            assert_eq!(
+                disp.assume_init().position_m.map(f64::to_bits),
+                exp_disp.as_array().map(f64::to_bits)
+            );
+
+            // 4. propagate_position_on_plate
+            let mut prop = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_frame_catalog_propagate_position_on_plate(
+                    &position,
+                    c"AUST".as_ptr(),
+                    model_code,
+                    2015.0,
+                    2026.5,
+                    prop.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            let exp_prop = propagate_position_on_plate(
+                core_pos,
+                TectonicPlate::Australia,
+                core_model,
+                2015.0,
+                2026.5,
+            )
+            .unwrap();
+            assert_eq!(
+                prop.assume_init().position_m.map(f64::to_bits),
+                exp_prop.as_array().map(f64::to_bits)
+            );
+
+            // 5. transform_between_epochs (ITRF2014 -> ITRF2020)
+            let mut state = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_frame_catalog_transform_between_epochs(
+                    &position,
+                    SidereonTerrestrialFrame::Itrf2014 as u32,
+                    2015.0,
+                    SidereonTerrestrialFrame::Itrf2020 as u32,
+                    2026.5,
+                    c"AUST".as_ptr(),
+                    model_code,
+                    state.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            let state = state.assume_init();
+            let exp_state = transform_between_epochs(
+                core_pos,
+                sidereon_core::frame_catalog::TerrestrialFrame::Itrf2014,
+                2015.0,
+                sidereon_core::frame_catalog::TerrestrialFrame::Itrf2020,
+                2026.5,
+                TectonicPlate::Australia,
+                core_model,
+            )
+            .unwrap();
+            assert_eq!(
+                state.position.position_m.map(f64::to_bits),
+                exp_state.position.as_array().map(f64::to_bits)
+            );
+            assert_eq!(state.has_velocity, exp_state.velocity.is_some());
+            assert_eq!(
+                state.velocity.velocity_m_per_year.map(f64::to_bits),
+                exp_state
+                    .velocity
+                    .expect("plate motion produces velocity")
+                    .as_array()
+                    .map(f64::to_bits)
+            );
+        }
+    }
+}

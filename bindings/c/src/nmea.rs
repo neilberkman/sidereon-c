@@ -2510,3 +2510,193 @@ fn nmea_vtg_and_gst_reject_unrecognized_present_bits() {
         assert!(written > 0);
     }
 }
+
+#[test]
+fn nmea_extended_parse_rewrite_and_vtg_gst_writers_match_engine() {
+    use sidereon_core::nmea;
+    let sentences = [
+        "$GNGNS,122310.2,3722.425671,N,12258.856215,W,DAAA,14,0.9,1005.543,6.5,5.2,23,V*23",
+        "$HEHDT,274.07,T*19",
+        "$HETHS,274.07,A*1B",
+        "$HEROT,35.6,A*1B",
+        "$PUBX,00,,123",
+    ];
+    let mut out = [0u8; 2048];
+    let (mut written, mut required) = (0, 0);
+    unsafe {
+        for sentence in sentences {
+            let parsed_core = nmea::parse_message(sentence).unwrap();
+            assert_eq!(
+                sidereon_nmea_parse_message(
+                    sentence.as_ptr(),
+                    sentence.len(),
+                    ptr::null(),
+                    out.as_mut_ptr(),
+                    out.len(),
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            let json_val: serde_json::Value =
+                serde_json::from_slice(&out[..written]).expect("valid NMEA JSON");
+            assert_eq!(
+                json_val["checksum_present"],
+                parsed_core.value.checksum.is_present()
+            );
+            match &parsed_core.value.body {
+                NmeaMessageBody::Gns(g) => {
+                    assert_eq!(json_val["body"]["kind"], "gns");
+                    assert_eq!(
+                        json_val["body"]["satellites_used"],
+                        g.satellites_used.unwrap()
+                    );
+                    assert_eq!(json_val["body"]["mode_indicator"], "DAAA");
+                }
+                NmeaMessageBody::Hdt(h) => {
+                    assert_eq!(json_val["body"]["kind"], "hdt");
+                    assert_eq!(
+                        json_val["body"]["heading_true_deg"]
+                            .as_f64()
+                            .unwrap()
+                            .to_bits(),
+                        h.heading_true_deg.unwrap().to_bits()
+                    );
+                }
+                NmeaMessageBody::Ths(_t) => {
+                    assert_eq!(json_val["body"]["kind"], "ths");
+                    assert_eq!(json_val["body"]["mode"], "A");
+                }
+                NmeaMessageBody::Rot(r) => {
+                    assert_eq!(json_val["body"]["kind"], "rot");
+                    assert_eq!(
+                        json_val["body"]["rate_of_turn_deg_min"]
+                            .as_f64()
+                            .unwrap()
+                            .to_bits(),
+                        r.rate_of_turn_deg_min.unwrap().to_bits()
+                    );
+                }
+                NmeaMessageBody::Proprietary(p) => {
+                    assert_eq!(json_val["body"]["kind"], "proprietary");
+                    assert_eq!(json_val["body"]["address"], p.talker);
+                }
+                _ => panic!("unexpected sentence body"),
+            }
+
+            // Rewrite matches engine writer byte for byte.
+            assert_eq!(
+                sidereon_nmea_rewrite_message(
+                    sentence.as_ptr(),
+                    sentence.len(),
+                    ptr::null(),
+                    out.as_mut_ptr(),
+                    out.len(),
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            let exp_text = match (parsed_core.value.talker, &parsed_core.value.body) {
+                (Some(t), NmeaMessageBody::Gns(v)) => nmea::write_gns(t, v).unwrap(),
+                (Some(t), NmeaMessageBody::Hdt(v)) => nmea::write_hdt(t, v).unwrap(),
+                (Some(t), NmeaMessageBody::Ths(v)) => nmea::write_ths(t, v).unwrap(),
+                (Some(t), NmeaMessageBody::Rot(v)) => nmea::write_rot(t, v).unwrap(),
+                (_, NmeaMessageBody::Proprietary(v)) => nmea::write_proprietary(v).unwrap(),
+                _ => unreachable!(),
+            };
+            assert_eq!(&out[..written], exp_text.as_bytes());
+        }
+
+        // Strict options refuse proprietary and missing checksums.
+        let strict = SidereonNmeaParseOptionsV1 {
+            allow_proprietary: 0,
+            require_checksum: 1,
+        };
+        let prop = b"$PUBX,00,,123";
+        assert_eq!(
+            sidereon_nmea_parse_message(
+                prop.as_ptr(),
+                prop.len(),
+                &strict,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::InvalidArgument
+        );
+
+        // VTG writer matches engine byte for byte.
+        let vtg_opts = SidereonNmeaVtgOptionsV1 {
+            talker: [b'G' as c_char, b'P' as c_char, 0],
+            present: 0b1101,
+            faa_mode: b'A',
+            course_true_deg: 54.7,
+            course_magnetic_deg: f64::NAN, // inactive bit 1 -> not read
+            speed_kn: 5.5,
+            speed_kmh: 10.2,
+        };
+        assert_eq!(
+            sidereon_nmea_write_vtg(
+                &vtg_opts,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        let exp_vtg = nmea::write_vtg(
+            nmea_talker_from_c("test", &vtg_opts.talker).unwrap(),
+            &Vtg {
+                course_true_deg: Some(54.7),
+                course_magnetic_deg: None,
+                speed_kn: Some(5.5),
+                speed_kmh: Some(10.2),
+                faa_mode: Some('A'),
+            },
+        )
+        .unwrap();
+        assert_eq!(&out[..written], exp_vtg.as_bytes());
+
+        // GST writer with time string matches engine byte for byte.
+        let gst_opts = SidereonNmeaGstOptionsV1 {
+            talker: [b'G' as c_char, b'N' as c_char, 0],
+            present: 0x7f,
+            time: c"172814.00".as_ptr(),
+            rms_range_residual_m: 0.006,
+            semi_major_error_m: 0.023,
+            semi_minor_error_m: 0.020,
+            orientation_deg: 273.6,
+            latitude_sigma_m: 0.023,
+            longitude_sigma_m: 0.020,
+            altitude_sigma_m: 0.031,
+        };
+        assert_eq!(
+            sidereon_nmea_write_gst(
+                &gst_opts,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        let exp_gst = nmea::write_gst(
+            nmea_talker_from_c("test", &gst_opts.talker).unwrap(),
+            &Gst {
+                time: Some(NmeaTime::parse("172814.00").unwrap()),
+                rms_range_residual_m: Some(0.006),
+                semi_major_error_m: Some(0.023),
+                semi_minor_error_m: Some(0.020),
+                orientation_deg: Some(273.6),
+                latitude_sigma_m: Some(0.023),
+                longitude_sigma_m: Some(0.020),
+                altitude_sigma_m: Some(0.031),
+            },
+        )
+        .unwrap();
+        assert_eq!(&out[..written], exp_gst.as_bytes());
+    }
+}

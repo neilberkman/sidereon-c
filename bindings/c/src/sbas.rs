@@ -3070,3 +3070,146 @@ pub unsafe extern "C" fn sidereon_sbas_iono_grid_slant_variance_m2_with_model(
         SidereonStatus::Ok
     })
 }
+
+#[test]
+fn sbas_iono_variance_models_match_engine() {
+    let mut c_igps = Vec::new();
+    let mut core_igps = Vec::new();
+    for lat in [35.0, 40.0, 45.0] {
+        for lon in [-125.0, -120.0, -115.0] {
+            c_igps.push(SidereonSbasIgpV2 {
+                base: SidereonSbasIgp {
+                    lat_deg: lat,
+                    lon_deg: lon,
+                    vertical_delay_m: 2.5,
+                    give_variance_m2: 0.25,
+                    has_give_variance_m2: true,
+                },
+                t0_j2000_s: 1_000.0,
+            });
+            core_igps.push(sidereon_core::sbas::SbasIgp {
+                lat_deg: lat,
+                lon_deg: lon,
+                vertical_delay_m: 2.5,
+                give_variance_m2: Some(0.25),
+                t0_j2000_s: 1_000.0,
+            });
+        }
+    }
+    let mut core_grid = sidereon_core::sbas::SbasIonoGrid::new(core_igps, 3);
+    let mut handle = ptr::null_mut();
+    let receiver = SidereonGeodetic {
+        lat_rad: 38.0_f64.to_radians(),
+        lon_rad: (-121.0_f64).to_radians(),
+        height_m: 100.0,
+    };
+    let core_rx =
+        Wgs84Geodetic::new(receiver.lat_rad, receiver.lon_rad, receiver.height_m).unwrap();
+    let el = 35.0_f64.to_radians();
+    let az = 45.0_f64.to_radians();
+    let freq = 1_575_420_000.0;
+    let query_t = 1_250.0; // 250 s age so RtklibAgeScaled != Do229
+
+    unsafe {
+        assert_eq!(
+            sidereon_sbas_iono_grid_from_igps(3, c_igps.as_ptr(), c_igps.len(), &mut handle),
+            SidereonStatus::Ok
+        );
+        let mut var_rtk = 0.0;
+        let mut has_rtk = 0u8;
+        assert_eq!(
+            sidereon_sbas_iono_grid_slant_variance_m2_with_model(
+                handle,
+                receiver,
+                el,
+                az,
+                freq,
+                query_t,
+                SidereonSbasIonoVarianceModel::RtklibAgeScaled as u32,
+                &mut var_rtk,
+                &mut has_rtk
+            ),
+            SidereonStatus::Ok
+        );
+        let exp_rtk = core_grid
+            .slant_variance_m2_with_model(
+                core_rx,
+                el,
+                az,
+                freq,
+                query_t,
+                SbasIonoVarianceModel::RtklibAgeScaled,
+            )
+            .unwrap();
+        assert_eq!(has_rtk, 1);
+        assert_eq!(var_rtk.to_bits(), exp_rtk.to_bits());
+
+        let mut var_do229 = 0.0;
+        let mut has_do229 = 0u8;
+        assert_eq!(
+            sidereon_sbas_iono_grid_slant_variance_m2_with_model(
+                handle,
+                receiver,
+                el,
+                az,
+                freq,
+                query_t,
+                SidereonSbasIonoVarianceModel::Do229 as u32,
+                &mut var_do229,
+                &mut has_do229
+            ),
+            SidereonStatus::Ok
+        );
+        let exp_do229 = core_grid
+            .slant_variance_m2_with_model(
+                core_rx,
+                el,
+                az,
+                freq,
+                query_t,
+                SbasIonoVarianceModel::Do229,
+            )
+            .unwrap();
+        assert_eq!(has_do229, 1);
+        assert_eq!(var_do229.to_bits(), exp_do229.to_bits());
+        assert_ne!(var_rtk.to_bits(), var_do229.to_bits());
+
+        // set_variance_model updates the handle's configured model.
+        assert_eq!(
+            sidereon_sbas_iono_grid_set_variance_model(
+                handle,
+                SidereonSbasIonoVarianceModel::Do229 as u32
+            ),
+            SidereonStatus::Ok
+        );
+        core_grid.set_variance_model(SbasIonoVarianceModel::Do229);
+        assert_eq!((*handle).inner.variance_model(), core_grid.variance_model());
+
+        // Uncovered region reports has_value = 0.
+        let far_rx = SidereonGeodetic {
+            lat_rad: (-30.0_f64).to_radians(),
+            lon_rad: 100.0_f64.to_radians(),
+            height_m: 0.0,
+        };
+        let mut far_var = 1.0;
+        let mut has_far = 1u8;
+        assert_eq!(
+            sidereon_sbas_iono_grid_slant_variance_m2_with_model(
+                handle,
+                far_rx,
+                el,
+                az,
+                freq,
+                query_t,
+                SidereonSbasIonoVarianceModel::Do229 as u32,
+                &mut far_var,
+                &mut has_far
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(has_far, 0);
+        assert_eq!(far_var.to_bits(), 0.0_f64.to_bits());
+
+        sidereon_sbas_iono_grid_free(handle);
+    }
+}

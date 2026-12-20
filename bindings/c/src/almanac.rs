@@ -4258,3 +4258,156 @@ fn almanac_split_moon_phase_preserves_engine_bits() {
         assert_eq!(actual.to_bits(), expected.to_bits());
     }
 }
+
+#[test]
+fn almanac_split_seasons_moon_phases_and_eclipses_jd_match_engine() {
+    use sidereon_core::astro::almanac::{
+        lunar_solar_eclipses_jd, moon_phases_jd, seasons_jd, EphemerisSource,
+    };
+    // 2024-03-01 to 2024-06-30 in JD (covers equinox, solstice, moon phases, and 2024 eclipses).
+    let start = SidereonAlmanacJulianDate {
+        jd_whole: 2460370.0,
+        fraction: 0.5,
+    };
+    let end = SidereonAlmanacJulianDate {
+        jd_whole: 2460491.0,
+        fraction: 0.5,
+    };
+    for (code, scale) in [(0u32, AlmanacTimeScale::Tt), (1u32, AlmanacTimeScale::Tdb)] {
+        let window = SidereonAlmanacJdWindowV1 {
+            start,
+            end,
+            scale: code,
+            step_seconds: 86_400.0,
+            time_tolerance_seconds: 1.0,
+        };
+        let exp_seasons = seasons_jd(
+            EphemerisSource::Analytic,
+            scale,
+            start.into(),
+            end.into(),
+            window.step_seconds,
+            window.time_tolerance_seconds,
+        )
+        .unwrap();
+        assert!(!exp_seasons.is_empty());
+
+        let exp_phases = moon_phases_jd(
+            EphemerisSource::Analytic,
+            scale,
+            start.into(),
+            SidereonAlmanacJulianDate {
+                jd_whole: 2460405.0,
+                fraction: 0.5,
+            }
+            .into(),
+            43_200.0,
+            1.0,
+        )
+        .unwrap();
+        assert!(!exp_phases.is_empty());
+
+        let exp_eclipses = lunar_solar_eclipses_jd(
+            EphemerisSource::Analytic,
+            scale,
+            start.into(),
+            end.into(),
+            43_200.0,
+            1.0,
+        )
+        .unwrap();
+        assert!(!exp_eclipses.is_empty());
+
+        unsafe {
+            // Seasons
+            let mut seasons = vec![std::mem::zeroed::<SidereonSeasonEventJd>(); exp_seasons.len()];
+            let (mut written, mut required) = (0, 0);
+            assert_eq!(
+                sidereon_almanac_seasons_jd(
+                    ptr::null(),
+                    &window,
+                    seasons.as_mut_ptr(),
+                    seasons.len(),
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!((written, required), (exp_seasons.len(), exp_seasons.len()));
+            for (actual, exp) in seasons.iter().zip(&exp_seasons) {
+                assert_eq!(actual.kind, season_kind_to_c(exp.kind));
+                assert_eq!(actual.time.jd_whole.to_bits(), exp.time.jd_whole.to_bits());
+                assert_eq!(actual.time.fraction.to_bits(), exp.time.fraction.to_bits());
+            }
+
+            // Moon phases
+            let phase_win = SidereonAlmanacJdWindowV1 {
+                end: SidereonAlmanacJulianDate {
+                    jd_whole: 2460405.0,
+                    fraction: 0.5,
+                },
+                step_seconds: 43_200.0,
+                ..window
+            };
+            let mut phases = vec![std::mem::zeroed::<SidereonMoonPhaseEventJd>(); exp_phases.len()];
+            assert_eq!(
+                sidereon_almanac_moon_phases_jd(
+                    ptr::null(),
+                    &phase_win,
+                    phases.as_mut_ptr(),
+                    phases.len(),
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!((written, required), (exp_phases.len(), exp_phases.len()));
+            for (actual, exp) in phases.iter().zip(&exp_phases) {
+                assert_eq!(actual.kind, moon_phase_kind_to_c(exp.kind));
+                assert_eq!(actual.time.jd_whole.to_bits(), exp.time.jd_whole.to_bits());
+                assert_eq!(actual.time.fraction.to_bits(), exp.time.fraction.to_bits());
+            }
+
+            // Lunar & solar eclipses
+            let ecl_win = SidereonAlmanacJdWindowV1 {
+                step_seconds: 43_200.0,
+                ..window
+            };
+            let mut eclipses =
+                vec![std::mem::zeroed::<SidereonAlmanacEclipseEventJd>(); exp_eclipses.len()];
+            assert_eq!(
+                sidereon_almanac_lunar_solar_eclipses_jd(
+                    ptr::null(),
+                    &ecl_win,
+                    eclipses.as_mut_ptr(),
+                    eclipses.len(),
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                (written, required),
+                (exp_eclipses.len(), exp_eclipses.len())
+            );
+            for (actual, exp) in eclipses.iter().zip(&exp_eclipses) {
+                assert_eq!(actual.kind, almanac_eclipse_kind_to_c(exp.kind));
+                assert_eq!(
+                    actual.time_maximum.jd_whole.to_bits(),
+                    exp.time_maximum.jd_whole.to_bits()
+                );
+                assert_eq!(
+                    actual.time_maximum.fraction.to_bits(),
+                    exp.time_maximum.fraction.to_bits()
+                );
+                assert_eq!(actual.magnitude.to_bits(), exp.magnitude.to_bits());
+                assert_eq!(
+                    actual.moon_latitude_deg.to_bits(),
+                    exp.moon_latitude_deg.to_bits()
+                );
+                assert_eq!(actual.gamma.to_bits(), exp.gamma.to_bits());
+                assert_eq!(actual.uncertain, u8::from(exp.uncertain));
+            }
+        }
+    }
+}

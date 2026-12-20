@@ -722,3 +722,219 @@ fn terrain_horizon_errors_record_engine_family_and_clear_stale_state() {
         assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
     }
 }
+
+#[test]
+fn terrain_horizon_mmap_stations_verdicts_and_partial_modes_match_engine() {
+    use sidereon_core::terrain_store::{
+        dted_tree_to_mmap_store, terrain_store_checksum64, MmapTerrain, TERRAIN_STORE_NULL_POSTING,
+    };
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dted/tiles");
+    let store_bytes = dted_tree_to_mmap_store(&root).unwrap();
+    let mmap = SidereonMmapTerrain {
+        inner: MmapTerrain::from_vec(store_bytes).unwrap(),
+    };
+
+    let mut opts = sidereon_horizon_mask_options_v1_default();
+    opts.azimuth_step_deg = 90.0;
+    opts.max_range_m = 1200.0;
+    let mut core_opts = HorizonMaskOptions::default();
+    core_opts.azimuth_step_deg = opts.azimuth_step_deg;
+    core_opts.max_range_m = opts.max_range_m;
+
+    // 1. MmapTerrain with TerrainSurfaceRad and Itrf station forms + verdicts (rad, deg, target).
+    let rad_station = SidereonHorizonStation {
+        kind: SidereonHorizonStationKind::TerrainSurfaceRad as u32,
+        coordinates: [36.5_f64.to_radians(), -105.5_f64.to_radians(), 0.0],
+    };
+    let expected_rad = horizon_mask(
+        &mmap.inner,
+        HorizonStation::terrain_surface_rad(36.5_f64.to_radians(), -105.5_f64.to_radians())
+            .unwrap(),
+        &core_opts,
+    )
+    .unwrap();
+    let itrf_pos = sidereon_core::frame::geodetic_to_itrf(
+        Wgs84Geodetic::new(36.5_f64.to_radians(), -105.5_f64.to_radians(), 4000.0).unwrap(),
+    )
+    .unwrap();
+    let itrf_station = SidereonHorizonStation {
+        kind: SidereonHorizonStationKind::Itrf as u32,
+        coordinates: itrf_pos.as_array(),
+    };
+    let expected_itrf =
+        horizon_mask(&mmap.inner, HorizonStation::from(itrf_pos), &core_opts).unwrap();
+
+    unsafe {
+        for (station, expected) in [(rad_station, &expected_rad), (itrf_station, &expected_itrf)] {
+            let mut mask = ptr::null_mut();
+            assert_eq!(
+                sidereon_terrain_horizon_from_mmap(&mmap, station, &opts, &mut mask),
+                SidereonStatus::Ok
+            );
+            let mut sectors = vec![std::mem::zeroed::<SidereonHorizonSector>(); expected.len()];
+            let (mut written, mut required) = (0, 0);
+            assert_eq!(
+                sidereon_horizon_mask_sectors(
+                    mask,
+                    sectors.as_mut_ptr(),
+                    sectors.len(),
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!((written, required), (expected.len(), expected.len()));
+            for (actual, exp) in sectors.iter().zip(expected.sectors()) {
+                let pt = exp.status.limiting_point().unwrap();
+                assert_eq!(actual.status, SidereonHorizonSectorStatus::Known);
+                assert_eq!(actual.elevation_rad.to_bits(), pt.elevation_rad.to_bits());
+                assert_eq!(actual.range_m.to_bits(), pt.range_m.to_bits());
+                assert_eq!(
+                    actual.horizontal_range_m.to_bits(),
+                    pt.horizontal_range_m.to_bits()
+                );
+            }
+
+            // Verdict in radians and degrees (both Blocked and Clear).
+            let limit_el = expected.sectors()[0]
+                .status
+                .limiting_point()
+                .unwrap()
+                .elevation_rad;
+            for (el_rad, degrees) in [
+                (limit_el - 0.1, 0u8),
+                (limit_el + 0.2, 0u8),
+                ((limit_el - 0.1).to_degrees(), 1u8),
+                ((limit_el + 0.2).to_degrees(), 1u8),
+            ] {
+                let mut verdict = std::mem::MaybeUninit::uninit();
+                assert_eq!(
+                    sidereon_horizon_mask_verdict(mask, 0.0, el_rad, degrees, verdict.as_mut_ptr()),
+                    SidereonStatus::Ok
+                );
+                let exp_v = if degrees == 0 {
+                    expected.verdict_rad(0.0, el_rad).unwrap()
+                } else {
+                    expected.verdict_deg(0.0, el_rad).unwrap()
+                };
+                assert_eq!(
+                    verdict.assume_init() as u32,
+                    SidereonHorizonVerdict::from(exp_v) as u32
+                );
+            }
+
+            // Verdict for an ITRF target high overhead (Clear) and buried below station (Blocked).
+            for target_h in [200_000.0, 100.0] {
+                let target = sidereon_core::frame::geodetic_to_itrf(
+                    Wgs84Geodetic::new(36.51_f64.to_radians(), -105.5_f64.to_radians(), target_h)
+                        .unwrap(),
+                )
+                .unwrap();
+                let [tx, ty, tz] = target.as_array();
+                let mut verdict = std::mem::MaybeUninit::uninit();
+                assert_eq!(
+                    sidereon_horizon_mask_verdict_for_target(
+                        mask,
+                        tx,
+                        ty,
+                        tz,
+                        verdict.as_mut_ptr()
+                    ),
+                    SidereonStatus::Ok
+                );
+                let exp_v = expected.verdict_for_target(target).unwrap();
+                assert_eq!(
+                    verdict.assume_init() as u32,
+                    SidereonHorizonVerdict::from(exp_v) as u32
+                );
+            }
+            sidereon_horizon_mask_free(mask);
+        }
+
+        // 2. AllowPartial with MissingTile records MissingTile status + tile indices + Unknown verdict.
+        let mut partial_opts = opts;
+        partial_opts.max_range_m = 5_000.0;
+        partial_opts.coverage = SidereonHorizonCoveragePolicy::AllowPartial as u32;
+        let edge_station = SidereonHorizonStation {
+            kind: SidereonHorizonStationKind::Geodetic as u32,
+            coordinates: [36.999_f64.to_radians(), -105.5_f64.to_radians(), 4000.0],
+        };
+        let mut mask = ptr::null_mut();
+        assert_eq!(
+            sidereon_terrain_horizon_from_mmap(&mmap, edge_station, &partial_opts, &mut mask),
+            SidereonStatus::Ok
+        );
+        let mut north = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_horizon_mask_sector_at_azimuth(mask, 0.0, 1, north.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let north = north.assume_init();
+        assert_eq!(north.status, SidereonHorizonSectorStatus::MissingTile);
+        assert_eq!((north.lat_index, north.lon_index), (37, -106));
+        let mut verdict = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_horizon_mask_verdict(mask, 0.0, 0.5, 0, verdict.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            verdict.assume_init() as u32,
+            SidereonHorizonVerdict::Unknown as u32
+        );
+        sidereon_horizon_mask_free(mask);
+
+        // 3. AllowPartial with AllSamplesVoid on a synthetic void-only MmapTerrain tile.
+        let payload: Vec<u8> = [TERRAIN_STORE_NULL_POSTING; 4]
+            .into_iter()
+            .flat_map(i16::to_le_bytes)
+            .collect();
+        let data_offset = 4096usize;
+        let mut raw = vec![0u8; data_offset + payload.len()];
+        raw[..8].copy_from_slice(b"TMMAP001");
+        raw[8..10].copy_from_slice(&1u16.to_le_bytes());
+        raw[10] = 1;
+        raw[12..16].copy_from_slice(&1u32.to_le_bytes());
+        raw[16..24].copy_from_slice(&64u64.to_le_bytes());
+        raw[24..32].copy_from_slice(&(data_offset as u64).to_le_bytes());
+        let total = raw.len() as u64;
+        raw[32..40].copy_from_slice(&total.to_le_bytes());
+        let rec = &mut raw[64..64 + 80];
+        rec[0..4].copy_from_slice(&36i32.to_le_bytes());
+        rec[4..8].copy_from_slice(&(-106i32).to_le_bytes());
+        rec[8..12].copy_from_slice(&2u32.to_le_bytes());
+        rec[12..16].copy_from_slice(&2u32.to_le_bytes());
+        rec[16..24].copy_from_slice(&(data_offset as u64).to_le_bytes());
+        rec[24..32].copy_from_slice(&(payload.len() as u64).to_le_bytes());
+        rec[32..40].copy_from_slice(&terrain_store_checksum64(&payload).to_le_bytes());
+        rec[40..48].copy_from_slice(&36.0f64.to_le_bytes());
+        rec[48..56].copy_from_slice(&(-106.0f64).to_le_bytes());
+        rec[56..64].copy_from_slice(&37.0f64.to_le_bytes());
+        rec[64..72].copy_from_slice(&(-105.0f64).to_le_bytes());
+        rec[72] = 1;
+        raw[data_offset..].copy_from_slice(&payload);
+        let void_mmap = SidereonMmapTerrain {
+            inner: MmapTerrain::from_vec(raw).unwrap(),
+        };
+        let void_station = SidereonHorizonStation {
+            kind: SidereonHorizonStationKind::Geodetic as u32,
+            coordinates: [36.5_f64.to_radians(), -105.5_f64.to_radians(), 4000.0],
+        };
+        let mut void_opts = opts;
+        void_opts.coverage = SidereonHorizonCoveragePolicy::AllowPartial as u32;
+        assert_eq!(
+            sidereon_terrain_horizon_from_mmap(&void_mmap, void_station, &void_opts, &mut mask),
+            SidereonStatus::Ok
+        );
+        let mut sec = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_horizon_mask_sector_at_azimuth(mask, 0.0, 1, sec.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sec.assume_init().status,
+            SidereonHorizonSectorStatus::AllSamplesVoid
+        );
+        sidereon_horizon_mask_free(mask);
+    }
+}

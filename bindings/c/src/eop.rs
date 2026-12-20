@@ -1018,3 +1018,256 @@ fn eop_conversion_options_refuse_inactive_flags() {
         sidereon_eop_file_free(c04);
     }
 }
+
+#[test]
+fn eop_all_formats_info_rows_leaps_and_providers_match_engine() {
+    let fixtures: [(SidereonEopFileFormat, &[u8]); 7] = [
+        (
+            SidereonEopFileFormat::Finals2000a,
+            include_bytes!("../tests/fixtures/eop/finals2000A_daily_excerpt.txt"),
+        ),
+        (
+            SidereonEopFileFormat::FinalsIau1980,
+            include_bytes!("../tests/fixtures/eop/finals_iau1980_excerpt.txt"),
+        ),
+        (
+            SidereonEopFileFormat::Eop20C04,
+            include_bytes!("../tests/fixtures/eop/eopc04_20_excerpt.txt"),
+        ),
+        (
+            SidereonEopFileFormat::Eop14C04,
+            include_bytes!("../tests/fixtures/eop/eopc04_14_iau2000_excerpt.txt"),
+        ),
+        (
+            SidereonEopFileFormat::LeapSecondsList,
+            include_bytes!("../tests/fixtures/eop/iers_leap-seconds.list"),
+        ),
+        (
+            SidereonEopFileFormat::IersLeapSecondDat,
+            include_bytes!("../tests/fixtures/eop/Leap_Second.dat"),
+        ),
+        (
+            SidereonEopFileFormat::TaiUtcDat,
+            include_bytes!("../tests/fixtures/eop/tai-utc.dat"),
+        ),
+    ];
+
+    unsafe {
+        // 1. Parse every format and check info_json and row_json against engine counts and fields.
+        for (fmt, bytes) in fixtures {
+            let mut handle = ptr::null_mut();
+            assert_eq!(
+                sidereon_eop_file_parse(bytes.as_ptr(), bytes.len(), fmt as u32, &mut handle),
+                SidereonStatus::Ok
+            );
+            let (mut written, mut required) = (0, 0);
+            assert_eq!(
+                sidereon_eop_file_info_json(
+                    handle,
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            let mut buf = vec![0u8; required];
+            assert_eq!(
+                sidereon_eop_file_info_json(
+                    handle,
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            let info: serde_json::Value = serde_json::from_slice(&buf[..written]).unwrap();
+            let row_count = info["row_count"].as_u64().unwrap() as usize;
+            let expected_count = match fmt {
+                SidereonEopFileFormat::Finals2000a => parse_finals2000a(bytes).unwrap().rows.len(),
+                SidereonEopFileFormat::FinalsIau1980 => {
+                    parse_finals_iau1980(bytes).unwrap().rows.len()
+                }
+                SidereonEopFileFormat::Eop20C04 => parse_eop_20_c04(bytes).unwrap().rows.len(),
+                SidereonEopFileFormat::Eop14C04 => parse_eop_14_c04(bytes).unwrap().rows.len(),
+                SidereonEopFileFormat::LeapSecondsList => {
+                    parse_leap_seconds_list(bytes).unwrap().entries.len()
+                }
+                SidereonEopFileFormat::IersLeapSecondDat => {
+                    parse_iers_leap_second_dat(bytes).unwrap().entries.len()
+                }
+                SidereonEopFileFormat::TaiUtcDat => parse_tai_utc_dat(bytes).unwrap().entries.len(),
+            };
+            assert_eq!(row_count, expected_count);
+
+            assert_eq!(
+                sidereon_eop_file_row_json(
+                    handle,
+                    0,
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            let mut rbuf = vec![0u8; required];
+            assert_eq!(
+                sidereon_eop_file_row_json(
+                    handle,
+                    0,
+                    rbuf.as_mut_ptr(),
+                    rbuf.len(),
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            let row: serde_json::Value = serde_json::from_slice(&rbuf[..written]).unwrap();
+            assert!(row["mjd_utc"].is_i64());
+            sidereon_eop_file_free(handle);
+        }
+
+        // 2. tai_minus_utc_at_mjd on tai-utc.dat (pre-1972 drift, post-1972 integer step, uncovered).
+        let tai_bytes = include_bytes!("../tests/fixtures/eop/tai-utc.dat");
+        let core_tai = parse_tai_utc_dat(tai_bytes).unwrap();
+        let mut tai_handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_eop_file_parse(
+                tai_bytes.as_ptr(),
+                tai_bytes.len(),
+                SidereonEopFileFormat::TaiUtcDat as u32,
+                &mut tai_handle
+            ),
+            SidereonStatus::Ok
+        );
+        for mjd in [40000.5, 58000.0, 30000.0] {
+            let mut offset = 0.0;
+            let mut has_val = 99u8;
+            assert_eq!(
+                sidereon_eop_tai_minus_utc_at_mjd(tai_handle, mjd, &mut offset, &mut has_val),
+                SidereonStatus::Ok
+            );
+            let exp = core_tai.tai_minus_utc_at_mjd(mjd);
+            assert_eq!(has_val, u8::from(exp.is_some()));
+            assert_eq!(offset.to_bits(), exp.unwrap_or(0.0).to_bits());
+        }
+        sidereon_eop_file_free(tai_handle);
+
+        // 3. IERS2010 and PolarMotion providers from EOP 20 C04 + loaded leap-seconds.list.
+        let c04_bytes = include_bytes!("../tests/fixtures/eop/eopc04_20_excerpt.txt");
+        let leap_bytes = include_bytes!("../tests/fixtures/eop/iers_leap-seconds.list");
+        let core_c04 = parse_eop_20_c04(c04_bytes).unwrap();
+        let core_leaps = parse_leap_seconds_list(leap_bytes).unwrap();
+        let leap_entries = core_leaps.to_leap_second_entries();
+        let mut c04_handle = ptr::null_mut();
+        let mut leap_handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_eop_file_parse(
+                c04_bytes.as_ptr(),
+                c04_bytes.len(),
+                SidereonEopFileFormat::Eop20C04 as u32,
+                &mut c04_handle
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_eop_file_parse(
+                leap_bytes.as_ptr(),
+                leap_bytes.len(),
+                SidereonEopFileFormat::LeapSecondsList as u32,
+                &mut leap_handle
+            ),
+            SidereonStatus::Ok
+        );
+
+        let mut iers = ptr::null_mut();
+        assert_eq!(
+            sidereon_eop_to_iers2010_provider(c04_handle, leap_handle, ptr::null(), &mut iers),
+            SidereonStatus::Ok
+        );
+        let core_iers = core_c04
+            .to_iers2010_provider_with_leap_seconds(
+                leap_entries.clone(),
+                &C04ConversionOptions::new(),
+            )
+            .unwrap();
+        let tdb_s = (61360.5 - 51544.5) * 86_400.0;
+        let exp_iers = core_iers.orientation_at_tdb_seconds(tdb_s).unwrap();
+        let mut actual_iers = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            crate::iers2010::sidereon_iers2010_earth_orientation_provider_orientation_at_tdb_seconds(
+                iers,
+                tdb_s,
+                actual_iers.as_mut_ptr()
+            ),
+            SidereonStatus::Ok
+        );
+        let actual_iers = actual_iers.assume_init();
+        let exp_iers_pole = exp_iers.polar_motion();
+        assert_eq!(
+            actual_iers.polar_motion_rad.map(f64::to_bits),
+            [
+                exp_iers_pole.xp_rad.to_bits(),
+                exp_iers_pole.yp_rad.to_bits()
+            ]
+        );
+        assert_eq!(
+            actual_iers
+                .earth_rotation_vector_itrf_rad_s
+                .map(f64::to_bits),
+            exp_iers
+                .earth_rotation_vector_itrf_rad_s()
+                .map(f64::to_bits)
+        );
+        assert_eq!(
+            actual_iers
+                .gcrf_to_itrf_matrix
+                .map(|row| row.map(f64::to_bits)),
+            exp_iers
+                .gcrf_to_itrf_matrix()
+                .map(|row| row.map(f64::to_bits))
+        );
+        crate::iers2010::sidereon_iers2010_earth_orientation_provider_free(iers);
+
+        let mut pm = ptr::null_mut();
+        assert_eq!(
+            sidereon_eop_to_polar_motion_provider(c04_handle, leap_handle, ptr::null(), &mut pm),
+            SidereonStatus::Ok
+        );
+        let core_pm = core_c04.to_polar_motion_provider(leap_entries).unwrap();
+        let exp_pm = core_pm.orientation_at_tdb_seconds(tdb_s).unwrap();
+        let mut actual_pm = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_eop_polar_motion_provider_orientation_at_tdb_seconds(
+                pm,
+                tdb_s,
+                actual_pm.as_mut_ptr()
+            ),
+            SidereonStatus::Ok
+        );
+        let actual_pm = actual_pm.assume_init();
+        let exp_pm_pole = exp_pm.polar_motion();
+        assert_eq!(
+            actual_pm.polar_motion_rad.map(f64::to_bits),
+            [exp_pm_pole.xp_rad.to_bits(), exp_pm_pole.yp_rad.to_bits()]
+        );
+        assert_eq!(
+            actual_pm.earth_rotation_vector_itrf_rad_s.map(f64::to_bits),
+            exp_pm.earth_rotation_vector_itrf_rad_s().map(f64::to_bits)
+        );
+        assert_eq!(
+            actual_pm
+                .gcrf_to_itrf_matrix
+                .map(|row| row.map(f64::to_bits)),
+            exp_pm
+                .gcrf_to_itrf_matrix()
+                .map(|row| row.map(f64::to_bits))
+        );
+        sidereon_eop_polar_motion_provider_free(pm);
+
+        sidereon_eop_file_free(c04_handle);
+        sidereon_eop_file_free(leap_handle);
+    }
+}

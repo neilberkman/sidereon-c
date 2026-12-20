@@ -4980,3 +4980,89 @@ fn trls_solve_options_refuse_inactive_diff_step_fields() {
         sidereon_trls_solution_free(handle);
     }
 }
+
+#[test]
+fn trls_drop_one_with_options_matches_engine() {
+    let t = [0.0, 1.0, 2.0, 3.0, 4.0];
+    let y = [1.1, 2.9, 5.2, 6.8, 9.1];
+    let x0 = [0.5, 1.5];
+    let steps = [1e-6, 2e-6];
+    let mut input = std::mem::MaybeUninit::uninit();
+    unsafe {
+        assert_eq!(
+            sidereon_data_problem_init(SidereonTrlsKind::Polynomial as u32, input.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let mut input = input.assume_init();
+        input.t = t.as_ptr();
+        input.t_len = t.len();
+        input.y = y.as_ptr();
+        input.y_len = y.len();
+        input.degree = 1;
+        input.x0 = x0.as_ptr();
+        input.x0_len = x0.len();
+
+        let mut opts = sidereon_trls_solve_options_v1_default();
+        opts.subproblem = SidereonTrustRegionSubproblem::MinpackLmpar as u32;
+        opts.diff_step = SidereonDiffStep::PerParameter as u32;
+        opts.diff_step_values = steps.as_ptr();
+        opts.diff_step_len = steps.len();
+        opts.diff_step_scaling = SidereonFiniteDiffScaling::FromXScale as u32;
+
+        let parsed = data_problem_from_c("test", &input).unwrap();
+        let core_opts = parsed
+            .options()
+            .with_subproblem(TrustRegionSubproblem::MinpackLmpar)
+            .with_diff_step(DiffStep::PerParameter(steps.to_vec()))
+            .with_diff_step_scaling(FiniteDiffScaling::FromXScale);
+        let exp_base = solve_model_with_host_and_options(
+            &parsed.kind,
+            &parsed.x0,
+            &NetlibNumerics,
+            &core_opts,
+        )
+        .unwrap();
+        let exp_drops: Vec<_> = (0..t.len())
+            .map(|row| {
+                let model = DataProblemWithoutRow {
+                    model: &parsed.kind,
+                    row,
+                };
+                solve_model_with_host_and_options(&model, &parsed.x0, &NetlibNumerics, &core_opts)
+                    .unwrap()
+            })
+            .collect();
+
+        let mut handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_data_problem_drop_one_with_options(&input, &opts, &mut handle),
+            SidereonStatus::Ok
+        );
+        let actual = &(*handle).inner;
+        assert_eq!(
+            actual
+                .base
+                .x
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
+            exp_base.x.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+        assert_eq!(actual.base.cost.to_bits(), exp_base.cost.to_bits());
+        assert_eq!(actual.drops.len(), exp_drops.len());
+        for (got_drop, exp_drop) in actual.drops.iter().zip(&exp_drops) {
+            assert_eq!(
+                got_drop.x.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                exp_drop.x.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+            );
+            assert_eq!(got_drop.cost.to_bits(), exp_drop.cost.to_bits());
+        }
+        for (got_delta, exp_drop) in actual.cost_delta.iter().zip(&exp_drops) {
+            assert_eq!(
+                got_delta.to_bits(),
+                (exp_drop.cost - exp_base.cost).to_bits()
+            );
+        }
+        sidereon_trls_drop_one_free(handle);
+    }
+}
