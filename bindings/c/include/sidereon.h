@@ -297,7 +297,7 @@
 /**
  * Largest one-based RTKLIB satellite number.
  */
-#define SIDEREON_RTKLIB_MAXSAT 204
+#define SIDEREON_RTKLIB_MAXSAT 221
 
 /**
  * ABI version for `SidereonRtkWideLaneFixedArcConfig`.
