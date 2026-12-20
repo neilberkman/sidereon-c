@@ -22007,6 +22007,15 @@ typedef struct SidereonNmeaDiagnosticInfo {
     size_t payload_len;
 } SidereonNmeaDiagnosticInfo;
 
+/**
+ * Strictness options for the extended NMEA parser. Set either flag to 1
+ * to enable it. NULL options allow proprietary messages and missing checksums.
+ */
+typedef struct SidereonNmeaParseOptionsV1 {
+    uint8_t allow_proprietary;
+    uint8_t require_checksum;
+} SidereonNmeaParseOptionsV1;
+
 typedef struct SidereonNmeaGgaOptions {
     char talker[NMEA_TALKER_C_BYTES];
     double utc_seconds_of_day;
@@ -22016,6 +22025,37 @@ typedef struct SidereonNmeaGgaOptions {
     double hdop;
     uint8_t coordinate_decimals;
 } SidereonNmeaGgaOptions;
+
+/**
+ * Bits 0 through 6 of present select the numeric fields in declaration order.
+ * Time is an optional HHMMSS[.fraction] C string.
+ */
+typedef struct SidereonNmeaGstOptionsV1 {
+    char talker[NMEA_TALKER_C_BYTES];
+    uint8_t present;
+    const char *time;
+    double rms_range_residual_m;
+    double semi_major_error_m;
+    double semi_minor_error_m;
+    double orientation_deg;
+    double latitude_sigma_m;
+    double longitude_sigma_m;
+    double altitude_sigma_m;
+} SidereonNmeaGstOptionsV1;
+
+/**
+ * Bits 0 through 3 of present select the four numeric fields in declaration
+ * order. FAA mode is an ASCII character or zero for absent.
+ */
+typedef struct SidereonNmeaVtgOptionsV1 {
+    char talker[NMEA_TALKER_C_BYTES];
+    uint8_t present;
+    uint8_t faa_mode;
+    double course_true_deg;
+    double course_magnetic_deg;
+    double speed_kn;
+    double speed_kmh;
+} SidereonNmeaVtgOptionsV1;
 
 /**
  * Nominal yaw and body axes. Compare fields by value.
@@ -50509,6 +50549,19 @@ enum SidereonStatus sidereon_nmea_parse(const uint8_t *data,
                                         struct SidereonNmeaLog **out_log);
 
 /**
+ * Parse one NMEA message to a JSON record with body, talker, checksum state,
+ * and diagnostics. Includes GNS, HDT, THS, ROT and proprietary payloads.
+ * The output is UTF-8 bytes without a NUL.
+ */
+enum SidereonStatus sidereon_nmea_parse_message(const uint8_t *line,
+                                                size_t line_len,
+                                                const struct SidereonNmeaParseOptionsV1 *options,
+                                                uint8_t *out,
+                                                size_t len,
+                                                size_t *out_written,
+                                                size_t *out_required);
+
+/**
  * Write the number of owned NMEA records to `out_count`.
  *
  * # Safety
@@ -50543,7 +50596,37 @@ enum SidereonStatus sidereon_nmea_record_list_get_payload(const struct SidereonN
                                                           size_t *out_written,
                                                           size_t *out_required);
 
+/**
+ * Parse and serialize GNS, HDT, THS, ROT, VTG, GST, GGA, or a proprietary
+ * message. Proprietary payload fields and checksum presence are retained.
+ */
+enum SidereonStatus sidereon_nmea_rewrite_message(const uint8_t *line,
+                                                  size_t line_len,
+                                                  const struct SidereonNmeaParseOptionsV1 *options,
+                                                  uint8_t *out,
+                                                  size_t len,
+                                                  size_t *out_written,
+                                                  size_t *out_required);
+
 enum SidereonStatus sidereon_nmea_write_gga(const struct SidereonNmeaGgaOptions *options,
+                                            uint8_t *out,
+                                            size_t len,
+                                            size_t *out_written,
+                                            size_t *out_required);
+
+/**
+ * Write a checksummed GST sentence using the variable-length output contract.
+ */
+enum SidereonStatus sidereon_nmea_write_gst(const struct SidereonNmeaGstOptionsV1 *options,
+                                            uint8_t *out,
+                                            size_t len,
+                                            size_t *out_written,
+                                            size_t *out_required);
+
+/**
+ * Write a checksummed VTG sentence using the variable-length output contract.
+ */
+enum SidereonStatus sidereon_nmea_write_vtg(const struct SidereonNmeaVtgOptionsV1 *options,
                                             uint8_t *out,
                                             size_t len,
                                             size_t *out_written,
