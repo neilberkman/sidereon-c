@@ -43,6 +43,13 @@ pub struct SidereonDgnssSolution {
 /// sidereon_core::dgnss::pseudorange_corrections (SP3 as the
 /// ObservableEphemerisSource).
 ///
+/// Duplicate base observations whose satellite tokens resolve to the same
+/// satellite (including distinct spellings such as `"G05"` and `"G5"`) fail
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT` and
+/// `SIDEREON_ENGINE_ERROR_FAMILY_DGNSS` (`kind = "invalid_input"`,
+/// `field = "base_observations"`, `reason = "duplicate satellite observation"`)
+/// regardless of input order.
+///
 /// Safety: sp3 is a live handle; base_position_m points to 3 doubles;
 /// base_observations points to base_count SidereonCodeObservation; out_corrections
 /// points to a SidereonDgnssCorrections*.
@@ -255,6 +262,13 @@ pub unsafe extern "C" fn sidereon_dgnss_apply_corrections(
 /// The SPP V2 input supplies receive-time scalars, initial guess, robust
 /// settings, GLONASS channels, and the geodetic flag; its observation and
 /// atmospheric-correction fields are replaced by the core DGNSS driver.
+///
+/// Duplicate base observations whose satellite tokens resolve to the same
+/// satellite (including distinct spellings such as `"G05"` and `"G5"`) fail
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT` and
+/// `SIDEREON_ENGINE_ERROR_FAMILY_DGNSS` (`kind = "invalid_input"`,
+/// `field = "base_observations"`, `reason = "duplicate satellite observation"`)
+/// regardless of input order.
 ///
 /// Safety: sp3 is a live handle; base_position_m points to 3 doubles;
 /// base_observations points to base_count SidereonCodeObservation;
@@ -989,6 +1003,191 @@ mod tests {
         assert!(payload.is_empty());
 
         unsafe { sidereon_dgnss_applied_free(out_applied_succ) };
+        clear_engine_error();
+    }
+
+    #[test]
+    fn test_dgnss_refuses_duplicate_base_observations_in_any_order_and_spelling() {
+        clear_engine_error();
+        let sp3_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+        let sp3_bytes = std::fs::read(sp3_path).expect("read SP3 fixture");
+        let sp3 = SidereonSp3 {
+            inner: Sp3::parse(&sp3_bytes).expect("parse SP3"),
+        };
+
+        let base_pos = [3_977_619.2, 699_426.7, 4_912_524.1];
+        let t_rx = 646_272_000.0;
+
+        let duplicate_cases: &[&[(&str, f64)]] = &[
+            &[("G05", 21_000_000.0), ("G05", 21_000_100.0)],
+            &[("G05", 21_000_000.0), ("G5", 21_000_100.0)],
+            &[("G5", 21_000_100.0), ("G05", 21_000_000.0)],
+            &[
+                ("G05", 21_000_000.0),
+                ("G08", 22_000_000.0),
+                ("G5", 21_000_100.0),
+            ],
+        ];
+
+        for case in duplicate_cases {
+            let core_base: Vec<sidereon_core::dgnss::CodeObservation> = case
+                .iter()
+                .map(|(sat, pr)| sidereon_core::dgnss::CodeObservation {
+                    satellite_id: (*sat).to_string(),
+                    pseudorange_m: *pr,
+                })
+                .collect();
+            let core_err = sidereon_core::dgnss::pseudorange_corrections(
+                &sp3.inner, base_pos, &core_base, t_rx,
+            )
+            .expect_err("engine must reject duplicate base observations");
+            assert!(matches!(
+                core_err,
+                DgnssError::InvalidInput {
+                    field: "base_observations",
+                    reason: "duplicate satellite observation",
+                }
+            ));
+
+            let c_tokens: Vec<CString> = case
+                .iter()
+                .map(|(sat, _)| CString::new(*sat).unwrap())
+                .collect();
+            let c_obs: Vec<SidereonCodeObservation> = c_tokens
+                .iter()
+                .zip(case.iter())
+                .map(|(tok, (_, pr))| SidereonCodeObservation {
+                    sat_id: tok.as_ptr(),
+                    pseudorange_m: *pr,
+                })
+                .collect();
+
+            // 1. sidereon_dgnss_pseudorange_corrections
+            let mut out_corr = ptr::null_mut();
+            let status = unsafe {
+                sidereon_dgnss_pseudorange_corrections(
+                    &sp3,
+                    base_pos.as_ptr(),
+                    c_obs.as_ptr(),
+                    c_obs.len(),
+                    t_rx,
+                    &mut out_corr,
+                )
+            };
+            assert_eq!(status, SidereonStatus::InvalidArgument);
+            assert!(out_corr.is_null());
+            let (info, payload) = get_last_engine_error_two_pass();
+            assert_eq!(info.family, SidereonEngineErrorFamily::Dgnss);
+            let parsed: serde_json::Value = serde_json::from_str(&payload).unwrap();
+            assert_eq!(parsed["schema_version"], 1);
+            assert_eq!(parsed["family"], "dgnss");
+            assert_eq!(
+                parsed["operation"],
+                "sidereon_dgnss_pseudorange_corrections"
+            );
+            assert_eq!(parsed["error"]["kind"], "invalid_input");
+            assert_eq!(parsed["error"]["fields"]["field"], "base_observations");
+            assert_eq!(
+                parsed["error"]["fields"]["reason"],
+                "duplicate satellite observation"
+            );
+
+            // 2. sidereon_dgnss_position_solve
+            let mut spp_v2 = std::mem::MaybeUninit::<SidereonSppInputsV2>::uninit();
+            assert_eq!(
+                unsafe { sidereon_spp_inputs_v2_init(spp_v2.as_mut_ptr()) },
+                SidereonStatus::Ok
+            );
+            let mut spp_v2 = unsafe { spp_v2.assume_init() };
+            spp_v2.base.t_rx_j2000_s = t_rx;
+
+            let rover_tok = CString::new("G05").unwrap();
+            let rover_obs = [SidereonCodeObservation {
+                sat_id: rover_tok.as_ptr(),
+                pseudorange_m: 21_000_050.0,
+            }];
+            let core_rover = [sidereon_core::dgnss::CodeObservation {
+                satellite_id: "G05".to_string(),
+                pseudorange_m: 21_000_050.0,
+            }];
+            let core_solve_inputs = unsafe {
+                build_spp_solve_inputs("test", &spp_v2.base, None, None, BTreeMap::new())
+            }
+            .unwrap();
+            let core_solve_err = sidereon_core::dgnss::solve_position(
+                &sp3.inner,
+                base_pos,
+                &core_base,
+                &core_rover,
+                core_solve_inputs,
+                false,
+            )
+            .expect_err("engine solve_position must reject duplicate base observations");
+            assert_eq!(
+                dgnss_error_value(&core_solve_err),
+                dgnss_error_value(&core_err)
+            );
+
+            let mut out_sol = ptr::null_mut();
+            let status = unsafe {
+                sidereon_dgnss_position_solve(
+                    &sp3,
+                    base_pos.as_ptr(),
+                    c_obs.as_ptr(),
+                    c_obs.len(),
+                    rover_obs.as_ptr(),
+                    rover_obs.len(),
+                    &spp_v2,
+                    &mut out_sol,
+                )
+            };
+            assert_eq!(status, SidereonStatus::InvalidArgument);
+            assert!(out_sol.is_null());
+            let (info, payload) = get_last_engine_error_two_pass();
+            assert_eq!(info.family, SidereonEngineErrorFamily::Dgnss);
+            let parsed: serde_json::Value = serde_json::from_str(&payload).unwrap();
+            assert_eq!(parsed["operation"], "sidereon_dgnss_position_solve");
+            assert_eq!(parsed["error"]["kind"], "invalid_input");
+            assert_eq!(parsed["error"]["fields"]["field"], "base_observations");
+            assert_eq!(
+                parsed["error"]["fields"]["reason"],
+                "duplicate satellite observation"
+            );
+        }
+
+        // Control: distinct satellites succeed and clear the prior DGNSS error.
+        let tok_g05 = CString::new("G05").unwrap();
+        let tok_g08 = CString::new("G08").unwrap();
+        let unique_obs = [
+            SidereonCodeObservation {
+                sat_id: tok_g05.as_ptr(),
+                pseudorange_m: 21_000_000.0,
+            },
+            SidereonCodeObservation {
+                sat_id: tok_g08.as_ptr(),
+                pseudorange_m: 22_000_000.0,
+            },
+        ];
+        let mut out_corr = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_dgnss_pseudorange_corrections(
+                    &sp3,
+                    base_pos.as_ptr(),
+                    unique_obs.as_ptr(),
+                    unique_obs.len(),
+                    t_rx,
+                    &mut out_corr,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert!(!out_corr.is_null());
+        let (info, payload) = get_last_engine_error_two_pass();
+        assert_eq!(info.family, SidereonEngineErrorFamily::None);
+        assert!(payload.is_empty());
+        unsafe { sidereon_dgnss_corrections_free(out_corr) };
         clear_engine_error();
     }
 }

@@ -42592,6 +42592,13 @@ void sidereon_dgnss_corrections_free(struct SidereonDgnssCorrections *correction
  * settings, GLONASS channels, and the geodetic flag; its observation and
  * atmospheric-correction fields are replaced by the core DGNSS driver.
  *
+ * Duplicate base observations whose satellite tokens resolve to the same
+ * satellite (including distinct spellings such as `"G05"` and `"G5"`) fail
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT` and
+ * `SIDEREON_ENGINE_ERROR_FAMILY_DGNSS` (`kind = "invalid_input"`,
+ * `field = "base_observations"`, `reason = "duplicate satellite observation"`)
+ * regardless of input order.
+ *
  * Safety: sp3 is a live handle; base_position_m points to 3 doubles;
  * base_observations points to base_count SidereonCodeObservation;
  * rover_observations points to rover_count SidereonCodeObservation; inputs
@@ -42612,6 +42619,13 @@ enum SidereonStatus sidereon_dgnss_position_solve(const struct SidereonSp3 *sp3,
  * SP3 product. On success writes a newly owned corrections handle. Delegates to
  * sidereon_core::dgnss::pseudorange_corrections (SP3 as the
  * ObservableEphemerisSource).
+ *
+ * Duplicate base observations whose satellite tokens resolve to the same
+ * satellite (including distinct spellings such as `"G05"` and `"G5"`) fail
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT` and
+ * `SIDEREON_ENGINE_ERROR_FAMILY_DGNSS` (`kind = "invalid_input"`,
+ * `field = "base_observations"`, `reason = "duplicate satellite observation"`)
+ * regardless of input order.
  *
  * Safety: sp3 is a live handle; base_position_m points to 3 doubles;
  * base_observations points to base_count SidereonCodeObservation; out_corrections
