@@ -199,8 +199,9 @@ use sidereon_core::ils::{bounded_ils_search, lambda_ils_search, IlsError, IlsRes
 use sidereon_core::observables::{
     emission_media_batch_at_j2000_s as observables_emission_media_batch_at_j2000_s,
     predict as observables_predict, predict_ranges as observables_predict_ranges,
-    EmissionMediaBatch, EmissionMediaBatchOptions, EmissionMediaStatus, ObservableEphemerisSource,
-    ObservableIonosphereCorrection, ObservableMediaOptions, ObservableStateBatch,
+    EmissionMediaBatch, EmissionMediaBatchOptions, EmissionMediaStatus, MediaPredictOptions,
+    MediaPredictedObservables, ObservableEphemerisSource, ObservableIonosphereCorrection,
+    ObservableMediaOptions, ObservableStateBatch,
     ObservableStateElementStatus as CoreObservableStateElementStatus,
     ObservableTroposphereCorrection, ObservablesError, PredictOptions, PredictedObservables,
     RangePrediction, RangePredictionRequest, OBSERVABLE_STATE_MISSING_POSITION_ECEF_M,
@@ -4528,6 +4529,17 @@ fn terrain_datum_error_to_c(
     (out, texts)
 }
 
+fn terrain_store_operation_boundary<T>(
+    fn_name: &str,
+    panic_value: T,
+    body: impl FnOnce() -> T,
+) -> T {
+    LAST_TERRAIN_STORE_ERROR.with(|slot| *slot.borrow_mut() = None);
+    terrain::record_terrain_error_texts(SidereonTerrainErrorFamily::TerrainStore, Vec::new());
+    dted::reset_dted_tile_error();
+    crate::engine_error::engine_error_operation_boundary(fn_name, panic_value, body)
+}
+
 fn map_terrain_store_error(fn_name: &str, err: TerrainStoreError) -> SidereonStatus {
     let (typed, texts) = terrain_store_error_to_c(&err);
     LAST_TERRAIN_STORE_ERROR.with(|slot| *slot.borrow_mut() = Some(typed));
@@ -4897,7 +4909,10 @@ use sidereon_core::geometry::{
     dop_with_convention as core_dop_with_convention, error_ellipse_2x2 as core_error_ellipse_2x2,
     EnuConvention,
 };
-use sidereon_core::observables::{predict_batch as core_predict_batch, PredictRequest};
+use sidereon_core::observables::{
+    predict_batch as core_predict_batch, predict_batch_with_media as core_predict_batch_with_media,
+    PredictRequest,
+};
 use sidereon_core::quality::normality::{
     jarque_bera as core_jarque_bera, kurtosis as core_kurtosis, moments as core_moments,
     shapiro_wilk as core_shapiro_wilk, skewness as core_skewness, NormalityError,
@@ -4968,25 +4983,6 @@ unsafe fn predict_requests_from_c(
         parsed.push((sat, request.receiver_ecef_m, request.t_rx_j2000_s));
     }
     Ok(parsed)
-}
-
-unsafe fn write_predict_batch_results(
-    results: &[Result<PredictedObservables, ObservablesError>],
-    out: *mut SidereonPredictedObservables,
-    out_ok: *mut bool,
-) {
-    for (idx, result) in results.iter().enumerate() {
-        match result {
-            Ok(obs) => {
-                *out.add(idx) = predicted_observables_to_c(obs);
-                *out_ok.add(idx) = true;
-            }
-            Err(_) => {
-                *out.add(idx) = zero_predicted_observables();
-                *out_ok.add(idx) = false;
-            }
-        }
-    }
 }
 
 /// Reconstruct an [`Instant`] from seconds since J2000 in a given scale. The

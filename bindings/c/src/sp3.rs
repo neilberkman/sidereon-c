@@ -5156,44 +5156,13 @@ pub unsafe extern "C" fn sidereon_sp3_observables_batch(
     out: *mut SidereonPredictedObservables,
     out_ok: *mut bool,
 ) -> SidereonStatus {
-    ffi_boundary(
-        "sidereon_sp3_observables_batch",
-        SidereonStatus::Panic,
-        || {
-            let sp3 = c_try!(require_ref(sp3, "sidereon_sp3_observables_batch", "sp3"));
-            let raw = c_try!(require_slice(
-                requests,
-                count,
-                "sidereon_sp3_observables_batch",
-                "requests"
-            ));
-            // Guard the caller's output arrays (non-null when count > 0, no element
-            // overflow) before writing them element-by-element below.
-            c_try!(require_slice(
-                out as *const SidereonPredictedObservables,
-                count,
-                "sidereon_sp3_observables_batch",
-                "out"
-            ));
-            c_try!(require_slice(
-                out_ok as *const bool,
-                count,
-                "sidereon_sp3_observables_batch",
-                "out_ok"
-            ));
-            let opts = c_try!(predict_options_from_c(
-                "sidereon_sp3_observables_batch",
-                options
-            ));
-            let parsed = c_try!(predict_requests_from_c(
-                "sidereon_sp3_observables_batch",
-                raw
-            ));
-            let results = core_predict_batch(&sp3.inner, &parsed, opts);
-            write_predict_batch_results(&results, out, out_ok);
-            SidereonStatus::Ok
-        },
-    )
+    const OP: &str = "sidereon_sp3_observables_batch";
+    crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        crate::observables::predict_batch_common(
+            OP, &sp3.inner, requests, count, options, out, out_ok,
+        )
+    })
 }
 
 /// Extract a loaded SP3 product as its canonical precise-ephemeris samples, in

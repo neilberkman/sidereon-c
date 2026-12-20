@@ -4,11 +4,12 @@ use crate::terrain::{
 };
 
 /// Memory-mappable terrain reader backed by terrain store bytes. Create with
-/// sidereon_mmap_terrain_from_bytes, sidereon_mmap_terrain_from_vec, or
-/// sidereon_mmap_terrain_from_path. A trusted caller can defer payload hashing
-/// with sidereon_mmap_terrain_from_path_attested. Release the handle with
-/// sidereon_mmap_terrain_free. Terrain lookups use longitude, latitude degrees
-/// and return orthometric height.
+/// sidereon_mmap_terrain_from_bytes, sidereon_mmap_terrain_from_vec,
+/// sidereon_mmap_terrain_from_path, sidereon_mmap_terrain_from_dted_tile_list,
+/// or sidereon_mmap_terrain_from_dted_tree. A trusted caller can defer payload
+/// hashing with sidereon_mmap_terrain_from_path_attested. Release the handle
+/// with sidereon_mmap_terrain_free. Terrain lookups use longitude, latitude
+/// degrees and return orthometric height.
 pub struct SidereonMmapTerrain {
     pub(crate) inner: CoreMmapTerrain<'static>,
 }
@@ -25,7 +26,7 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_from_bytes(
     len: usize,
     out_terrain: *mut *mut SidereonMmapTerrain,
 ) -> SidereonStatus {
-    ffi_boundary(
+    terrain_store_operation_boundary(
         "sidereon_mmap_terrain_from_bytes",
         SidereonStatus::Panic,
         || {
@@ -76,7 +77,7 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_from_path(
     path: *const c_char,
     out_terrain: *mut *mut SidereonMmapTerrain,
 ) -> SidereonStatus {
-    ffi_boundary(
+    terrain_store_operation_boundary(
         "sidereon_mmap_terrain_from_path",
         SidereonStatus::Panic,
         || {
@@ -102,6 +103,69 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_from_path(
     )
 }
 
+/// Build a canonical memory-mappable terrain store from an explicit DTED tile
+/// list and open it directly without re-hashing the tile payloads that were
+/// just built. The returned handle carries `SIDEREON_DIGEST_PROVENANCE_VERIFIED`
+/// and byte-identical store bytes to `sidereon_dted_tile_list_to_mmap_store`.
+/// Delegates to `sidereon_core::terrain_store::MmapTerrain::from_dted_tile_list`.
+///
+/// Safety: `entries` points to `entry_count` `SidereonDtedTileListEntry` values
+/// (or is NULL when `entry_count` is zero); each `path` is a non-empty UTF-8 C
+/// string; `out_terrain` must point to a `SidereonMmapTerrain*`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_mmap_terrain_from_dted_tile_list(
+    entries: *const SidereonDtedTileListEntry,
+    entry_count: usize,
+    out_terrain: *mut *mut SidereonMmapTerrain,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_mmap_terrain_from_dted_tile_list";
+    terrain_store_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_terrain, OP, "out_terrain"));
+        *out = ptr::null_mut();
+        let entries = c_try!(dted::dted_tile_list_entries_from_c(
+            OP,
+            entries,
+            entry_count
+        ));
+        match CoreMmapTerrain::from_dted_tile_list(&entries) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonMmapTerrain { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_terrain_store_error(OP, err),
+        }
+    })
+}
+
+/// Build a canonical memory-mappable terrain store from a DTED tile tree rooted
+/// at `root` and open it directly without re-hashing the tile payloads that
+/// were just built. The returned handle carries
+/// `SIDEREON_DIGEST_PROVENANCE_VERIFIED` and byte-identical store bytes to
+/// `sidereon_dted_tree_to_mmap_store`. Delegates to
+/// `sidereon_core::terrain_store::MmapTerrain::from_dted_tree`.
+///
+/// Safety: `root` must be a non-empty UTF-8 C string; `out_terrain` must point
+/// to a `SidereonMmapTerrain*`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_mmap_terrain_from_dted_tree(
+    root: *const c_char,
+    out_terrain: *mut *mut SidereonMmapTerrain,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_mmap_terrain_from_dted_tree";
+    terrain_store_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_terrain, OP, "out_terrain"));
+        *out = ptr::null_mut();
+        let root = c_try!(parse_c_string(OP, "root", root));
+        match CoreMmapTerrain::from_dted_tree(std::path::Path::new(&root)) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonMmapTerrain { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_terrain_store_error(OP, err),
+        }
+    })
+}
+
 /// Open a memory-mappable terrain store file using a caller-attested full-store
 /// checksum. Header, index, dimension, length, and tile-bound validation still
 /// run, but tile payload hashing is deferred until sidereon_mmap_terrain_verify.
@@ -115,7 +179,7 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_from_path_attested(
     claimed_checksum64: u64,
     out_terrain: *mut *mut SidereonMmapTerrain,
 ) -> SidereonStatus {
-    ffi_boundary(
+    terrain_store_operation_boundary(
         "sidereon_mmap_terrain_from_path_attested",
         SidereonStatus::Panic,
         || {
@@ -807,7 +871,7 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_digest_provenance(
 pub unsafe extern "C" fn sidereon_mmap_terrain_verify(
     terrain: *mut SidereonMmapTerrain,
 ) -> SidereonStatus {
-    ffi_boundary(
+    terrain_store_operation_boundary(
         "sidereon_mmap_terrain_verify",
         SidereonStatus::Panic,
         || {
@@ -1212,5 +1276,233 @@ mod tests {
         assert_eq!(typed.expected_checksum64, core_expected);
         assert_eq!(typed.found_checksum64, core_found);
         unsafe { sidereon_mmap_terrain_free(wrong) };
+    }
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            static NEXT_DIR_ID: AtomicU64 = AtomicU64::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "sidereon-c-mmap-dted-{name}-{}-{}",
+                std::process::id(),
+                NEXT_DIR_ID.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).expect("create temporary DTED directory");
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn from_dted_tile_list_and_tree_match_engine_bytes_heights_and_errors() {
+        let dir = TempDir::new("builders");
+        let w106_dir = dir.0.join("w106");
+        let w107_dir = dir.0.join("w107");
+        fs::create_dir_all(&w106_dir).unwrap();
+        fs::create_dir_all(&w107_dir).unwrap();
+        let tile_w106 = w106_dir.join("n36.dt2");
+        let tile_w107 = w107_dir.join("n36.dt2");
+        fs::write(
+            &tile_w106,
+            include_bytes!("../tests/fixtures/dted/tiles/n36_w106_1arc_v3.dt2"),
+        )
+        .unwrap();
+        fs::write(
+            &tile_w107,
+            include_bytes!("../tests/fixtures/dted/tiles/n36_w107_1arc_v3.dt2"),
+        )
+        .unwrap();
+
+        let core_entries = vec![
+            sidereon_core::terrain_store::DtedTileListEntry::new(
+                sidereon_core::terrain_store::TerrainTileId::new(36, -106),
+                &tile_w106,
+            ),
+            sidereon_core::terrain_store::DtedTileListEntry::new(
+                sidereon_core::terrain_store::TerrainTileId::new(36, -107),
+                &tile_w107,
+            ),
+        ];
+        let mut core_list = CoreMmapTerrain::from_dted_tile_list(&core_entries).unwrap();
+        let mut core_tree = CoreMmapTerrain::from_dted_tree(&dir.0).unwrap();
+        assert_eq!(core_list.to_bytes(), core_tree.to_bytes());
+
+        let c_w106 = CString::new(tile_w106.to_str().unwrap()).unwrap();
+        let c_w107 = CString::new(tile_w107.to_str().unwrap()).unwrap();
+        let c_entries = [
+            SidereonDtedTileListEntry {
+                tile_id: SidereonTerrainTileId {
+                    lat_index: 36,
+                    lon_index: -106,
+                },
+                path: c_w106.as_ptr(),
+            },
+            SidereonDtedTileListEntry {
+                tile_id: SidereonTerrainTileId {
+                    lat_index: 36,
+                    lon_index: -107,
+                },
+                path: c_w107.as_ptr(),
+            },
+        ];
+
+        let mut list_handle = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_mmap_terrain_from_dted_tile_list(
+                    c_entries.as_ptr(),
+                    c_entries.len(),
+                    &mut list_handle,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert!(!list_handle.is_null());
+
+        let c_root = CString::new(dir.0.to_str().unwrap()).unwrap();
+        let mut tree_handle = ptr::null_mut();
+        assert_eq!(
+            unsafe { sidereon_mmap_terrain_from_dted_tree(c_root.as_ptr(), &mut tree_handle) },
+            SidereonStatus::Ok
+        );
+        assert!(!tree_handle.is_null());
+
+        for (label, handle, core_ref) in [
+            ("tile_list", list_handle, &mut core_list),
+            ("tree", tree_handle, &mut core_tree),
+        ] {
+            let mut prov = SidereonDigestProvenance::Attested;
+            assert_eq!(
+                unsafe { sidereon_mmap_terrain_digest_provenance(handle, &mut prov) },
+                SidereonStatus::Ok
+            );
+            assert_eq!(prov, SidereonDigestProvenance::Verified, "{label}");
+
+            let mut checksum = 0u64;
+            assert_eq!(
+                unsafe { sidereon_mmap_terrain_checksum64(handle, &mut checksum) },
+                SidereonStatus::Ok
+            );
+            assert_eq!(checksum, core_ref.checksum64(), "{label}");
+
+            let (mut written, mut required) = (0usize, 0usize);
+            assert_eq!(
+                unsafe {
+                    sidereon_mmap_terrain_to_bytes(
+                        handle,
+                        ptr::null_mut(),
+                        0,
+                        &mut written,
+                        &mut required,
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            let mut bytes = vec![0u8; required];
+            assert_eq!(
+                unsafe {
+                    sidereon_mmap_terrain_to_bytes(
+                        handle,
+                        bytes.as_mut_ptr(),
+                        bytes.len(),
+                        &mut written,
+                        &mut required,
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            assert_eq!(written, required);
+            assert_eq!(bytes, core_ref.to_bytes(), "{label} bytes");
+
+            for (lon, lat) in [(-105.5, 36.5), (-106.5, 36.25), (-106.0, 36.5)] {
+                let mut h = SidereonOrthometricHeightM { value_m: 0.0 };
+                assert_eq!(
+                    unsafe { sidereon_mmap_terrain_height_m(handle, lon, lat, &mut h) },
+                    SidereonStatus::Ok
+                );
+                let want = core_ref.height_m(lon, lat).unwrap();
+                assert_eq!(
+                    h.value_m.to_bits(),
+                    want.to_bits(),
+                    "{label} ({lon}, {lat})"
+                );
+            }
+        }
+
+        unsafe {
+            sidereon_mmap_terrain_free(list_handle);
+            sidereon_mmap_terrain_free(tree_handle);
+        }
+
+        // Empty tile list produces a valid 0-tile verified store matching core.
+        let core_empty = CoreMmapTerrain::from_dted_tile_list(&[]).unwrap();
+        let mut empty_handle = ptr::null_mut();
+        assert_eq!(
+            unsafe { sidereon_mmap_terrain_from_dted_tile_list(ptr::null(), 0, &mut empty_handle) },
+            SidereonStatus::Ok
+        );
+        assert!(!empty_handle.is_null());
+        let mut empty_checksum = 0u64;
+        assert_eq!(
+            unsafe { sidereon_mmap_terrain_checksum64(empty_handle, &mut empty_checksum) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(empty_checksum, core_empty.checksum64());
+        unsafe { sidereon_mmap_terrain_free(empty_handle) };
+
+        // Tile ID mismatch fails with TerrainStoreError::TileIdMismatch.
+        let bad_entry = SidereonDtedTileListEntry {
+            tile_id: SidereonTerrainTileId {
+                lat_index: 36,
+                lon_index: -107,
+            },
+            path: c_w106.as_ptr(),
+        };
+        let mut failed = ptr::null_mut();
+        assert_eq!(
+            unsafe { sidereon_mmap_terrain_from_dted_tile_list(&bad_entry, 1, &mut failed) },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(failed.is_null());
+        let mut typed = empty_terrain_store_error();
+        assert_eq!(
+            unsafe { sidereon_last_terrain_store_error(&mut typed) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            typed.kind,
+            SidereonTerrainStoreErrorKind::TileIdMismatch as u32
+        );
+
+        // Pre-engine NULL path error must clear prior LAST_TERRAIN_STORE_ERROR.
+        assert_eq!(
+            unsafe { sidereon_mmap_terrain_from_dted_tree(ptr::null(), &mut failed) },
+            SidereonStatus::NullPointer
+        );
+        assert_eq!(
+            unsafe { sidereon_last_terrain_store_error(&mut typed) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(typed.kind, SidereonTerrainStoreErrorKind::None as u32);
+
+        // Non-existent DTED tree root fails with Io terrain store error.
+        let missing = CString::new(dir.0.join("does-not-exist").to_str().unwrap()).unwrap();
+        assert_eq!(
+            unsafe { sidereon_mmap_terrain_from_dted_tree(missing.as_ptr(), &mut failed) },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(failed.is_null());
+        assert_eq!(
+            unsafe { sidereon_last_terrain_store_error(&mut typed) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(typed.kind, SidereonTerrainStoreErrorKind::Io as u32);
     }
 }

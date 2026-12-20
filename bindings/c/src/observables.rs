@@ -661,6 +661,546 @@ unsafe fn write_emission_media_batch(
     SidereonStatus::Ok
 }
 
+// ===========================================================================
+// Batch observable prediction and media-corrected batch prediction
+// ===========================================================================
+
+/// ABI version for `SidereonMediaPredictOptionsV1`.
+pub const SIDEREON_MEDIA_PREDICT_OPTIONS_V1_ABI: u32 = 1;
+
+/// Ionosphere model selector for `SidereonMediaPredictOptionsV1`.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonObservableIonosphereKind {
+    /// Disable ionospheric group delay.
+    None = 0,
+    /// Broadcast GPS Klobuchar model (`klobuchar_alpha` / `klobuchar_beta`).
+    BroadcastKlobuchar = 1,
+    /// Broadcast compact Galileo NeQuick-G model (`galileo_nequick_ai0..ai2`).
+    BroadcastGalileoNequickG = 2,
+    /// Parsed IONEX grid evaluated under the engine default slant policy.
+    Ionex = 3,
+    /// Parsed IONEX grid evaluated under explicit `ionex_policy`.
+    IonexWithPolicy = 4,
+}
+
+/// Media delays applied to a predicted tracking observable, mirroring
+/// `sidereon_core::observables::AppliedMediaCorrections`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonAppliedMediaCorrections {
+    /// Slant tropospheric delay in meters.
+    pub troposphere_m: f64,
+    /// Ionospheric group delay in meters on the requested carrier.
+    pub ionosphere_m: f64,
+    /// Sum of troposphere and ionosphere delays in meters.
+    pub total_m: f64,
+}
+
+/// Predicted observables together with a media-corrected range, mirroring
+/// `sidereon_core::observables::MediaPredictedObservables`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonMediaPredictedObservables {
+    /// Geometry, range-rate, Doppler, clock, and sky position prediction.
+    pub prediction: SidereonPredictedObservables,
+    /// Range after adding the selected media delays, meters.
+    pub range_m: f64,
+    /// Media delays applied to `range_m`.
+    pub media: SidereonAppliedMediaCorrections,
+}
+
+/// Versioned options for media-corrected batch observable prediction.
+/// Initialize with `sidereon_media_predict_options_v1_init`.
+///
+/// Fields belonging to an inactive troposphere or ionosphere mode are not read
+/// or validated.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonMediaPredictOptionsV1 {
+    /// ABI version; must be `SIDEREON_MEDIA_PREDICT_OPTIONS_V1_ABI` (1).
+    pub abi_version: u32,
+    /// Geometry, light-time, Sagnac, and carrier prediction options.
+    pub prediction: SidereonObservablesOptions,
+    /// Enable Saastamoinen slant troposphere correction.
+    pub troposphere_enabled: bool,
+    /// Surface meteorology; read only when `troposphere_enabled` is true.
+    pub met: SidereonMet,
+    /// `SidereonTropoMappingModel` code; read only when `troposphere_enabled` is true.
+    pub tropo_mapping_model: u32,
+    /// Site-wise VMF1 hydrostatic `a` coefficient; read only when
+    /// `troposphere_enabled` is true and `tropo_mapping_model == Vmf1`.
+    pub tropo_vmf1_ah: f64,
+    /// Site-wise VMF1 wet `a` coefficient; read only when
+    /// `troposphere_enabled` is true and `tropo_mapping_model == Vmf1`.
+    pub tropo_vmf1_aw: f64,
+    /// `SidereonObservableIonosphereKind` code.
+    pub ionosphere_kind: u32,
+    /// GPS Klobuchar alpha coefficients `a0..a3`; read only when
+    /// `ionosphere_kind == BroadcastKlobuchar`.
+    pub klobuchar_alpha: [f64; 4],
+    /// GPS Klobuchar beta coefficients `b0..b3`; read only when
+    /// `ionosphere_kind == BroadcastKlobuchar`.
+    pub klobuchar_beta: [f64; 4],
+    /// Galileo NeQuick-G `ai0` coefficient; read only when
+    /// `ionosphere_kind == BroadcastGalileoNequickG`.
+    pub galileo_nequick_ai0: f64,
+    /// Galileo NeQuick-G `ai1` coefficient; read only when
+    /// `ionosphere_kind == BroadcastGalileoNequickG`.
+    pub galileo_nequick_ai1: f64,
+    /// Galileo NeQuick-G `ai2` coefficient; read only when
+    /// `ionosphere_kind == BroadcastGalileoNequickG`.
+    pub galileo_nequick_ai2: f64,
+    /// Live `SidereonIonex` handle; read only when `ionosphere_kind` is
+    /// `Ionex` or `IonexWithPolicy`.
+    pub ionex: *const SidereonIonex,
+    /// Coverage, missing-node, and mapping policy; read only when
+    /// `ionosphere_kind == IonexWithPolicy`.
+    pub ionex_policy: SidereonIonexSlantPolicy,
+}
+
+fn zero_media_predicted_observables() -> SidereonMediaPredictedObservables {
+    SidereonMediaPredictedObservables {
+        prediction: zero_predicted_observables(),
+        range_m: 0.0,
+        media: SidereonAppliedMediaCorrections {
+            troposphere_m: 0.0,
+            ionosphere_m: 0.0,
+            total_m: 0.0,
+        },
+    }
+}
+
+fn media_predicted_observables_to_c(
+    obs: &MediaPredictedObservables,
+) -> SidereonMediaPredictedObservables {
+    SidereonMediaPredictedObservables {
+        prediction: predicted_observables_to_c(&obs.prediction),
+        range_m: obs.range_m,
+        media: SidereonAppliedMediaCorrections {
+            troposphere_m: obs.media.troposphere_m,
+            ionosphere_m: obs.media.ionosphere_m,
+            total_m: obs.media.total_m,
+        },
+    }
+}
+
+unsafe fn media_predict_options_from_c<'a>(
+    fn_name: &str,
+    options: *const SidereonMediaPredictOptionsV1,
+) -> Result<MediaPredictOptions<'a>, SidereonStatus> {
+    let Some(opts) = options.as_ref() else {
+        return Ok(MediaPredictOptions::default());
+    };
+    if opts.abi_version != SIDEREON_MEDIA_PREDICT_OPTIONS_V1_ABI {
+        set_last_error(format!(
+            "{fn_name}: unsupported SidereonMediaPredictOptionsV1 abi_version {}",
+            opts.abi_version
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    let mut prediction = PredictOptions::default();
+    prediction.carrier_hz = opts.prediction.carrier_hz;
+    prediction.light_time = opts.prediction.light_time;
+    prediction.sagnac = opts.prediction.sagnac;
+
+    let troposphere = if opts.troposphere_enabled {
+        let met = emission_met_from_c(fn_name, &opts.met)?;
+        let mapping = match opts.tropo_mapping_model {
+            v if v == SidereonTropoMappingModel::Niell as u32 => MappingModel::Niell,
+            v if v == SidereonTropoMappingModel::Vmf1 as u32 => MappingModel::Vmf1 {
+                ah: opts.tropo_vmf1_ah,
+                aw: opts.tropo_vmf1_aw,
+            },
+            other => {
+                set_last_error(format!(
+                    "{fn_name}: unknown SidereonTropoMappingModel {other}"
+                ));
+                return Err(SidereonStatus::InvalidArgument);
+            }
+        };
+        Some(ObservableTroposphereCorrection { met, mapping })
+    } else {
+        None
+    };
+
+    let ionosphere = match opts.ionosphere_kind {
+        v if v == SidereonObservableIonosphereKind::None as u32 => None,
+        v if v == SidereonObservableIonosphereKind::BroadcastKlobuchar as u32 => {
+            Some(ObservableIonosphereCorrection::Broadcast(
+                sidereon_core::atmosphere::IonoModel::Klobuchar(KlobucharParams {
+                    alpha: opts.klobuchar_alpha,
+                    beta: opts.klobuchar_beta,
+                }),
+            ))
+        }
+        v if v == SidereonObservableIonosphereKind::BroadcastGalileoNequickG as u32 => {
+            Some(ObservableIonosphereCorrection::Broadcast(
+                sidereon_core::atmosphere::IonoModel::GalileoNequickG(GalileoNequickCoeffs {
+                    ai0: opts.galileo_nequick_ai0,
+                    ai1: opts.galileo_nequick_ai1,
+                    ai2: opts.galileo_nequick_ai2,
+                }),
+            ))
+        }
+        v if v == SidereonObservableIonosphereKind::Ionex as u32 => {
+            let ionex = require_ref(opts.ionex, fn_name, "options.ionex")?;
+            Some(ObservableIonosphereCorrection::Ionex(&ionex.inner))
+        }
+        v if v == SidereonObservableIonosphereKind::IonexWithPolicy as u32 => {
+            let ionex = require_ref(opts.ionex, fn_name, "options.ionex")?;
+            let policy = super::ionex::ionex_slant_policy_from_c(fn_name, opts.ionex_policy)?;
+            Some(ObservableIonosphereCorrection::IonexWithPolicy(
+                &ionex.inner,
+                policy,
+            ))
+        }
+        other => {
+            set_last_error(format!(
+                "{fn_name}: unknown SidereonObservableIonosphereKind {other}"
+            ));
+            return Err(SidereonStatus::InvalidArgument);
+        }
+    };
+
+    let mut media = ObservableMediaOptions::default();
+    media.troposphere = troposphere;
+    media.ionosphere = ionosphere;
+
+    let mut out = MediaPredictOptions::default();
+    out.prediction = prediction;
+    out.media = media;
+    Ok(out)
+}
+
+/// Populate `*out_options` with engine defaults for media-corrected batch
+/// observable prediction (L1 carrier, light-time and Sagnac enabled, media
+/// corrections disabled).
+///
+/// Safety: `out_options` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_media_predict_options_v1_init(
+    out_options: *mut SidereonMediaPredictOptionsV1,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_media_predict_options_v1_init";
+    crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_options = c_try!(require_out(out_options, OP, "out_options"));
+        let defaults = PredictOptions::default();
+        let met = SurfaceMet::default();
+        *out_options = SidereonMediaPredictOptionsV1 {
+            abi_version: SIDEREON_MEDIA_PREDICT_OPTIONS_V1_ABI,
+            prediction: SidereonObservablesOptions {
+                carrier_hz: defaults.carrier_hz,
+                light_time: defaults.light_time,
+                sagnac: defaults.sagnac,
+            },
+            troposphere_enabled: false,
+            met: SidereonMet {
+                pressure_hpa: met.pressure_hpa,
+                temperature_k: met.temperature_k,
+                relative_humidity: met.relative_humidity,
+            },
+            tropo_mapping_model: SidereonTropoMappingModel::Niell as u32,
+            tropo_vmf1_ah: 0.0,
+            tropo_vmf1_aw: 0.0,
+            ionosphere_kind: SidereonObservableIonosphereKind::None as u32,
+            klobuchar_alpha: [0.0; 4],
+            klobuchar_beta: [0.0; 4],
+            galileo_nequick_ai0: 0.0,
+            galileo_nequick_ai1: 0.0,
+            galileo_nequick_ai2: 0.0,
+            ionex: ptr::null(),
+            ionex_policy: sidereon_ionex_slant_policy_default(),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+pub(crate) unsafe fn predict_batch_common(
+    fn_name: &str,
+    source: &dyn ObservableEphemerisSource,
+    requests: *const SidereonPredictRequest,
+    count: usize,
+    options: *const SidereonObservablesOptions,
+    out: *mut SidereonPredictedObservables,
+    out_ok: *mut bool,
+) -> SidereonStatus {
+    let raw = c_try!(require_slice(requests, count, fn_name, "requests"));
+    c_try!(require_out_array(out, count, fn_name, "out"));
+    c_try!(require_out_array(out_ok, count, fn_name, "out_ok"));
+    if count != 0 {
+        let out_range = c_try!(checked_output_range(fn_name, out, count, "out"));
+        let ok_range = c_try!(checked_output_range(fn_name, out_ok, count, "out_ok"));
+        c_try!(reject_overlapping_outputs(
+            fn_name, out_range, ok_range, "out", "out_ok"
+        ));
+    }
+    let opts = c_try!(predict_options_from_c(fn_name, options));
+    let parsed = c_try!(predict_requests_from_c(fn_name, raw));
+    let results = core_predict_batch(source, &parsed, opts);
+    for (idx, result) in results.iter().enumerate() {
+        match result {
+            Ok(obs) => {
+                out.add(idx).write(predicted_observables_to_c(obs));
+                out_ok.add(idx).write(true);
+            }
+            Err(err) => {
+                out.add(idx).write(zero_predicted_observables());
+                out_ok.add(idx).write(false);
+                crate::engine_error::record_observable_row_error(
+                    fn_name,
+                    idx,
+                    observable_error_status(err),
+                    err,
+                );
+            }
+        }
+    }
+    SidereonStatus::Ok
+}
+
+pub(crate) unsafe fn predict_batch_with_media_common(
+    fn_name: &str,
+    source: &dyn ObservableEphemerisSource,
+    requests: *const SidereonPredictRequest,
+    count: usize,
+    options: *const SidereonMediaPredictOptionsV1,
+    out: *mut SidereonMediaPredictedObservables,
+    out_ok: *mut bool,
+) -> SidereonStatus {
+    let raw = c_try!(require_slice(requests, count, fn_name, "requests"));
+    c_try!(require_out_array(out, count, fn_name, "out"));
+    c_try!(require_out_array(out_ok, count, fn_name, "out_ok"));
+    if count != 0 {
+        let out_range = c_try!(checked_output_range(fn_name, out, count, "out"));
+        let ok_range = c_try!(checked_output_range(fn_name, out_ok, count, "out_ok"));
+        c_try!(reject_overlapping_outputs(
+            fn_name, out_range, ok_range, "out", "out_ok"
+        ));
+    }
+    let opts = c_try!(media_predict_options_from_c(fn_name, options));
+    let parsed = c_try!(predict_requests_from_c(fn_name, raw));
+    let results = core_predict_batch_with_media(source, &parsed, opts);
+    for (idx, result) in results.iter().enumerate() {
+        match result {
+            Ok(obs) => {
+                out.add(idx).write(media_predicted_observables_to_c(obs));
+                out_ok.add(idx).write(true);
+            }
+            Err(err) => {
+                out.add(idx).write(zero_media_predicted_observables());
+                out_ok.add(idx).write(false);
+                crate::engine_error::record_observable_row_error(
+                    fn_name,
+                    idx,
+                    observable_error_status(err),
+                    err,
+                );
+            }
+        }
+    }
+    SidereonStatus::Ok
+}
+
+/// Predict media-corrected observables for many `(satellite, receiver, epoch)`
+/// requests from a loaded SP3 product in one call. Delegates to
+/// `sidereon_core::observables::predict_batch_with_media`.
+///
+/// `out` and `out_ok` are caller-owned arrays of `count` entries: `out[i]`
+/// holds the media-corrected observables for `requests[i]` when `out_ok[i]` is
+/// true. A per-request failure sets `out_ok[i]` false, zeroes `out[i]`, and
+/// records the structured `Observables` row error retrievable via
+/// `sidereon_observable_row_errors_snapshot`. `options` may be NULL for engine
+/// defaults (media disabled).
+///
+/// Safety: `sp3` must be a live handle; `requests` must point to `count`
+/// entries; `out` and `out_ok` must point to disjoint writable arrays of
+/// `count` entries (or be NULL when `count` is 0); `options` must be NULL or
+/// point to a `SidereonMediaPredictOptionsV1`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sp3_observables_batch_with_media(
+    sp3: *const SidereonSp3,
+    requests: *const SidereonPredictRequest,
+    count: usize,
+    options: *const SidereonMediaPredictOptionsV1,
+    out: *mut SidereonMediaPredictedObservables,
+    out_ok: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_sp3_observables_batch_with_media";
+    crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        predict_batch_with_media_common(OP, &sp3.inner, requests, count, options, out, out_ok)
+    })
+}
+
+/// Predict media-corrected observables for many `(satellite, receiver, epoch)`
+/// requests from a loaded broadcast ephemeris source in one call. Delegates to
+/// `sidereon_core::observables::predict_batch_with_media`.
+///
+/// Same per-request `out` / `out_ok` and row-error contract as
+/// `sidereon_sp3_observables_batch_with_media`. `options` may be NULL for
+/// engine defaults (media disabled).
+///
+/// Safety: `broadcast` must be a live handle; `requests` must point to `count`
+/// entries; `out` and `out_ok` must point to disjoint writable arrays of
+/// `count` entries (or be NULL when `count` is 0); `options` must be NULL or
+/// point to a `SidereonMediaPredictOptionsV1`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_broadcast_observables_batch_with_media(
+    broadcast: *const SidereonBroadcastEphemeris,
+    requests: *const SidereonPredictRequest,
+    count: usize,
+    options: *const SidereonMediaPredictOptionsV1,
+    out: *mut SidereonMediaPredictedObservables,
+    out_ok: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_broadcast_observables_batch_with_media";
+    crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
+        predict_batch_with_media_common(
+            OP,
+            broadcast.inner.as_ref(),
+            requests,
+            count,
+            options,
+            out,
+            out_ok,
+        )
+    })
+}
+
+struct BatchPredictVisitor {
+    fn_name: &'static str,
+    requests: *const SidereonPredictRequest,
+    count: usize,
+    options: *const SidereonObservablesOptions,
+    out: *mut SidereonPredictedObservables,
+    out_ok: *mut bool,
+}
+
+impl crate::ephemeris_source::ObservableSourceVisitor<SidereonStatus> for BatchPredictVisitor {
+    fn visit<S>(self, source: &S) -> SidereonStatus
+    where
+        S: sidereon_core::positioning::EphemerisSource + ObservableEphemerisSource,
+    {
+        unsafe {
+            predict_batch_common(
+                self.fn_name,
+                source,
+                self.requests,
+                self.count,
+                self.options,
+                self.out,
+                self.out_ok,
+            )
+        }
+    }
+}
+
+struct BatchPredictMediaVisitor {
+    fn_name: &'static str,
+    requests: *const SidereonPredictRequest,
+    count: usize,
+    options: *const SidereonMediaPredictOptionsV1,
+    out: *mut SidereonMediaPredictedObservables,
+    out_ok: *mut bool,
+}
+
+impl crate::ephemeris_source::ObservableSourceVisitor<SidereonStatus> for BatchPredictMediaVisitor {
+    fn visit<S>(self, source: &S) -> SidereonStatus
+    where
+        S: sidereon_core::positioning::EphemerisSource + ObservableEphemerisSource,
+    {
+        unsafe {
+            predict_batch_with_media_common(
+                self.fn_name,
+                source,
+                self.requests,
+                self.count,
+                self.options,
+                self.out,
+                self.out_ok,
+            )
+        }
+    }
+}
+
+/// Predict observables for many `(satellite, receiver, epoch)` requests from
+/// any ephemeris source described by `SidereonEphemerisSourceRef` (SP3,
+/// broadcast, precise interpolant, precise artifact, SBAS, or SSR). Delegates
+/// to `sidereon_core::observables::predict_batch`.
+///
+/// Safety: `source` must point to a valid `SidereonEphemerisSourceRef` whose
+/// borrowed handles remain live; `requests` must point to `count` entries;
+/// `out` and `out_ok` must point to disjoint writable arrays of `count` entries
+/// (or be NULL when `count` is 0); `options` may be NULL for engine defaults.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ephemeris_source_observables_batch(
+    source: *const SidereonEphemerisSourceRef,
+    requests: *const SidereonPredictRequest,
+    count: usize,
+    options: *const SidereonObservablesOptions,
+    out: *mut SidereonPredictedObservables,
+    out_ok: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ephemeris_source_observables_batch";
+    crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        match crate::ephemeris_source::with_observable_ephemeris_source(
+            OP,
+            source,
+            BatchPredictVisitor {
+                fn_name: OP,
+                requests,
+                count,
+                options,
+                out,
+                out_ok,
+            },
+        ) {
+            Ok(status) => status,
+            Err(status) => status,
+        }
+    })
+}
+
+/// Predict media-corrected observables for many `(satellite, receiver, epoch)`
+/// requests from any ephemeris source described by `SidereonEphemerisSourceRef`
+/// (SP3, broadcast, precise interpolant, precise artifact, SBAS, or SSR).
+/// Delegates to `sidereon_core::observables::predict_batch_with_media`.
+///
+/// Safety: `source` must point to a valid `SidereonEphemerisSourceRef` whose
+/// borrowed handles remain live; `requests` must point to `count` entries;
+/// `out` and `out_ok` must point to disjoint writable arrays of `count` entries
+/// (or be NULL when `count` is 0); `options` may be NULL for engine defaults.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ephemeris_source_observables_batch_with_media(
+    source: *const SidereonEphemerisSourceRef,
+    requests: *const SidereonPredictRequest,
+    count: usize,
+    options: *const SidereonMediaPredictOptionsV1,
+    out: *mut SidereonMediaPredictedObservables,
+    out_ok: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ephemeris_source_observables_batch_with_media";
+    crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        match crate::ephemeris_source::with_observable_ephemeris_source(
+            OP,
+            source,
+            BatchPredictMediaVisitor {
+                fn_name: OP,
+                requests,
+                count,
+                options,
+                out,
+                out_ok,
+            },
+        ) {
+            Ok(status) => status,
+            Err(status) => status,
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1451,5 +1991,477 @@ mod tests {
         c_options.ionex_policy.mapping = 9;
         let refused = unsafe { emission_media_options_from_c("test", &c_options) };
         assert!(matches!(refused, Err(SidereonStatus::InvalidArgument)));
+    }
+
+    fn assert_predicted_observables_bitwise(
+        got: &SidereonPredictedObservables,
+        want: &PredictedObservables,
+    ) {
+        assert_same_bits(got.geometric_range_m, want.geometric_range_m);
+        assert_same_bits(got.range_rate_m_s, want.range_rate_m_s);
+        assert_same_bits(got.doppler_hz, want.doppler_hz);
+        assert_eq!(got.has_sat_clock_s, want.sat_clock_s.is_some());
+        if let Some(clk) = want.sat_clock_s {
+            assert_same_bits(got.sat_clock_s, clk);
+        }
+        assert_same_bits(got.elevation_deg, want.elevation_deg);
+        assert_same_bits(got.azimuth_deg, want.azimuth_deg);
+        assert_eq!(got.transmit_offset_us, want.transmit_offset_us);
+        assert_same_bits(got.transmit_time_j2000_s, want.transmit_time_j2000_s);
+        for axis in 0..3 {
+            assert_same_bits(got.los_unit[axis], want.los_unit[axis]);
+            assert_same_bits(got.sat_pos_ecef_m[axis], want.sat_pos_ecef_m[axis]);
+            assert_same_bits(got.sat_velocity_m_s[axis], want.sat_velocity_m_s[axis]);
+        }
+    }
+
+    fn assert_media_predicted_bitwise(
+        got: &SidereonMediaPredictedObservables,
+        want: &MediaPredictedObservables,
+    ) {
+        assert_predicted_observables_bitwise(&got.prediction, &want.prediction);
+        assert_same_bits(got.range_m, want.range_m);
+        assert_same_bits(got.media.troposphere_m, want.media.troposphere_m);
+        assert_same_bits(got.media.ionosphere_m, want.media.ionosphere_m);
+        assert_same_bits(got.media.total_m, want.media.total_m);
+    }
+
+    #[test]
+    fn sp3_and_ephemeris_source_batch_predictions_match_engine_bitwise() {
+        let sp3 = fixture_sp3();
+        let sp3_handle = SidereonSp3 { inner: sp3.clone() };
+        let interp = SidereonPreciseEphemerisInterpolant {
+            inner: PreciseEphemerisInterpolant::from_sp3(&sp3),
+        };
+        let ionex_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/ionex/synthetic_2map_7x7.20i");
+        let ionex_bytes = fs::read(ionex_path).expect("read IONEX fixture");
+        let ionex_handle = SidereonIonex {
+            inner: Ionex::parse(&ionex_bytes).expect("parse IONEX"),
+        };
+
+        let rx1 = [6_378_137.0, 0.0, 0.0];
+        let rx2 = [3_977_619.2, 699_426.7, 4_912_524.1];
+        let t0 = 646_272_000.0;
+        let t1 = 646_272_900.0;
+        let core_requests: Vec<PredictRequest> = vec![
+            (GnssSatelliteId::new(GnssSystem::Gps, 1).unwrap(), rx1, t0),
+            (GnssSatelliteId::new(GnssSystem::Gps, 2).unwrap(), rx1, t0),
+            (GnssSatelliteId::new(GnssSystem::Gps, 1).unwrap(), rx2, t1),
+            (GnssSatelliteId::new(GnssSystem::Gps, 99).unwrap(), rx1, t0), // unknown sat error row
+        ];
+        let sat_c: Vec<std::ffi::CString> = ["G01", "G02", "G01", "G99"]
+            .iter()
+            .map(|s| std::ffi::CString::new(*s).unwrap())
+            .collect();
+        let c_requests: Vec<SidereonPredictRequest> = core_requests
+            .iter()
+            .zip(sat_c.iter())
+            .map(|(&(_, rx, t), sat)| SidereonPredictRequest {
+                sat_id: sat.as_ptr(),
+                receiver_ecef_m: rx,
+                t_rx_j2000_s: t,
+            })
+            .collect();
+
+        // 1. SP3 plain batch vs scalar predict + core predict_batch.
+        let core_batch = core_predict_batch(&sp3, &core_requests, PredictOptions::default());
+        let mut out = vec![zero_predicted_observables(); c_requests.len()];
+        let mut out_ok = vec![false; c_requests.len()];
+        assert_eq!(
+            unsafe {
+                sidereon_sp3_observables_batch(
+                    &sp3_handle,
+                    c_requests.as_ptr(),
+                    c_requests.len(),
+                    ptr::null(),
+                    out.as_mut_ptr(),
+                    out_ok.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        for (idx, expected) in core_batch.iter().enumerate() {
+            match expected {
+                Ok(want) => {
+                    assert!(out_ok[idx], "row {idx} expected ok");
+                    assert_predicted_observables_bitwise(&out[idx], want);
+                    let scalar = observables_predict(
+                        &sp3,
+                        core_requests[idx].0,
+                        core_requests[idx].1,
+                        core_requests[idx].2,
+                        PredictOptions::default(),
+                    )
+                    .unwrap();
+                    assert_predicted_observables_bitwise(&out[idx], &scalar);
+                }
+                Err(_) => assert!(!out_ok[idx], "row {idx} expected error"),
+            }
+        }
+        // Row error for G99 is recorded in the observable row-error snapshot.
+        let mut row_errors = ptr::null_mut();
+        assert_eq!(
+            unsafe { sidereon_observable_row_errors_snapshot(&mut row_errors) },
+            SidereonStatus::Ok
+        );
+        let mut err_count = 0usize;
+        assert_eq!(
+            unsafe { sidereon_observable_row_errors_count(row_errors, &mut err_count) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(err_count, 1);
+        let mut info = SidereonObservableRowErrorInfo {
+            row_index: 0,
+            status: SidereonStatus::Ok,
+            payload_len: 0,
+        };
+        assert_eq!(
+            unsafe { sidereon_observable_row_errors_info(row_errors, 0, &mut info) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(info.row_index, 3);
+        unsafe { sidereon_observable_row_errors_free(row_errors) };
+
+        // 2. Media-corrected SP3 batch: Niell + Broadcast Klobuchar.
+        let mut c_opts = MaybeUninit::<SidereonMediaPredictOptionsV1>::uninit();
+        assert_eq!(
+            unsafe { sidereon_media_predict_options_v1_init(c_opts.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let mut c_opts = unsafe { c_opts.assume_init() };
+        c_opts.troposphere_enabled = true;
+        c_opts.met = SidereonMet {
+            pressure_hpa: 1005.5,
+            temperature_k: 291.2,
+            relative_humidity: 0.65,
+        };
+        c_opts.tropo_mapping_model = SidereonTropoMappingModel::Niell as u32;
+        // Inactive VMF1 fields set to NaN must NOT be validated when Niell is active.
+        c_opts.tropo_vmf1_ah = f64::NAN;
+        c_opts.tropo_vmf1_aw = f64::NAN;
+        c_opts.ionosphere_kind = SidereonObservableIonosphereKind::BroadcastKlobuchar as u32;
+        c_opts.klobuchar_alpha = [1.0e-8, 2.0e-8, -5.0e-8, 0.0];
+        c_opts.klobuchar_beta = [9.0e4, 0.0, -1.0e5, 0.0];
+        // Inactive NeQuick / IONEX fields set to garbage must NOT be validated.
+        c_opts.galileo_nequick_ai0 = f64::NAN;
+        c_opts.ionex_policy.mapping = 99;
+
+        let mut core_media = MediaPredictOptions::default();
+        core_media.media.troposphere = Some(ObservableTroposphereCorrection {
+            met: Met::new(1005.5, 291.2, 0.65).unwrap(),
+            mapping: MappingModel::Niell,
+        });
+        core_media.media.ionosphere = Some(ObservableIonosphereCorrection::Broadcast(
+            sidereon_core::atmosphere::IonoModel::Klobuchar(KlobucharParams {
+                alpha: c_opts.klobuchar_alpha,
+                beta: c_opts.klobuchar_beta,
+            }),
+        ));
+        let expected_klob = core_predict_batch_with_media(&sp3, &core_requests, core_media);
+        let mut media_out = vec![zero_media_predicted_observables(); c_requests.len()];
+        let mut media_ok = vec![false; c_requests.len()];
+        assert_eq!(
+            unsafe {
+                sidereon_sp3_observables_batch_with_media(
+                    &sp3_handle,
+                    c_requests.as_ptr(),
+                    c_requests.len(),
+                    &c_opts,
+                    media_out.as_mut_ptr(),
+                    media_ok.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        for (idx, expected) in expected_klob.iter().enumerate() {
+            match expected {
+                Ok(want) => {
+                    assert!(media_ok[idx], "klobuchar row {idx} expected ok");
+                    assert_media_predicted_bitwise(&media_out[idx], want);
+                }
+                Err(_) => assert!(!media_ok[idx], "klobuchar row {idx} expected err"),
+            }
+        }
+
+        // 3. Media-corrected batch via polymorphic SidereonEphemerisSourceRef (PreciseInterpolant):
+        //    VMF1 troposphere + Broadcast Galileo NeQuick-G.
+        let mut interp_ref = MaybeUninit::<SidereonEphemerisSourceRef>::uninit();
+        assert_eq!(
+            unsafe {
+                sidereon_ephemeris_source_ref_precise_interpolant(&interp, interp_ref.as_mut_ptr())
+            },
+            SidereonStatus::Ok
+        );
+        let interp_ref = unsafe { interp_ref.assume_init() };
+
+        c_opts.tropo_mapping_model = SidereonTropoMappingModel::Vmf1 as u32;
+        c_opts.tropo_vmf1_ah = 0.001_23;
+        c_opts.tropo_vmf1_aw = 0.000_58;
+        c_opts.ionosphere_kind = SidereonObservableIonosphereKind::BroadcastGalileoNequickG as u32;
+        c_opts.galileo_nequick_ai0 = 85.0;
+        c_opts.galileo_nequick_ai1 = 0.12;
+        c_opts.galileo_nequick_ai2 = 0.005;
+
+        let mut vmf_nequick = MediaPredictOptions::default();
+        vmf_nequick.media.troposphere = Some(ObservableTroposphereCorrection {
+            met: Met::new(1005.5, 291.2, 0.65).unwrap(),
+            mapping: MappingModel::Vmf1 {
+                ah: 0.001_23,
+                aw: 0.000_58,
+            },
+        });
+        vmf_nequick.media.ionosphere = Some(ObservableIonosphereCorrection::Broadcast(
+            sidereon_core::atmosphere::IonoModel::GalileoNequickG(GalileoNequickCoeffs {
+                ai0: 85.0,
+                ai1: 0.12,
+                ai2: 0.005,
+            }),
+        ));
+        let expected_vmf =
+            core_predict_batch_with_media(&interp.inner, &core_requests, vmf_nequick);
+        assert_eq!(
+            unsafe {
+                sidereon_ephemeris_source_observables_batch_with_media(
+                    &interp_ref,
+                    c_requests.as_ptr(),
+                    c_requests.len(),
+                    &c_opts,
+                    media_out.as_mut_ptr(),
+                    media_ok.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        for (idx, expected) in expected_vmf.iter().enumerate() {
+            match expected {
+                Ok(want) => {
+                    assert!(media_ok[idx], "vmf/nequick row {idx} expected ok");
+                    assert_media_predicted_bitwise(&media_out[idx], want);
+                }
+                Err(_) => assert!(!media_ok[idx]),
+            }
+        }
+
+        // 4. Polymorphic SidereonEphemerisSourceRef plain batch (SP3).
+        let mut sp3_ref = MaybeUninit::<SidereonEphemerisSourceRef>::uninit();
+        assert_eq!(
+            unsafe { sidereon_ephemeris_source_ref_sp3(&sp3_handle, sp3_ref.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let sp3_ref = unsafe { sp3_ref.assume_init() };
+        assert_eq!(
+            unsafe {
+                sidereon_ephemeris_source_observables_batch(
+                    &sp3_ref,
+                    c_requests.as_ptr(),
+                    c_requests.len(),
+                    ptr::null(),
+                    out.as_mut_ptr(),
+                    out_ok.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        for (idx, expected) in core_batch.iter().enumerate() {
+            if let Ok(want) = expected {
+                assert!(out_ok[idx]);
+                assert_predicted_observables_bitwise(&out[idx], want);
+            }
+        }
+
+        // 5. IONEX with policy via SP3 media batch.
+        c_opts.troposphere_enabled = false;
+        // Inactive met set to invalid negative values must NOT be checked when disabled.
+        c_opts.met.pressure_hpa = -1.0;
+        c_opts.tropo_mapping_model = 77;
+        c_opts.ionosphere_kind = SidereonObservableIonosphereKind::IonexWithPolicy as u32;
+        c_opts.ionex = &ionex_handle;
+        c_opts.ionex_policy = sidereon_ionex_slant_policy_init(
+            SidereonIonexCoveragePolicy::Hold as u32,
+            SidereonIonexMissingNodePolicy::Renormalize as u32,
+            SidereonIonexMappingPolicy::SingleLayer as u32,
+        );
+        let core_policy = IonexSlantPolicy::default()
+            .with_coverage(IonexCoveragePolicy::Hold)
+            .with_missing_nodes(IonexMissingNodePolicy::Renormalize)
+            .with_mapping(IonexMappingPolicy::SingleLayer);
+        let mut core_ionex = MediaPredictOptions::default();
+        core_ionex.media.ionosphere = Some(ObservableIonosphereCorrection::IonexWithPolicy(
+            &ionex_handle.inner,
+            core_policy,
+        ));
+        let expected_ionex = core_predict_batch_with_media(&sp3, &core_requests, core_ionex);
+        assert_eq!(
+            unsafe {
+                sidereon_sp3_observables_batch_with_media(
+                    &sp3_handle,
+                    c_requests.as_ptr(),
+                    c_requests.len(),
+                    &c_opts,
+                    media_out.as_mut_ptr(),
+                    media_ok.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        for (idx, expected) in expected_ionex.iter().enumerate() {
+            match expected {
+                Ok(want) => {
+                    assert!(media_ok[idx], "ionex row {idx} expected ok");
+                    assert_media_predicted_bitwise(&media_out[idx], want);
+                }
+                Err(_) => assert!(!media_ok[idx]),
+            }
+        }
+
+        // 6. Empty batch with NULL arrays succeeds.
+        assert_eq!(
+            unsafe {
+                sidereon_sp3_observables_batch_with_media(
+                    &sp3_handle,
+                    ptr::null(),
+                    0,
+                    ptr::null(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+
+        // 7. Error paths clear stale row/engine errors (unknown ionosphere_kind, bad ABI, null ionex).
+        let mut bad_opts = c_opts;
+        bad_opts.abi_version = 99;
+        assert_eq!(
+            unsafe {
+                sidereon_sp3_observables_batch_with_media(
+                    &sp3_handle,
+                    c_requests.as_ptr(),
+                    c_requests.len(),
+                    &bad_opts,
+                    media_out.as_mut_ptr(),
+                    media_ok.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
+
+        bad_opts = c_opts;
+        bad_opts.ionosphere_kind = 42;
+        assert_eq!(
+            unsafe {
+                sidereon_sp3_observables_batch_with_media(
+                    &sp3_handle,
+                    c_requests.as_ptr(),
+                    c_requests.len(),
+                    &bad_opts,
+                    media_out.as_mut_ptr(),
+                    media_ok.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+
+        bad_opts = c_opts;
+        bad_opts.ionex = ptr::null();
+        assert_eq!(
+            unsafe {
+                sidereon_sp3_observables_batch_with_media(
+                    &sp3_handle,
+                    c_requests.as_ptr(),
+                    c_requests.len(),
+                    &bad_opts,
+                    media_out.as_mut_ptr(),
+                    media_ok.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::NullPointer
+        );
+    }
+
+    #[test]
+    fn broadcast_batch_with_media_matches_engine_bitwise() {
+        let nav_bytes = include_bytes!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+        let mut broadcast_handle = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_broadcast_ephemeris_parse_nav(
+                    nav_bytes.as_ptr(),
+                    nav_bytes.len(),
+                    &mut broadcast_handle,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let broadcast_ref = unsafe { &*broadcast_handle };
+
+        let rx = [3_582_105.0, 532_590.0, 5_232_754.0];
+        let t = 646_358_400.0;
+        let core_requests: Vec<PredictRequest> = vec![
+            (GnssSatelliteId::new(GnssSystem::Gps, 1).unwrap(), rx, t),
+            (GnssSatelliteId::new(GnssSystem::Gps, 3).unwrap(), rx, t),
+            (GnssSatelliteId::new(GnssSystem::Gps, 99).unwrap(), rx, t),
+        ];
+        let sat_c: Vec<std::ffi::CString> = ["G01", "G03", "G99"]
+            .iter()
+            .map(|s| std::ffi::CString::new(*s).unwrap())
+            .collect();
+        let c_requests: Vec<SidereonPredictRequest> = core_requests
+            .iter()
+            .zip(sat_c.iter())
+            .map(|(&(_, rx, t), sat)| SidereonPredictRequest {
+                sat_id: sat.as_ptr(),
+                receiver_ecef_m: rx,
+                t_rx_j2000_s: t,
+            })
+            .collect();
+
+        let mut c_opts = MaybeUninit::<SidereonMediaPredictOptionsV1>::uninit();
+        assert_eq!(
+            unsafe { sidereon_media_predict_options_v1_init(c_opts.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let mut c_opts = unsafe { c_opts.assume_init() };
+        c_opts.troposphere_enabled = true;
+        c_opts.ionosphere_kind = SidereonObservableIonosphereKind::BroadcastKlobuchar as u32;
+
+        let mut core_opts = MediaPredictOptions::default();
+        core_opts.media.troposphere = Some(ObservableTroposphereCorrection::default());
+        core_opts.media.ionosphere = Some(ObservableIonosphereCorrection::Broadcast(
+            sidereon_core::atmosphere::IonoModel::Klobuchar(KlobucharParams {
+                alpha: [0.0; 4],
+                beta: [0.0; 4],
+            }),
+        ));
+        let expected =
+            core_predict_batch_with_media(broadcast_ref.inner.as_ref(), &core_requests, core_opts);
+
+        let mut out = vec![zero_media_predicted_observables(); c_requests.len()];
+        let mut ok = vec![false; c_requests.len()];
+        assert_eq!(
+            unsafe {
+                sidereon_broadcast_observables_batch_with_media(
+                    broadcast_handle,
+                    c_requests.as_ptr(),
+                    c_requests.len(),
+                    &c_opts,
+                    out.as_mut_ptr(),
+                    ok.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        for (idx, exp) in expected.iter().enumerate() {
+            match exp {
+                Ok(want) => {
+                    assert!(ok[idx], "broadcast row {idx} expected ok");
+                    assert_media_predicted_bitwise(&out[idx], want);
+                }
+                Err(_) => assert!(!ok[idx], "broadcast row {idx} expected err"),
+            }
+        }
+        unsafe { sidereon_broadcast_ephemeris_free(broadcast_handle) };
     }
 }
