@@ -800,3 +800,16 @@ echo "== running rinex_nav_modern_smoke program =="
     "${fixtures}/rinex_nav_modern/beidou.rnx" \
     "${fixtures}/rinex_nav_modern/navic.rnx" \
     "${fixtures}/rinex_nav_modern/station.rnx"
+
+echo "== compiling spk_segment_types_smoke program =="
+spk_segment_types_out="${target_dir}/spk_segment_types_smoke"
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" \
+    "${here}/spk_segment_types_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${spk_segment_types_out}"
+echo "== running spk_segment_types_smoke program =="
+"${spk_segment_types_out}" \
+    "${fixtures}/spk/galileo_type1.bsp" \
+    "${fixtures}/spk/segment_types.bsp" \
+    "${fixtures}/spk/segment_types_big.bsp"

@@ -72139,8 +72139,9 @@ enum SidereonStatus sidereon_spk_load(const uint8_t *data,
  * `et_seconds_tdb` (ET/TDB seconds past J2000), writing the resolved relative
  * state into *out_state. Chooses segments as CSPICE `SPKSFS` and `SPKGEO` do
  * (for each body the highest-priority segment covering the epoch, the later
- * segment first) and evaluates SPK Types 2, 3, and 21. The numbers are exactly what the
- * engine's SPK reader produces.
+ * segment first) and evaluates SPK Types 1, 2, 3, 5, 8, 9, 12, 13, 14, 15,
+ * 17, 18, 19, and 21 in both DAF byte orders. The numbers are exactly what
+ * the engine's SPK reader produces.
  *
  * Safety: spk must be a live handle from sidereon_spk_load that has not been
  * freed; out_state must point to a SidereonSpkState.

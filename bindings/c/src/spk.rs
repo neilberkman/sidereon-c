@@ -66,8 +66,9 @@ pub unsafe extern "C" fn sidereon_spk_load(
 /// `et_seconds_tdb` (ET/TDB seconds past J2000), writing the resolved relative
 /// state into *out_state. Chooses segments as CSPICE `SPKSFS` and `SPKGEO` do
 /// (for each body the highest-priority segment covering the epoch, the later
-/// segment first) and evaluates SPK Types 2, 3, and 21. The numbers are exactly what the
-/// engine's SPK reader produces.
+/// segment first) and evaluates SPK Types 1, 2, 3, 5, 8, 9, 12, 13, 14, 15,
+/// 17, 18, 19, and 21 in both DAF byte orders. The numbers are exactly what
+/// the engine's SPK reader produces.
 ///
 /// Safety: spk must be a live handle from sidereon_spk_load that has not been
 /// freed; out_state must point to a SidereonSpkState.
@@ -747,6 +748,316 @@ mod tests {
             );
             assert_eq!(info.family, SidereonEngineErrorFamily::None);
             assert_eq!(info.payload_len, 0);
+        }
+    }
+
+    #[test]
+    fn spk_new_segment_types_little_and_big_endian_match_engine_bit_for_bit() {
+        const GALILEO_BYTES: &[u8] = include_bytes!("../tests/fixtures/spk/galileo_type1.bsp");
+        const SEG_LE_BYTES: &[u8] = include_bytes!("../tests/fixtures/spk/segment_types.bsp");
+        const SEG_BE_BYTES: &[u8] = include_bytes!("../tests/fixtures/spk/segment_types_big.bsp");
+
+        let core_galileo = Spk::from_bytes(GALILEO_BYTES).unwrap();
+        let core_le = Spk::from_bytes(SEG_LE_BYTES).unwrap();
+        let core_be = Spk::from_bytes(SEG_BE_BYTES).unwrap();
+
+        let expected_types: std::collections::BTreeSet<i32> =
+            [1, 5, 8, 9, 12, 13, 14, 15, 17, 18, 19]
+                .into_iter()
+                .collect();
+        let le_types: std::collections::BTreeSet<i32> =
+            core_le.segments().iter().map(|s| s.data_type).collect();
+        let be_types: std::collections::BTreeSet<i32> =
+            core_be.segments().iter().map(|s| s.data_type).collect();
+        assert_eq!(le_types, expected_types);
+        assert_eq!(be_types, expected_types);
+        assert_eq!(core_le.segments().len(), core_be.segments().len());
+
+        unsafe {
+            let mut h_gal: *mut SidereonSpk = ptr::null_mut();
+            let mut h_le: *mut SidereonSpk = ptr::null_mut();
+            let mut h_be: *mut SidereonSpk = ptr::null_mut();
+            assert_eq!(
+                sidereon_spk_load(GALILEO_BYTES.as_ptr(), GALILEO_BYTES.len(), &mut h_gal),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_spk_load(SEG_LE_BYTES.as_ptr(), SEG_LE_BYTES.len(), &mut h_le),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_spk_load(SEG_BE_BYTES.as_ptr(), SEG_BE_BYTES.len(), &mut h_be),
+                SidereonStatus::Ok
+            );
+
+            let assert_state_bits = |actual: &SidereonSpkState, expected: &SpkState| {
+                assert_eq!(actual.target, expected.target);
+                assert_eq!(actual.center, expected.center);
+                assert_eq!(actual.frame, expected.frame);
+                for (a, e) in actual.position_km.iter().zip(expected.position_km) {
+                    assert_eq!(a.to_bits(), e.to_bits());
+                }
+                for (a, e) in actual.velocity_km_s.iter().zip(expected.velocity_km_s) {
+                    assert_eq!(a.to_bits(), e.to_bits());
+                }
+            };
+
+            // Galileo Type 1 real mission excerpt in native frame 11 and rotated to J2000 (1).
+            let gseg = &core_galileo.segments()[0];
+            assert_eq!(gseg.data_type, 1);
+            for et in [
+                gseg.start_et,
+                0.5 * (gseg.start_et + gseg.stop_et),
+                gseg.stop_et,
+            ] {
+                let mut c_state = empty_spk_state();
+                assert_eq!(
+                    sidereon_spk_state(h_gal, gseg.target, gseg.center, et, &mut c_state),
+                    SidereonStatus::Ok
+                );
+                let core_state = core_galileo
+                    .spk_state(gseg.target, gseg.center, et)
+                    .unwrap();
+                assert_state_bits(&c_state, &core_state);
+
+                for frame in [11, 1, 17] {
+                    let mut c_rot = empty_spk_state();
+                    assert_eq!(
+                        sidereon_spk_state_in_frame(
+                            h_gal,
+                            gseg.target,
+                            gseg.center,
+                            et,
+                            frame,
+                            &mut c_rot
+                        ),
+                        SidereonStatus::Ok
+                    );
+                    let core_rot = core_galileo
+                        .spk_state_in_frame(gseg.target, gseg.center, et, frame)
+                        .unwrap();
+                    assert_state_bits(&c_rot, &core_rot);
+                }
+            }
+
+            // Every segment across all 11 new families (including types 18 subtypes 0/1
+            // and 19 subtypes 0/1/2) in both little-endian and big-endian DAFs.
+            for seg in core_le.segments() {
+                for et in [
+                    seg.start_et,
+                    0.5 * (seg.start_et + seg.stop_et),
+                    seg.stop_et,
+                ] {
+                    let core_state = core_le.spk_state(seg.target, seg.center, et).unwrap();
+                    let core_be_state = core_be.spk_state(seg.target, seg.center, et).unwrap();
+
+                    let mut c_le = empty_spk_state();
+                    assert_eq!(
+                        sidereon_spk_state(h_le, seg.target, seg.center, et, &mut c_le),
+                        SidereonStatus::Ok
+                    );
+                    assert_state_bits(&c_le, &core_state);
+
+                    let mut c_be = empty_spk_state();
+                    assert_eq!(
+                        sidereon_spk_state(h_be, seg.target, seg.center, et, &mut c_be),
+                        SidereonStatus::Ok
+                    );
+                    assert_state_bits(&c_be, &core_be_state);
+                    assert_state_bits(&c_be, &core_state);
+
+                    let mut c_rot = empty_spk_state();
+                    assert_eq!(
+                        sidereon_spk_state_in_frame(
+                            h_le, seg.target, seg.center, et, 17, &mut c_rot
+                        ),
+                        SidereonStatus::Ok
+                    );
+                    let core_rot = core_le
+                        .spk_state_in_frame(seg.target, seg.center, et, 17)
+                        .unwrap();
+                    assert_state_bits(&c_rot, &core_rot);
+                }
+            }
+
+            // Multi-segment chaining across types 8 and 9 (71041 relative to 71040).
+            let chain_et = f64::from_bits(0x4054_0000_0000_0000);
+            for frame in [1, 2, 17] {
+                let core_chain = core_le
+                    .spk_state_in_frame(71041, 71040, chain_et, frame)
+                    .unwrap();
+                let mut c_le_chain = empty_spk_state();
+                let mut c_be_chain = empty_spk_state();
+                assert_eq!(
+                    sidereon_spk_state_in_frame(
+                        h_le,
+                        71041,
+                        71040,
+                        chain_et,
+                        frame,
+                        &mut c_le_chain
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(
+                    sidereon_spk_state_in_frame(
+                        h_be,
+                        71041,
+                        71040,
+                        chain_et,
+                        frame,
+                        &mut c_be_chain
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_state_bits(&c_le_chain, &core_chain);
+                assert_state_bits(&c_be_chain, &core_chain);
+            }
+
+            sidereon_spk_free(h_be);
+            sidereon_spk_free(h_le);
+            sidereon_spk_free(h_gal);
+        }
+    }
+
+    #[test]
+    fn spk_unknown_frame_returns_non_inertial_frame_rotation_error() {
+        const GALILEO_BYTES: &[u8] = include_bytes!("../tests/fixtures/spk/galileo_type1.bsp");
+        const SEG_LE_BYTES: &[u8] = include_bytes!("../tests/fixtures/spk/segment_types.bsp");
+        let core_galileo = Spk::from_bytes(GALILEO_BYTES).unwrap();
+        let gseg = &core_galileo.segments()[0];
+        let core_le = Spk::from_bytes(SEG_LE_BYTES).unwrap();
+
+        unsafe {
+            // 1. Requesting an unknown output frame (100001) on Galileo Type 1 (native frame 11).
+            let mut h_gal: *mut SidereonSpk = ptr::null_mut();
+            assert_eq!(
+                sidereon_spk_load(GALILEO_BYTES.as_ptr(), GALILEO_BYTES.len(), &mut h_gal),
+                SidereonStatus::Ok
+            );
+            let mut out = empty_spk_state();
+            assert_eq!(
+                sidereon_spk_state_in_frame(
+                    h_gal,
+                    gseg.target,
+                    gseg.center,
+                    gseg.start_et,
+                    100_001,
+                    &mut out
+                ),
+                SidereonStatus::Solve
+            );
+            let core_err = core_galileo
+                .spk_state_in_frame(gseg.target, gseg.center, gseg.start_et, 100_001)
+                .unwrap_err();
+            assert!(matches!(
+                core_err,
+                SpkError::NonInertialFrameRotation {
+                    from: 11,
+                    to: 100_001
+                }
+            ));
+            let (info, payload_text) =
+                crate::engine_error::snapshot_engine_error_for_test().unwrap();
+            assert_eq!(info.family, SidereonEngineErrorFamily::Spk);
+            let payload: Value = serde_json::from_str(&payload_text).unwrap();
+            assert_eq!(payload["operation"], "sidereon_spk_state_in_frame");
+            assert_eq!(payload["error"]["kind"], "non_inertial_frame_rotation");
+            assert_eq!(payload["error"]["fields"]["from"], 11);
+            assert_eq!(payload["error"]["fields"]["to"], 100_001);
+            sidereon_spk_free(h_gal);
+
+            // 2. Patching the segment's native frame ID in the DAF summary record to 100001
+            //    so both sidereon_spk_state and sidereon_spk_state_in_frame reject the unknown
+            //    segment frame with NonInertialFrameRotation.
+            let mut patched = GALILEO_BYTES.to_vec();
+            let fward = i32::from_le_bytes(patched[76..80].try_into().unwrap()) as usize;
+            // Summary record starts at (fward - 1) * 1024; 3 header doubles (24 bytes), then
+            // ND=2 doubles (16 bytes), then NI=6 i32s: [target, center, frame, type, start, end].
+            let frame_offset = (fward - 1) * 1024 + 24 + 16 + 8;
+            assert_eq!(
+                i32::from_le_bytes(patched[frame_offset..frame_offset + 4].try_into().unwrap()),
+                11
+            );
+            patched[frame_offset..frame_offset + 4].copy_from_slice(&100_001_i32.to_le_bytes());
+
+            let core_patched = Spk::from_bytes(&patched).unwrap();
+            assert_eq!(core_patched.segments()[0].frame, 100_001);
+
+            let mut h_patched: *mut SidereonSpk = ptr::null_mut();
+            assert_eq!(
+                sidereon_spk_load(patched.as_ptr(), patched.len(), &mut h_patched),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_spk_state_in_frame(
+                    h_patched,
+                    gseg.target,
+                    gseg.center,
+                    gseg.start_et,
+                    1,
+                    &mut out
+                ),
+                SidereonStatus::Solve
+            );
+            let (info, payload_text) =
+                crate::engine_error::snapshot_engine_error_for_test().unwrap();
+            assert_eq!(info.family, SidereonEngineErrorFamily::Spk);
+            let payload: Value = serde_json::from_str(&payload_text).unwrap();
+            assert_eq!(payload["error"]["kind"], "non_inertial_frame_rotation");
+            assert_eq!(payload["error"]["fields"]["from"], 100_001);
+            assert_eq!(payload["error"]["fields"]["to"], 1);
+
+            // Single-segment native-frame query also rejects the unknown frame matching engine.
+            let core_native_err = core_patched
+                .spk_state(gseg.target, gseg.center, gseg.start_et)
+                .unwrap_err();
+            assert!(matches!(
+                core_native_err,
+                SpkError::NonInertialFrameRotation { from: 100_001, .. }
+            ));
+            assert_eq!(
+                sidereon_spk_state(h_patched, gseg.target, gseg.center, gseg.start_et, &mut out),
+                SidereonStatus::Solve
+            );
+            let (info, payload_text) =
+                crate::engine_error::snapshot_engine_error_for_test().unwrap();
+            assert_eq!(info.family, SidereonEngineErrorFamily::Spk);
+            let payload: Value = serde_json::from_str(&payload_text).unwrap();
+            assert_eq!(payload["error"]["kind"], "non_inertial_frame_rotation");
+            assert_eq!(payload["error"]["fields"]["from"], 100_001);
+            sidereon_spk_free(h_patched);
+
+            // 3. Unknown target frame on segment_types.bsp (e.g. Type 19 segment).
+            let seg19 = core_le
+                .segments()
+                .iter()
+                .find(|s| s.data_type == 19)
+                .unwrap();
+            let mut h_le: *mut SidereonSpk = ptr::null_mut();
+            assert_eq!(
+                sidereon_spk_load(SEG_LE_BYTES.as_ptr(), SEG_LE_BYTES.len(), &mut h_le),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_spk_state_in_frame(
+                    h_le,
+                    seg19.target,
+                    seg19.center,
+                    seg19.start_et,
+                    100_001,
+                    &mut out
+                ),
+                SidereonStatus::Solve
+            );
+            let (info, payload_text) =
+                crate::engine_error::snapshot_engine_error_for_test().unwrap();
+            assert_eq!(info.family, SidereonEngineErrorFamily::Spk);
+            let payload: Value = serde_json::from_str(&payload_text).unwrap();
+            assert_eq!(payload["error"]["kind"], "non_inertial_frame_rotation");
+            assert_eq!(payload["error"]["fields"]["from"], seg19.frame);
+            assert_eq!(payload["error"]["fields"]["to"], 100_001);
+            sidereon_spk_free(h_le);
         }
     }
 }
