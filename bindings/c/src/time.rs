@@ -5722,4 +5722,359 @@ mod time_formats_47_tests {
         assert_eq!(v["error"]["kind"], "unsupported_scale");
         assert_eq!(v["error"]["fields"]["actual"], "UTC");
     }
+
+    #[test]
+    fn whole_day_jan1_leap_second_and_timezone_offsets_match_engine_bitwise() {
+        use sidereon_core::astro::almanac::{moon_phase_deg_jd, AlmanacTimeScale, EphemerisSource};
+
+        // 1. Every single second of one full day (2024-06-15 00:00:00..23:59:59 UTC),
+        //    including 11:58:51..11:59:22 UTC, plus Jan 1 boundaries and a positive leap second.
+        let day_start_j2000_s: i64 =
+            sidereon_core::astro::time::civil::j2000_seconds(2024, 6, 15, 0, 0, 0.0) as i64;
+        for sec_of_day in 0..86_400_i64 {
+            let h = (sec_of_day / 3_600) as i32;
+            let m = ((sec_of_day % 3_600) / 60) as i32;
+            let s = (sec_of_day % 60) as f64;
+
+            // sidereon_instant_from_utc_civil matches engine Instant::from_utc_civil,
+            // and binary_midnight_split matches the exact midnight split across every second.
+            let (mut jd_w, mut jd_f, mut j2000_out) = (0.0, 0.0, 0.0);
+            assert_eq!(
+                unsafe {
+                    sidereon_instant_from_utc_civil(
+                        2024,
+                        6,
+                        15,
+                        h,
+                        m,
+                        s,
+                        &mut jd_w,
+                        &mut jd_f,
+                        &mut j2000_out,
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            let core_inst = Instant::from_utc_civil(2024, 6, 15, h, m, s).unwrap();
+            let exp_inst = crate::rinex_clock::instant_to_clock_epoch(&core_inst);
+            assert_eq!(jd_w.to_bits(), exp_inst.jd_whole.to_bits());
+            assert_eq!(jd_f.to_bits(), exp_inst.jd_fraction.to_bits());
+            let j2000_s = day_start_j2000_s + sec_of_day;
+            let local_split = crate::binary_midnight_split(j2000_s as f64);
+            assert_eq!(local_split.0.to_bits(), exp_inst.jd_whole.to_bits());
+            assert_eq!(local_split.1.to_bits(), exp_inst.jd_fraction.to_bits());
+
+            // sidereon_timescales_from_utc and sidereon_timescales_from_tt_split match engine.
+            let mut c_ts = std::mem::MaybeUninit::<SidereonTimeScales>::uninit();
+            assert_eq!(
+                unsafe { sidereon_timescales_from_utc(2024, 6, 15, h, m, s, c_ts.as_mut_ptr()) },
+                SidereonStatus::Ok
+            );
+            let c_ts = unsafe { c_ts.assume_init() };
+            let exp_ts = CoreTimeScales::from_utc(2024, 6, 15, h, m, s).unwrap();
+            assert_eq!(c_ts.jd_whole.to_bits(), exp_ts.jd_whole.to_bits());
+            assert_eq!(c_ts.tt_fraction.to_bits(), exp_ts.tt_fraction.to_bits());
+            assert_eq!(c_ts.ut1_fraction.to_bits(), exp_ts.ut1_fraction.to_bits());
+
+            let mut c_tt_ts = std::mem::MaybeUninit::<SidereonTimeScales>::uninit();
+            assert_eq!(
+                unsafe {
+                    sidereon_timescales_from_tt_split(
+                        c_ts.jd_whole,
+                        c_ts.tt_fraction,
+                        c_tt_ts.as_mut_ptr(),
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            let c_tt_ts = unsafe { c_tt_ts.assume_init() };
+            let exp_tt_ts =
+                CoreTimeScales::from_tt_split(exp_ts.jd_whole, exp_ts.tt_fraction).unwrap();
+            assert_eq!(c_tt_ts.jd_whole.to_bits(), exp_tt_ts.jd_whole.to_bits());
+            assert_eq!(
+                c_tt_ts.ut1_fraction.to_bits(),
+                exp_tt_ts.ut1_fraction.to_bits()
+            );
+
+            // Around the 11:58:51..11:59:22 UTC noon boundary, verify almanac split-JD,
+            // Unix-microsecond sun/moon ECEF, and pass_instant_to_utc_epoch match engine bit for bit.
+            if (43_125..=43_175).contains(&sec_of_day) || sec_of_day % 3_600 == 0 {
+                let raw_tt_jd = crate::almanac::SidereonAlmanacJulianDate {
+                    jd_whole: c_ts.jd_whole,
+                    fraction: c_ts.tt_fraction,
+                };
+                let mut raw_phase_jd = 0.0;
+                let raw_status = unsafe {
+                    crate::almanac::sidereon_almanac_moon_phase_deg_jd(
+                        ptr::null(),
+                        raw_tt_jd,
+                        0,
+                        &mut raw_phase_jd,
+                    )
+                };
+                let raw_core = moon_phase_deg_jd(
+                    EphemerisSource::Analytic,
+                    AlmanacTimeScale::Tt,
+                    raw_tt_jd.into(),
+                );
+                match raw_core {
+                    Ok(want) => {
+                        assert_eq!(raw_status, SidereonStatus::Ok);
+                        assert_eq!(raw_phase_jd.to_bits(), want.to_bits());
+                    }
+                    Err(_) => assert_eq!(raw_status, SidereonStatus::InvalidArgument),
+                }
+
+                // Normalized split TT Julian date (fraction carried into [0, 1)) succeeds across
+                // every second including 11:58:51..11:59:22 UTC.
+                let carry = c_ts.tt_fraction.floor();
+                let tt_jd = crate::almanac::SidereonAlmanacJulianDate {
+                    jd_whole: c_ts.jd_whole + carry,
+                    fraction: c_ts.tt_fraction - carry,
+                };
+                let mut c_phase_jd = 0.0;
+                assert_eq!(
+                    unsafe {
+                        crate::almanac::sidereon_almanac_moon_phase_deg_jd(
+                            ptr::null(),
+                            tt_jd,
+                            0,
+                            &mut c_phase_jd,
+                        )
+                    },
+                    SidereonStatus::Ok
+                );
+                let exp_phase_jd = moon_phase_deg_jd(
+                    EphemerisSource::Analytic,
+                    AlmanacTimeScale::Tt,
+                    tt_jd.into(),
+                )
+                .unwrap();
+                assert_eq!(c_phase_jd.to_bits(), exp_phase_jd.to_bits());
+
+                let unix_us = (1_718_409_600_i64 + sec_of_day) * 1_000_000;
+                let (mut sun, mut moon) = ([0.0; 3], [0.0; 3]);
+                assert_eq!(
+                    unsafe {
+                        crate::almanac::sidereon_sun_moon_ecef(
+                            unix_us,
+                            sun.as_mut_ptr(),
+                            moon.as_mut_ptr(),
+                        )
+                    },
+                    SidereonStatus::Ok
+                );
+                let exp_sm = sidereon_core::astro::bodies::sun_moon_ecef(
+                    &UtcInstant::from_unix_microseconds(unix_us)
+                        .try_time_scales()
+                        .unwrap(),
+                )
+                .unwrap();
+                for axis in 0..3 {
+                    assert_eq!(sun[axis].to_bits(), exp_sm.sun[axis].to_bits());
+                    assert_eq!(moon[axis].to_bits(), exp_sm.moon[axis].to_bits());
+                }
+
+                let mut c_rtk = SidereonRtklibEpoch::default();
+                assert_eq!(
+                    unsafe {
+                        crate::tle::sidereon_pass_instant_to_utc_epoch(&exp_inst, &mut c_rtk)
+                    },
+                    SidereonStatus::Ok
+                );
+                let (exp_whole, exp_frac) = sidereon::pass_instant_to_utc_epoch(core_inst)
+                    .unwrap()
+                    .parts();
+                assert_eq!(c_rtk.whole_j2000_s, exp_whole);
+                assert_eq!(c_rtk.fraction_s.to_bits(), exp_frac.to_bits());
+            }
+        }
+
+        // 2. January 1 boundary and positive leap second (2016-12-31T23:59:60.0/.5 UTC).
+        for &(year, month, day, hour, minute, sec, iso_text) in &[
+            (2024, 1, 1, 0, 0, 0.0, "2024-01-01T00:00:00Z"),
+            (2024, 1, 1, 11, 59, 0.0, "2024-01-01T11:59:00Z"),
+            (2024, 1, 1, 23, 59, 59.0, "2024-01-01T23:59:59Z"),
+            (2016, 12, 31, 23, 59, 59.0, "2016-12-31T23:59:59Z"),
+            (2016, 12, 31, 23, 59, 60.0, "2016-12-31T23:59:60Z"),
+            (2016, 12, 31, 23, 59, 60.5, "2016-12-31T23:59:60.5Z"),
+            (2017, 1, 1, 0, 0, 0.0, "2017-01-01T00:00:00Z"),
+        ] {
+            let (mut jd_w, mut jd_f, mut j2000_out) = (0.0, 0.0, 0.0);
+            let civil_status = unsafe {
+                sidereon_instant_from_utc_civil(
+                    year,
+                    month,
+                    day,
+                    hour,
+                    minute,
+                    sec,
+                    &mut jd_w,
+                    &mut jd_f,
+                    &mut j2000_out,
+                )
+            };
+            match Instant::from_utc_civil(year, month, day, hour, minute, sec) {
+                Ok(core_inst) => {
+                    assert_eq!(civil_status, SidereonStatus::Ok);
+                    let exp_inst = crate::rinex_clock::instant_to_clock_epoch(&core_inst);
+                    assert_eq!(jd_w.to_bits(), exp_inst.jd_whole.to_bits());
+                    assert_eq!(jd_f.to_bits(), exp_inst.jd_fraction.to_bits());
+                }
+                Err(_) => assert_eq!(civil_status, SidereonStatus::InvalidArgument),
+            }
+
+            // TimeScales::from_utc + TimeScales::from_tt_split + ISO 8601 + pass_instant_to_utc_epoch
+            // handle Jan 1 and positive :60 leap seconds identically to the engine.
+            let mut c_ts = std::mem::MaybeUninit::<SidereonTimeScales>::uninit();
+            assert_eq!(
+                unsafe {
+                    sidereon_timescales_from_utc(
+                        year,
+                        month,
+                        day,
+                        hour,
+                        minute,
+                        sec,
+                        c_ts.as_mut_ptr(),
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            let c_ts = unsafe { c_ts.assume_init() };
+            let exp_ts = CoreTimeScales::from_utc(year, month, day, hour, minute, sec).unwrap();
+            assert_eq!(c_ts.jd_whole.to_bits(), exp_ts.jd_whole.to_bits());
+            assert_eq!(c_ts.tt_fraction.to_bits(), exp_ts.tt_fraction.to_bits());
+            assert_eq!(c_ts.ut1_fraction.to_bits(), exp_ts.ut1_fraction.to_bits());
+
+            let mut c_iso = crate::rinex_clock::absent_clock_epoch();
+            assert_eq!(
+                unsafe {
+                    sidereon_instant_parse_iso8601(
+                        iso_text.as_ptr(),
+                        iso_text.len(),
+                        SidereonTimeScale::Utc as u32,
+                        ptr::null(),
+                        &mut c_iso,
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            let core_iso =
+                Instant::parse_iso8601(iso_text, TimeScale::Utc, Iso8601Options::default())
+                    .unwrap();
+            let exp_iso = crate::rinex_clock::instant_to_clock_epoch(&core_iso);
+            assert_eq!(c_iso.jd_whole.to_bits(), exp_iso.jd_whole.to_bits());
+            assert_eq!(c_iso.jd_fraction.to_bits(), exp_iso.jd_fraction.to_bits());
+
+            let mut c_rtk = SidereonRtklibEpoch::default();
+            let rtk_status =
+                unsafe { crate::tle::sidereon_pass_instant_to_utc_epoch(&c_iso, &mut c_rtk) };
+            match sidereon::pass_instant_to_utc_epoch(core_iso) {
+                Some(exp_rtk) => {
+                    assert_eq!(rtk_status, SidereonStatus::Ok);
+                    let (exp_whole, exp_frac) = exp_rtk.parts();
+                    assert_eq!(c_rtk.whole_j2000_s, exp_whole);
+                    assert_eq!(c_rtk.fraction_s.to_bits(), exp_frac.to_bits());
+                }
+                None => assert_eq!(rtk_status, SidereonStatus::InvalidArgument),
+            }
+        }
+
+        // 3. Non-zero timezone offsets (Pacific -08:00 including midnight rollover and leap second).
+        for &(offset_text, utc_text, expected_offset_min) in &[
+            ("2026-06-17T04:00:00-08:00", "2026-06-17T12:00:00Z", -480i16),
+            (
+                "2026-06-17T18:30:15.25-08:00",
+                "2026-06-18T02:30:15.25Z",
+                -480i16,
+            ),
+            (
+                "2016-12-31T15:59:60.5-08:00",
+                "2016-12-31T23:59:60.5Z",
+                -480i16,
+            ),
+            (
+                "2017-01-01T01:59:60.5+02:00",
+                "2016-12-31T23:59:60.5Z",
+                120i16,
+            ),
+        ] {
+            let mut dt_off = std::mem::MaybeUninit::<SidereonIso8601DateTime>::uninit();
+            let mut dt_utc = std::mem::MaybeUninit::<SidereonIso8601DateTime>::uninit();
+            assert_eq!(
+                unsafe {
+                    sidereon_iso8601_parse_datetime(
+                        offset_text.as_ptr(),
+                        offset_text.len(),
+                        SidereonTimeScale::Utc as u32,
+                        ptr::null(),
+                        dt_off.as_mut_ptr(),
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                unsafe {
+                    sidereon_iso8601_parse_datetime(
+                        utc_text.as_ptr(),
+                        utc_text.len(),
+                        SidereonTimeScale::Utc as u32,
+                        ptr::null(),
+                        dt_utc.as_mut_ptr(),
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            let dt_off = unsafe { dt_off.assume_init() };
+            let dt_utc = unsafe { dt_utc.assume_init() };
+            assert!(dt_off.has_offset);
+            assert_eq!(dt_off.offset_minutes, expected_offset_min);
+            assert_eq!(
+                (
+                    dt_off.year,
+                    dt_off.month,
+                    dt_off.day,
+                    dt_off.hour,
+                    dt_off.minute,
+                    dt_off.second
+                ),
+                (
+                    dt_utc.year,
+                    dt_utc.month,
+                    dt_utc.day,
+                    dt_utc.hour,
+                    dt_utc.minute,
+                    dt_utc.second
+                )
+            );
+            assert_eq!(
+                dt_off.instant.jd_whole.to_bits(),
+                dt_utc.instant.jd_whole.to_bits()
+            );
+            assert_eq!(
+                dt_off.instant.jd_fraction.to_bits(),
+                dt_utc.instant.jd_fraction.to_bits()
+            );
+
+            // Non-UTC scale with Pacific offset must be rejected with OffsetRequiresUtc.
+            let mut inst = crate::rinex_clock::absent_clock_epoch();
+            assert_eq!(
+                unsafe {
+                    sidereon_instant_parse_iso8601(
+                        offset_text.as_ptr(),
+                        offset_text.len(),
+                        SidereonTimeScale::Gpst as u32,
+                        ptr::null(),
+                        &mut inst,
+                    )
+                },
+                SidereonStatus::InvalidArgument
+            );
+            let (info, payload) = snapshot_engine_error_for_test().unwrap();
+            assert_eq!(info.family, SidereonEngineErrorFamily::Iso8601);
+            let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+            assert_eq!(v["error"]["kind"], "offset_requires_utc");
+        }
+    }
 }
