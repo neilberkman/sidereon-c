@@ -4658,3 +4658,201 @@ mod tests {
         }
     }
 }
+
+use trust_region_least_squares::model::{solve_model_with_host_and_options, ResidualModel};
+use trust_region_least_squares::trf::{
+    BackendError, DiffStep, FiniteDiffScaling, HostNumerics, TrfOptions, TrfSolveOptions,
+    TrustRegionSubproblem,
+};
+use trust_region_least_squares::NetlibNumerics;
+
+unsafe fn trls_options_from_c(
+    op: &str,
+    options: *const SidereonTrlsSolveOptionsV1,
+    base: TrfOptions,
+) -> Result<TrfSolveOptions, SidereonStatus> {
+    let Some(options) = options.as_ref() else {
+        return Ok(base.into_solve_options());
+    };
+    let subproblem = match options.subproblem {
+        0 => TrustRegionSubproblem::SciPy,
+        1 => TrustRegionSubproblem::MinpackLmpar,
+        _ => return Err(extra_invalid_arg(op, "invalid trust-region subproblem")),
+    };
+    let step = match options.diff_step {
+        0 => DiffStep::Default,
+        1 => DiffStep::Scalar(options.diff_step_scalar),
+        2 => DiffStep::PerParameter(
+            require_slice(
+                options.diff_step_values,
+                options.diff_step_len,
+                op,
+                "diff_step_values",
+            )?
+            .to_vec(),
+        ),
+        _ => return Err(extra_invalid_arg(op, "invalid finite difference step")),
+    };
+    let scaling = match options.diff_step_scaling {
+        0 => FiniteDiffScaling::Unscaled,
+        1 => FiniteDiffScaling::FromXScale,
+        _ => return Err(extra_invalid_arg(op, "invalid finite difference scaling")),
+    };
+    Ok(base
+        .with_subproblem(subproblem)
+        .with_diff_step(step)
+        .with_diff_step_scaling(scaling))
+}
+
+unsafe fn solve_data_with_options<T>(
+    op: &str,
+    problem: *const SidereonDataProblem,
+    options: *const SidereonTrlsSolveOptionsV1,
+    out: *mut *mut T,
+    solve: impl FnOnce(DataProblem, &dyn HostNumerics, &TrfSolveOptions) -> Result<T, TrfError>,
+) -> SidereonStatus {
+    engine_error_operation_boundary(op, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, op, "out"));
+        let parsed = (|| {
+            let backend_raw = require_ref(problem, op, "problem")?.backend;
+            let backend = trls_backend_from_c(op, "backend", backend_raw)?;
+            let problem = data_problem_from_c(op, problem)?;
+            let options = trls_options_from_c(op, options, problem.options())?;
+            Ok((backend, problem, options))
+        })();
+        *out = ptr::null_mut();
+        let (backend, problem, options) = c_try!(parsed);
+        c_try!(problem
+            .kind
+            .validate(&problem.x0)
+            .map_err(|e| map_trls_error(op, e)));
+        let result = match backend {
+            SidereonTrlsBackend::Native => solve(problem, &NetlibNumerics, &options),
+            SidereonTrlsBackend::HostLapack => solve(problem, &LapackSvd::from_env(), &options),
+        };
+        write_boxed_handle(out, c_try!(result.map_err(|e| map_trls_error(op, e))));
+        SidereonStatus::Ok
+    })
+}
+
+/// Solve a data problem with configurable trust-region and finite difference options.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_data_problem_with_options(
+    problem: *const SidereonDataProblem,
+    options: *const SidereonTrlsSolveOptionsV1,
+    out: *mut *mut SidereonTrlsSolution,
+) -> SidereonStatus {
+    solve_data_with_options(
+        "sidereon_solve_data_problem_with_options",
+        problem,
+        options,
+        out,
+        |problem, host, options| {
+            let inner =
+                solve_model_with_host_and_options(&problem.kind, &problem.x0, host, options)?;
+            Ok(SidereonTrlsSolution { inner })
+        },
+    )
+}
+
+struct DataProblemWithoutRow<'a> {
+    model: &'a BuiltinResidual,
+    row: usize,
+}
+
+impl ResidualModel for DataProblemWithoutRow<'_> {
+    fn residual(&self, x: &[f64], out: &mut Vec<f64>) {
+        self.model.residual(x, out);
+        out.remove(self.row);
+    }
+}
+
+/// Solve a data problem and each leave-one-out problem with the same solver
+/// options. Re-solves run in residual row order.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_data_problem_drop_one_with_options(
+    problem: *const SidereonDataProblem,
+    options: *const SidereonTrlsSolveOptionsV1,
+    out: *mut *mut SidereonTrlsDropOne,
+) -> SidereonStatus {
+    solve_data_with_options(
+        "sidereon_solve_data_problem_drop_one_with_options",
+        problem,
+        options,
+        out,
+        |problem, host, options| {
+            let base =
+                solve_model_with_host_and_options(&problem.kind, &problem.x0, host, options)?;
+            let drops: Vec<_> = (0..base.fun.len())
+                .map(|row| {
+                    let model = DataProblemWithoutRow {
+                        model: &problem.kind,
+                        row,
+                    };
+                    solve_model_with_host_and_options(&model, &problem.x0, host, options)
+                })
+                .collect::<Result<_, _>>()?;
+            let cost_delta: Vec<_> = drops.iter().map(|drop| drop.cost - base.cost).collect();
+            if cost_delta.iter().any(|delta| delta.is_nan()) {
+                return Err(BackendError::Failed("undefined cost difference".to_owned()).into());
+            }
+            Ok(SidereonTrlsDropOne {
+                inner: DropOneReport {
+                    base,
+                    drops,
+                    cost_delta,
+                },
+            })
+        },
+    )
+}
+
+#[test]
+fn dense_optimization_minpack_and_diff_step_match_engine() {
+    let a = [1.0, 2.0, 3.0];
+    let b = [0.4, 0.8, 1.2];
+    let x0 = [0.1];
+    let mut input = std::mem::MaybeUninit::uninit();
+    unsafe {
+        assert_eq!(
+            sidereon_data_problem_init(SidereonTrlsKind::Linear as u32, input.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let mut input = input.assume_init();
+        input.a = a.as_ptr();
+        input.a_len = a.len();
+        input.b = b.as_ptr();
+        input.b_len = b.len();
+        input.m = 3;
+        input.n = 1;
+        input.x0 = x0.as_ptr();
+        input.x0_len = x0.len();
+        let mut options = sidereon_trls_solve_options_v1_default();
+        options.subproblem = SidereonTrustRegionSubproblem::MinpackLmpar as u32;
+        options.diff_step = SidereonDiffStep::Scalar as u32;
+        options.diff_step_scalar = 1e-6;
+        options.diff_step_scaling = SidereonFiniteDiffScaling::FromXScale as u32;
+        let parsed = data_problem_from_c("test", &input).unwrap();
+        let core_options = parsed
+            .options()
+            .with_subproblem(TrustRegionSubproblem::MinpackLmpar)
+            .with_diff_step(DiffStep::Scalar(1e-6))
+            .with_diff_step_scaling(FiniteDiffScaling::FromXScale);
+        let expected = solve_model_with_host_and_options(
+            &parsed.kind,
+            &parsed.x0,
+            &NetlibNumerics,
+            &core_options,
+        )
+        .unwrap();
+        let mut handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_data_problem_with_options(&input, &options, &mut handle),
+            SidereonStatus::Ok
+        );
+        let actual = &(*handle).inner;
+        assert_eq!(actual.x[0].to_bits(), expected.x[0].to_bits());
+        assert_eq!(actual.cost.to_bits(), expected.cost.to_bits());
+        sidereon_trls_solution_free(handle);
+    }
+}

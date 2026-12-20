@@ -1001,6 +1001,25 @@ typedef enum SidereonCarrierBand {
     SIDEREON_CARRIER_BAND_G2 = 15,
 } SidereonCarrierBand;
 
+enum SidereonDenseQpConstraintKind
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_DENSE_QP_CONSTRAINT_KIND_EQUALITY = 0,
+    SIDEREON_DENSE_QP_CONSTRAINT_KIND_INEQUALITY = 1,
+    SIDEREON_DENSE_QP_CONSTRAINT_KIND_LOWER_BOUND = 2,
+    SIDEREON_DENSE_QP_CONSTRAINT_KIND_UPPER_BOUND = 3,
+    SIDEREON_DENSE_QP_CONSTRAINT_KIND_FIXED_BOUND = 4,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonDenseQpConstraintKind SidereonDenseQpConstraintKind;
+#else
+typedef uint32_t SidereonDenseQpConstraintKind;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
 /**
  * Which terrain lookup failure a lookup reported.
  */
@@ -4701,6 +4720,322 @@ typedef enum SidereonTurnTiming {
      */
     SIDEREON_TURN_TIMING_OREKIT_SINGLE_EPOCH = 1,
 } SidereonTurnTiming;
+
+/**
+ * Station coordinates accepted by the terrain horizon calculator.
+ */
+enum SidereonHorizonStationKind
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_HORIZON_STATION_KIND_ITRF = 0,
+    SIDEREON_HORIZON_STATION_KIND_GEODETIC = 1,
+    SIDEREON_HORIZON_STATION_KIND_TERRAIN_SURFACE_RAD = 2,
+    SIDEREON_HORIZON_STATION_KIND_TERRAIN_SURFACE_DEG = 3,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonHorizonStationKind SidereonHorizonStationKind;
+#else
+typedef uint32_t SidereonHorizonStationKind;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonHorizonCoveragePolicy
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_HORIZON_COVERAGE_POLICY_REQUIRE_COMPLETE = 0,
+    SIDEREON_HORIZON_COVERAGE_POLICY_ALLOW_PARTIAL = 1,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonHorizonCoveragePolicy SidereonHorizonCoveragePolicy;
+#else
+typedef uint32_t SidereonHorizonCoveragePolicy;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonGeoidInterpolation
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_GEOID_INTERPOLATION_BILINEAR = 0,
+    SIDEREON_GEOID_INTERPOLATION_BILINEAR_PROJ_FUSED = 1,
+    SIDEREON_GEOID_INTERPOLATION_NGS_BIQUADRATIC = 2,
+    SIDEREON_GEOID_INTERPOLATION_NGS_INTG_SPLINE = 3,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonGeoidInterpolation SidereonGeoidInterpolation;
+#else
+typedef uint32_t SidereonGeoidInterpolation;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonGeoidLengthUnit
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_GEOID_LENGTH_UNIT_METERS = 0,
+    SIDEREON_GEOID_LENGTH_UNIT_MILLIMETERS = 1,
+    SIDEREON_GEOID_LENGTH_UNIT_CENTIMETERS = 2,
+    SIDEREON_GEOID_LENGTH_UNIT_FEET = 3,
+    SIDEREON_GEOID_LENGTH_UNIT_US_SURVEY_FEET = 4,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonGeoidLengthUnit SidereonGeoidLengthUnit;
+#else
+typedef uint32_t SidereonGeoidLengthUnit;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonGeoidReferenceField
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_GEOID_REFERENCE_FIELD_REFERENCE_FRAME = 0,
+    SIDEREON_GEOID_REFERENCE_FIELD_VERTICAL_DATUM = 1,
+    SIDEREON_GEOID_REFERENCE_FIELD_MODEL_NAME = 2,
+    SIDEREON_GEOID_REFERENCE_FIELD_MODEL_YEAR = 3,
+    SIDEREON_GEOID_REFERENCE_FIELD_REFERENCE_ELLIPSOID = 4,
+    SIDEREON_GEOID_REFERENCE_FIELD_TIDE_SYSTEM = 5,
+    SIDEREON_GEOID_REFERENCE_FIELD_EPSG_CODE = 6,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonGeoidReferenceField SidereonGeoidReferenceField;
+#else
+typedef uint32_t SidereonGeoidReferenceField;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonGeoidQueryKind
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_GEOID_QUERY_KIND_UNDULATION = 0,
+    SIDEREON_GEOID_QUERY_KIND_ORTHOMETRIC_HEIGHT = 1,
+    SIDEREON_GEOID_QUERY_KIND_ELLIPSOIDAL_HEIGHT = 2,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonGeoidQueryKind SidereonGeoidQueryKind;
+#else
+typedef uint32_t SidereonGeoidQueryKind;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonPlateMotionModel
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_PLATE_MOTION_MODEL_ITRF2014_PMM = 0,
+    SIDEREON_PLATE_MOTION_MODEL_ITRF2020_PMM = 1,
+    SIDEREON_PLATE_MOTION_MODEL_ITRF2020_PMM_ROTATION_ONLY = 2,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonPlateMotionModel SidereonPlateMotionModel;
+#else
+typedef uint32_t SidereonPlateMotionModel;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonGnssAlmanacFormat
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_GNSS_ALMANAC_FORMAT_SEM = 0,
+    SIDEREON_GNSS_ALMANAC_FORMAT_YUMA = 1,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonGnssAlmanacFormat SidereonGnssAlmanacFormat;
+#else
+typedef uint32_t SidereonGnssAlmanacFormat;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonEopFileFormat
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_EOP_FILE_FORMAT_FINALS2000A = 0,
+    SIDEREON_EOP_FILE_FORMAT_FINALS_IAU1980 = 1,
+    SIDEREON_EOP_FILE_FORMAT_EOP20_C04 = 2,
+    SIDEREON_EOP_FILE_FORMAT_EOP14_C04 = 3,
+    SIDEREON_EOP_FILE_FORMAT_LEAP_SECONDS_LIST = 4,
+    SIDEREON_EOP_FILE_FORMAT_IERS_LEAP_SECOND_DAT = 5,
+    SIDEREON_EOP_FILE_FORMAT_TAI_UTC_DAT = 6,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonEopFileFormat SidereonEopFileFormat;
+#else
+typedef uint32_t SidereonEopFileFormat;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonAlmanacTimeScale
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_ALMANAC_TIME_SCALE_TT = 0,
+    SIDEREON_ALMANAC_TIME_SCALE_TDB = 1,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonAlmanacTimeScale SidereonAlmanacTimeScale;
+#else
+typedef uint32_t SidereonAlmanacTimeScale;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonBroadcastSelectionPolicy
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_BROADCAST_SELECTION_POLICY_RTKLIB_NEAREST_REFERENCE = 0,
+    SIDEREON_BROADCAST_SELECTION_POLICY_LATEST_USABLE = 1,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonBroadcastSelectionPolicy SidereonBroadcastSelectionPolicy;
+#else
+typedef uint32_t SidereonBroadcastSelectionPolicy;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonBeidouSppSignal
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_BEIDOU_SPP_SIGNAL_B1I = 0,
+    SIDEREON_BEIDOU_SPP_SIGNAL_B2I = 1,
+    SIDEREON_BEIDOU_SPP_SIGNAL_B3I = 2,
+    SIDEREON_BEIDOU_SPP_SIGNAL_B1C = 3,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonBeidouSppSignal SidereonBeidouSppSignal;
+#else
+typedef uint32_t SidereonBeidouSppSignal;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonDopplerEarthRotation
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_DOPPLER_EARTH_ROTATION_RTKLIB_RESDOP = 0,
+    SIDEREON_DOPPLER_EARTH_ROTATION_RANGE_DERIVATIVE = 1,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonDopplerEarthRotation SidereonDopplerEarthRotation;
+#else
+typedef uint32_t SidereonDopplerEarthRotation;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonSbasIonoVarianceModel
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_SBAS_IONO_VARIANCE_MODEL_RTKLIB_AGE_SCALED = 0,
+    SIDEREON_SBAS_IONO_VARIANCE_MODEL_DO229 = 1,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonSbasIonoVarianceModel SidereonSbasIonoVarianceModel;
+#else
+typedef uint32_t SidereonSbasIonoVarianceModel;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonTrustRegionSubproblem
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_TRUST_REGION_SUBPROBLEM_SCI_PY = 0,
+    SIDEREON_TRUST_REGION_SUBPROBLEM_MINPACK_LMPAR = 1,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonTrustRegionSubproblem SidereonTrustRegionSubproblem;
+#else
+typedef uint32_t SidereonTrustRegionSubproblem;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonDiffStep
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_DIFF_STEP_DEFAULT = 0,
+    SIDEREON_DIFF_STEP_SCALAR = 1,
+    SIDEREON_DIFF_STEP_PER_PARAMETER = 2,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonDiffStep SidereonDiffStep;
+#else
+typedef uint32_t SidereonDiffStep;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonFiniteDiffScaling
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_FINITE_DIFF_SCALING_UNSCALED = 0,
+    SIDEREON_FINITE_DIFF_SCALING_FROM_X_SCALE = 1,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonFiniteDiffScaling SidereonFiniteDiffScaling;
+#else
+typedef uint32_t SidereonFiniteDiffScaling;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonDenseQpValues
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_DENSE_QP_VALUES_PARAMETERS = 0,
+    SIDEREON_DENSE_QP_VALUES_EQUALITY_MULTIPLIERS = 1,
+    SIDEREON_DENSE_QP_VALUES_INEQUALITY_MULTIPLIERS = 2,
+    SIDEREON_DENSE_QP_VALUES_LOWER_MULTIPLIERS = 3,
+    SIDEREON_DENSE_QP_VALUES_UPPER_MULTIPLIERS = 4,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonDenseQpValues SidereonDenseQpValues;
+#else
+typedef uint32_t SidereonDenseQpValues;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
 
 typedef enum SidereonRelposStatus {
     SIDEREON_RELPOS_STATUS_NONE = 0,
@@ -8959,6 +9294,11 @@ typedef struct SidereonDeEphemeris SidereonDeEphemeris;
 typedef struct SidereonDenseOutput SidereonDenseOutput;
 
 /**
+ * Owned quadratic program optimum. Release with sidereon_dense_qp_free.
+ */
+typedef struct SidereonDenseQp SidereonDenseQp;
+
+/**
  * The result of applying DGNSS corrections to rover observations. Opaque to C.
  * Create with sidereon_dgnss_apply_corrections; release with
  * sidereon_dgnss_applied_free.
@@ -9254,6 +9594,11 @@ typedef struct SidereonIonexWarningList SidereonIonexWarningList;
  * sidereon_iono_free_pseudoranges_free.
  */
 typedef struct SidereonIonoFreePseudoranges SidereonIonoFreePseudoranges;
+
+/**
+ * Owned result of BVLS or NNLS. Release with sidereon_linear_least_squares_free.
+ */
+typedef struct SidereonLinearLeastSquares SidereonLinearLeastSquares;
 
 /**
  * Topocentric look-angle arc from a TLE. Opaque to C. Create with
@@ -14905,6 +15250,24 @@ typedef struct SidereonDenseOutputCoverage {
     double start_tdb_seconds;
     double end_tdb_seconds;
 } SidereonDenseOutputCoverage;
+
+typedef struct SidereonDenseQpConstraint {
+    SidereonDenseQpConstraintKind kind;
+    /**
+     * Zero-based index into the corresponding constraint block or bounds.
+     */
+    uint64_t index;
+} SidereonDenseQpConstraint;
+
+typedef struct SidereonDenseQpOptionsV1 {
+    double tolerance;
+    uint64_t max_steps;
+} SidereonDenseQpOptionsV1;
+
+typedef struct SidereonDenseQpSummary {
+    double objective;
+    uint64_t steps;
+} SidereonDenseQpSummary;
 
 /**
  * One epoch of single-satellite dual-frequency observables for arc smoothing.
@@ -21366,6 +21729,48 @@ typedef struct SidereonLeapSecondTableInfo {
     size_t source_len;
 } SidereonLeapSecondTableInfo;
 
+typedef struct SidereonLinearLeastSquaresOptionsV1 {
+    /**
+     * BVLS optimality and relative cost tolerance.
+     */
+    double tolerance;
+    /**
+     * Zero selects the solver's default iteration budget.
+     */
+    uint64_t max_iterations;
+    /**
+     * Optional warm-start parameters of length columns.
+     */
+    const double *start_parameters;
+    /**
+     * Optional warm-start active mask of length columns. Supply only one
+     * start. Mask values are -1 lower bound, 0 free, and 1 upper bound.
+     */
+    const int8_t *start_active_mask;
+} SidereonLinearLeastSquaresOptionsV1;
+
+typedef struct SidereonLinearLeastSquaresSummary {
+    /**
+     * 0 for BVLS and 1 for NNLS.
+     */
+    uint32_t kind;
+    uint64_t factorizations;
+    /**
+     * BVLS-only fields.
+     */
+    double cost;
+    double optimality;
+    uint64_t iterations;
+    /**
+     * BVLS status: 0 budget, 1 optimality, 2 cost change, 3 unconstrained.
+     */
+    uint8_t status;
+    /**
+     * NNLS-only residual norm.
+     */
+    double residual_norm;
+} SidereonLinearLeastSquaresSummary;
+
 /**
  * Decoded LNAV clock and ephemeris parameters, mirroring
  * sidereon_core::navigation::lnav::LnavDecoded. Integer fields are recovered
@@ -21723,6 +22128,16 @@ typedef struct SidereonLookAngle {
      */
     double range_km;
 } SidereonLookAngle;
+
+/**
+ * Row-major design matrix and right-hand side for a dense linear fit.
+ */
+typedef struct SidereonDenseLinearProblem {
+    const double *a;
+    const double *b;
+    size_t rows;
+    size_t columns;
+} SidereonDenseLinearProblem;
 
 /**
  * Half-open validity interval (`sidereon::sat_metadata::Validity`).
@@ -31991,6 +32406,56 @@ typedef struct SidereonDopplerVelocityOptionsV1 {
     uint32_t earth_rotation;
 } SidereonDopplerVelocityOptionsV1;
 
+/**
+ * Additional trust-region iteration options for a SidereonDataProblem.
+ */
+typedef struct SidereonTrlsSolveOptionsV1 {
+    /**
+     * SidereonTrustRegionSubproblem code.
+     */
+    uint32_t subproblem;
+    /**
+     * SidereonDiffStep code.
+     */
+    uint32_t diff_step;
+    /**
+     * SidereonFiniteDiffScaling code.
+     */
+    uint32_t diff_step_scaling;
+    double diff_step_scalar;
+    /**
+     * Vector of relative steps for SidereonDiffStep PerParameter.
+     */
+    const double *diff_step_values;
+    size_t diff_step_len;
+} SidereonTrlsSolveOptionsV1;
+
+/**
+ * A row-major constraint matrix and right-hand side. A block with zero rows
+ * can use null pointers.
+ */
+typedef struct SidereonDenseQpConstraintBlock {
+    const double *matrix;
+    const double *rhs;
+    size_t rows;
+} SidereonDenseQpConstraintBlock;
+
+typedef struct SidereonDenseQpProblem {
+    /**
+     * Symmetric row-major Hessian with variables squared entries.
+     */
+    const double *hessian;
+    const double *linear;
+    const double *lower_bounds;
+    const double *upper_bounds;
+    size_t variables;
+    struct SidereonDenseQpConstraintBlock equalities;
+    /**
+     * Inequality rows use G x >= rhs.
+     */
+    struct SidereonDenseQpConstraintBlock inequalities;
+} SidereonDenseQpProblem;
+
 typedef struct SidereonKeplerSolution {
     double anomaly_rad;
     size_t iterations;
@@ -40994,6 +41459,29 @@ enum SidereonStatus sidereon_dense_output_coverage_tdb_seconds(const struct Side
  * Safety: output is NULL or a live owned handle with no concurrent users.
  */
 void sidereon_dense_output_free(struct SidereonDenseOutput *output);
+
+enum SidereonStatus sidereon_dense_qp_active_set(const struct SidereonDenseQp *solution,
+                                                 struct SidereonDenseQpConstraint *out,
+                                                 size_t len,
+                                                 size_t *out_written,
+                                                 size_t *out_required);
+
+void sidereon_dense_qp_free(struct SidereonDenseQp *solution);
+
+struct SidereonDenseQpOptionsV1 sidereon_dense_qp_options_v1_default(void);
+
+enum SidereonStatus sidereon_dense_qp_summary(const struct SidereonDenseQp *solution,
+                                              struct SidereonDenseQpSummary *out);
+
+/**
+ * Copy the selected vector of parameters or constraint multipliers.
+ */
+enum SidereonStatus sidereon_dense_qp_values(const struct SidereonDenseQp *solution,
+                                             uint32_t field,
+                                             double *out,
+                                             size_t len,
+                                             size_t *out_written,
+                                             size_t *out_required);
 
 /**
  * Classify cycle slips over a single-satellite carrier-phase arc. One result is
@@ -50159,6 +50647,29 @@ enum SidereonStatus sidereon_line_of_sight_from_az_el_deg(double azimuth_deg,
                                                           struct SidereonGeodetic receiver,
                                                           struct SidereonLineOfSight *out_los);
 
+enum SidereonStatus sidereon_linear_least_squares_active_mask(const struct SidereonLinearLeastSquares *solution,
+                                                              int8_t *out,
+                                                              size_t len,
+                                                              size_t *out_written,
+                                                              size_t *out_required);
+
+void sidereon_linear_least_squares_free(struct SidereonLinearLeastSquares *solution);
+
+struct SidereonLinearLeastSquaresOptionsV1 sidereon_linear_least_squares_options_v1_default(void);
+
+enum SidereonStatus sidereon_linear_least_squares_summary(const struct SidereonLinearLeastSquares *solution,
+                                                          struct SidereonLinearLeastSquaresSummary *out);
+
+/**
+ * Copy parameters (field 0) or BVLS residuals (field 1).
+ */
+enum SidereonStatus sidereon_linear_least_squares_values(const struct SidereonLinearLeastSquares *solution,
+                                                         uint32_t field,
+                                                         double *out,
+                                                         size_t len,
+                                                         size_t *out_written,
+                                                         size_t *out_required);
+
 /**
  * Decode GPS LNAV subframes 1-3 back into engineering-unit parameters. Each of
  * sf1/sf2/sf3 must hold exactly SIDEREON_LNAV_SUBFRAME_LENGTH 0/1 bit bytes. A
@@ -50317,6 +50828,16 @@ enum SidereonStatus sidereon_look_angles_values(const struct SidereonLookAngles 
                                                 size_t len,
                                                 size_t *out_written,
                                                 size_t *out_required);
+
+/**
+ * Solve bounded-variable least squares. Bounds each contain columns values.
+ * Infinite bounds omit that side. Equal finite bounds fix a parameter.
+ */
+enum SidereonStatus sidereon_lsq_linear_bvls(const struct SidereonDenseLinearProblem *problem,
+                                             const double *lb,
+                                             const double *ub,
+                                             const struct SidereonLinearLeastSquaresOptionsV1 *options,
+                                             struct SidereonLinearLeastSquares **out);
 
 /**
  * Return the MAD Gaussian consistency factor, 1 / Phi^-1(3/4).
@@ -51212,6 +51733,13 @@ enum SidereonStatus sidereon_nmea_write_vtg(const struct SidereonNmeaVtgOptionsV
                                             size_t len,
                                             size_t *out_written,
                                             size_t *out_required);
+
+/**
+ * Solve nonnegative least squares with an optional warm start.
+ */
+enum SidereonStatus sidereon_nnls(const struct SidereonDenseLinearProblem *problem,
+                                  const struct SidereonLinearLeastSquaresOptionsV1 *options,
+                                  struct SidereonLinearLeastSquares **out);
 
 /**
  * Evaluate nominal yaw and body axes at a single epoch.
@@ -64243,6 +64771,28 @@ enum SidereonStatus sidereon_solve_data_problem(const struct SidereonDataProblem
 enum SidereonStatus sidereon_solve_data_problem_drop_one(const struct SidereonDataProblem *problem,
                                                          struct SidereonTrlsDropOne **out_report);
 
+/**
+ * Solve a data problem and each leave-one-out problem with the same solver
+ * options. Re-solves run in residual row order.
+ */
+enum SidereonStatus sidereon_solve_data_problem_drop_one_with_options(const struct SidereonDataProblem *problem,
+                                                                      const struct SidereonTrlsSolveOptionsV1 *options,
+                                                                      struct SidereonTrlsDropOne **out);
+
+/**
+ * Solve a data problem with configurable trust-region and finite difference options.
+ */
+enum SidereonStatus sidereon_solve_data_problem_with_options(const struct SidereonDataProblem *problem,
+                                                             const struct SidereonTrlsSolveOptionsV1 *options,
+                                                             struct SidereonTrlsSolution **out);
+
+/**
+ * Minimize 0.5 x^T H x + c^T x subject to supplied constraints and bounds.
+ */
+enum SidereonStatus sidereon_solve_dense_qp(const struct SidereonDenseQpProblem *problem,
+                                            const struct SidereonDenseQpOptionsV1 *options,
+                                            struct SidereonDenseQp **out);
+
 enum SidereonStatus sidereon_solve_kepler(double mean_anomaly_rad,
                                           double eccentricity,
                                           struct SidereonKeplerSolution *out);
@@ -70867,6 +71417,8 @@ enum SidereonStatus sidereon_trls_solution_x(const struct SidereonTrlsSolution *
                                              size_t len,
                                              size_t *out_written,
                                              size_t *out_required);
+
+struct SidereonTrlsSolveOptionsV1 sidereon_trls_solve_options_v1_default(void);
 
 /**
  * Hydrostatic and wet troposphere mapping factors at an elevation. Delegates to
