@@ -2476,10 +2476,22 @@ fn nominal_yaw_large_axis_matches_engine() {
     )
     .unwrap();
     let mut actual = SidereonNominalYaw::default();
-    assert_eq!(unsafe { sidereon_nominal_yaw(&sample, &mut actual) }, SidereonStatus::Ok);
+    assert_eq!(
+        unsafe { sidereon_nominal_yaw(&sample, &mut actual) },
+        SidereonStatus::Ok
+    );
     assert_eq!(actual.yaw_rad.to_bits(), expected.yaw_rad.to_bits());
     assert_eq!(actual.beta_rad.to_bits(), expected.beta_rad.to_bits());
-    assert_eq!(actual.body_x.map(f64::to_bits), expected.body_x.map(f64::to_bits));
-    assert_eq!(actual.body_y.map(f64::to_bits), expected.body_y.map(f64::to_bits));
-    assert_eq!(actual.body_z.map(f64::to_bits), expected.body_z.map(f64::to_bits));
+    assert_eq!(
+        actual.body_x.map(f64::to_bits),
+        expected.body_x.map(f64::to_bits)
+    );
+    assert_eq!(
+        actual.body_y.map(f64::to_bits),
+        expected.body_y.map(f64::to_bits)
+    );
+    assert_eq!(
+        actual.body_z.map(f64::to_bits),
+        expected.body_z.map(f64::to_bits)
+    );
 }
