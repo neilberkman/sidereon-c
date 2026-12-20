@@ -2083,3 +2083,340 @@ mod tests {
         }
     }
 }
+
+use sidereon_core::nmea::{Gst, NmeaMessage, NmeaMessageBody, NmeaParseOptions, NmeaTime, Vtg};
+
+/// Strictness options for the extended NMEA parser. Set either flag to 1
+/// to enable it. NULL options allow proprietary messages and missing checksums.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonNmeaParseOptionsV1 {
+    pub allow_proprietary: u8,
+    pub require_checksum: u8,
+}
+
+struct NmeaOutput {
+    data: *mut u8,
+    len: usize,
+    written: *mut usize,
+    required: *mut usize,
+}
+
+unsafe fn nmea_copy_result(
+    op: &str,
+    out: NmeaOutput,
+    evaluate: impl FnOnce() -> Result<String, SidereonStatus>,
+) -> SidereonStatus {
+    engine_error_operation_boundary(op, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(op, out.written, out.required));
+        let text = c_try!(evaluate());
+        c_try!(copy_prefix_to_c(
+            op,
+            "out",
+            text.as_bytes(),
+            out.data,
+            out.len,
+            out.written,
+            out.required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+unsafe fn nmea_message_from_c(
+    op: &str,
+    line: *const u8,
+    line_len: usize,
+    options: *const SidereonNmeaParseOptionsV1,
+) -> Result<sidereon_core::nmea::Parsed<NmeaMessage>, SidereonStatus> {
+    let line = str::from_utf8(require_slice(line, line_len, op, "line")?).map_err(|_| {
+        set_last_error(format!("{op}: line must be UTF-8"));
+        SidereonStatus::InvalidToken
+    })?;
+    let mut core = NmeaParseOptions::default();
+    if let Some(options) = options.as_ref() {
+        if options.allow_proprietary > 1 || options.require_checksum > 1 {
+            set_last_error(format!("{op}: invalid parser flag"));
+            return Err(SidereonStatus::InvalidArgument);
+        }
+        core = core
+            .with_proprietary(options.allow_proprietary == 1)
+            .with_require_checksum(options.require_checksum == 1);
+    }
+    sidereon_core::nmea::parse_message_with_options(line, core)
+        .map_err(|e| nmea_write_error(op, &e))
+}
+
+fn nmea_message_body_value(body: &NmeaMessageBody) -> Value {
+    match body {
+        NmeaMessageBody::Gga(value) => nmea_gga_value(value),
+        NmeaMessageBody::Rmc(value) => nmea_rmc_value(value),
+        NmeaMessageBody::Gsa(value) => nmea_gsa_value(value),
+        NmeaMessageBody::Gsv(value) => nmea_gsv_value(value),
+        NmeaMessageBody::Gst(value) => nmea_gst_value(value),
+        NmeaMessageBody::Vtg(value) => nmea_vtg_value(value),
+        NmeaMessageBody::Gll(value) => nmea_gll_value(value),
+        NmeaMessageBody::Zda(value) => nmea_zda_value(value),
+        NmeaMessageBody::Gns(value) => json!({
+            "kind": "gns",
+            "time": value.time.map(nmea_time_value),
+            "latitude": value.latitude.map(nmea_coordinate_value),
+            "longitude": value.longitude.map(nmea_coordinate_value),
+            "mode_indicator": value.mode_indicator.iter().map(|mode| mode.as_char()).collect::<String>(),
+            "satellites_used": value.satellites_used,
+            "hdop": value.hdop,
+            "altitude_msl_m": value.altitude_msl_m,
+            "geoid_separation_m": value.geoid_separation_m,
+            "differential_age_s": value.differential_age_s,
+            "differential_station_id": value.differential_station_id,
+            "navigational_status": value.navigational_status,
+        }),
+        NmeaMessageBody::Hdt(value) => {
+            json!({"kind": "hdt", "heading_true_deg": value.heading_true_deg})
+        }
+        NmeaMessageBody::Ths(value) => json!({
+            "kind": "ths",
+            "heading_true_deg": value.heading_true_deg,
+            "mode": value.mode.map(|v| v.as_char()),
+        }),
+        NmeaMessageBody::Rot(value) => json!({
+            "kind": "rot",
+            "rate_of_turn_deg_min": value.rate_of_turn_deg_min,
+            "status": value.status.map(nmea_status_value),
+        }),
+        NmeaMessageBody::Proprietary(value) => json!({
+            "kind": "proprietary",
+            "address": value.talker,
+            "fields": value.fields,
+        }),
+        _ => json!({"kind": "unknown"}),
+    }
+}
+
+/// Parse one NMEA message to a JSON record with body, talker, checksum state,
+/// and diagnostics. Includes GNS, HDT, THS, ROT and proprietary payloads.
+/// The output is UTF-8 bytes without a NUL.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_nmea_parse_message(
+    line: *const u8,
+    line_len: usize,
+    options: *const SidereonNmeaParseOptionsV1,
+    out: *mut u8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_nmea_parse_message";
+    nmea_copy_result(
+        OP,
+        NmeaOutput {
+            data: out,
+            len,
+            written: out_written,
+            required: out_required,
+        },
+        || {
+            let parsed = nmea_message_from_c(OP, line, line_len, options)?;
+            let message = parsed.value;
+            Ok(json!({
+            "talker": message.talker.map(nmea_talker_value),
+            "body": nmea_message_body_value(&message.body),
+            "checksum_present": message.checksum.is_present(),
+            "checksum_byte": message.checksum.checksum_byte(),
+            "warnings": parsed.diagnostics.warnings.iter().map(nmea_warning_value).collect::<Vec<_>>(),
+            "skips": parsed.diagnostics.skips.iter().map(nmea_skip_value).collect::<Vec<_>>(),
+        }).to_string())
+        },
+    )
+}
+
+/// Parse and serialize GNS, HDT, THS, ROT, VTG, GST, GGA, or a proprietary
+/// message. Proprietary payload fields and checksum presence are retained.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_nmea_rewrite_message(
+    line: *const u8,
+    line_len: usize,
+    options: *const SidereonNmeaParseOptionsV1,
+    out: *mut u8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_nmea_rewrite_message";
+    nmea_copy_result(
+        OP,
+        NmeaOutput {
+            data: out,
+            len,
+            written: out_written,
+            required: out_required,
+        },
+        || {
+            use sidereon_core::nmea;
+            let message = nmea_message_from_c(OP, line, line_len, options)?.value;
+            let text = match (message.talker, message.body) {
+                (Some(talker), NmeaMessageBody::Gga(value)) => nmea::write_gga(talker, &value),
+                (Some(talker), NmeaMessageBody::Gns(value)) => nmea::write_gns(talker, &value),
+                (Some(talker), NmeaMessageBody::Hdt(value)) => nmea::write_hdt(talker, &value),
+                (Some(talker), NmeaMessageBody::Ths(value)) => nmea::write_ths(talker, &value),
+                (Some(talker), NmeaMessageBody::Rot(value)) => nmea::write_rot(talker, &value),
+                (Some(talker), NmeaMessageBody::Vtg(value)) => nmea::write_vtg(talker, &value),
+                (Some(talker), NmeaMessageBody::Gst(value)) => nmea::write_gst(talker, &value),
+                (_, NmeaMessageBody::Proprietary(value)) => nmea::write_proprietary(&value),
+                _ => {
+                    set_last_error(format!("{OP}: message has no writer"));
+                    return Err(SidereonStatus::InvalidArgument);
+                }
+            };
+            text.map_err(|e| nmea_write_error(OP, &e))
+        },
+    )
+}
+
+/// Bits 0 through 3 of present select the four numeric fields in declaration
+/// order. FAA mode is an ASCII character or zero for absent.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonNmeaVtgOptionsV1 {
+    pub talker: [c_char; NMEA_TALKER_C_BYTES],
+    pub present: u8,
+    pub faa_mode: u8,
+    pub course_true_deg: f64,
+    pub course_magnetic_deg: f64,
+    pub speed_kn: f64,
+    pub speed_kmh: f64,
+}
+
+/// Bits 0 through 6 of present select the numeric fields in declaration order.
+/// Time is an optional HHMMSS[.fraction] C string.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonNmeaGstOptionsV1 {
+    pub talker: [c_char; NMEA_TALKER_C_BYTES],
+    pub present: u8,
+    pub time: *const c_char,
+    pub rms_range_residual_m: f64,
+    pub semi_major_error_m: f64,
+    pub semi_minor_error_m: f64,
+    pub orientation_deg: f64,
+    pub latitude_sigma_m: f64,
+    pub longitude_sigma_m: f64,
+    pub altitude_sigma_m: f64,
+}
+
+fn nmea_present(present: u8, bit: u32, value: f64) -> Option<f64> {
+    (present & (1 << bit) != 0).then_some(value)
+}
+
+/// Write a checksummed VTG sentence using the variable-length output contract.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_nmea_write_vtg(
+    options: *const SidereonNmeaVtgOptionsV1,
+    out: *mut u8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_nmea_write_vtg";
+    nmea_copy_result(
+        OP,
+        NmeaOutput {
+            data: out,
+            len,
+            written: out_written,
+            required: out_required,
+        },
+        || {
+            let v = require_ref(options, OP, "options")?;
+            let talker = nmea_talker_from_c(OP, &v.talker)?;
+            let value = Vtg {
+                course_true_deg: nmea_present(v.present, 0, v.course_true_deg),
+                course_magnetic_deg: nmea_present(v.present, 1, v.course_magnetic_deg),
+                speed_kn: nmea_present(v.present, 2, v.speed_kn),
+                speed_kmh: nmea_present(v.present, 3, v.speed_kmh),
+                faa_mode: (v.faa_mode != 0).then_some(char::from(v.faa_mode)),
+            };
+            sidereon_core::nmea::write_vtg(talker, &value).map_err(|e| nmea_write_error(OP, &e))
+        },
+    )
+}
+
+/// Write a checksummed GST sentence using the variable-length output contract.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_nmea_write_gst(
+    options: *const SidereonNmeaGstOptionsV1,
+    out: *mut u8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_nmea_write_gst";
+    nmea_copy_result(
+        OP,
+        NmeaOutput {
+            data: out,
+            len,
+            written: out_written,
+            required: out_required,
+        },
+        || {
+            let v = require_ref(options, OP, "options")?;
+            let talker = nmea_talker_from_c(OP, &v.talker)?;
+            let time = if v.time.is_null() {
+                None
+            } else {
+                let parsed = CStr::from_ptr(v.time)
+                    .to_str()
+                    .ok()
+                    .and_then(|v| NmeaTime::parse(v).ok());
+                if parsed.is_none() {
+                    set_last_error(format!("{OP}: invalid time"));
+                    return Err(SidereonStatus::InvalidArgument);
+                }
+                parsed
+            };
+            let value = Gst {
+                time,
+                rms_range_residual_m: nmea_present(v.present, 0, v.rms_range_residual_m),
+                semi_major_error_m: nmea_present(v.present, 1, v.semi_major_error_m),
+                semi_minor_error_m: nmea_present(v.present, 2, v.semi_minor_error_m),
+                orientation_deg: nmea_present(v.present, 3, v.orientation_deg),
+                latitude_sigma_m: nmea_present(v.present, 4, v.latitude_sigma_m),
+                longitude_sigma_m: nmea_present(v.present, 5, v.longitude_sigma_m),
+                altitude_sigma_m: nmea_present(v.present, 6, v.altitude_sigma_m),
+            };
+            sidereon_core::nmea::write_gst(talker, &value).map_err(|e| nmea_write_error(OP, &e))
+        },
+    )
+}
+
+#[test]
+fn extended_nmea_rewrite_preserves_proprietary_fields() {
+    let input = b"$PUBX,00,,123";
+    let expected = sidereon_core::nmea::parse_message(str::from_utf8(input).unwrap()).unwrap();
+    let NmeaMessageBody::Proprietary(message) = expected.value.body else {
+        panic!("expected a proprietary message");
+    };
+    let expected = sidereon_core::nmea::write_proprietary(&message).unwrap();
+    let mut out = [0; 128];
+    let (mut written, mut required) = (0, 0);
+    assert_eq!(
+        unsafe {
+            sidereon_nmea_rewrite_message(
+                input.as_ptr(),
+                input.len(),
+                ptr::null(),
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+                &mut required,
+            )
+        },
+        SidereonStatus::Ok
+    );
+    assert_eq!(written, required);
+    assert_eq!(&out[..written], expected.as_bytes());
+}
