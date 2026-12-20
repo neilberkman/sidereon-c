@@ -1815,3 +1815,478 @@ mod tests {
         String::from_utf8(bytes).expect("geoid error detail is UTF-8")
     }
 }
+
+use sidereon_core::geoid::{
+    GeoidGridSpec, GeoidInterpolation, GeoidLengthUnit, GeoidLookupError, GeoidReference,
+    GeoidReferenceFrame, GridRegistration, GridRowOrder, VerticalDatum,
+};
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonGeoidInterpolation {
+    Bilinear = 0,
+    BilinearProjFused = 1,
+    NgsBiquadratic = 2,
+    NgsIntgSpline = 3,
+}
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonGeoidLengthUnit {
+    Meters = 0,
+    Millimeters = 1,
+    Centimeters = 2,
+    Feet = 3,
+    UsSurveyFeet = 4,
+}
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonGeoidReferenceField {
+    ReferenceFrame = 0,
+    VerticalDatum = 1,
+    ModelName = 2,
+    ModelYear = 3,
+    ReferenceEllipsoid = 4,
+    TideSystem = 5,
+    EpsgCode = 6,
+}
+
+/// Metadata labels are UTF-8 C strings. NULL selects an unspecified frame or
+/// datum or omits an optional field. The grid takes a copy of all labels.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonGeoidReferenceV1 {
+    pub reference_frame: *const c_char,
+    pub vertical_datum: *const c_char,
+    pub model_name: *const c_char,
+    pub model_year: *const c_char,
+    pub reference_ellipsoid: *const c_char,
+    pub tide_system: *const c_char,
+    pub epsg_code: *const c_char,
+    /// SidereonGeoidInterpolation code, or -1 when unspecified.
+    pub prescribed_interpolation: i32,
+}
+
+fn geoid_invalid(op: &str, field: &str) -> SidereonStatus {
+    set_last_error(format!("{op}: invalid {field}"));
+    SidereonStatus::InvalidArgument
+}
+
+fn geoid_interpolation(op: &str, code: u32) -> Result<GeoidInterpolation, SidereonStatus> {
+    match code {
+        0 => Ok(GeoidInterpolation::Bilinear),
+        1 => Ok(GeoidInterpolation::BilinearProjFused),
+        2 => Ok(GeoidInterpolation::NgsBiquadratic),
+        3 => Ok(GeoidInterpolation::NgsIntgSpline),
+        _ => Err(geoid_invalid(op, "interpolation")),
+    }
+}
+
+fn geoid_unit(op: &str, code: u32) -> Result<GeoidLengthUnit, SidereonStatus> {
+    match code {
+        0 => Ok(GeoidLengthUnit::Meters),
+        1 => Ok(GeoidLengthUnit::Millimeters),
+        2 => Ok(GeoidLengthUnit::Centimeters),
+        3 => Ok(GeoidLengthUnit::Feet),
+        4 => Ok(GeoidLengthUnit::UsSurveyFeet),
+        _ => Err(geoid_invalid(op, "length unit")),
+    }
+}
+
+unsafe fn geoid_label(op: &str, label: *const c_char) -> Result<Option<String>, SidereonStatus> {
+    if label.is_null() {
+        return Ok(None);
+    }
+    CStr::from_ptr(label)
+        .to_str()
+        .map(|s| Some(s.to_owned()))
+        .map_err(|_| geoid_invalid(op, "UTF-8 label"))
+}
+
+unsafe fn geoid_reference(
+    op: &str,
+    value: &SidereonGeoidReferenceV1,
+) -> Result<GeoidReference, SidereonStatus> {
+    let frame = geoid_label(op, value.reference_frame)?.unwrap_or_default();
+    let datum = geoid_label(op, value.vertical_datum)?.unwrap_or_default();
+    let mut reference = GeoidReference::new(
+        GeoidReferenceFrame::parse_label(&frame),
+        VerticalDatum::parse_label(&datum),
+    );
+    reference.model_name = geoid_label(op, value.model_name)?;
+    reference.model_year = geoid_label(op, value.model_year)?;
+    reference.reference_ellipsoid = geoid_label(op, value.reference_ellipsoid)?;
+    reference.tide_system = geoid_label(op, value.tide_system)?;
+    reference.epsg_code = geoid_label(op, value.epsg_code)?;
+    if value.prescribed_interpolation != -1 {
+        reference.prescribed_interpolation = Some(geoid_interpolation(
+            op,
+            value.prescribed_interpolation as u32,
+        )?);
+    }
+    Ok(reference)
+}
+
+/// Origin, spacing, sample order and metadata for a caller-provided grid.
+/// Node registration is 0, cell registration is 1. Row order 0 starts in the
+/// south and 1 starts in the north. Columns always start in the west.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonGeoidGridSpecV1 {
+    pub lat_min_deg: f64,
+    pub lon_min_deg: f64,
+    pub dlat_deg: f64,
+    pub dlon_deg: f64,
+    pub n_lat: u32,
+    pub n_lon: u32,
+    pub registration: u32,
+    pub row_order: u32,
+    /// SidereonGeoidLengthUnit code.
+    pub unit: u32,
+    /// 1 enables the sentinel, in source units. 0 disables it.
+    pub has_nodata: u8,
+    pub nodata: f64,
+    pub reference: *const SidereonGeoidReferenceV1,
+}
+
+unsafe fn geoid_construct(
+    op: &str,
+    out: *mut *mut SidereonGeoidGrid,
+    build: impl FnOnce() -> Result<Result<GeoidGrid, GeoidError>, SidereonStatus>,
+) -> SidereonStatus {
+    ffi_boundary(op, SidereonStatus::Panic, || {
+        reset_geoid_error();
+        let out = c_try!(require_out(out, op, "out"));
+        *out = ptr::null_mut();
+        let inner = c_try!(c_try!(build()).map_err(|e| map_geoid_error(op, e)));
+        write_boxed_handle(out, SidereonGeoidGrid { inner });
+        SidereonStatus::Ok
+    })
+}
+
+/// Read a regional or global PROJ GTX grid. Unit is a SidereonGeoidLengthUnit.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geoid_grid_from_proj_gtx(
+    data: *const u8,
+    len: usize,
+    unit: u32,
+    out: *mut *mut SidereonGeoidGrid,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geoid_grid_from_proj_gtx";
+    geoid_construct(OP, out, || {
+        Ok(GeoidGrid::from_proj_gtx_with_unit(
+            require_slice(data, len, OP, "data")?,
+            geoid_unit(OP, unit)?,
+        ))
+    })
+}
+
+/// Read a NOAA NGS binary grid in either byte order. Use NULL for the
+/// format's default metadata.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geoid_grid_from_ngs_bin(
+    data: *const u8,
+    len: usize,
+    reference: *const SidereonGeoidReferenceV1,
+    out: *mut *mut SidereonGeoidGrid,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geoid_grid_from_ngs_bin";
+    geoid_construct(OP, out, || {
+        let bytes = require_slice(data, len, OP, "data")?;
+        Ok(match reference.as_ref() {
+            Some(reference) => {
+                GeoidGrid::from_ngs_bin_with_reference(bytes, geoid_reference(OP, reference)?)
+            }
+            None => GeoidGrid::from_ngs_bin(bytes),
+        })
+    })
+}
+
+/// Read an ISG 2.0 text grid and its metadata from bytes.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geoid_grid_from_isg(
+    data: *const u8,
+    len: usize,
+    out: *mut *mut SidereonGeoidGrid,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geoid_grid_from_isg";
+    geoid_construct(OP, out, || {
+        Ok(GeoidGrid::from_isg(require_slice(data, len, OP, "data")?))
+    })
+}
+
+/// Construct a node- or cell-centred grid from caller-provided samples.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geoid_grid_from_samples(
+    spec: *const SidereonGeoidGridSpecV1,
+    values: *const f64,
+    len: usize,
+    out: *mut *mut SidereonGeoidGrid,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geoid_grid_from_samples";
+    geoid_construct(OP, out, || {
+        let spec = require_ref(spec, OP, "spec")?;
+        let mut core = GeoidGridSpec::new(
+            spec.lat_min_deg,
+            spec.lon_min_deg,
+            spec.dlat_deg,
+            spec.dlon_deg,
+            spec.n_lat as usize,
+            spec.n_lon as usize,
+        );
+        core.unit = geoid_unit(OP, spec.unit)?;
+        core.registration = match spec.registration {
+            0 => GridRegistration::NodeCentered,
+            1 => GridRegistration::CellCentered,
+            _ => return Err(geoid_invalid(OP, "registration")),
+        };
+        core.row_order = match spec.row_order {
+            0 => GridRowOrder::SouthToNorth,
+            1 => GridRowOrder::NorthToSouth,
+            _ => return Err(geoid_invalid(OP, "row order")),
+        };
+        if let Some(reference) = spec.reference.as_ref() {
+            core.reference = geoid_reference(OP, reference)?;
+        }
+        let sentinel = match spec.has_nodata {
+            0 => None,
+            1 => Some(spec.nodata),
+            _ => return Err(geoid_invalid(OP, "no-data flag")),
+        };
+        Ok(GeoidGrid::from_samples(
+            &core,
+            require_slice(values, len, OP, "values")?,
+            sentinel,
+        ))
+    })
+}
+
+/// Copy a reference metadata field as UTF-8 bytes. Missing metadata has
+/// length zero. Use the variable-length output contract.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geoid_grid_reference_text(
+    grid: *const SidereonGeoidGrid,
+    field: u32,
+    out: *mut u8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geoid_grid_reference_text";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let reference = c_try!(require_ref(grid, OP, "grid")).inner.reference();
+        let label = match field {
+            0 if reference.reference_frame != GeoidReferenceFrame::Unspecified => {
+                reference.reference_frame.to_string()
+            }
+            1 if reference.vertical_datum != VerticalDatum::Unspecified => {
+                reference.vertical_datum.to_string()
+            }
+            0 | 1 => String::new(),
+            2 => reference.model_name.clone().unwrap_or_default(),
+            3 => reference.model_year.clone().unwrap_or_default(),
+            4 => reference.reference_ellipsoid.clone().unwrap_or_default(),
+            5 => reference.tide_system.clone().unwrap_or_default(),
+            6 => reference.epsg_code.clone().unwrap_or_default(),
+            _ => return geoid_invalid(OP, "reference field"),
+        };
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            label.as_bytes(),
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Return the prescribed SidereonGeoidInterpolation code, or -1 when absent.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geoid_grid_prescribed_interpolation(
+    grid: *const SidereonGeoidGrid,
+    out: *mut i32,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geoid_grid_prescribed_interpolation";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let reference = c_try!(require_ref(grid, OP, "grid")).inner.reference();
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = match reference.prescribed_interpolation {
+            Some(GeoidInterpolation::Bilinear) => SidereonGeoidInterpolation::Bilinear as i32,
+            Some(GeoidInterpolation::BilinearProjFused) => {
+                SidereonGeoidInterpolation::BilinearProjFused as i32
+            }
+            Some(GeoidInterpolation::NgsBiquadratic) => {
+                SidereonGeoidInterpolation::NgsBiquadratic as i32
+            }
+            Some(GeoidInterpolation::NgsIntgSpline) => {
+                SidereonGeoidInterpolation::NgsIntgSpline as i32
+            }
+            _ => -1,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonGeoidQueryKind {
+    Undulation = 0,
+    OrthometricHeight = 1,
+    EllipsoidalHeight = 2,
+}
+
+/// Options for checked interpolation or height conversion. Coordinates are
+/// radians when degrees is 0 and degrees when it is 1. A null coordinate
+/// frame means unspecified. Frame matching applies to height conversions.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonGeoidQueryV1 {
+    /// SidereonGeoidQueryKind code.
+    pub kind: u32,
+    /// SidereonGeoidInterpolation code.
+    pub method: u32,
+    pub latitude: f64,
+    pub longitude: f64,
+    pub height_m: f64,
+    pub coordinate_frame: *const c_char,
+    pub degrees: u8,
+    /// 1 reports a masked stencil as a successful gap.
+    pub allow_gap: u8,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonGeoidQueryResult {
+    pub has_value: u8,
+    pub value_m: f64,
+}
+
+/// Evaluate a grid with explicit interpolation and no-data handling.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geoid_grid_query(
+    grid: *const SidereonGeoidGrid,
+    query: *const SidereonGeoidQueryV1,
+    out: *mut SidereonGeoidQueryResult,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geoid_grid_query";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let grid = &c_try!(require_ref(grid, OP, "grid")).inner;
+        let query = *c_try!(require_ref(query, OP, "query"));
+        let out = c_try!(require_out(out, OP, "out"));
+        if query.degrees > 1 || query.allow_gap > 1 {
+            return geoid_invalid(OP, "query flag");
+        }
+        let method = c_try!(geoid_interpolation(OP, query.method));
+        let label = c_try!(geoid_label(OP, query.coordinate_frame)).unwrap_or_default();
+        let frame = GeoidReferenceFrame::parse_label(&label);
+        let (lat, lon, height) = (query.latitude, query.longitude, query.height_m);
+        let result = match (query.kind, query.degrees) {
+            (0, 0) => grid.undulation_checked_rad(lat, lon, method),
+            (0, _) => grid.undulation_checked_deg(lat, lon, method),
+            (1, 0) => grid.orthometric_height_checked_rad(height, lat, lon, &frame, method),
+            (1, _) => grid.orthometric_height_checked_deg(height, lat, lon, &frame, method),
+            (2, 0) => grid.ellipsoidal_height_checked_rad(height, lat, lon, &frame, method),
+            (2, _) => grid.ellipsoidal_height_checked_deg(height, lat, lon, &frame, method),
+            _ => return geoid_invalid(OP, "query kind"),
+        };
+        *out = match result {
+            Ok(value_m) => SidereonGeoidQueryResult {
+                has_value: 1,
+                value_m,
+            },
+            Err(GeoidLookupError::NoData) if query.allow_gap == 1 => SidereonGeoidQueryResult {
+                has_value: 0,
+                value_m: 0.0,
+            },
+            Err(error) => {
+                set_last_error(format!("{OP}: {error}"));
+                return SidereonStatus::InvalidArgument;
+            }
+        };
+        SidereonStatus::Ok
+    })
+}
+
+#[test]
+fn regional_geoid_readers_and_methods_match_engine() {
+    let fixtures = [
+        include_bytes!("../tests/fixtures/geoid/geoid18_prvi_window.gtx").as_slice(),
+        include_bytes!("../tests/fixtures/geoid/geoid18_prvi_window_le.bin").as_slice(),
+        include_bytes!("../tests/fixtures/geoid/qgeoidcol2023_deg_window.isg").as_slice(),
+    ];
+    for (format, bytes) in fixtures.into_iter().enumerate() {
+        let mut handle = ptr::null_mut();
+        let (status, expected) = unsafe {
+            match format {
+                0 => (
+                    sidereon_geoid_grid_from_proj_gtx(bytes.as_ptr(), bytes.len(), 0, &mut handle),
+                    GeoidGrid::from_proj_gtx(bytes),
+                ),
+                1 => (
+                    sidereon_geoid_grid_from_ngs_bin(
+                        bytes.as_ptr(),
+                        bytes.len(),
+                        ptr::null(),
+                        &mut handle,
+                    ),
+                    GeoidGrid::from_ngs_bin(bytes),
+                ),
+                _ => (
+                    sidereon_geoid_grid_from_isg(bytes.as_ptr(), bytes.len(), &mut handle),
+                    GeoidGrid::from_isg(bytes),
+                ),
+            }
+        };
+        assert_eq!(status, SidereonStatus::Ok);
+        let expected = expected.unwrap();
+        let lat = expected.lat_min_deg() + expected.dlat_deg() * 3.4;
+        let lon = expected.lon_min_deg() + expected.dlon_deg() * 3.7;
+        for (method, core) in [
+            GeoidInterpolation::Bilinear,
+            GeoidInterpolation::BilinearProjFused,
+            GeoidInterpolation::NgsBiquadratic,
+            GeoidInterpolation::NgsIntgSpline,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let query = SidereonGeoidQueryV1 {
+                kind: SidereonGeoidQueryKind::Undulation as u32,
+                method: method as u32,
+                latitude: lat,
+                longitude: lon,
+                height_m: 0.0,
+                coordinate_frame: ptr::null(),
+                degrees: 1,
+                allow_gap: 0,
+            };
+            let mut out = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                unsafe { sidereon_geoid_grid_query(handle, &query, out.as_mut_ptr()) },
+                SidereonStatus::Ok
+            );
+            let out = unsafe { out.assume_init() };
+            assert_eq!(out.has_value, 1);
+            assert_eq!(
+                out.value_m.to_bits(),
+                expected
+                    .undulation_checked_deg(lat, lon, core)
+                    .unwrap()
+                    .to_bits(),
+            );
+        }
+        unsafe { sidereon_geoid_grid_free(handle) };
+    }
+}

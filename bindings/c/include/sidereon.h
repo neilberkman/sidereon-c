@@ -19286,6 +19286,80 @@ typedef struct SidereonEgm2008RasterWindow {
 } SidereonEgm2008RasterWindow;
 
 /**
+ * Metadata labels are UTF-8 C strings. NULL selects an unspecified frame or
+ * datum or omits an optional field. The grid takes a copy of all labels.
+ */
+typedef struct SidereonGeoidReferenceV1 {
+    const char *reference_frame;
+    const char *vertical_datum;
+    const char *model_name;
+    const char *model_year;
+    const char *reference_ellipsoid;
+    const char *tide_system;
+    const char *epsg_code;
+    /**
+     * SidereonGeoidInterpolation code, or -1 when unspecified.
+     */
+    int32_t prescribed_interpolation;
+} SidereonGeoidReferenceV1;
+
+/**
+ * Origin, spacing, sample order and metadata for a caller-provided grid.
+ * Node registration is 0, cell registration is 1. Row order 0 starts in the
+ * south and 1 starts in the north. Columns always start in the west.
+ */
+typedef struct SidereonGeoidGridSpecV1 {
+    double lat_min_deg;
+    double lon_min_deg;
+    double dlat_deg;
+    double dlon_deg;
+    uint32_t n_lat;
+    uint32_t n_lon;
+    uint32_t registration;
+    uint32_t row_order;
+    /**
+     * SidereonGeoidLengthUnit code.
+     */
+    uint32_t unit;
+    /**
+     * 1 enables the sentinel, in source units. 0 disables it.
+     */
+    uint8_t has_nodata;
+    double nodata;
+    const struct SidereonGeoidReferenceV1 *reference;
+} SidereonGeoidGridSpecV1;
+
+/**
+ * Options for checked interpolation or height conversion. Coordinates are
+ * radians when degrees is 0 and degrees when it is 1. A null coordinate
+ * frame means unspecified. Frame matching applies to height conversions.
+ */
+typedef struct SidereonGeoidQueryV1 {
+    /**
+     * SidereonGeoidQueryKind code.
+     */
+    uint32_t kind;
+    /**
+     * SidereonGeoidInterpolation code.
+     */
+    uint32_t method;
+    double latitude;
+    double longitude;
+    double height_m;
+    const char *coordinate_frame;
+    uint8_t degrees;
+    /**
+     * 1 reports a masked stencil as a successful gap.
+     */
+    uint8_t allow_gap;
+} SidereonGeoidQueryV1;
+
+typedef struct SidereonGeoidQueryResult {
+    uint8_t has_value;
+    double value_m;
+} SidereonGeoidQueryResult;
+
+/**
  * Typed detail returned by sidereon_geoid_grid_undulation_proj_rad.
  */
 typedef struct SidereonProjVgridshiftError {
@@ -45146,6 +45220,22 @@ enum SidereonStatus sidereon_geoid_grid_from_egm96_dac(const uint8_t *data,
                                                        struct SidereonGeoidGrid **out_grid);
 
 /**
+ * Read an ISG 2.0 text grid and its metadata from bytes.
+ */
+enum SidereonStatus sidereon_geoid_grid_from_isg(const uint8_t *data,
+                                                 size_t len,
+                                                 struct SidereonGeoidGrid **out);
+
+/**
+ * Read a NOAA NGS binary grid in either byte order. Use NULL for the
+ * format's default metadata.
+ */
+enum SidereonStatus sidereon_geoid_grid_from_ngs_bin(const uint8_t *data,
+                                                     size_t len,
+                                                     const struct SidereonGeoidReferenceV1 *reference,
+                                                     struct SidereonGeoidGrid **out);
+
+/**
  * Parse PROJ's public EGM96 15-arcminute `egm96_15.gtx` byte stream. On
  * success writes a newly owned generic geoid-grid handle to *out_grid.
  * Delegates to sidereon_core::geoid::GeoidGrid::from_proj_egm96_gtx.
@@ -45156,6 +45246,22 @@ enum SidereonStatus sidereon_geoid_grid_from_egm96_dac(const uint8_t *data,
 enum SidereonStatus sidereon_geoid_grid_from_proj_egm96_gtx(const uint8_t *data,
                                                             size_t len,
                                                             struct SidereonGeoidGrid **out_grid);
+
+/**
+ * Read a regional or global PROJ GTX grid. Unit is a SidereonGeoidLengthUnit.
+ */
+enum SidereonStatus sidereon_geoid_grid_from_proj_gtx(const uint8_t *data,
+                                                      size_t len,
+                                                      uint32_t unit,
+                                                      struct SidereonGeoidGrid **out);
+
+/**
+ * Construct a node- or cell-centred grid from caller-provided samples.
+ */
+enum SidereonStatus sidereon_geoid_grid_from_samples(const struct SidereonGeoidGridSpecV1 *spec,
+                                                     const double *values,
+                                                     size_t len,
+                                                     struct SidereonGeoidGrid **out);
 
 /**
  * Parse a geoid grid from the documented whitespace text format. On success
@@ -45193,6 +45299,30 @@ enum SidereonStatus sidereon_geoid_grid_orthometric_height_rad(const struct Side
                                                                double lat_rad,
                                                                double lon_rad,
                                                                double *out_height_m);
+
+/**
+ * Return the prescribed SidereonGeoidInterpolation code, or -1 when absent.
+ */
+enum SidereonStatus sidereon_geoid_grid_prescribed_interpolation(const struct SidereonGeoidGrid *grid,
+                                                                 int32_t *out);
+
+/**
+ * Evaluate a grid with explicit interpolation and no-data handling.
+ */
+enum SidereonStatus sidereon_geoid_grid_query(const struct SidereonGeoidGrid *grid,
+                                              const struct SidereonGeoidQueryV1 *query,
+                                              struct SidereonGeoidQueryResult *out);
+
+/**
+ * Copy a reference metadata field as UTF-8 bytes. Missing metadata has
+ * length zero. Use the variable-length output contract.
+ */
+enum SidereonStatus sidereon_geoid_grid_reference_text(const struct SidereonGeoidGrid *grid,
+                                                       uint32_t field,
+                                                       uint8_t *out,
+                                                       size_t len,
+                                                       size_t *out_written,
+                                                       size_t *out_required);
 
 /**
  * Bilinearly interpolated undulation N (metres) at a geodetic position in
