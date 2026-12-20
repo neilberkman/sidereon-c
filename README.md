@@ -1,7 +1,5 @@
 # sidereon (C)
 
-Version 4.6.0 uses the published `sidereon` and `sidereon-core` 4.6.0 releases.
-
 GNSS and astrodynamics for C. Propagate satellites, predict passes, solve
 precise positions (SPP / RTK / PPP), and work with coordinate frames, time, and
 the orbital-data formats the field actually exchanges.
@@ -751,6 +749,18 @@ position and velocity evaluation.
   and `sidereon_earth_orientation_itrf_to_gcrf_position_m`).
 
 ## Capabilities
+
+- **Terrain and geodesy.** DTED and memory-mapped terrain horizon masks, GTX,
+  NOAA and ISG geoid grids, checked vertical datum conversions, custom-ellipsoid
+  geodesics, polygon area and perimeter, and ITRF2014 and ITRF2020 plate motion.
+- **Navigation and time products.** SEM and YUMA GNSS almanacs, IGS ERP, IERS C04
+  and finals tables, and IERS, IANA, NIST and USNO leap-second files. Use loaded
+  Earth orientation tables in time and frame calculations. Broadcast records
+  expose transmission-time availability, record selection and BeiDou signal
+  settings. IONEX batches accept optional receiver height.
+- **Events and optimization.** All-pairs catalog screening for close approaches,
+  split-Julian-date TT and TDB almanac events, bounded and nonnegative linear
+  fits, dense quadratic programs, and configurable trust-region solves.
 
 - **Orbit propagation.** SGP4 from TLE/OMM, numerical state propagation with a
   composable force model (spherical-harmonic geopotential to selectable degree

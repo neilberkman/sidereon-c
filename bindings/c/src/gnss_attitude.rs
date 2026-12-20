@@ -2461,3 +2461,25 @@ mod error_tests {
         }
     }
 }
+
+#[test]
+fn nominal_yaw_large_axis_matches_engine() {
+    let sample = SidereonAttitudeSample {
+        position_m: [1e100, 0.0, 0.0],
+        velocity_m_s: [0.0, 1.0, 0.0],
+        sun_position_m: [0.0, 1e100, 0.0],
+    };
+    let expected = gnss::nominal_yaw(
+        sample.position_m,
+        sample.velocity_m_s,
+        sample.sun_position_m,
+    )
+    .unwrap();
+    let mut actual = SidereonNominalYaw::default();
+    assert_eq!(unsafe { sidereon_nominal_yaw(&sample, &mut actual) }, SidereonStatus::Ok);
+    assert_eq!(actual.yaw_rad.to_bits(), expected.yaw_rad.to_bits());
+    assert_eq!(actual.beta_rad.to_bits(), expected.beta_rad.to_bits());
+    assert_eq!(actual.body_x.map(f64::to_bits), expected.body_x.map(f64::to_bits));
+    assert_eq!(actual.body_y.map(f64::to_bits), expected.body_y.map(f64::to_bits));
+    assert_eq!(actual.body_z.map(f64::to_bits), expected.body_z.map(f64::to_bits));
+}

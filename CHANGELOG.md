@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+### Added
+
+- Terrain horizon masks for DTED and memory-mapped terrain stores, including terrain-surface, geodetic and ITRF stations, coverage policies and geoid gaps (`sidereon_terrain_horizon_*`, `sidereon_horizon_mask_*`).
+- Regional GTX, NOAA binary and ISG 2.0 geoid readers, caller-supplied grids, datum metadata, checked interpolation and height conversion (`sidereon_geoid_grid_*`).
+- Custom geodesic ellipsoids, polygons with optional holes, polylines and tentative vertices and edges (`sidereon_geodesic_ellipsoid_*`, `sidereon_geodesic_polygon_*`).
+- ITRF2014 and ITRF2020 plate motion models and epoch transformations (`sidereon_frame_catalog_plate_*`, `sidereon_frame_catalog_transform_between_epochs`).
+- Extended NMEA messages, including GNS, HDT, THS, ROT and proprietary payloads, and VTG and GST writers (`sidereon_nmea_parse_message`, `sidereon_nmea_rewrite_message`, `sidereon_nmea_write_vtg`, `sidereon_nmea_write_gst`).
+- SEM and YUMA GNSS almanacs, IGS Earth rotation parameters, and Earth orientation and leap-second file readers (`sidereon_gnss_almanac_*`, `sidereon_igs_erp_*`, `sidereon_eop_*`). Loaded Earth orientation data can drive time and frame calculations. The data catalog includes Earth orientation and leap-second products.
+- Split TT and TDB Julian dates for eclipse, Moon phase and season calls (`sidereon_almanac_*_jd`), and all-pairs TCA screening (`sidereon_screen_tca_catalog`).
+- Broadcast navigation selection, known transmission times, BeiDou signal and code-delay options, raw placement pseudoranges, Doppler Earth rotation conventions and SBAS ionosphere variance models.
+- LAMBDA iteration budgets, a hydrostatic delay switch for relative positioning, and the published Eckstein-Hechler terms.
+- BVLS and NNLS with warm starts, dense quadratic programming, and trust-region subproblem and finite difference step options (`sidereon_lsq_linear_bvls`, `sidereon_nnls`, `sidereon_solve_dense_qp`, `sidereon_solve_data_problem*_with_options`).
+
+### Changed
+
+- Relative positioning recognizes BeiDou PRNs 47 through 63. The maximum RTKLIB satellite number increases from 204 to 221, increasing the state and covariance lengths for filters with ambiguity states.
+- The allowed-hosts catalog includes IERS, USNO and IANA Earth orientation and leap-second product hosts.
+- Partial eclipse lighting and shadow fractions and solar radiation pressure accelerations use the engine's cancellation-free disc-overlap calculation.
+- RAIM uses the chi-square survival-function inverse for the global threshold, which can shift the default by one ULP.
+
+### Fixed
+
+- Nominal GNSS yaw returns defined angles and axes even when intermediate axis norms overflow.
+- The versioned IONEX batch calls accept optional receiver ellipsoidal heights (`SidereonIonexReceiverHeight`). An omitted height retains the zero-height default.
+
 ## [4.6.0] - 2026-12-19
 
 ### Added
