@@ -1022,3 +1022,295 @@ mod tests {
         }
     }
 }
+
+use sidereon_core::frame_catalog::{
+    plate_displacement, plate_velocity, plate_velocity_enu, propagate_position_on_plate,
+    transform_between_epochs, FrameCatalogError, PlateMotionModel, TectonicPlate,
+    TerrestrialPositionM,
+};
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonPlateMotionModel {
+    Itrf2014Pmm = 0,
+    Itrf2020Pmm = 1,
+    Itrf2020PmmRotationOnly = 2,
+}
+
+/// Published pole and model origin-rate bias. String fields are NUL-terminated.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonPlateRotationPole {
+    pub plate_code: [c_char; 5],
+    pub reference_frame: u32,
+    pub site_count: u32,
+    pub omega_mas_per_year: [f64; 3],
+    pub omega_rad_per_year: [f64; 3],
+    pub omega_sigma_mas_per_year: [f64; 3],
+    pub angular_rate_deg_per_myr: f64,
+    pub angular_rate_sigma_deg_per_myr: f64,
+    pub residual_wrms_en_mm_per_year: [f64; 2],
+    pub has_origin_rate_bias: u8,
+    pub origin_rate_bias_mm_per_year: [f64; 3],
+    pub origin_rate_bias_sigma_mm_per_year: [f64; 3],
+}
+
+fn pmm_model(op: &str, model: u32) -> Result<PlateMotionModel, SidereonStatus> {
+    match model {
+        0 => Ok(PlateMotionModel::Itrf2014Pmm),
+        1 => Ok(PlateMotionModel::Itrf2020Pmm),
+        2 => Ok(PlateMotionModel::Itrf2020PmmRotationOnly),
+        _ => {
+            set_last_error(format!("{op}: invalid plate motion model"));
+            Err(SidereonStatus::InvalidArgument)
+        }
+    }
+}
+
+unsafe fn pmm_plate(op: &str, plate: *const c_char) -> Result<TectonicPlate, SidereonStatus> {
+    if plate.is_null() {
+        set_last_error(format!("{op}: null plate"));
+        return Err(SidereonStatus::NullPointer);
+    }
+    CStr::from_ptr(plate)
+        .to_str()
+        .ok()
+        .and_then(TectonicPlate::from_name)
+        .ok_or_else(|| {
+            set_last_error(format!("{op}: invalid tectonic plate name or code"));
+            SidereonStatus::InvalidToken
+        })
+}
+
+/// Copy the rotation poles for a SidereonPlateMotionModel using the
+/// variable-length output contract.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_catalog_plate_motion_poles(
+    model: u32,
+    out: *mut SidereonPlateRotationPole,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_frame_catalog_plate_motion_poles";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let model = c_try!(pmm_model(OP, model));
+        let origin = model.origin_rate_bias();
+        let poles: Vec<_> = model
+            .poles()
+            .iter()
+            .map(|pole| {
+                let mut plate_code = [0; 5];
+                for (to, from) in plate_code.iter_mut().zip(pole.plate.code().bytes()) {
+                    *to = from as c_char;
+                }
+                SidereonPlateRotationPole {
+                    plate_code,
+                    reference_frame: terrestrial_frame_to_c(model.reference_frame()),
+                    site_count: pole.site_count as u32,
+                    omega_mas_per_year: pole.omega_mas_per_year,
+                    omega_rad_per_year: pole.omega_rad_per_year(),
+                    omega_sigma_mas_per_year: pole.omega_sigma_mas_per_year,
+                    angular_rate_deg_per_myr: pole.angular_rate_deg_per_myr,
+                    angular_rate_sigma_deg_per_myr: pole.angular_rate_sigma_deg_per_myr,
+                    residual_wrms_en_mm_per_year: pole.residual_wrms_en_mm_per_year,
+                    has_origin_rate_bias: u8::from(origin.is_some()),
+                    origin_rate_bias_mm_per_year: origin
+                        .map_or([0.0; 3], |bias| bias.translation_mm_per_year),
+                    origin_rate_bias_sigma_mm_per_year: origin
+                        .map_or([0.0; 3], |bias| bias.translation_sigma_mm_per_year),
+                }
+            })
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &poles,
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+unsafe fn pmm_vector(
+    op: &str,
+    position: *const SidereonTerrestrialPosition,
+    plate: *const c_char,
+    model: u32,
+    out: *mut SidereonTerrestrialPosition,
+    evaluate: impl FnOnce(
+        TerrestrialPositionM,
+        TectonicPlate,
+        PlateMotionModel,
+    ) -> Result<[f64; 3], FrameCatalogError>,
+) -> SidereonStatus {
+    engine_error_operation_boundary(op, SidereonStatus::Panic, || {
+        let position = c_try!(terrestrial_position_from_c(op, position));
+        let plate = c_try!(pmm_plate(op, plate));
+        let model = c_try!(pmm_model(op, model));
+        let out = c_try!(require_out(out, op, "out"));
+        let position_m =
+            c_try!(evaluate(position, plate, model).map_err(|e| map_frame_catalog_error(op, e)));
+        *out = SidereonTerrestrialPosition { position_m };
+        SidereonStatus::Ok
+    })
+}
+
+/// Compute plate displacement in ECEF metres for two decimal years.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_catalog_plate_displacement(
+    position: *const SidereonTerrestrialPosition,
+    plate: *const c_char,
+    model: u32,
+    from_epoch_year: f64,
+    to_epoch_year: f64,
+    out: *mut SidereonTerrestrialPosition,
+) -> SidereonStatus {
+    pmm_vector(
+        "sidereon_frame_catalog_plate_displacement",
+        position,
+        plate,
+        model,
+        out,
+        |p, plate, model| {
+            plate_displacement(p, plate, model, from_epoch_year, to_epoch_year)
+                .map(|v| v.as_array())
+        },
+    )
+}
+
+/// Propagate an ECEF station position on a tectonic plate between decimal years.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_catalog_propagate_position_on_plate(
+    position: *const SidereonTerrestrialPosition,
+    plate: *const c_char,
+    model: u32,
+    from_epoch_year: f64,
+    to_epoch_year: f64,
+    out: *mut SidereonTerrestrialPosition,
+) -> SidereonStatus {
+    pmm_vector(
+        "sidereon_frame_catalog_propagate_position_on_plate",
+        position,
+        plate,
+        model,
+        out,
+        |p, plate, model| {
+            propagate_position_on_plate(p, plate, model, from_epoch_year, to_epoch_year)
+                .map(|v| v.as_array())
+        },
+    )
+}
+
+/// Plate velocity in metres per year. Use local_enu = 0 for XYZ or 1 for
+/// east, north, up. The plate string accepts a name or four-letter code.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_catalog_plate_velocity(
+    position: *const SidereonTerrestrialPosition,
+    plate: *const c_char,
+    model: u32,
+    local_enu: u8,
+    out: *mut SidereonTerrestrialVelocity,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_frame_catalog_plate_velocity";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let position = c_try!(terrestrial_position_from_c(OP, position));
+        let plate = c_try!(pmm_plate(OP, plate));
+        let model = c_try!(pmm_model(OP, model));
+        let out = c_try!(require_out(out, OP, "out"));
+        let result = match local_enu {
+            0 => plate_velocity(position, plate, model).map(|v| v.as_array()),
+            1 => plate_velocity_enu(position, plate, model).map(|v| v.as_array()),
+            _ => {
+                set_last_error(format!("{OP}: invalid local ENU flag"));
+                return SidereonStatus::InvalidArgument;
+            }
+        };
+        *out = SidereonTerrestrialVelocity {
+            velocity_m_per_year: c_try!(result.map_err(|e| map_frame_catalog_error(OP, e))),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Transform a station position between terrestrial frames and decimal years
+/// using plate motion in the supplied model's reference frame.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_catalog_transform_between_epochs(
+    position: *const SidereonTerrestrialPosition,
+    from: u32,
+    source_epoch_year: f64,
+    to: u32,
+    target_epoch_year: f64,
+    plate: *const c_char,
+    model: u32,
+    out: *mut SidereonTerrestrialState,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_frame_catalog_transform_between_epochs";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let position = c_try!(terrestrial_position_from_c(OP, position));
+        let from = c_try!(terrestrial_frame_from_c(OP, "from", from));
+        let to = c_try!(terrestrial_frame_from_c(OP, "to", to));
+        let plate = c_try!(pmm_plate(OP, plate));
+        let model = c_try!(pmm_model(OP, model));
+        let out = c_try!(require_out(out, OP, "out"));
+        let state = c_try!(transform_between_epochs(
+            position,
+            from,
+            source_epoch_year,
+            to,
+            target_epoch_year,
+            plate,
+            model
+        )
+        .map_err(|e| map_frame_catalog_error(OP, e)));
+        *out = terrestrial_state_to_c(state);
+        SidereonStatus::Ok
+    })
+}
+
+#[test]
+fn plate_velocity_alice_springs_matches_engine() {
+    let position = SidereonTerrestrialPosition {
+        position_m: [-4_052_052.735, 4_212_835.980, -2_545_104.589],
+    };
+    for (model, core) in [
+        PlateMotionModel::Itrf2014Pmm,
+        PlateMotionModel::Itrf2020Pmm,
+        PlateMotionModel::Itrf2020PmmRotationOnly,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let expected = plate_velocity_enu(
+            TerrestrialPositionM::from_array(position.position_m).unwrap(),
+            TectonicPlate::Australia,
+            core,
+        )
+        .unwrap();
+        let mut out = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            unsafe {
+                sidereon_frame_catalog_plate_velocity(
+                    &position,
+                    c"AUST".as_ptr(),
+                    model as u32,
+                    1,
+                    out.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            unsafe { out.assume_init() }
+                .velocity_m_per_year
+                .map(f64::to_bits),
+            expected.as_array().map(f64::to_bits),
+        );
+    }
+}
