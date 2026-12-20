@@ -101,6 +101,30 @@ fn linear_error(op: &str, error: LinearLeastSquaresError) -> SidereonStatus {
     status
 }
 
+const MAX_F64_SLICE_LEN: usize = isize::MAX as usize / size_of::<f64>();
+
+fn linear_invalid_arg(op: &str, argument: &'static str, reason: &'static str) -> SidereonStatus {
+    linear_error(
+        op,
+        LinearLeastSquaresError::InvalidArgument { argument, reason },
+    )
+}
+
+fn qp_invalid_arg(op: &str, argument: &'static str, reason: &'static str) -> SidereonStatus {
+    qp_error(op, QpError::InvalidArgument { argument, reason })
+}
+
+fn checked_limit_with_cap(
+    value: u64,
+    max_limit: u64,
+    on_overflow: impl FnOnce() -> SidereonStatus,
+) -> Result<usize, SidereonStatus> {
+    if value > max_limit {
+        return Err(on_overflow());
+    }
+    usize::try_from(value).map_err(|_| on_overflow())
+}
+
 #[repr(C)]
 #[non_exhaustive]
 #[derive(Clone, Copy)]
@@ -137,7 +161,11 @@ unsafe fn linear_start_from_c(
         (true, false) => Ok(Some(LeastSquaresStart::ActiveMask(
             require_slice(start_active_mask, cols, op, "start active mask")?.to_vec(),
         ))),
-        (false, false) => Err(extra_invalid_arg(op, "supply only one starting point")),
+        (false, false) => Err(linear_invalid_arg(
+            op,
+            "start",
+            "supply only one starting point",
+        )),
     }
 }
 
@@ -151,7 +179,22 @@ unsafe fn dense_linear_problem_from_c<'a>(
     let (rows, cols) = (problem.rows, problem.columns);
     let a_len = rows
         .checked_mul(cols)
-        .ok_or_else(|| extra_invalid_arg(op, "matrix size overflow"))?;
+        .filter(|&len| len <= MAX_F64_SLICE_LEN)
+        .ok_or_else(|| linear_invalid_arg(op, "a", "matrix size overflows platform capacity"))?;
+    if rows > MAX_F64_SLICE_LEN {
+        return Err(linear_invalid_arg(
+            op,
+            "b",
+            "vector length overflows platform capacity",
+        ));
+    }
+    if cols > MAX_F64_SLICE_LEN {
+        return Err(linear_invalid_arg(
+            op,
+            "a",
+            "column count overflows platform capacity",
+        ));
+    }
     let a = require_slice(problem.a, a_len, op, "a")?;
     let b = require_slice(problem.b, rows, op, "b")?;
     Ok((a, b, rows, cols))
@@ -176,9 +219,15 @@ pub unsafe extern "C" fn sidereon_lsq_linear_bvls(
         let ub = c_try!(require_slice(ub, cols, OP, "ub"));
         let mut core = BvlsOptions::default();
         if let Some(options) = options.as_ref() {
-            let limit = c_try!(
-                usize::try_from(options.max_iterations).map_err(|e| extra_invalid_arg(OP, e))
-            );
+            let limit = c_try!(checked_limit_with_cap(
+                options.max_iterations,
+                usize::MAX as u64,
+                || linear_invalid_arg(
+                    OP,
+                    "max_iterations",
+                    "iteration limit exceeds platform capacity",
+                ),
+            ));
             core = BvlsOptions::new(options.tolerance, (limit != 0).then_some(limit));
             core.start = c_try!(linear_start_from_c(
                 OP,
@@ -208,9 +257,15 @@ pub unsafe extern "C" fn sidereon_nnls(
         *out = ptr::null_mut();
         let (a, b, rows, cols) = c_try!(dense_linear_problem_from_c(OP, problem));
         let core = if let Some(options) = options.as_ref() {
-            let limit = c_try!(
-                usize::try_from(options.max_iterations).map_err(|e| extra_invalid_arg(OP, e))
-            );
+            let limit = c_try!(checked_limit_with_cap(
+                options.max_iterations,
+                usize::MAX as u64,
+                || linear_invalid_arg(
+                    OP,
+                    "max_iterations",
+                    "iteration limit exceeds platform capacity",
+                ),
+            ));
             let start = c_try!(linear_start_from_c(
                 OP,
                 cols,
@@ -410,13 +465,28 @@ type QpConstraintBlockView<'a> = (&'a [f64], &'a [f64]);
 
 unsafe fn qp_block<'a>(
     op: &str,
+    name: &'static str,
     block: SidereonDenseQpConstraintBlock,
     n: usize,
 ) -> Result<Option<QpConstraintBlockView<'a>>, SidereonStatus> {
     let size = block
         .rows
         .checked_mul(n)
-        .ok_or_else(|| extra_invalid_arg(op, "constraint matrix size overflow"))?;
+        .filter(|&len| len <= MAX_F64_SLICE_LEN)
+        .ok_or_else(|| {
+            qp_invalid_arg(
+                op,
+                name,
+                "constraint matrix size overflows platform capacity",
+            )
+        })?;
+    if block.rows > MAX_F64_SLICE_LEN {
+        return Err(qp_invalid_arg(
+            op,
+            name,
+            "constraint row count overflows platform capacity",
+        ));
+    }
     let matrix = require_slice(block.matrix, size, op, "constraint matrix")?;
     let rhs = require_slice(block.rhs, block.rows, op, "constraint rhs")?;
     Ok((block.rows != 0).then_some((matrix, rhs)))
@@ -437,17 +507,21 @@ pub unsafe extern "C" fn sidereon_solve_dense_qp(
         let n = problem.variables;
         let size = c_try!(n
             .checked_mul(n)
-            .ok_or_else(|| extra_invalid_arg(OP, "Hessian size overflow")));
+            .filter(|&len| len <= MAX_F64_SLICE_LEN)
+            .ok_or_else(|| qp_invalid_arg(OP, "h", "Hessian size overflows platform capacity")));
         let h = c_try!(require_slice(problem.hessian, size, OP, "hessian"));
         let c = c_try!(require_slice(problem.linear, n, OP, "linear"));
         let lb = c_try!(require_slice(problem.lower_bounds, n, OP, "lower bounds"));
         let ub = c_try!(require_slice(problem.upper_bounds, n, OP, "upper bounds"));
-        let eq = c_try!(qp_block(OP, problem.equalities, n));
-        let ineq = c_try!(qp_block(OP, problem.inequalities, n));
+        let eq = c_try!(qp_block(OP, "eq", problem.equalities, n));
+        let ineq = c_try!(qp_block(OP, "ineq", problem.inequalities, n));
         let mut core = QpOptions::default();
         if let Some(options) = options.as_ref() {
-            let steps =
-                c_try!(usize::try_from(options.max_steps).map_err(|e| extra_invalid_arg(OP, e)));
+            let steps = c_try!(checked_limit_with_cap(
+                options.max_steps,
+                usize::MAX as u64,
+                || qp_invalid_arg(OP, "max_steps", "step limit exceeds platform capacity"),
+            ));
             core = QpOptions::new(options.tolerance, steps);
         }
         let inner =
@@ -910,4 +984,196 @@ fn dense_optimization_qp_summary_values_active_set_and_errors_match_engine() {
         let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
         assert_eq!(detail["error"]["kind"], "infeasible");
     }
+}
+
+#[test]
+fn dense_optimization_overflows_record_trls_invalid_argument_errors() {
+    let assert_trls_invalid_arg = |expected_arg: &str| {
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test()
+            .expect("expected structured Trls error");
+        assert_eq!(info.family, SidereonEngineErrorFamily::Trls);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "invalid_argument");
+        assert_eq!(detail["error"]["fields"]["argument"], expected_arg);
+        assert!(detail["error"]["fields"]["reason"]
+            .as_str()
+            .is_some_and(|reason| !reason.is_empty()));
+    };
+
+    let dummy = [1.0f64];
+    let h = [2.0, 0.0, 0.0, 2.0];
+    let c = [-1.0, -1.0];
+    let lb = [0.0, 0.0];
+    let ub = [10.0, 10.0];
+    let empty_block = SidereonDenseQpConstraintBlock {
+        matrix: ptr::null(),
+        rhs: ptr::null(),
+        rows: 0,
+    };
+    let opts = sidereon_dense_qp_options_v1_default();
+
+    unsafe {
+        // 1. QP Hessian size overflow (usize overflow and > isize::MAX / 8).
+        for bad_n in [usize::MAX, 1usize << (usize::BITS / 2 - 1)] {
+            let problem = SidereonDenseQpProblem {
+                hessian: dummy.as_ptr(),
+                linear: dummy.as_ptr(),
+                lower_bounds: dummy.as_ptr(),
+                upper_bounds: dummy.as_ptr(),
+                variables: bad_n,
+                equalities: empty_block,
+                inequalities: empty_block,
+            };
+            let mut handle = std::ptr::dangling_mut();
+            assert_eq!(
+                sidereon_solve_dense_qp(&problem, &opts, &mut handle),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(handle.is_null());
+            assert_trls_invalid_arg("h");
+        }
+
+        // 2. QP equality constraint block overflow (mul overflow and byte-size overflow).
+        for bad_rows in [usize::MAX, MAX_F64_SLICE_LEN / 2 + 1] {
+            let problem = SidereonDenseQpProblem {
+                hessian: h.as_ptr(),
+                linear: c.as_ptr(),
+                lower_bounds: lb.as_ptr(),
+                upper_bounds: ub.as_ptr(),
+                variables: 2,
+                equalities: SidereonDenseQpConstraintBlock {
+                    matrix: dummy.as_ptr(),
+                    rhs: dummy.as_ptr(),
+                    rows: bad_rows,
+                },
+                inequalities: empty_block,
+            };
+            let mut handle = std::ptr::dangling_mut();
+            assert_eq!(
+                sidereon_solve_dense_qp(&problem, &opts, &mut handle),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(handle.is_null());
+            assert_trls_invalid_arg("eq");
+        }
+
+        // 3. QP inequality constraint block overflow.
+        for bad_rows in [usize::MAX, MAX_F64_SLICE_LEN / 2 + 1] {
+            let problem = SidereonDenseQpProblem {
+                hessian: h.as_ptr(),
+                linear: c.as_ptr(),
+                lower_bounds: lb.as_ptr(),
+                upper_bounds: ub.as_ptr(),
+                variables: 2,
+                equalities: empty_block,
+                inequalities: SidereonDenseQpConstraintBlock {
+                    matrix: dummy.as_ptr(),
+                    rhs: dummy.as_ptr(),
+                    rows: bad_rows,
+                },
+            };
+            let mut handle = std::ptr::dangling_mut();
+            assert_eq!(
+                sidereon_solve_dense_qp(&problem, &opts, &mut handle),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(handle.is_null());
+            assert_trls_invalid_arg("ineq");
+        }
+
+        // 4. BVLS and NNLS design matrix overflow (usize overflow and > isize::MAX / 8).
+        for (bad_rows, bad_cols, expected_arg) in [
+            (usize::MAX, 2, "a"),
+            (
+                1usize << (usize::BITS / 2 - 1),
+                1usize << (usize::BITS / 2 - 1),
+                "a",
+            ),
+            (usize::MAX, 0, "b"),
+            (0, usize::MAX, "a"),
+        ] {
+            let problem = SidereonDenseLinearProblem {
+                a: dummy.as_ptr(),
+                b: dummy.as_ptr(),
+                rows: bad_rows,
+                columns: bad_cols,
+            };
+            let mut handle = std::ptr::dangling_mut();
+            assert_eq!(
+                sidereon_lsq_linear_bvls(
+                    &problem,
+                    dummy.as_ptr(),
+                    dummy.as_ptr(),
+                    ptr::null(),
+                    &mut handle
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(handle.is_null());
+            assert_trls_invalid_arg(expected_arg);
+
+            let mut handle = std::ptr::dangling_mut();
+            assert_eq!(
+                sidereon_nnls(&problem, ptr::null(), &mut handle),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(handle.is_null());
+            assert_trls_invalid_arg(expected_arg);
+        }
+
+        // 5. Supplying both warm-start forms records Trls invalid_argument for "start".
+        let a = [1.0, 0.0, 0.0, 1.0];
+        let b = [1.0, 2.0];
+        let start_p = [0.0, 0.0];
+        let start_m = [0i8, 0i8];
+        let small = SidereonDenseLinearProblem {
+            a: a.as_ptr(),
+            b: b.as_ptr(),
+            rows: 2,
+            columns: 2,
+        };
+        let mut nnls_opts = sidereon_nnls_options_v1_default();
+        nnls_opts.start_parameters = start_p.as_ptr();
+        nnls_opts.start_active_mask = start_m.as_ptr();
+        let mut handle = std::ptr::dangling_mut();
+        assert_eq!(
+            sidereon_nnls(&small, &nnls_opts, &mut handle),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(handle.is_null());
+        assert_trls_invalid_arg("start");
+    }
+
+    // 6. Step/iteration limit overflow records Trls invalid_argument for max_steps/max_iterations.
+    let status =
+        engine_error_operation_boundary("sidereon_solve_dense_qp", SidereonStatus::Panic, || {
+            match checked_limit_with_cap(u64::from(u32::MAX) + 1, u64::from(u32::MAX), || {
+                qp_invalid_arg(
+                    "sidereon_solve_dense_qp",
+                    "max_steps",
+                    "step limit exceeds platform capacity",
+                )
+            }) {
+                Ok(_) => SidereonStatus::Ok,
+                Err(status) => status,
+            }
+        });
+    assert_eq!(status, SidereonStatus::InvalidArgument);
+    assert_trls_invalid_arg("max_steps");
+
+    let status =
+        engine_error_operation_boundary("sidereon_lsq_linear_bvls", SidereonStatus::Panic, || {
+            match checked_limit_with_cap(u64::from(u32::MAX) + 1, u64::from(u32::MAX), || {
+                linear_invalid_arg(
+                    "sidereon_lsq_linear_bvls",
+                    "max_iterations",
+                    "iteration limit exceeds platform capacity",
+                )
+            }) {
+                Ok(_) => SidereonStatus::Ok,
+                Err(status) => status,
+            }
+        });
+    assert_eq!(status, SidereonStatus::InvalidArgument);
+    assert_trls_invalid_arg("max_iterations");
 }
