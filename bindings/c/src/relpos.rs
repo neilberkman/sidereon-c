@@ -9,7 +9,7 @@ use sidereon::rtk_filter::{
 };
 
 /// Largest one-based RTKLIB satellite number.
-pub const SIDEREON_RTKLIB_MAXSAT: usize = 204;
+pub const SIDEREON_RTKLIB_MAXSAT: usize = 221;
 const _: () = assert!(SIDEREON_RTKLIB_MAXSAT == sidereon::rtk_filter::RTKLIB_MAXSAT);
 
 #[repr(C)]
