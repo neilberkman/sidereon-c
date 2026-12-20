@@ -750,17 +750,40 @@ position and velocity evaluation.
 
 ## Capabilities
 
-- **Terrain and geodesy.** DTED and memory-mapped terrain horizon masks, GTX,
-  NOAA and ISG geoid grids, checked vertical datum conversions, custom-ellipsoid
-  geodesics, polygon area and perimeter, and ITRF2014 and ITRF2020 plate motion.
+- **Terrain and geodesy.** DTED and memory-mapped terrain horizon masks, direct
+  DTED tile-list and directory-tree terrain store builders
+  (`sidereon_mmap_terrain_from_dted_tile_list`,
+  `sidereon_mmap_terrain_from_dted_tree`), GTX, NOAA and ISG geoid grids,
+  checked vertical datum conversions, custom-ellipsoid geodesics, polygon area
+  and perimeter, and ITRF2014 and ITRF2020 plate motion.
 - **Navigation and time products.** SEM and YUMA GNSS almanacs, IGS ERP, IERS C04
   and finals tables, and IERS, IANA, NIST and USNO leap-second files. Use loaded
-  Earth orientation tables in time and frame calculations. Broadcast records
-  expose transmission-time availability, record selection and BeiDou signal
-  settings. IONEX batches accept optional receiver height.
-- **Events and optimization.** All-pairs catalog screening for close approaches,
-  split-Julian-date TT and TDB almanac events, bounded and nonnegative linear
-  fits, dense quadratic programs, and configurable trust-region solves.
+  Earth orientation tables in time and frame calculations. ISO 8601 / RFC 3339
+  parsing and formatting (`sidereon_iso8601_*`, `sidereon_instant_*_iso8601*`),
+  scale-dependent GPS coordinate seconds/days and split Modified Julian Dates
+  (`sidereon_gps_coord_*`, `sidereon_mjd_split_*`, `sidereon_instant_*mjd_split`),
+  CCSDS 301.0-B-4 CDS and CUC binary time codecs (`sidereon_ccsds_cds_*`,
+  `sidereon_ccsds_cuc_*`, `sidereon_instant_*_ccsds_*`), and split-TT time scales
+  (`sidereon_timescales_from_tt_split`, `sidereon_timescales_from_tt_split_validated`).
+  Broadcast records expose transmission-time availability, record selection and
+  BeiDou signal settings. Batch observable predictions support media corrections
+  across SP3, broadcast, and `SidereonEphemerisSourceRef` sources
+  (`sidereon_sp3_observables_batch_with_media`,
+  `sidereon_broadcast_observables_batch_with_media`,
+  `sidereon_ephemeris_source_observables_batch`,
+  `sidereon_ephemeris_source_observables_batch_with_media`), and IONEX and
+  troposphere delays accept full-precision `SidereonRtklibEpoch` epochs
+  (`sidereon_tropo_*_at_rtklib_epoch`, `sidereon_ionex_slant_delay*_at_rtklib_epoch`)
+  alongside optional receiver-height IONEX batches.
+- **Events and optimization.** Full-precision satellite pass searches, instant
+  look angles, and UTC pass-epoch conversion (`sidereon_tle_find_exact_passes*`,
+  `sidereon_tle_batch_find_exact_passes`, `sidereon_satellite_constellation_exact_passes`,
+  `sidereon_tle_look_angle*_at_instant*`, `sidereon_pass_instant_to_utc_epoch`),
+  TEME-to-GCRS rotation and covariance helpers (`sidereon_frame_teme_to_gcrs_matrix`,
+  `sidereon_tca_teme_to_gcrs_position_covariance`), all-pairs catalog screening
+  for close approaches, split-Julian-date TT and TDB almanac events, bounded and
+  nonnegative linear fits, dense quadratic programs, and configurable
+  trust-region solves.
 
 - **Orbit propagation.** SGP4 from TLE/OMM, numerical state propagation with a
   composable force model (spherical-harmonic geopotential to selectable degree
