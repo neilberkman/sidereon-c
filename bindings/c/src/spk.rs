@@ -286,13 +286,7 @@ pub(crate) fn spk_error_value(error: &SpkError) -> serde_json::Value {
 /// satisfy the query (no covering segment for the epoch, no connecting path, or
 /// a segment data type the reader does not evaluate) report
 /// SIDEREON_STATUS_SOLVE, mirroring the SP3 reader's argument-vs-range split.
-fn map_spk_error(fn_name: &str, err: SpkError) -> SidereonStatus {
-    record_engine_error(
-        SidereonEngineErrorFamily::Spk,
-        fn_name,
-        spk_error_value(&err),
-    );
-    set_last_error(format!("{fn_name}: {err}"));
+pub(crate) fn spk_error_status(err: &SpkError) -> SidereonStatus {
     match err {
         SpkError::Io { .. }
         | SpkError::Truncated { .. }
@@ -310,6 +304,16 @@ fn map_spk_error(fn_name: &str, err: SpkError) -> SidereonStatus {
         | SpkError::UnsupportedStateSegmentType { .. }
         | SpkError::NonInertialFrameRotation { .. } => SidereonStatus::Solve,
     }
+}
+
+fn map_spk_error(fn_name: &str, err: SpkError) -> SidereonStatus {
+    record_engine_error(
+        SidereonEngineErrorFamily::Spk,
+        fn_name,
+        spk_error_value(&err),
+    );
+    set_last_error(format!("{fn_name}: {err}"));
+    spk_error_status(&err)
 }
 
 fn empty_spk_state() -> SidereonSpkState {

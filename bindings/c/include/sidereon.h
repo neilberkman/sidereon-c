@@ -36,6 +36,9 @@
  * sidereon_ssr_message_decode returns a SidereonSsrMessage released by
  * sidereon_ssr_message_free.
  * Release each SidereonRtklibRelpos with sidereon_rtklib_relpos_free.
+ * Release each SidereonBodyOrientation with sidereon_body_orientation_free,
+ * each SidereonBinaryPck with sidereon_binary_pck_free, and each
+ * SidereonBinaryPckKernels with sidereon_binary_pck_kernels_free.
  * Release each non-null handle exactly once with its matching _free function.
  * Passing NULL to a _free function is a no-op.
  * Last-error storage is thread-local. Opaque handles are read-only shareable
@@ -43,9 +46,9 @@
  * borrowed pointers. The RINEX clock edit routes, BLQ list builders,
  * SidereonGnssAttitudeProvider evaluation and cache-clear routes,
  * sidereon_orekit_gnss_attitude_provider_attitude,
- * sidereon_orekit_gnss_attitude_provider_attitude_batch, and
- * sidereon_rtklib_relpos_update require exclusive access to their handles for
- * the duration of the call.
+ * sidereon_orekit_gnss_attitude_provider_attitude_batch,
+ * sidereon_rtklib_relpos_update, and sidereon_binary_pck_kernels_{push,push_bytes,load}
+ * require exclusive access to their handles for the duration of the call.
  *
  * Status and outputs:
  * SIDEREON_STATUS_OK is the only success value. On failure, the call records a
@@ -124,6 +127,16 @@
  * `ApArray` length).
  */
 #define SIDEREON_ATMOSPHERE_AP_ARRAY_LEN 7
+
+/**
+ * Fixed-capacity C string buffer for IAU body and frame names.
+ */
+#define SIDEREON_BODY_NAME_C_BYTES 32
+
+/**
+ * ABI version constant for [`SidereonBodyObserveOptionsV1`].
+ */
+#define SIDEREON_BODY_OBSERVE_OPTIONS_V1_ABI 1
 
 /**
  * ABI version for `SidereonBroadcastEventOptions`.
@@ -267,6 +280,11 @@
 #define SIDEREON_HAS_PHASE_BIAS_INVALID -1024
 
 /**
+ * Number of natural bodies in [`SidereonIauBody`] (`61`).
+ */
+#define SIDEREON_IAU_BODY_COUNT 61
+
+/**
  * ABI version for `SidereonIso8601FormatOptionsV1`.
  */
 #define SIDEREON_ISO8601_FORMAT_OPTIONS_V1_ABI 1
@@ -316,6 +334,46 @@
  * ABI version for `SidereonMediaPredictOptionsV1`.
  */
 #define SIDEREON_MEDIA_PREDICT_OPTIONS_V1_ABI 1
+
+/**
+ * IAU 2015 / `pck00011.tpc` mean lunar radius in kilometres (`1737.4`).
+ */
+#define SIDEREON_MOON_MEAN_RADIUS_KM 1737.4
+
+/**
+ * NAIF fixed-offset frame ID for `MOON_ME_DE421` (`31007`).
+ */
+#define SIDEREON_MOON_ME_DE421_FRAME_ID 31007
+
+/**
+ * NAIF fixed-offset frame ID for `MOON_ME_DE440_ME421` (`31009`).
+ */
+#define SIDEREON_MOON_ME_DE440_ME421_FRAME_ID 31009
+
+/**
+ * NAIF binary PCK frame ID for `MOON_PA_DE421` (`31006`).
+ */
+#define SIDEREON_MOON_PA_DE421_FRAME_ID 31006
+
+/**
+ * NAIF binary PCK frame ID for `MOON_PA_DE440` (`31008`).
+ */
+#define SIDEREON_MOON_PA_DE440_FRAME_ID 31008
+
+/**
+ * NAIF integer body identifier for the Moon (`301`).
+ */
+#define SIDEREON_NAIF_MOON_ID 301
+
+/**
+ * Fixed-capacity C string buffer for DAF/PCK internal and segment names.
+ */
+#define SIDEREON_PCK_NAME_C_BYTES 64
+
+/**
+ * Fixed-capacity C string buffer for 8-byte DAF header words.
+ */
+#define SIDEREON_PCK_WORD_C_BYTES 16
 
 /**
  * Number of ocean-loading tidal constituents in a BLQ block (matches
@@ -2414,6 +2472,18 @@ typedef enum SidereonEngineErrorFamily {
      * CCSDS 301.0-B-4 CDS or CUC binary time code failure.
      */
     SIDEREON_ENGINE_ERROR_FAMILY_CCSDS_TIME = 106,
+    /**
+     * Non-Earth body-fixed frame model, geometry, or frame-mismatch failure.
+     */
+    SIDEREON_ENGINE_ERROR_FAMILY_BODY_FRAME = 107,
+    /**
+     * NAIF binary PCK kernel parsing or evaluation failure.
+     */
+    SIDEREON_ENGINE_ERROR_FAMILY_PCK = 108,
+    /**
+     * Body-surface target observation failure, including observer speed limit.
+     */
+    SIDEREON_ENGINE_ERROR_FAMILY_BODY_OBSERVE = 109,
     /**
      * A family introduced by a later library version.
      */
@@ -9352,6 +9422,339 @@ typedef enum SidereonSatelliteSelectionKind {
 } SidereonSatelliteSelectionKind;
 
 /**
+ * Natural body with an IAU WGCCRE 2015 rotational model from `pck00011.tpc`.
+ * Mirrors `sidereon_core::astro::body_frames::IauBody`.
+ */
+typedef enum SidereonIauBody {
+    /**
+     * Sun (NAIF 10).
+     */
+    SIDEREON_IAU_BODY_SUN = 0,
+    /**
+     * Mercury (NAIF 199).
+     */
+    SIDEREON_IAU_BODY_MERCURY = 1,
+    /**
+     * Venus (NAIF 299).
+     */
+    SIDEREON_IAU_BODY_VENUS = 2,
+    /**
+     * Moon (NAIF 301).
+     */
+    SIDEREON_IAU_BODY_MOON = 3,
+    /**
+     * Earth (NAIF 399; low-accuracy IAU 2009 model).
+     */
+    SIDEREON_IAU_BODY_EARTH = 4,
+    /**
+     * Phobos (NAIF 401).
+     */
+    SIDEREON_IAU_BODY_PHOBOS = 5,
+    /**
+     * Deimos (NAIF 402).
+     */
+    SIDEREON_IAU_BODY_DEIMOS = 6,
+    /**
+     * Mars (NAIF 499).
+     */
+    SIDEREON_IAU_BODY_MARS = 7,
+    /**
+     * Io (NAIF 501).
+     */
+    SIDEREON_IAU_BODY_IO = 8,
+    /**
+     * Europa (NAIF 502).
+     */
+    SIDEREON_IAU_BODY_EUROPA = 9,
+    /**
+     * Ganymede (NAIF 503).
+     */
+    SIDEREON_IAU_BODY_GANYMEDE = 10,
+    /**
+     * Callisto (NAIF 504).
+     */
+    SIDEREON_IAU_BODY_CALLISTO = 11,
+    /**
+     * Amalthea (NAIF 505).
+     */
+    SIDEREON_IAU_BODY_AMALTHEA = 12,
+    /**
+     * Thebe (NAIF 514).
+     */
+    SIDEREON_IAU_BODY_THEBE = 13,
+    /**
+     * Adrastea (NAIF 515).
+     */
+    SIDEREON_IAU_BODY_ADRASTEA = 14,
+    /**
+     * Metis (NAIF 516).
+     */
+    SIDEREON_IAU_BODY_METIS = 15,
+    /**
+     * Jupiter (NAIF 599).
+     */
+    SIDEREON_IAU_BODY_JUPITER = 16,
+    /**
+     * Mimas (NAIF 601).
+     */
+    SIDEREON_IAU_BODY_MIMAS = 17,
+    /**
+     * Enceladus (NAIF 602).
+     */
+    SIDEREON_IAU_BODY_ENCELADUS = 18,
+    /**
+     * Tethys (NAIF 603).
+     */
+    SIDEREON_IAU_BODY_TETHYS = 19,
+    /**
+     * Dione (NAIF 604).
+     */
+    SIDEREON_IAU_BODY_DIONE = 20,
+    /**
+     * Rhea (NAIF 605).
+     */
+    SIDEREON_IAU_BODY_RHEA = 21,
+    /**
+     * Titan (NAIF 606).
+     */
+    SIDEREON_IAU_BODY_TITAN = 22,
+    /**
+     * Iapetus (NAIF 608).
+     */
+    SIDEREON_IAU_BODY_IAPETUS = 23,
+    /**
+     * Phoebe (NAIF 609).
+     */
+    SIDEREON_IAU_BODY_PHOEBE = 24,
+    /**
+     * Janus (NAIF 610).
+     */
+    SIDEREON_IAU_BODY_JANUS = 25,
+    /**
+     * Epimetheus (NAIF 611).
+     */
+    SIDEREON_IAU_BODY_EPIMETHEUS = 26,
+    /**
+     * Helene (NAIF 612).
+     */
+    SIDEREON_IAU_BODY_HELENE = 27,
+    /**
+     * Telesto (NAIF 613).
+     */
+    SIDEREON_IAU_BODY_TELESTO = 28,
+    /**
+     * Calypso (NAIF 614).
+     */
+    SIDEREON_IAU_BODY_CALYPSO = 29,
+    /**
+     * Atlas (NAIF 615).
+     */
+    SIDEREON_IAU_BODY_ATLAS = 30,
+    /**
+     * Prometheus (NAIF 616).
+     */
+    SIDEREON_IAU_BODY_PROMETHEUS = 31,
+    /**
+     * Pandora (NAIF 617).
+     */
+    SIDEREON_IAU_BODY_PANDORA = 32,
+    /**
+     * Pan (NAIF 618).
+     */
+    SIDEREON_IAU_BODY_PAN = 33,
+    /**
+     * Saturn (NAIF 699).
+     */
+    SIDEREON_IAU_BODY_SATURN = 34,
+    /**
+     * Ariel (NAIF 701).
+     */
+    SIDEREON_IAU_BODY_ARIEL = 35,
+    /**
+     * Umbriel (NAIF 702).
+     */
+    SIDEREON_IAU_BODY_UMBRIEL = 36,
+    /**
+     * Titania (NAIF 703).
+     */
+    SIDEREON_IAU_BODY_TITANIA = 37,
+    /**
+     * Oberon (NAIF 704).
+     */
+    SIDEREON_IAU_BODY_OBERON = 38,
+    /**
+     * Miranda (NAIF 705).
+     */
+    SIDEREON_IAU_BODY_MIRANDA = 39,
+    /**
+     * Cordelia (NAIF 706).
+     */
+    SIDEREON_IAU_BODY_CORDELIA = 40,
+    /**
+     * Ophelia (NAIF 707).
+     */
+    SIDEREON_IAU_BODY_OPHELIA = 41,
+    /**
+     * Bianca (NAIF 708).
+     */
+    SIDEREON_IAU_BODY_BIANCA = 42,
+    /**
+     * Cressida (NAIF 709).
+     */
+    SIDEREON_IAU_BODY_CRESSIDA = 43,
+    /**
+     * Desdemona (NAIF 710).
+     */
+    SIDEREON_IAU_BODY_DESDEMONA = 44,
+    /**
+     * Juliet (NAIF 711).
+     */
+    SIDEREON_IAU_BODY_JULIET = 45,
+    /**
+     * Portia (NAIF 712).
+     */
+    SIDEREON_IAU_BODY_PORTIA = 46,
+    /**
+     * Rosalind (NAIF 713).
+     */
+    SIDEREON_IAU_BODY_ROSALIND = 47,
+    /**
+     * Belinda (NAIF 714).
+     */
+    SIDEREON_IAU_BODY_BELINDA = 48,
+    /**
+     * Puck (NAIF 715).
+     */
+    SIDEREON_IAU_BODY_PUCK = 49,
+    /**
+     * Uranus (NAIF 799).
+     */
+    SIDEREON_IAU_BODY_URANUS = 50,
+    /**
+     * Triton (NAIF 801).
+     */
+    SIDEREON_IAU_BODY_TRITON = 51,
+    /**
+     * Naiad (NAIF 803).
+     */
+    SIDEREON_IAU_BODY_NAIAD = 52,
+    /**
+     * Thalassa (NAIF 804).
+     */
+    SIDEREON_IAU_BODY_THALASSA = 53,
+    /**
+     * Despina (NAIF 805).
+     */
+    SIDEREON_IAU_BODY_DESPINA = 54,
+    /**
+     * Galatea (NAIF 806).
+     */
+    SIDEREON_IAU_BODY_GALATEA = 55,
+    /**
+     * Larissa (NAIF 807).
+     */
+    SIDEREON_IAU_BODY_LARISSA = 56,
+    /**
+     * Proteus (NAIF 808).
+     */
+    SIDEREON_IAU_BODY_PROTEUS = 57,
+    /**
+     * Neptune (NAIF 899).
+     */
+    SIDEREON_IAU_BODY_NEPTUNE = 58,
+    /**
+     * Charon (NAIF 901).
+     */
+    SIDEREON_IAU_BODY_CHARON = 59,
+    /**
+     * Pluto (NAIF 999).
+     */
+    SIDEREON_IAU_BODY_PLUTO = 60,
+} SidereonIauBody;
+
+/**
+ * JPL ephemeris series defining a lunar Principal-Axis / Mean-Earth frame pair.
+ * Mirrors `sidereon_core::astro::body_frames::MoonFrameSeries`.
+ */
+typedef enum SidereonMoonFrameSeries {
+    /**
+     * JPL DE421 lunar orientation (`MOON_PA_DE421` / `MOON_ME_DE421`).
+     */
+    SIDEREON_MOON_FRAME_SERIES_DE421 = 0,
+    /**
+     * JPL DE440 lunar orientation (`MOON_PA_DE440` / `MOON_ME_DE440_ME421`).
+     */
+    SIDEREON_MOON_FRAME_SERIES_DE440 = 1,
+} SidereonMoonFrameSeries;
+
+/**
+ * Discriminant for [`SidereonBodyFixedFrame`].
+ */
+typedef enum SidereonBodyFixedFrameKind {
+    /**
+     * IAU WGCCRE 2015 body-fixed frame (`IAU_<BODY>`).
+     */
+    SIDEREON_BODY_FIXED_FRAME_KIND_IAU = 0,
+    /**
+     * Lunar Principal-Axis (PA) frame for a JPL DE series.
+     */
+    SIDEREON_BODY_FIXED_FRAME_KIND_MOON_PA = 1,
+    /**
+     * Lunar Mean-Earth/Polar-Axis (ME) frame for a JPL DE series.
+     */
+    SIDEREON_BODY_FIXED_FRAME_KIND_MOON_ME = 2,
+    /**
+     * NAIF binary PCK body-fixed frame identified by `(pck_frame_id, body_id)`.
+     */
+    SIDEREON_BODY_FIXED_FRAME_KIND_PCK_FRAME = 3,
+} SidereonBodyFixedFrameKind;
+
+/**
+ * Byte order of numeric words in a NAIF DAF/PCK kernel.
+ */
+typedef enum SidereonDafByteOrder {
+    /**
+     * Little-endian IEEE 754 (`LTL-IEEE`).
+     */
+    SIDEREON_DAF_BYTE_ORDER_LITTLE_ENDIAN = 0,
+    /**
+     * Big-endian IEEE 754 (`BIG-IEEE`).
+     */
+    SIDEREON_DAF_BYTE_ORDER_BIG_ENDIAN = 1,
+} SidereonDafByteOrder;
+
+/**
+ * Direction in which planetographic longitude increases.
+ * Mirrors `sidereon_core::astro::body_frames::PositiveLongitudeSense`.
+ */
+typedef enum SidereonPositiveLongitudeSense {
+    /**
+     * Longitude increases eastward.
+     */
+    SIDEREON_POSITIVE_LONGITUDE_SENSE_EAST = 0,
+    /**
+     * Longitude increases westward.
+     */
+    SIDEREON_POSITIVE_LONGITUDE_SENSE_WEST = 1,
+} SidereonPositiveLongitudeSense;
+
+/**
+ * Method for defining the sub-observer point on a reference ellipsoid.
+ * Mirrors `sidereon_core::astro::body_frames::SubPointMethod`.
+ */
+typedef enum SidereonSubPointMethod {
+    /**
+     * Closest point on the ellipsoid (`NEAR POINT/ELLIPSOID`).
+     */
+    SIDEREON_SUB_POINT_METHOD_NEAR_POINT = 0,
+    /**
+     * Intersection of the observer-to-body-center ray with the ellipsoid
+     * (`INTERCEPT/ELLIPSOID`).
+     */
+    SIDEREON_SUB_POINT_METHOD_INTERCEPT = 1,
+} SidereonSubPointMethod;
+
+/**
  * Combined Allan-family estimator curves. Opaque to C. Create with
  * sidereon_clock_compute_allan_deviations and release with
  * sidereon_clock_allan_deviation_curves_free.
@@ -9403,6 +9806,21 @@ typedef struct SidereonAraimResult SidereonAraimResult;
 typedef struct SidereonBiasSet SidereonBiasSet;
 
 /**
+ * Opaque handle to an in-memory NAIF binary PCK kernel (`.bpc`, DAF/PCK).
+ * Create with `sidereon_binary_pck_from_bytes` or `sidereon_binary_pck_load`
+ * and release with `sidereon_binary_pck_free`.
+ */
+typedef struct SidereonBinaryPck SidereonBinaryPck;
+
+/**
+ * Opaque handle to a NAIF binary PCK kernel pool queried with `PCKSFS`
+ * precedence (later-added kernels override earlier ones). Create with
+ * `sidereon_binary_pck_kernels_new` and release with
+ * `sidereon_binary_pck_kernels_free`.
+ */
+typedef struct SidereonBinaryPckKernels SidereonBinaryPckKernels;
+
+/**
  * An owned, ordered list of BLQ station blocks. Create with sidereon_blq_parse
  * or sidereon_blq_blocks_new and release with sidereon_blq_blocks_free.
  */
@@ -9413,6 +9831,15 @@ typedef struct SidereonBlqBlocks SidereonBlqBlocks;
  * the typed failure with its owned text. Release with sidereon_blq_result_free.
  */
 typedef struct SidereonBlqResult SidereonBlqResult;
+
+/**
+ * Opaque handle to a validated ICRF-to-body-fixed orientation and its time
+ * derivative at a TDB epoch. Create with `sidereon_iau_orientation`,
+ * `sidereon_iau_orientation_by_naif_id`, `sidereon_binary_pck_orientation`,
+ * `sidereon_binary_pck_kernels_orientation`, or `sidereon_moon_*_orientation*`,
+ * and release with `sidereon_body_orientation_free`.
+ */
+typedef struct SidereonBodyOrientation SidereonBodyOrientation;
 
 /**
  * A broadcast-vs-precise comparison report. Opaque to C. Create with
@@ -11926,6 +12353,126 @@ typedef struct SidereonBiasRecord {
 } SidereonBiasRecord;
 
 /**
+ * Parsed metadata from the first DAF/PCK file record.
+ */
+typedef struct SidereonDafFileRecord {
+    /**
+     * Null-terminated DAF identification word (e.g. `"DAF/PCK"`).
+     */
+    char id_word[SIDEREON_PCK_WORD_C_BYTES];
+    /**
+     * Null-terminated DAF array type (e.g. `"PCK"`).
+     */
+    char file_type[SIDEREON_PCK_WORD_C_BYTES];
+    /**
+     * Number of double-precision summary components (`ND`).
+     */
+    int32_t double_components;
+    /**
+     * Number of integer summary components (`NI`).
+     */
+    int32_t integer_components;
+    /**
+     * Null-terminated DAF internal file name.
+     */
+    char internal_name[SIDEREON_PCK_NAME_C_BYTES];
+    /**
+     * One-based record number of the first summary record.
+     */
+    int32_t forward_record;
+    /**
+     * One-based record number of the final summary record.
+     */
+    int32_t backward_record;
+    /**
+     * First free DAF address.
+     */
+    int32_t free_address;
+    /**
+     * Byte order as `SidereonDafByteOrder`.
+     */
+    uint32_t byte_order;
+    /**
+     * Null-terminated DAF binary-format label (e.g. `"LTL-IEEE"` or `"BIG-IEEE"`).
+     */
+    char binary_format[SIDEREON_PCK_WORD_C_BYTES];
+} SidereonDafFileRecord;
+
+/**
+ * Transformation returned from a binary PCK segment relative to a NAIF
+ * built-in inertial base frame (`1..=21`).
+ */
+typedef struct SidereonPckTransform {
+    /**
+     * NAIF binary PCK frame/class identifier evaluated.
+     */
+    int32_t frame_id;
+    /**
+     * NAIF inertial base frame identifier.
+     */
+    int32_t base_frame_id;
+    /**
+     * Evaluation epoch, TDB seconds past J2000.
+     */
+    double et_tdb_s;
+    /**
+     * 3x3 rotation matrix from `base_frame_id` into `frame_id`.
+     */
+    double rotation[3][3];
+    /**
+     * Time derivative `dR/dt` of `rotation` in `s^-1`.
+     */
+    double rotation_rate[3][3];
+    /**
+     * Full 6x6 SPICE-layout state transformation matrix `[[R, 0], [dR/dt, R]]`.
+     */
+    double state_transform_6x6[6][6];
+    /**
+     * Angular velocity vector (rad/s) of `frame_id` relative to `base_frame_id`,
+     * expressed in `base_frame_id`.
+     */
+    double angular_velocity_base_rad_s[3];
+} SidereonPckTransform;
+
+/**
+ * Descriptor for one binary PCK segment from the DAF summary records.
+ */
+typedef struct SidereonPckSegmentDescriptor {
+    /**
+     * Null-terminated segment name from the paired DAF name record.
+     */
+    char name[SIDEREON_PCK_NAME_C_BYTES];
+    /**
+     * Coverage start epoch, TDB seconds past J2000.
+     */
+    double start_et;
+    /**
+     * Coverage stop epoch, TDB seconds past J2000.
+     */
+    double stop_et;
+    /**
+     * NAIF binary PCK frame/class identifier.
+     */
+    int32_t frame_id;
+    /**
+     * NAIF inertial base frame identifier.
+     */
+    int32_t base_frame_id;
+    /**
+     * PCK segment data type (`2`, `3`, or `20`).
+     */
+    int32_t data_type;
+    /**
+     * One-based DAF address of the first segment word.
+     */
+    int32_t start_address;
+    /**
+     * One-based DAF address of the final segment word.
+     */
+    int32_t end_address;
+} SidereonPckSegmentDescriptor;
+
+/**
  * Ocean-loading BLQ coefficients, mirroring
  * sidereon_core::ppp_corrections::OceanLoadingBlq. Both arrays are
  * [3][SIDEREON_PPP_OCEAN_CONSTITUENTS]: row 0 radial, 1 west, 2 south.
@@ -12052,6 +12599,274 @@ typedef struct SidereonBlqOutcome {
      */
     struct SidereonBlqError error;
 } SidereonBlqOutcome;
+
+/**
+ * Reference triaxial ellipsoid for a solar-system body, in kilometres.
+ */
+typedef struct SidereonBodyEllipsoid {
+    /**
+     * Semi-axis along body-fixed `+X` (prime meridian), kilometres.
+     */
+    double a_km;
+    /**
+     * Semi-axis along body-fixed `+Y` (`90°` east of prime meridian), kilometres.
+     */
+    double b_km;
+    /**
+     * Semi-axis along body-fixed `+Z` (north pole of rotation), kilometres.
+     */
+    double c_km;
+} SidereonBodyEllipsoid;
+
+/**
+ * Tagged identifier for a non-Earth body-fixed reference frame.
+ * Construct via `sidereon_body_fixed_frame_{iau,moon_pa,moon_me,pck}`.
+ */
+typedef struct SidereonBodyFixedFrame {
+    /**
+     * Frame variant as `SidereonBodyFixedFrameKind`.
+     */
+    uint32_t kind;
+    /**
+     * Body selector as `SidereonIauBody` when `kind == IAU`; must be 0 otherwise.
+     */
+    uint32_t iau_body;
+    /**
+     * Lunar series selector as `SidereonMoonFrameSeries` when `kind == MOON_PA`
+     * or `MOON_ME`; must be 0 otherwise.
+     */
+    uint32_t moon_series;
+    /**
+     * NAIF binary PCK frame/class ID when `kind == PCK_FRAME` (and populated with
+     * the lunar NAIF frame ID by lunar constructors).
+     */
+    int32_t pck_frame_id;
+    /**
+     * NAIF center body identifier (always populated on output; required for
+     * `PCK_FRAME` and validated against the implied body for IAU and lunar frames).
+     */
+    int32_t body_id;
+} SidereonBodyFixedFrame;
+
+/**
+ * A Cartesian position in a tagged body-fixed reference frame, in kilometres.
+ */
+typedef struct SidereonBodyFixedPositionKm {
+    /**
+     * Body-fixed reference frame in which `position_km` is expressed.
+     */
+    struct SidereonBodyFixedFrame frame;
+    /**
+     * Cartesian `[x, y, z]` position in kilometres.
+     */
+    double position_km[3];
+} SidereonBodyFixedPositionKm;
+
+/**
+ * A Cartesian position and velocity in a tagged body-fixed frame, in km and km/s.
+ */
+typedef struct SidereonBodyFixedStateKm {
+    /**
+     * Body-fixed reference frame in which this state is expressed.
+     */
+    struct SidereonBodyFixedFrame frame;
+    /**
+     * Cartesian `[x, y, z]` position in kilometres.
+     */
+    double position_km[3];
+    /**
+     * Rotating-frame velocity `[vx, vy, vz]` in kilometres per second.
+     */
+    double velocity_km_s[3];
+} SidereonBodyFixedStateKm;
+
+/**
+ * Planetocentric (latitudinal) coordinates in a body-fixed frame.
+ */
+typedef struct SidereonPlanetocentricPosition {
+    /**
+     * Positive-east longitude in radians.
+     */
+    double longitude_east_rad;
+    /**
+     * Planetocentric latitude in radians on `[-pi/2, pi/2]`.
+     */
+    double latitude_rad;
+    /**
+     * Radial distance from the body center in kilometres (`>= 0`).
+     */
+    double radius_km;
+} SidereonPlanetocentricPosition;
+
+/**
+ * Planetographic coordinates on a spherical, biaxial, or triaxial body.
+ */
+typedef struct SidereonPlanetographicPosition {
+    /**
+     * Planetographic longitude in radians.
+     */
+    double longitude_rad;
+    /**
+     * Planetographic latitude (angle of outward normal from equator) in radians.
+     */
+    double latitude_rad;
+    /**
+     * Signed altitude above the reference ellipsoid along the outward normal, km.
+     */
+    double altitude_km;
+    /**
+     * Positive longitude direction as `SidereonPositiveLongitudeSense`.
+     */
+    uint32_t longitude_sense;
+} SidereonPlanetographicPosition;
+
+/**
+ * A Cartesian position in ICRF/J2000 centered on a specific body, in kilometres.
+ */
+typedef struct SidereonBodyInertialPositionKm {
+    /**
+     * NAIF integer identifier of the body at the coordinate origin.
+     */
+    int32_t center_body_id;
+    /**
+     * ICRF/J2000 `[x, y, z]` position relative to `center_body_id`, in kilometres.
+     */
+    double position_km[3];
+} SidereonBodyInertialPositionKm;
+
+/**
+ * A Cartesian state in ICRF/J2000 centered on a specific body, in km and km/s.
+ */
+typedef struct SidereonBodyInertialStateKm {
+    /**
+     * NAIF integer identifier of the body at the coordinate origin.
+     */
+    int32_t center_body_id;
+    /**
+     * ICRF/J2000 `[x, y, z]` position relative to `center_body_id`, in kilometres.
+     */
+    double position_km[3];
+    /**
+     * ICRF/J2000 `[vx, vy, vz]` velocity relative to `center_body_id`, in km/s.
+     */
+    double velocity_km_s[3];
+} SidereonBodyInertialStateKm;
+
+/**
+ * Versioned options controlling light time, solar deflection, and stellar
+ * aberration in `sidereon_observe_from_body_surface_*`.
+ * Initialize with `sidereon_body_observe_options_v1_default`,
+ * `sidereon_body_observe_options_v1_geometric`, or
+ * `sidereon_body_observe_options_v1_astrometric`.
+ */
+typedef struct SidereonBodyObserveOptionsV1 {
+    /**
+     * Must equal `SIDEREON_BODY_OBSERVE_OPTIONS_V1_ABI` (`1`).
+     */
+    uint32_t abi_version;
+    /**
+     * Solve iterative retarded-time (light-time) equation for target position.
+     */
+    bool light_time;
+    /**
+     * Apply solar gravitational light deflection.
+     */
+    bool deflection;
+    /**
+     * Apply special-relativistic Lorentz stellar aberration.
+     */
+    bool aberration;
+} SidereonBodyObserveOptionsV1;
+
+/**
+ * Value snapshot of a [`SidereonBodyOrientation`].
+ */
+typedef struct SidereonBodyOrientationInfo {
+    /**
+     * Body-fixed reference frame defined by this orientation.
+     */
+    struct SidereonBodyFixedFrame frame;
+    /**
+     * Evaluation epoch, TDB seconds past J2000.
+     */
+    double et_tdb_s;
+    /**
+     * 3x3 orthogonal rotation matrix mapping ICRF/J2000 vectors to `frame`.
+     */
+    double rotation_icrf_to_fixed[3][3];
+    /**
+     * Time derivative `dR/dt` of `rotation_icrf_to_fixed` in `s^-1`.
+     */
+    double rotation_rate_icrf_to_fixed[3][3];
+} SidereonBodyOrientationInfo;
+
+/**
+ * An observer located on or above the surface of a solar-system body, tagged
+ * with its body-fixed frame and reference ellipsoid.
+ */
+typedef struct SidereonBodySurfaceObserver {
+    /**
+     * Body-fixed reference frame of the observer's site coordinates.
+     */
+    struct SidereonBodyFixedFrame frame;
+    /**
+     * Reference ellipsoid used to define local Up (horizon) and North.
+     */
+    struct SidereonBodyEllipsoid ellipsoid;
+    /**
+     * Observer Cartesian `[x, y, z]` position in `frame`, in kilometres.
+     */
+    double position_km[3];
+} SidereonBodySurfaceObserver;
+
+/**
+ * Local East-North-Up orthonormal basis at a surface observer site, expressed
+ * in the observer's body-fixed frame.
+ */
+typedef struct SidereonLocalEnuBasis {
+    /**
+     * Unit local East vector in the body-fixed frame.
+     */
+    double east[3];
+    /**
+     * Unit local North vector in the body-fixed frame.
+     */
+    double north[3];
+    /**
+     * Unit local Up (outward ellipsoid normal) vector in the body-fixed frame.
+     */
+    double up[3];
+} SidereonLocalEnuBasis;
+
+/**
+ * Topocentric look angle from a surface observer on a solar-system body.
+ */
+typedef struct SidereonBodySurfaceLookAngle {
+    /**
+     * Azimuth in degrees clockwise from local north on `[0, 360)`.
+     */
+    double azimuth_deg;
+    /**
+     * Elevation in degrees positive above the local horizon on `[-90, 90]`.
+     */
+    double elevation_deg;
+    /**
+     * Slant range from the observer to the target in kilometres.
+     */
+    double range_km;
+    /**
+     * Azimuth in radians clockwise from local north on `[0, 2*pi)`.
+     */
+    double azimuth_rad;
+    /**
+     * Elevation in radians positive above the local horizon on `[-pi/2, pi/2]`.
+     */
+    double elevation_rad;
+    /**
+     * Observer-to-target vector in local `[east, north, up]` coordinates, km.
+     */
+    double topocentric_enu_km[3];
+} SidereonBodySurfaceLookAngle;
 
 /**
  * Scalar outcome of an integer least-squares search. The best integer vector
@@ -21294,6 +22109,91 @@ typedef struct SidereonIers2010EopSample {
 } SidereonIers2010EopSample;
 
 /**
+ * Static metadata for an [`SidereonIauBody`] from `pck00011.tpc`.
+ */
+typedef struct SidereonIauBodyInfo {
+    /**
+     * Body enum code (`SidereonIauBody`).
+     */
+    uint32_t body;
+    /**
+     * NAIF integer body identifier.
+     */
+    int32_t naif_id;
+    /**
+     * Null-terminated human-readable body name (e.g. `"Mars"`).
+     */
+    char name[SIDEREON_BODY_NAME_C_BYTES];
+    /**
+     * Null-terminated SPICE body-fixed frame name (e.g. `"IAU_MARS"`).
+     */
+    char iau_frame_name[SIDEREON_BODY_NAME_C_BYTES];
+    /**
+     * Reference triaxial semi-axes `[a, b, c]` in kilometres.
+     */
+    double radii_km[3];
+    /**
+     * Whether the body rotates in a retrograde sense (`dW/dt < 0`).
+     */
+    bool is_retrograde;
+    /**
+     * Standard IAU planetographic positive-longitude sense (`SidereonPositiveLongitudeSense`).
+     */
+    uint32_t positive_longitude_sense;
+    /**
+     * Tagged `IAU_<BODY>` frame descriptor.
+     */
+    struct SidereonBodyFixedFrame frame;
+} SidereonIauBodyInfo;
+
+/**
+ * Pole right ascension, declination, prime meridian, and their rates for an
+ * IAU body at a TDB epoch.
+ */
+typedef struct SidereonIauOrientationAngles {
+    /**
+     * Body evaluated (`SidereonIauBody`).
+     */
+    uint32_t body;
+    /**
+     * Evaluation epoch, TDB seconds past J2000.
+     */
+    double et_tdb_s;
+    /**
+     * North pole right ascension (`alpha0`), radians.
+     */
+    double pole_ra_rad;
+    /**
+     * North pole declination (`delta0`), radians.
+     */
+    double pole_dec_rad;
+    /**
+     * Prime meridian angle (`W`), radians, reduced with `d_mod` onto `(-2*pi, 2*pi)`.
+     */
+    double prime_meridian_rad;
+    /**
+     * Time derivative of `alpha0`, radians per second.
+     */
+    double pole_ra_rate_rad_s;
+    /**
+     * Time derivative of `delta0`, radians per second.
+     */
+    double pole_dec_rate_rad_s;
+    /**
+     * Time derivative of `W`, radians per second.
+     */
+    double prime_meridian_rate_rad_s;
+    /**
+     * Pole right ascension wrapped onto `[0, 2*pi)` radians.
+     */
+    double pole_ra_0_2pi_rad;
+    /**
+     * Prime-meridian angle wrapped onto `[0, 2*pi)` radians.
+     */
+    double prime_meridian_0_2pi_rad;
+} SidereonIauOrientationAngles;
+
+/**
  * Fully normalized harmonic coefficient pair. Compare fields by value.
  */
 typedef struct SidereonSphericalHarmonicCoefficient {
@@ -23166,6 +24066,36 @@ typedef struct SidereonBodyAzEl {
 } SidereonBodyAzEl;
 
 /**
+ * Metadata for a [`SidereonMoonFrameSeries`].
+ */
+typedef struct SidereonMoonFrameSeriesInfo {
+    /**
+     * Lunar series selector (`SidereonMoonFrameSeries`).
+     */
+    uint32_t series;
+    /**
+     * NAIF binary PCK frame ID of the Principal-Axis (PA) frame.
+     */
+    int32_t pa_frame_id;
+    /**
+     * NAIF frame ID of the Mean-Earth/Polar-Axis (ME) frame.
+     */
+    int32_t me_frame_id;
+    /**
+     * Euler angles `[z, y, x]` in arcseconds defining `ME -> PA`.
+     */
+    double me_to_pa_euler_arcsec[3];
+    /**
+     * Tagged PA frame descriptor.
+     */
+    struct SidereonBodyFixedFrame pa_frame;
+    /**
+     * Tagged ME frame descriptor.
+     */
+    struct SidereonBodyFixedFrame me_frame;
+} SidereonMoonFrameSeriesInfo;
+
+/**
  * The Moon's illuminated state as seen from a ground site.
  */
 typedef struct SidereonMoonIllumination {
@@ -23875,6 +24805,34 @@ typedef struct SidereonBodyObservation {
     struct SidereonEcliptic ecliptic;
     bool reduced;
 } SidereonBodyObservation;
+
+/**
+ * Full result of `sidereon_observe_from_body_surface_*`.
+ */
+typedef struct SidereonBodySurfaceObservation {
+    /**
+     * Apparent (or geometric/astrometric) look angle and range.
+     */
+    struct SidereonBodySurfaceLookAngle look_angle;
+    /**
+     * One-way light time in seconds (`0.0` when `light_time` is false).
+     */
+    double light_time_s;
+    /**
+     * Retarded (or geometric) observer-to-target vector in ICRF/J2000 before
+     * deflection and aberration, in kilometres.
+     */
+    double astrometric_icrf_km[3];
+    /**
+     * Final observer-to-target vector in ICRF/J2000 after deflection and
+     * aberration, in kilometres.
+     */
+    double apparent_icrf_km[3];
+    /**
+     * Final observer-to-target vector expressed in `observer.frame`, in km.
+     */
+    double apparent_body_fixed_km[3];
+} SidereonBodySurfaceObservation;
 
 /**
  * Source position of one parsed OMM record. Values compare field by field.
@@ -36452,6 +37410,66 @@ typedef struct SidereonSurfacePoint {
     double longitude_deg;
 } SidereonSurfacePoint;
 
+/**
+ * Result of a sub-observer point computation on a reference ellipsoid.
+ */
+typedef struct SidereonSubPointResult {
+    /**
+     * Sub-observer point on the ellipsoid surface in the body-fixed frame.
+     */
+    struct SidereonBodyFixedPositionKm surface_point;
+    /**
+     * Vector from the observer to `surface_point` in the body-fixed frame, km.
+     */
+    double observer_to_surface_km[3];
+    /**
+     * Distance from the observer to `surface_point`, km.
+     */
+    double range_km;
+    /**
+     * Signed height above the ellipsoid, km (negative inside).
+     */
+    double altitude_km;
+    /**
+     * Outward unit surface normal at `surface_point` in the body-fixed frame.
+     */
+    double surface_normal[3];
+} SidereonSubPointResult;
+
+/**
+ * Surface illumination angles (phase, incidence, emission) at a surface point.
+ */
+typedef struct SidereonIlluminationAngles {
+    /**
+     * Phase angle in radians on `[0, pi]`.
+     */
+    double phase_rad;
+    /**
+     * Incidence (solar zenith) angle in radians on `[0, pi]`.
+     */
+    double incidence_rad;
+    /**
+     * Emission angle in radians on `[0, pi]`.
+     */
+    double emission_rad;
+    /**
+     * Phase angle in degrees on `[0, 180]`.
+     */
+    double phase_deg;
+    /**
+     * Incidence angle in degrees on `[0, 180]`.
+     */
+    double incidence_deg;
+    /**
+     * Emission angle in degrees on `[0, 180]`.
+     */
+    double emission_deg;
+    /**
+     * Illuminator elevation above the local tangent plane (`90 - incidence_deg`).
+     */
+    double illuminator_elevation_deg;
+} SidereonIlluminationAngles;
+
 typedef struct SidereonTcaCatalogHit {
     uint64_t primary_index;
     uint64_t secondary_index;
@@ -38722,6 +39740,189 @@ enum SidereonStatus sidereon_bias_sinex_to_text(const struct SidereonBiasSet *se
                                                 size_t *out_required);
 
 /**
+ * Copy the parsed DAF file-record metadata from a `SidereonBinaryPck`.
+ *
+ * Safety: `pck` is a live handle; `out_record` points to writable
+ * `SidereonDafFileRecord` storage disjoint from `pck`.
+ */
+enum SidereonStatus sidereon_binary_pck_file_record(const struct SidereonBinaryPck *pck,
+                                                    struct SidereonDafFileRecord *out_record);
+
+/**
+ * Release a `SidereonBinaryPck` handle. Passing NULL is a no-op.
+ *
+ * Safety: `pck` must be NULL or a live handle that has not been freed.
+ */
+void sidereon_binary_pck_free(struct SidereonBinaryPck *pck);
+
+/**
+ * Parse a NAIF binary PCK kernel (`.bpc`, DAF/PCK) from an in-memory byte
+ * buffer. Release the returned handle with `sidereon_binary_pck_free`.
+ *
+ * Safety: `data` points to `len` readable bytes; `out_pck` points to writable
+ * `SidereonBinaryPck*` storage.
+ */
+enum SidereonStatus sidereon_binary_pck_from_bytes(const uint8_t *data,
+                                                   size_t len,
+                                                   struct SidereonBinaryPck **out_pck);
+
+/**
+ * Release a `SidereonBinaryPckKernels` pool. Passing NULL is a no-op.
+ *
+ * Safety: `kernels` must be NULL or a live handle that has not been freed.
+ */
+void sidereon_binary_pck_kernels_free(struct SidereonBinaryPckKernels *kernels);
+
+/**
+ * Query the number of loaded kernels in a `SidereonBinaryPckKernels` pool.
+ *
+ * Safety: `kernels` is a live handle; `out_len` points to writable `size_t`
+ * storage disjoint from `kernels`.
+ */
+enum SidereonStatus sidereon_binary_pck_kernels_len(const struct SidereonBinaryPckKernels *kernels,
+                                                    size_t *out_len);
+
+/**
+ * Read, parse, and append a binary PCK kernel file from a UTF-8 path to
+ * `kernels` with highest precedence.
+ *
+ * Safety: `kernels` is a live handle with exclusive access; `path` is a
+ * null-terminated UTF-8 C string.
+ */
+enum SidereonStatus sidereon_binary_pck_kernels_load(struct SidereonBinaryPckKernels *kernels,
+                                                     const char *path);
+
+/**
+ * Create an empty binary PCK kernel pool. Release with
+ * `sidereon_binary_pck_kernels_free`.
+ *
+ * Safety: `out_kernels` points to writable `SidereonBinaryPckKernels*`.
+ */
+enum SidereonStatus sidereon_binary_pck_kernels_new(struct SidereonBinaryPckKernels **out_kernels);
+
+/**
+ * Evaluate ICRF/J2000 to body-fixed orientation for `frame_id` (associated
+ * with `center_body_id`) at `et_tdb_s` across `kernels`. Release with
+ * `sidereon_body_orientation_free`.
+ *
+ * Safety: `kernels` is a live handle; `out_orientation` points to writable
+ * `SidereonBodyOrientation*` storage.
+ */
+enum SidereonStatus sidereon_binary_pck_kernels_orientation(const struct SidereonBinaryPckKernels *kernels,
+                                                            int32_t frame_id,
+                                                            int32_t center_body_id,
+                                                            double et_tdb_s,
+                                                            struct SidereonBodyOrientation **out_orientation);
+
+/**
+ * Append a cloned copy of `pck` to `kernels` with highest `PCKSFS` precedence.
+ * The caller retains ownership of `pck`.
+ *
+ * Safety: `kernels` and `pck` must be live handles; `kernels` requires
+ * exclusive access for the duration of the call.
+ */
+enum SidereonStatus sidereon_binary_pck_kernels_push(struct SidereonBinaryPckKernels *kernels,
+                                                     const struct SidereonBinaryPck *pck);
+
+/**
+ * Parse and append a binary PCK kernel from bytes to `kernels` with highest
+ * precedence.
+ *
+ * Safety: `kernels` is a live handle with exclusive access; `data` points to
+ * `len` readable bytes.
+ */
+enum SidereonStatus sidereon_binary_pck_kernels_push_bytes(struct SidereonBinaryPckKernels *kernels,
+                                                           const uint8_t *data,
+                                                           size_t len);
+
+/**
+ * Evaluate the highest-priority segment covering `et_tdb_s` for `frame_id` in
+ * its native base frame across `kernels`.
+ *
+ * Safety: `kernels` is a live handle; `out_transform` points to writable
+ * storage disjoint from `kernels`.
+ */
+enum SidereonStatus sidereon_binary_pck_kernels_raw_transform(const struct SidereonBinaryPckKernels *kernels,
+                                                              int32_t frame_id,
+                                                              double et_tdb_s,
+                                                              struct SidereonPckTransform *out_transform);
+
+/**
+ * Evaluate the rotation and rate from any NAIF built-in inertial frame
+ * `inertial_frame_id` (`1..=21`) to `frame_id` at `et_tdb_s` across `kernels`.
+ *
+ * Safety: `kernels` is a live handle; `out_transform` points to writable
+ * storage disjoint from `kernels`.
+ */
+enum SidereonStatus sidereon_binary_pck_kernels_transform_from_inertial_frame(const struct SidereonBinaryPckKernels *kernels,
+                                                                              int32_t frame_id,
+                                                                              int32_t inertial_frame_id,
+                                                                              double et_tdb_s,
+                                                                              struct SidereonPckTransform *out_transform);
+
+/**
+ * Read and parse a NAIF binary PCK kernel from a UTF-8 filesystem path.
+ * Release the returned handle with `sidereon_binary_pck_free`.
+ *
+ * Safety: `path` is a null-terminated UTF-8 C string; `out_pck` points to
+ * writable `SidereonBinaryPck*` storage.
+ */
+enum SidereonStatus sidereon_binary_pck_load(const char *path, struct SidereonBinaryPck **out_pck);
+
+/**
+ * Evaluate ICRF/J2000 to body-fixed orientation for `frame_id` (associated
+ * with `center_body_id`) at `et_tdb_s`. Release the returned handle with
+ * `sidereon_body_orientation_free`.
+ *
+ * Safety: `pck` is a live handle; `out_orientation` points to writable
+ * `SidereonBodyOrientation*` storage.
+ */
+enum SidereonStatus sidereon_binary_pck_orientation(const struct SidereonBinaryPck *pck,
+                                                    int32_t frame_id,
+                                                    int32_t center_body_id,
+                                                    double et_tdb_s,
+                                                    struct SidereonBodyOrientation **out_orientation);
+
+/**
+ * Evaluate the highest-priority segment covering `et_tdb_s` for `frame_id` in
+ * its native `base_frame_id` (matching CSPICE `PCKMAT`).
+ *
+ * Safety: `pck` is a live handle; `out_transform` points to writable storage
+ * disjoint from `pck`.
+ */
+enum SidereonStatus sidereon_binary_pck_raw_transform(const struct SidereonBinaryPck *pck,
+                                                      int32_t frame_id,
+                                                      double et_tdb_s,
+                                                      struct SidereonPckTransform *out_transform);
+
+/**
+ * Copy the segment descriptors from a `SidereonBinaryPck` in DAF summary
+ * order using the variable-length output contract.
+ *
+ * Safety: `pck` is a live handle; `out_segments` points to `len` writable
+ * entries or is NULL when `len == 0`; count pointers point to disjoint
+ * writable `size_t` storage.
+ */
+enum SidereonStatus sidereon_binary_pck_segments(const struct SidereonBinaryPck *pck,
+                                                 struct SidereonPckSegmentDescriptor *out_segments,
+                                                 size_t len,
+                                                 size_t *out_written,
+                                                 size_t *out_required);
+
+/**
+ * Evaluate the rotation and rate from any NAIF built-in inertial frame
+ * `inertial_frame_id` (`1..=21`) to `frame_id` at `et_tdb_s`.
+ *
+ * Safety: `pck` is a live handle; `out_transform` points to writable storage
+ * disjoint from `pck`.
+ */
+enum SidereonStatus sidereon_binary_pck_transform_from_inertial_frame(const struct SidereonBinaryPck *pck,
+                                                                      int32_t frame_id,
+                                                                      int32_t inertial_frame_id,
+                                                                      double et_tdb_s,
+                                                                      struct SidereonPckTransform *out_transform);
+
+/**
  * Write one block on its own as a standard six-row BLQ block, in the column
  * order its own retained header declares or the standard order, and take an
  * owned record of the attempt. A block the parser would not read back
@@ -38923,6 +40124,412 @@ enum SidereonStatus sidereon_blq_result_get_text(const struct SidereonBlqResult 
                                                  size_t len,
                                                  size_t *out_written,
                                                  size_t *out_required);
+
+/**
+ * Compute the polar flattening `(a_km - c_km) / a_km` of `ellipsoid`.
+ *
+ * Safety: `ellipsoid` points to readable `SidereonBodyEllipsoid`;
+ * `out_flattening` points to writable `double`.
+ */
+enum SidereonStatus sidereon_body_ellipsoid_flattening(const struct SidereonBodyEllipsoid *ellipsoid,
+                                                       double *out_flattening);
+
+/**
+ * Construct a validated biaxial ellipsoid from equatorial radius and
+ * flattening `f` (`f < 1.0`), matching SPICELIB `GEOREC`/`RECGEO`.
+ *
+ * Safety: `out_ellipsoid` points to writable `SidereonBodyEllipsoid`.
+ */
+enum SidereonStatus sidereon_body_ellipsoid_from_flattening(double equatorial_radius_km,
+                                                            double flattening,
+                                                            struct SidereonBodyEllipsoid *out_ellipsoid);
+
+/**
+ * Construct the reference ellipsoid for an IAU body from `pck00011.tpc` radii.
+ *
+ * Safety: `out_ellipsoid` points to writable `SidereonBodyEllipsoid`.
+ */
+enum SidereonStatus sidereon_body_ellipsoid_from_iau_body(uint32_t body,
+                                                          struct SidereonBodyEllipsoid *out_ellipsoid);
+
+/**
+ * Report whether `ellipsoid` is biaxial (`a_km == b_km`).
+ *
+ * Safety: `ellipsoid` points to readable `SidereonBodyEllipsoid`;
+ * `out_is_biaxial` points to writable `bool`.
+ */
+enum SidereonStatus sidereon_body_ellipsoid_is_biaxial(const struct SidereonBodyEllipsoid *ellipsoid,
+                                                       bool *out_is_biaxial);
+
+/**
+ * Compute the nearest point on `ellipsoid` and signed altitude (km) of
+ * `point_km`, matching SPICELIB `NEARPT` bit for bit.
+ *
+ * Safety: `ellipsoid` is readable; `point_km` and `out_nearest_km` each point
+ * to 3 doubles; `out_altitude_km` points to a disjoint writable double.
+ */
+enum SidereonStatus sidereon_body_ellipsoid_nearest_point(const struct SidereonBodyEllipsoid *ellipsoid,
+                                                          const double *point_km,
+                                                          double *out_nearest_km,
+                                                          double *out_altitude_km);
+
+/**
+ * Construct a validated biaxial ellipsoid with `a = b = equatorial_radius_km`
+ * and `c = polar_radius_km`.
+ *
+ * Safety: `out_ellipsoid` points to writable `SidereonBodyEllipsoid`.
+ */
+enum SidereonStatus sidereon_body_ellipsoid_oblate(double equatorial_radius_km,
+                                                   double polar_radius_km,
+                                                   struct SidereonBodyEllipsoid *out_ellipsoid);
+
+/**
+ * Construct a validated spherical ellipsoid with `a = b = c = radius_km`.
+ *
+ * Safety: `out_ellipsoid` points to writable `SidereonBodyEllipsoid`.
+ */
+enum SidereonStatus sidereon_body_ellipsoid_sphere(double radius_km,
+                                                   struct SidereonBodyEllipsoid *out_ellipsoid);
+
+/**
+ * First intersection of a ray starting at `origin_km` in direction
+ * `direction_km` with `ellipsoid`, matching SPICELIB `SURFPT` bit for bit.
+ * Sets `*out_hit = false` and clears `out_point_km` when the ray misses.
+ *
+ * Safety: `ellipsoid` is readable; `origin_km`, `direction_km`, and
+ * `out_point_km` each point to 3 doubles; `out_hit` points to a disjoint bool.
+ */
+enum SidereonStatus sidereon_body_ellipsoid_surface_intercept(const struct SidereonBodyEllipsoid *ellipsoid,
+                                                              const double *origin_km,
+                                                              const double *direction_km,
+                                                              bool *out_hit,
+                                                              double *out_point_km);
+
+/**
+ * Compute the outward unit surface normal at `surface_point_km` on `ellipsoid`,
+ * matching SPICELIB `SURFNM` bit for bit.
+ *
+ * Safety: `ellipsoid` is readable; `surface_point_km` and `out_normal` each
+ * point to 3 doubles.
+ */
+enum SidereonStatus sidereon_body_ellipsoid_surface_normal(const struct SidereonBodyEllipsoid *ellipsoid,
+                                                           const double *surface_point_km,
+                                                           double *out_normal);
+
+/**
+ * Project a non-zero body-fixed vector radially onto `ellipsoid`, matching
+ * SPICELIB `EDPNT` bit for bit.
+ *
+ * Safety: `ellipsoid` is readable; `direction_km` and `out_surface_km` each
+ * point to 3 doubles.
+ */
+enum SidereonStatus sidereon_body_ellipsoid_surface_point_at_direction(const struct SidereonBodyEllipsoid *ellipsoid,
+                                                                       const double *direction_km,
+                                                                       double *out_surface_km);
+
+/**
+ * Construct a validated triaxial ellipsoid with positive finite semi-axes.
+ *
+ * Safety: `out_ellipsoid` points to writable `SidereonBodyEllipsoid`.
+ */
+enum SidereonStatus sidereon_body_ellipsoid_triaxial(double a_km,
+                                                     double b_km,
+                                                     double c_km,
+                                                     struct SidereonBodyEllipsoid *out_ellipsoid);
+
+/**
+ * Query the NAIF center body ID of a `SidereonBodyFixedFrame`.
+ *
+ * Safety: `frame` must point to a readable `SidereonBodyFixedFrame`;
+ * `out_body_id` must point to writable `int32_t` storage.
+ */
+enum SidereonStatus sidereon_body_fixed_frame_center_body_id(const struct SidereonBodyFixedFrame *frame,
+                                                             int32_t *out_body_id);
+
+/**
+ * Build an IAU body-fixed frame tag for `iau_body` (`SidereonIauBody`).
+ *
+ * Safety: `out_frame` must point to writable `SidereonBodyFixedFrame` storage.
+ */
+enum SidereonStatus sidereon_body_fixed_frame_iau(uint32_t iau_body,
+                                                  struct SidereonBodyFixedFrame *out_frame);
+
+/**
+ * Build a lunar Mean-Earth/Polar-Axis (`MoonMe`) frame tag for `series`
+ * (`SidereonMoonFrameSeries`).
+ *
+ * Safety: `out_frame` must point to writable `SidereonBodyFixedFrame` storage.
+ */
+enum SidereonStatus sidereon_body_fixed_frame_moon_me(uint32_t series,
+                                                      struct SidereonBodyFixedFrame *out_frame);
+
+/**
+ * Build a lunar Principal-Axis (`MoonPa`) frame tag for `series`
+ * (`SidereonMoonFrameSeries`).
+ *
+ * Safety: `out_frame` must point to writable `SidereonBodyFixedFrame` storage.
+ */
+enum SidereonStatus sidereon_body_fixed_frame_moon_pa(uint32_t series,
+                                                      struct SidereonBodyFixedFrame *out_frame);
+
+/**
+ * Build a NAIF binary PCK body-fixed frame tag for `(frame_id, body_id)`.
+ *
+ * Safety: `out_frame` must point to writable `SidereonBodyFixedFrame` storage.
+ */
+enum SidereonStatus sidereon_body_fixed_frame_pck(int32_t frame_id,
+                                                  int32_t body_id,
+                                                  struct SidereonBodyFixedFrame *out_frame);
+
+/**
+ * Construct a validated body-fixed Cartesian position in kilometres.
+ *
+ * Safety: `frame` points to a readable `SidereonBodyFixedFrame`; `position_km`
+ * points to 3 readable doubles; `out_position` points to writable storage.
+ */
+enum SidereonStatus sidereon_body_fixed_position_km_new(const struct SidereonBodyFixedFrame *frame,
+                                                        const double *position_km,
+                                                        struct SidereonBodyFixedPositionKm *out_position);
+
+/**
+ * Construct a validated body-fixed Cartesian state in km and km/s.
+ *
+ * Safety: `frame` points to a readable `SidereonBodyFixedFrame`; `position_km`
+ * and `velocity_km_s` each point to 3 readable doubles; `out_state` points to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_body_fixed_state_km_new(const struct SidereonBodyFixedFrame *frame,
+                                                     const double *position_km,
+                                                     const double *velocity_km_s,
+                                                     struct SidereonBodyFixedStateKm *out_state);
+
+/**
+ * Convert a tagged body-fixed Cartesian position to planetocentric
+ * coordinates, matching SPICELIB `RECLAT` bit for bit.
+ *
+ * Safety: `position` is readable; `out_coords` points to writable
+ * `SidereonPlanetocentricPosition`.
+ */
+enum SidereonStatus sidereon_body_fixed_to_planetocentric(const struct SidereonBodyFixedPositionKm *position,
+                                                          struct SidereonPlanetocentricPosition *out_coords);
+
+/**
+ * Convert a tagged body-fixed Cartesian position to planetographic
+ * coordinates on `ellipsoid` with the given `longitude_sense`.
+ *
+ * Safety: `position` and `ellipsoid` are readable; `out_coords` points to
+ * writable `SidereonPlanetographicPosition`.
+ */
+enum SidereonStatus sidereon_body_fixed_to_planetographic(const struct SidereonBodyFixedPositionKm *position,
+                                                          const struct SidereonBodyEllipsoid *ellipsoid,
+                                                          uint32_t longitude_sense,
+                                                          struct SidereonPlanetographicPosition *out_coords);
+
+/**
+ * Construct a validated body-centered ICRF/J2000 position in kilometres.
+ *
+ * Safety: `position_km` points to 3 readable doubles; `out_position` points to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_body_inertial_position_km_new(int32_t center_body_id,
+                                                           const double *position_km,
+                                                           struct SidereonBodyInertialPositionKm *out_position);
+
+/**
+ * Construct a validated body-centered ICRF/J2000 state in km and km/s.
+ *
+ * Safety: `position_km` and `velocity_km_s` each point to 3 readable doubles;
+ * `out_state` points to writable storage.
+ */
+enum SidereonStatus sidereon_body_inertial_state_km_new(int32_t center_body_id,
+                                                        const double *position_km,
+                                                        const double *velocity_km_s,
+                                                        struct SidereonBodyInertialStateKm *out_state);
+
+/**
+ * Astrometric options for `sidereon_observe_from_body_surface_*` (light time
+ * enabled; deflection and aberration disabled).
+ */
+struct SidereonBodyObserveOptionsV1 sidereon_body_observe_options_v1_astrometric(void);
+
+/**
+ * Default options for `sidereon_observe_from_body_surface_*` (light time,
+ * solar deflection, and stellar aberration all enabled).
+ */
+struct SidereonBodyObserveOptionsV1 sidereon_body_observe_options_v1_default(void);
+
+/**
+ * Pure geometric options for `sidereon_observe_from_body_surface_*` (all
+ * corrections disabled).
+ */
+struct SidereonBodyObserveOptionsV1 sidereon_body_observe_options_v1_geometric(void);
+
+/**
+ * Compute the angular velocity vector (rad/s) of `orientation`'s frame
+ * relative to ICRF/J2000, expressed in the body-fixed frame.
+ *
+ * Safety: `orientation` is a live handle; `out_rad_s` points to 3 writable
+ * doubles disjoint from `orientation`.
+ */
+enum SidereonStatus sidereon_body_orientation_angular_velocity_fixed_rad_s(const struct SidereonBodyOrientation *orientation,
+                                                                           double *out_rad_s);
+
+/**
+ * Compute the angular velocity vector (rad/s) of `orientation`'s frame
+ * relative to ICRF/J2000, expressed in ICRF/J2000, matching CSPICE `XF2RAV`.
+ *
+ * Safety: `orientation` is a live handle; `out_rad_s` points to 3 writable
+ * doubles disjoint from `orientation`.
+ */
+enum SidereonStatus sidereon_body_orientation_angular_velocity_icrf_rad_s(const struct SidereonBodyOrientation *orientation,
+                                                                          double *out_rad_s);
+
+/**
+ * Transform a body-fixed position in `orientation`'s frame into body-centered
+ * ICRF/J2000. Returns a typed `frame_mismatch` error if `position->frame`
+ * differs from `orientation`'s frame.
+ *
+ * Safety: `orientation` is a live handle; `position` points to a readable
+ * `SidereonBodyFixedPositionKm`; `out_position` points to writable storage
+ * disjoint from `orientation`.
+ */
+enum SidereonStatus sidereon_body_orientation_body_fixed_to_icrf_position(const struct SidereonBodyOrientation *orientation,
+                                                                          const struct SidereonBodyFixedPositionKm *position,
+                                                                          struct SidereonBodyInertialPositionKm *out_position);
+
+/**
+ * Transform a body-fixed state in `orientation`'s frame into body-centered
+ * ICRF/J2000.
+ *
+ * Safety: `orientation` is a live handle; `state` points to a readable
+ * `SidereonBodyFixedStateKm`; `out_state` points to writable storage disjoint
+ * from `orientation`.
+ */
+enum SidereonStatus sidereon_body_orientation_body_fixed_to_icrf_state(const struct SidereonBodyOrientation *orientation,
+                                                                       const struct SidereonBodyFixedStateKm *state,
+                                                                       struct SidereonBodyInertialStateKm *out_state);
+
+/**
+ * Release a `SidereonBodyOrientation` handle. Passing NULL is a no-op.
+ *
+ * Safety: `orientation` must be NULL or a live handle that has not been freed.
+ */
+void sidereon_body_orientation_free(struct SidereonBodyOrientation *orientation);
+
+/**
+ * Transform a body-centered ICRF/J2000 position into `orientation`'s
+ * body-fixed frame. Returns a typed `center_mismatch` error if
+ * `position->center_body_id` does not match `orientation`'s center body.
+ *
+ * Safety: `orientation` is a live handle; `position` points to a readable
+ * `SidereonBodyInertialPositionKm`; `out_position` points to writable storage
+ * disjoint from `orientation`.
+ */
+enum SidereonStatus sidereon_body_orientation_icrf_to_body_fixed_position(const struct SidereonBodyOrientation *orientation,
+                                                                          const struct SidereonBodyInertialPositionKm *position,
+                                                                          struct SidereonBodyFixedPositionKm *out_position);
+
+/**
+ * Transform a body-centered ICRF/J2000 state into `orientation`'s body-fixed
+ * frame.
+ *
+ * Safety: `orientation` is a live handle; `state` points to a readable
+ * `SidereonBodyInertialStateKm`; `out_state` points to writable storage
+ * disjoint from `orientation`.
+ */
+enum SidereonStatus sidereon_body_orientation_icrf_to_body_fixed_state(const struct SidereonBodyOrientation *orientation,
+                                                                       const struct SidereonBodyInertialStateKm *state,
+                                                                       struct SidereonBodyFixedStateKm *out_state);
+
+/**
+ * Copy the frame tag, TDB epoch, rotation matrix, and rotation-rate matrix of
+ * a `SidereonBodyOrientation` handle.
+ *
+ * Safety: `orientation` is a live handle; `out_info` points to writable
+ * `SidereonBodyOrientationInfo` storage disjoint from `orientation`.
+ */
+enum SidereonStatus sidereon_body_orientation_info(const struct SidereonBodyOrientation *orientation,
+                                                   struct SidereonBodyOrientationInfo *out_info);
+
+/**
+ * Copy the 6x6 SPICE-layout state transformation matrix `[[R, 0], [dR/dt, R]]`
+ * in row-major order into `out_matrix` (36 doubles).
+ *
+ * Safety: `orientation` is a live handle; `out_matrix` points to 36 writable
+ * doubles disjoint from `orientation`.
+ */
+enum SidereonStatus sidereon_body_orientation_state_transform_6x6(const struct SidereonBodyOrientation *orientation,
+                                                                  double *out_matrix);
+
+/**
+ * Construct a surface observer from a tagged body-fixed Cartesian position.
+ *
+ * Safety: `position` and `ellipsoid` are readable; `out_observer` points to
+ * writable `SidereonBodySurfaceObserver`.
+ */
+enum SidereonStatus sidereon_body_surface_observer_from_body_fixed(const struct SidereonBodyFixedPositionKm *position,
+                                                                   const struct SidereonBodyEllipsoid *ellipsoid,
+                                                                   struct SidereonBodySurfaceObserver *out_observer);
+
+/**
+ * Construct a surface observer from planetocentric coordinates.
+ *
+ * Safety: `frame`, `ellipsoid`, and `coords` are readable; `out_observer`
+ * points to writable `SidereonBodySurfaceObserver`.
+ */
+enum SidereonStatus sidereon_body_surface_observer_from_planetocentric(const struct SidereonBodyFixedFrame *frame,
+                                                                       const struct SidereonBodyEllipsoid *ellipsoid,
+                                                                       const struct SidereonPlanetocentricPosition *coords,
+                                                                       struct SidereonBodySurfaceObserver *out_observer);
+
+/**
+ * Construct a surface observer from planetographic coordinates on `ellipsoid`.
+ *
+ * Safety: `frame`, `ellipsoid`, and `coords` are readable; `out_observer`
+ * points to writable `SidereonBodySurfaceObserver`.
+ */
+enum SidereonStatus sidereon_body_surface_observer_from_planetographic(const struct SidereonBodyFixedFrame *frame,
+                                                                       const struct SidereonBodyEllipsoid *ellipsoid,
+                                                                       const struct SidereonPlanetographicPosition *coords,
+                                                                       struct SidereonBodySurfaceObserver *out_observer);
+
+/**
+ * Compute the local East-North-Up orthonormal basis at `observer`'s site.
+ *
+ * Safety: `observer` is readable; `out_basis` points to writable
+ * `SidereonLocalEnuBasis`.
+ */
+enum SidereonStatus sidereon_body_surface_observer_local_enu_basis(const struct SidereonBodySurfaceObserver *observer,
+                                                                   struct SidereonLocalEnuBasis *out_basis);
+
+/**
+ * Compute geometric topocentric azimuth, elevation, and range from `observer`
+ * to `target` in the same body-fixed frame. Rejects cross-frame targets with
+ * a typed `frame_mismatch` error.
+ *
+ * Safety: `observer` and `target` are readable; `out_look_angle` points to
+ * writable `SidereonBodySurfaceLookAngle`.
+ */
+enum SidereonStatus sidereon_body_surface_observer_look_angle_from_body_fixed(const struct SidereonBodySurfaceObserver *observer,
+                                                                              const struct SidereonBodyFixedPositionKm *target,
+                                                                              struct SidereonBodySurfaceLookAngle *out_look_angle);
+
+/**
+ * Extract the tagged body-fixed position of a `SidereonBodySurfaceObserver`.
+ *
+ * Safety: `observer` is readable; `out_position` points to writable
+ * `SidereonBodyFixedPositionKm`.
+ */
+enum SidereonStatus sidereon_body_surface_observer_position(const struct SidereonBodySurfaceObserver *observer,
+                                                            struct SidereonBodyFixedPositionKm *out_position);
+
+/**
+ * Compute the outward unit surface normal at `observer`'s sub-observer point.
+ *
+ * Safety: `observer` is readable; `out_normal` points to 3 writable doubles.
+ */
+enum SidereonStatus sidereon_body_surface_observer_surface_normal(const struct SidereonBodySurfaceObserver *observer,
+                                                                  double *out_normal);
 
 /**
  * Resolve integer ambiguities with a bounded lattice search: enumerate the
@@ -49045,6 +50652,67 @@ enum SidereonStatus sidereon_iau2006_rotation_to_itrs(const struct SidereonIau20
 double sidereon_iau_2015_solar_radius_km(void);
 
 /**
+ * Copy all 61 `SidereonIauBody` enum codes in ascending NAIF ID order using
+ * the variable-length output contract.
+ *
+ * Safety: `out_bodies` points to `len` writable `uint32_t` slots or is NULL
+ * when `len == 0`; count pointers point to disjoint writable `size_t` storage.
+ */
+enum SidereonStatus sidereon_iau_body_all(uint32_t *out_bodies,
+                                          size_t len,
+                                          size_t *out_written,
+                                          size_t *out_required);
+
+/**
+ * Look up a `SidereonIauBody` code by its NAIF integer body identifier.
+ * Returns a typed `unknown_body` error in `SIDEREON_ENGINE_ERROR_FAMILY_BODY_FRAME`
+ * when `naif_id` has no built-in IAU model.
+ *
+ * Safety: `out_body` points to writable `uint32_t` storage.
+ */
+enum SidereonStatus sidereon_iau_body_from_naif_id(int32_t naif_id, uint32_t *out_body);
+
+/**
+ * Copy static metadata (NAIF ID, name, SPICE frame name, reference radii,
+ * retrograde flag, positive-longitude sense, and tagged frame) for an IAU body.
+ *
+ * Safety: `out_info` points to writable `SidereonIauBodyInfo` storage.
+ */
+enum SidereonStatus sidereon_iau_body_info(uint32_t body, struct SidereonIauBodyInfo *out_info);
+
+/**
+ * Evaluate the ICRF-to-body-fixed orientation and rate for `body` at
+ * `et_tdb_s` (TDB seconds past J2000). Release the returned handle with
+ * `sidereon_body_orientation_free`.
+ *
+ * Safety: `out_orientation` points to writable `SidereonBodyOrientation*`.
+ */
+enum SidereonStatus sidereon_iau_orientation(uint32_t body,
+                                             double et_tdb_s,
+                                             struct SidereonBodyOrientation **out_orientation);
+
+/**
+ * Evaluate IAU WGCCRE 2015 pole angles, prime meridian, and rates for `body`
+ * at `et_tdb_s` (TDB seconds past J2000).
+ *
+ * Safety: `out_angles` points to writable `SidereonIauOrientationAngles`.
+ */
+enum SidereonStatus sidereon_iau_orientation_angles(uint32_t body,
+                                                    double et_tdb_s,
+                                                    struct SidereonIauOrientationAngles *out_angles);
+
+/**
+ * Look up `naif_body_id` in the IAU WGCCRE 2015 model table and evaluate its
+ * orientation and rate at `et_tdb_s`. Release the returned handle with
+ * `sidereon_body_orientation_free`.
+ *
+ * Safety: `out_orientation` points to writable `SidereonBodyOrientation*`.
+ */
+enum SidereonStatus sidereon_iau_orientation_by_naif_id(int32_t naif_body_id,
+                                                        double et_tdb_s,
+                                                        struct SidereonBodyOrientation **out_orientation);
+
+/**
  * Evaluate a normalized coefficient at the supplied TT epoch.
  *
  * Safety: field is live and out is disjoint writable result storage.
@@ -52921,6 +54589,15 @@ enum SidereonStatus sidereon_moon_elevation_deg(const struct SidereonGeodeticSta
 enum SidereonStatus sidereon_moon_elevation_options_init(struct SidereonMoonElevationOptions *out_options);
 
 /**
+ * Copy frame IDs, Euler angles (arcsec), and tagged frame descriptors for a
+ * lunar ephemeris series (`SidereonMoonFrameSeries`).
+ *
+ * Safety: `out_info` points to writable `SidereonMoonFrameSeriesInfo`.
+ */
+enum SidereonStatus sidereon_moon_frame_series_info(uint32_t series,
+                                                    struct SidereonMoonFrameSeriesInfo *out_info);
+
+/**
  * Illuminated fraction and phase angle of the Moon as seen from a ground site
  * at an instant, written to *out. Delegates to the core `moon_illumination`.
  *
@@ -52930,6 +54607,130 @@ enum SidereonStatus sidereon_moon_elevation_options_init(struct SidereonMoonElev
 enum SidereonStatus sidereon_moon_illumination(const struct SidereonGeodeticStation *station,
                                                int64_t time_unix_us,
                                                struct SidereonMoonIllumination *out);
+
+/**
+ * Evaluate ICRF-to-lunar Mean-Earth (`MoonMe`) orientation from a binary PCK
+ * kernel pool. Release with `sidereon_body_orientation_free`.
+ *
+ * Safety: `kernels` is a live handle; `out_orientation` points to writable
+ * `SidereonBodyOrientation*` storage.
+ */
+enum SidereonStatus sidereon_moon_me_orientation_from_kernels(const struct SidereonBinaryPckKernels *kernels,
+                                                              uint32_t series,
+                                                              double et_tdb_s,
+                                                              struct SidereonBodyOrientation **out_orientation);
+
+/**
+ * Evaluate ICRF-to-lunar Mean-Earth (`MoonMe`) orientation from a binary PCK
+ * kernel. Release with `sidereon_body_orientation_free`.
+ *
+ * Safety: `pck` is a live handle; `out_orientation` points to writable
+ * `SidereonBodyOrientation*` storage.
+ */
+enum SidereonStatus sidereon_moon_me_orientation_from_pck(const struct SidereonBinaryPck *pck,
+                                                          uint32_t series,
+                                                          double et_tdb_s,
+                                                          struct SidereonBodyOrientation **out_orientation);
+
+/**
+ * Copy the constant 3x3 rotation matrix transforming lunar Mean-Earth (ME)
+ * vectors into Principal-Axis (PA) coordinates in row-major order (9 doubles).
+ *
+ * Safety: `out_matrix` points to 9 writable doubles.
+ */
+enum SidereonStatus sidereon_moon_me_to_pa_matrix(uint32_t series, double *out_matrix);
+
+/**
+ * Compose an ICRF-to-`MoonMe` orientation with the fixed ME-to-PA rotation to
+ * obtain the ICRF-to-`MoonPa` orientation. Release with
+ * `sidereon_body_orientation_free`.
+ *
+ * Safety: `me_orientation` is a live handle; `out_orientation` points to
+ * writable `SidereonBodyOrientation*` storage.
+ */
+enum SidereonStatus sidereon_moon_me_to_pa_orientation(const struct SidereonBodyOrientation *me_orientation,
+                                                       struct SidereonBodyOrientation **out_orientation);
+
+/**
+ * Rotate a lunar Mean-Earth position into the matching Principal-Axis frame.
+ * Rejects positions in any frame other than `MoonMe` with `frame_mismatch`.
+ *
+ * Safety: `position` points to a readable `SidereonBodyFixedPositionKm`;
+ * `out_position` points to writable storage.
+ */
+enum SidereonStatus sidereon_moon_me_to_pa_position(const struct SidereonBodyFixedPositionKm *position,
+                                                    struct SidereonBodyFixedPositionKm *out_position);
+
+/**
+ * Rotate a lunar Mean-Earth state into the matching Principal-Axis frame.
+ *
+ * Safety: `state` points to a readable `SidereonBodyFixedStateKm`; `out_state`
+ * points to writable storage.
+ */
+enum SidereonStatus sidereon_moon_me_to_pa_state(const struct SidereonBodyFixedStateKm *state,
+                                                 struct SidereonBodyFixedStateKm *out_state);
+
+/**
+ * Evaluate ICRF-to-lunar Principal-Axis (`MoonPa`) orientation from a binary
+ * PCK kernel pool. Release with `sidereon_body_orientation_free`.
+ *
+ * Safety: `kernels` is a live handle; `out_orientation` points to writable
+ * `SidereonBodyOrientation*` storage.
+ */
+enum SidereonStatus sidereon_moon_pa_orientation_from_kernels(const struct SidereonBinaryPckKernels *kernels,
+                                                              uint32_t series,
+                                                              double et_tdb_s,
+                                                              struct SidereonBodyOrientation **out_orientation);
+
+/**
+ * Evaluate ICRF-to-lunar Principal-Axis (`MoonPa`) orientation directly from
+ * a binary PCK kernel. Release with `sidereon_body_orientation_free`.
+ *
+ * Safety: `pck` is a live handle; `out_orientation` points to writable
+ * `SidereonBodyOrientation*` storage.
+ */
+enum SidereonStatus sidereon_moon_pa_orientation_from_pck(const struct SidereonBinaryPck *pck,
+                                                          uint32_t series,
+                                                          double et_tdb_s,
+                                                          struct SidereonBodyOrientation **out_orientation);
+
+/**
+ * Copy the constant 3x3 rotation matrix transforming lunar Principal-Axis (PA)
+ * vectors into Mean-Earth (ME) coordinates in row-major order (9 doubles).
+ *
+ * Safety: `out_matrix` points to 9 writable doubles.
+ */
+enum SidereonStatus sidereon_moon_pa_to_me_matrix(uint32_t series, double *out_matrix);
+
+/**
+ * Compose an ICRF-to-`MoonPa` orientation with the fixed PA-to-ME rotation to
+ * obtain the ICRF-to-`MoonMe` orientation. Release with
+ * `sidereon_body_orientation_free`.
+ *
+ * Safety: `pa_orientation` is a live handle; `out_orientation` points to
+ * writable `SidereonBodyOrientation*` storage.
+ */
+enum SidereonStatus sidereon_moon_pa_to_me_orientation(const struct SidereonBodyOrientation *pa_orientation,
+                                                       struct SidereonBodyOrientation **out_orientation);
+
+/**
+ * Rotate a lunar Principal-Axis position into the matching Mean-Earth frame.
+ * Rejects positions in any frame other than `MoonPa` with `frame_mismatch`.
+ *
+ * Safety: `position` points to a readable `SidereonBodyFixedPositionKm`;
+ * `out_position` points to writable storage.
+ */
+enum SidereonStatus sidereon_moon_pa_to_me_position(const struct SidereonBodyFixedPositionKm *position,
+                                                    struct SidereonBodyFixedPositionKm *out_position);
+
+/**
+ * Rotate a lunar Principal-Axis state into the matching Mean-Earth frame.
+ *
+ * Safety: `state` points to a readable `SidereonBodyFixedStateKm`; `out_state`
+ * points to writable storage.
+ */
+enum SidereonStatus sidereon_moon_pa_to_me_state(const struct SidereonBodyFixedStateKm *state,
+                                                 struct SidereonBodyFixedStateKm *out_state);
 
 /**
  * Copy the summary of one solved moving-baseline epoch into *out.
@@ -53776,6 +55577,83 @@ enum SidereonStatus sidereon_observe(const struct SidereonGeodeticStation *stati
                                      const double *barycentric_velocity_km_s,
                                      const struct SidereonObserveOptions *options,
                                      struct SidereonBodyObservation *out);
+
+/**
+ * Observe a target given by its SSB-centered ICRF/J2000 state at the
+ * observation epoch (extrapolated at constant velocity during light time),
+ * using `spk` for the observer host body and Sun. Pass NULL for `options` to
+ * use defaults.
+ *
+ * Safety: `observer`, `orientation`, and `spk` are live/readable;
+ * `target_position_km` and `target_velocity_km_s` each point to 3 doubles;
+ * `options` is NULL or readable; `out_observation` is writable and disjoint
+ * from handles.
+ */
+enum SidereonStatus sidereon_observe_from_body_surface_barycentric_state(const struct SidereonBodySurfaceObserver *observer,
+                                                                         const struct SidereonBodyOrientation *orientation,
+                                                                         const struct SidereonSpk *spk,
+                                                                         const double *target_position_km,
+                                                                         const double *target_velocity_km_s,
+                                                                         const struct SidereonBodyObserveOptionsV1 *options,
+                                                                         struct SidereonBodySurfaceObservation *out_observation);
+
+/**
+ * Observe a target using caller-supplied SSB-centered ICRF/J2000 states for
+ * the observer host body, target, and optional Sun (no SPK kernel required).
+ * Pass NULL for `sun_position_km` when no Sun position is supplied, and NULL
+ * for `options` to use defaults.
+ *
+ * Safety: `observer` and `orientation` are live/readable; the four state
+ * pointers each point to 3 readable doubles; `sun_position_km` is NULL or
+ * points to 3 readable doubles; `options` is NULL or readable;
+ * `out_observation` points to writable storage disjoint from `orientation`.
+ */
+enum SidereonStatus sidereon_observe_from_body_surface_direct(const struct SidereonBodySurfaceObserver *observer,
+                                                              const struct SidereonBodyOrientation *orientation,
+                                                              const double *observer_body_position_km,
+                                                              const double *observer_body_velocity_km_s,
+                                                              const double *target_position_km,
+                                                              const double *target_velocity_km_s,
+                                                              const double *sun_position_km,
+                                                              const struct SidereonBodyObserveOptionsV1 *options,
+                                                              struct SidereonBodySurfaceObservation *out_observation);
+
+/**
+ * Observe a target body queried by NAIF ID from a single SPK kernel as seen
+ * from a surface observer at `orientation`'s epoch. Pass NULL for `options`
+ * to use default options (light time, solar deflection, and stellar
+ * aberration enabled). Composed observer speeds `>= c / 2` return a typed
+ * `observer_speed_exceeds_limit` error in
+ * `SIDEREON_ENGINE_ERROR_FAMILY_BODY_OBSERVE`.
+ *
+ * Safety: `observer`, `orientation`, and `spk` must be live/readable;
+ * `options` is NULL or readable; `out_observation` points to writable storage
+ * disjoint from `orientation` and `spk`.
+ */
+enum SidereonStatus sidereon_observe_from_body_surface_spk(const struct SidereonBodySurfaceObserver *observer,
+                                                           const struct SidereonBodyOrientation *orientation,
+                                                           const struct SidereonSpk *spk,
+                                                           int32_t target_naif_id,
+                                                           const struct SidereonBodyObserveOptionsV1 *options,
+                                                           struct SidereonBodySurfaceObservation *out_observation);
+
+/**
+ * Observe a target body queried by NAIF ID from an ordered stack of SPK
+ * kernels (later kernels take precedence, matching NAIF `SPKSFS`). Pass NULL
+ * for `options` to use defaults.
+ *
+ * Safety: `observer` and `orientation` are live/readable; `spk_kernels`
+ * points to `spk_kernel_count` non-null `const SidereonSpk*` pointers (or is
+ * NULL when `spk_kernel_count == 0`); `options` is NULL or readable;
+ * `out_observation` points to writable storage disjoint from handles.
+ */
+enum SidereonStatus sidereon_observe_from_body_surface_spk_kernels(const struct SidereonBodySurfaceObserver *observer,
+                                                                   const struct SidereonBodyOrientation *orientation,
+                                                                   const struct SidereonSpk *const *spk_kernels,
+                                                                   size_t spk_kernel_count,
+                                                                   int32_t target_naif_id,
+                                                                   const struct SidereonBodyObserveOptionsV1 *options,
+                                                                   struct SidereonBodySurfaceObservation *out_observation);
 
 enum SidereonStatus sidereon_observe_options_init(struct SidereonObserveOptions *out);
 
@@ -55381,6 +57259,108 @@ enum SidereonStatus sidereon_phase_angle_deg(const double *sat_pos_km,
                                              double *out);
 
 /**
+ * Convert planetocentric longitude and latitude from radians to degrees using
+ * the engine's accessors.
+ *
+ * Safety: `coords` is readable; `out_longitude_east_deg` and
+ * `out_latitude_deg` point to disjoint writable doubles.
+ */
+enum SidereonStatus sidereon_planetocentric_degrees(const struct SidereonPlanetocentricPosition *coords,
+                                                    double *out_longitude_east_deg,
+                                                    double *out_latitude_deg);
+
+/**
+ * Construct validated planetocentric coordinates from degrees and kilometres.
+ *
+ * Safety: `out_coords` points to writable `SidereonPlanetocentricPosition`.
+ */
+enum SidereonStatus sidereon_planetocentric_from_degrees(double longitude_east_deg,
+                                                         double latitude_deg,
+                                                         double radius_km,
+                                                         struct SidereonPlanetocentricPosition *out_coords);
+
+/**
+ * Construct validated planetocentric coordinates from radians and kilometres.
+ *
+ * Safety: `out_coords` points to writable `SidereonPlanetocentricPosition`.
+ */
+enum SidereonStatus sidereon_planetocentric_from_radians(double longitude_east_rad,
+                                                         double latitude_rad,
+                                                         double radius_km,
+                                                         struct SidereonPlanetocentricPosition *out_coords);
+
+/**
+ * Convert planetocentric `(longitude_east_rad, latitude_rad)` on the surface
+ * of `ellipsoid` to a tagged body-fixed Cartesian position, matching SPICELIB
+ * `SRFREC` bit for bit.
+ *
+ * Safety: `frame` and `ellipsoid` are readable; `out_position` points to
+ * writable `SidereonBodyFixedPositionKm`.
+ */
+enum SidereonStatus sidereon_planetocentric_surface_to_body_fixed(const struct SidereonBodyFixedFrame *frame,
+                                                                  const struct SidereonBodyEllipsoid *ellipsoid,
+                                                                  double longitude_east_rad,
+                                                                  double latitude_rad,
+                                                                  struct SidereonBodyFixedPositionKm *out_position);
+
+/**
+ * Convert planetocentric coordinates to a tagged body-fixed Cartesian
+ * position, matching SPICELIB `LATREC` bit for bit.
+ *
+ * Safety: `frame`, `coords` are readable; `out_position` points to writable
+ * `SidereonBodyFixedPositionKm`.
+ */
+enum SidereonStatus sidereon_planetocentric_to_body_fixed(const struct SidereonBodyFixedFrame *frame,
+                                                          const struct SidereonPlanetocentricPosition *coords,
+                                                          struct SidereonBodyFixedPositionKm *out_position);
+
+/**
+ * Convert planetographic longitude and latitude from radians to degrees using
+ * the engine's accessors.
+ *
+ * Safety: `coords` is readable; `out_longitude_deg` and `out_latitude_deg`
+ * point to disjoint writable doubles.
+ */
+enum SidereonStatus sidereon_planetographic_degrees(const struct SidereonPlanetographicPosition *coords,
+                                                    double *out_longitude_deg,
+                                                    double *out_latitude_deg);
+
+/**
+ * Construct validated planetographic coordinates from degrees and kilometres.
+ *
+ * Safety: `out_coords` points to writable `SidereonPlanetographicPosition`.
+ */
+enum SidereonStatus sidereon_planetographic_from_degrees(double longitude_deg,
+                                                         double latitude_deg,
+                                                         double altitude_km,
+                                                         uint32_t longitude_sense,
+                                                         struct SidereonPlanetographicPosition *out_coords);
+
+/**
+ * Construct validated planetographic coordinates from radians and kilometres.
+ *
+ * Safety: `out_coords` points to writable `SidereonPlanetographicPosition`.
+ */
+enum SidereonStatus sidereon_planetographic_from_radians(double longitude_rad,
+                                                         double latitude_rad,
+                                                         double altitude_km,
+                                                         uint32_t longitude_sense,
+                                                         struct SidereonPlanetographicPosition *out_coords);
+
+/**
+ * Convert planetographic coordinates on `ellipsoid` to a tagged body-fixed
+ * Cartesian position, matching SPICELIB `PGRREC`/`GEOREC` on biaxial bodies
+ * and extending via the exact Gauss map to triaxial bodies.
+ *
+ * Safety: `frame`, `ellipsoid`, and `coords` are readable; `out_position`
+ * points to writable `SidereonBodyFixedPositionKm`.
+ */
+enum SidereonStatus sidereon_planetographic_to_body_fixed(const struct SidereonBodyFixedFrame *frame,
+                                                          const struct SidereonBodyEllipsoid *ellipsoid,
+                                                          const struct SidereonPlanetographicPosition *coords,
+                                                          struct SidereonBodyFixedPositionKm *out_position);
+
+/**
  * Position angle in degrees, in [0, 360), of the `to` coordinate as seen from
  * `from`, measured from North through East. Inputs are `(lon_deg, lat_deg)`
  * pairs, which also correspond to `(RA, Dec)` in the astronomy convention.
@@ -55392,6 +57372,23 @@ enum SidereonStatus sidereon_position_angle_deg(double from_lon_deg,
                                                 double to_lon_deg,
                                                 double to_lat_deg,
                                                 double *out);
+
+/**
+ * Query the standard IAU/SPICE planetographic positive-longitude sense for an
+ * IAU body.
+ *
+ * Safety: `out_sense` points to writable `uint32_t` storage.
+ */
+enum SidereonStatus sidereon_positive_longitude_sense_for_iau_body(uint32_t body,
+                                                                   uint32_t *out_sense);
+
+/**
+ * Sign factor (`+1.0` for East, `-1.0` for West) for a
+ * `SidereonPositiveLongitudeSense`.
+ *
+ * Safety: `out_sign` points to writable `double` storage.
+ */
+enum SidereonStatus sidereon_positive_longitude_sense_sign(uint32_t sense, double *out_sign);
 
 /**
  * Seed the orbit and clock state of a satellite after `event` from the first
@@ -70815,6 +72812,18 @@ enum SidereonStatus sidereon_sub_observer_point(const double *observer_from_body
                                                 struct SidereonSurfacePoint *out);
 
 /**
+ * Compute the geometric sub-observer point on `ellipsoid` for an observer at
+ * `observer_position`, matching SPICELIB `SUBPNT` (`NONE`) bit for bit.
+ *
+ * Safety: `ellipsoid` and `observer_position` are readable; `out_result`
+ * points to writable `SidereonSubPointResult`.
+ */
+enum SidereonStatus sidereon_sub_observer_point_on_body(const struct SidereonBodyEllipsoid *ellipsoid,
+                                                        const struct SidereonBodyFixedPositionKm *observer_position,
+                                                        uint32_t method,
+                                                        struct SidereonSubPointResult *out_result);
+
+/**
  * Sub-solar point: the geographic point where the Sun is at the zenith.
  * `sun_ecef` is the geocentric Sun position in an Earth-fixed frame (only its
  * direction matters). Delegates to
@@ -70929,6 +72938,20 @@ enum SidereonStatus sidereon_sun_moon_gcrs_at(int64_t epoch_unix_us, struct Side
  */
 enum SidereonStatus sidereon_sun_moon_gcrs_at_tdb_seconds(double epoch_tdb_seconds,
                                                           struct SidereonSunMoon *out);
+
+/**
+ * Compute geometric surface illumination angles (phase, incidence, emission)
+ * at `surface_point` on `ellipsoid`, matching SPICELIB `ILUMIN` (`NONE`) bit
+ * for bit. All three positions must carry the same `SidereonBodyFixedFrame`.
+ *
+ * Safety: all input pointers are readable; `out_angles` points to writable
+ * `SidereonIlluminationAngles`.
+ */
+enum SidereonStatus sidereon_surface_illumination_angles(const struct SidereonBodyEllipsoid *ellipsoid,
+                                                         const struct SidereonBodyFixedPositionKm *surface_point,
+                                                         const struct SidereonBodyFixedPositionKm *observer_position,
+                                                         const struct SidereonBodyFixedPositionKm *illuminator_position,
+                                                         struct SidereonIlluminationAngles *out_angles);
 
 /**
  * Format an SVN in four-character SINEX form (e.g. `G074`). Variable-length

@@ -480,3 +480,15 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     "${here}/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx" \
     "${here}/fixtures/ionex/synthetic_2map_7x7.20i" \
     "${here}/fixtures/dted/tiles/n36_w106_1arc_v3.dt2"
+
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" "${here}/body_frames_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${target_dir}/body_frames_smoke_ci"
+"${target_dir}/body_frames_smoke_ci" \
+    "${here}/fixtures/body_frames/moon_pa_de440_excerpt.bpc" \
+    "${here}/fixtures/body_frames/moon_pa_de421_excerpt.bpc" \
+    "${here}/fixtures/body_frames/earth_itrf93_excerpt.bpc" \
+    "${here}/fixtures/body_frames/synthetic_type3.bpc" \
+    "${here}/fixtures/body_frames/synthetic_type20.bpc" \
+    "${here}/fixtures/body_frames/moon_mars_de440s_excerpt.bsp"
