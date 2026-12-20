@@ -752,7 +752,7 @@ pub unsafe extern "C" fn sidereon_combination_ionosphere_free_pseudoranges(
                 c_try!(require_slice(overrides, override_count, fname, "overrides"));
             let mut overrides_vec: Vec<(char, String, String)> = Vec::with_capacity(override_count);
             for row in override_rows {
-                let system = (row.system as u8) as char;
+                let system = c_char_to_u8(row.system) as char;
                 let band1_name = c_try!(parse_bounded_c_string(
                     fname,
                     "override.band1",

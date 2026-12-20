@@ -7959,7 +7959,7 @@ mod tests {
             .unwrap_or(bytes.len());
         bytes[..end]
             .iter()
-            .map(|byte| *byte as u8 as char)
+            .map(|byte| c_char_to_u8(*byte) as char)
             .collect()
     }
 
@@ -7971,7 +7971,7 @@ mod tests {
             .unwrap_or(token.bytes.len());
         token.bytes[..end]
             .iter()
-            .map(|byte| *byte as u8 as char)
+            .map(|byte| c_char_to_u8(*byte) as char)
             .collect()
     }
 

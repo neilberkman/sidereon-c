@@ -4428,8 +4428,13 @@ mod rinex_parity_tests {
             .iter()
             .position(|byte| *byte == 0)
             .unwrap_or(token.bytes.len());
-        String::from_utf8(token.bytes[..end].iter().map(|byte| *byte as u8).collect())
-            .expect("C token is UTF-8")
+        String::from_utf8(
+            token.bytes[..end]
+                .iter()
+                .map(|byte| c_char_to_u8(*byte))
+                .collect(),
+        )
+        .expect("C token is UTF-8")
     }
 
     #[test]
@@ -5156,7 +5161,7 @@ mod rinex_obs_contract_c_tests {
             .unwrap_or(token.bytes.len());
         token.bytes[..end]
             .iter()
-            .map(|byte| *byte as u8 as char)
+            .map(|byte| c_char_to_u8(*byte) as char)
             .collect()
     }
 

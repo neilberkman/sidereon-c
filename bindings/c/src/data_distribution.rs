@@ -984,7 +984,7 @@ pub(super) fn fixed_text_from_c<const N: usize>(
     })?;
     let bytes = value[..end]
         .iter()
-        .map(|&byte| byte as u8)
+        .map(|&byte| crate::c_char_to_u8(byte))
         .collect::<Vec<_>>();
     String::from_utf8(bytes).map_err(|_| {
         set_last_error(format!("{fn_name}: {label} is not UTF-8"));

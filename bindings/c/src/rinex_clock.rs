@@ -1551,7 +1551,10 @@ fn clock_satellite_name_from_c(
         set_last_error(format!("{fn_name}: {arg_name} is not null-terminated"));
         return Err(SidereonStatus::InvalidArgument);
     };
-    let raw: Vec<u8> = token.bytes[..len].iter().map(|byte| *byte as u8).collect();
+    let raw: Vec<u8> = token.bytes[..len]
+        .iter()
+        .map(|byte| c_char_to_u8(*byte))
+        .collect();
     String::from_utf8(raw).map_err(|_| {
         set_last_error(format!("{fn_name}: {arg_name} is not valid UTF-8"));
         SidereonStatus::InvalidToken
