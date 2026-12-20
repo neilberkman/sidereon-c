@@ -26,6 +26,7 @@ pub struct SidereonSatelliteConstellation {
 /// as a typed payload through the indexed error accessor.
 pub struct SidereonSatelliteConstellationLookAngles {
     pub(crate) inner: Vec<Vec<LookAngle>>,
+    pub(crate) degraded: Vec<Option<sidereon_core::astro::time::DegradeReason>>,
     pub(crate) errors: Vec<Option<serde_json::Value>>,
 }
 
@@ -45,6 +46,28 @@ pub struct SidereonSatelliteConstellationGroundTracks {
 /// sidereon_satellite_constellation_passes_free.
 pub struct SidereonSatelliteConstellationPasses {
     pub(crate) inner: Vec<SidereonFleetPass>,
+    pub(crate) errors: Vec<Option<serde_json::Value>>,
+}
+
+/// One full-precision pass in a `sidereon_satellite_constellation_exact_passes`
+/// result: the exact pass plus the fleet-order `satellite_index` of the
+/// satellite it belongs to.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonFleetExactPass {
+    /// Fleet-order index of the satellite this pass belongs to.
+    pub satellite_index: usize,
+    /// Full-precision pass geometry and event instants.
+    pub pass: crate::tle::SidereonExactSatellitePass,
+}
+
+/// Flattened full-precision satellite passes over a fleet, each tagged with
+/// the fleet-order `satellite_index` it belongs to. Opaque to C. Create with
+/// `sidereon_satellite_constellation_exact_passes` and release with
+/// `sidereon_satellite_constellation_exact_passes_free`.
+pub struct SidereonSatelliteConstellationExactPasses {
+    pub(crate) inner: Vec<(usize, ExactSatellitePass)>,
+    pub(crate) degraded: Vec<Option<sidereon_core::astro::time::DegradeReason>>,
     pub(crate) errors: Vec<Option<serde_json::Value>>,
 }
 
@@ -417,8 +440,10 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_look_angle_arcs(
             // A per-satellite failure becomes an empty arc, keeping the result
             // index-aligned with the fleet (the WASM/Elixir contract).
             let mut inner = Vec::with_capacity(results.len());
+            let mut degraded = Vec::with_capacity(results.len());
             let mut errors = Vec::with_capacity(results.len());
             for arc in results {
+                degraded.push(None);
                 match arc {
                     Ok(arc) => {
                         inner.push(arc);
@@ -432,11 +457,124 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_look_angle_arcs(
             }
             write_boxed_handle(
                 out_arcs,
-                SidereonSatelliteConstellationLookAngles { inner, errors },
+                SidereonSatelliteConstellationLookAngles {
+                    inner,
+                    degraded,
+                    errors,
+                },
             );
             SidereonStatus::Ok
         },
     )
+}
+
+/// Compute topocentric az/el/range arcs from a ground station for every
+/// satellite in the constellation over a shared grid of full-precision
+/// scale-tagged instants (`SidereonClockEpoch`), in fleet order. `options` may
+/// be NULL for strict UT1 validity. A satellite that fails to evaluate yields
+/// an empty arc whose typed error is available through
+/// `sidereon_satellite_constellation_look_angles_error_payload`. Release the
+/// handle with `sidereon_satellite_constellation_look_angles_free`.
+///
+/// Safety: `constellation` must be a live handle; `station` must point to a
+/// `SidereonGroundStation`; `instants` must point to `instant_count` entries
+/// (or be NULL when `instant_count` is 0); `out_arcs` must point to handle
+/// storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_satellite_constellation_look_angle_arcs_at_instants(
+    constellation: *const SidereonSatelliteConstellation,
+    station: *const SidereonGroundStation,
+    instants: *const SidereonClockEpoch,
+    instant_count: usize,
+    parallel: bool,
+    options: *const crate::tle::SidereonLookAngleOptionsV1,
+    out_arcs: *mut *mut SidereonSatelliteConstellationLookAngles,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_satellite_constellation_look_angle_arcs_at_instants";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_arcs = c_try!(require_out(out_arcs, OP, "out_arcs"));
+        *out_arcs = ptr::null_mut();
+        let constellation = c_try!(require_ref(constellation, OP, "constellation"));
+        let station = c_try!(require_ref(station, OP, "station"));
+        let validity = c_try!(crate::tle::look_angle_options_v1_from_c(OP, options));
+        let raw_instants = c_try!(require_slice(instants, instant_count, OP, "instants"));
+        let mut core_instants = Vec::with_capacity(raw_instants.len());
+        for (idx, epoch) in raw_instants.iter().enumerate() {
+            core_instants.push(c_try!(crate::rinex_clock::clock_epoch_from_c(
+                OP,
+                &format!("instants[{idx}]"),
+                epoch,
+            )));
+        }
+        let ground_station = ground_station_from_c(station);
+        let results = if parallel {
+            look_angle_batch_at_instants_parallel_with_validity(
+                &constellation.satellites,
+                ground_station,
+                &core_instants,
+                validity,
+            )
+        } else {
+            look_angle_batch_at_instants_serial_with_validity(
+                &constellation.satellites,
+                ground_station,
+                &core_instants,
+                validity,
+            )
+        };
+        let mut inner = Vec::with_capacity(results.len());
+        let mut degraded = Vec::with_capacity(results.len());
+        let mut errors = Vec::with_capacity(results.len());
+        for arc in results {
+            match arc {
+                Ok(validated) => {
+                    inner.push(validated.value);
+                    degraded.push(validated.degraded);
+                    errors.push(None);
+                }
+                Err(error) => {
+                    inner.push(Vec::new());
+                    degraded.push(None);
+                    errors.push(Some(crate::tle::look_angle_error_value(&error)));
+                }
+            }
+        }
+        write_boxed_handle(
+            out_arcs,
+            SidereonSatelliteConstellationLookAngles {
+                inner,
+                degraded,
+                errors,
+            },
+        );
+        SidereonStatus::Ok
+    })
+}
+
+/// Report the UT1 degradation code (`SidereonUt1Degradation`) recorded for
+/// `satellite_index` in a constellation look-angle result.
+///
+/// Safety: `arcs` must be a live handle; `out_degraded` must point to a `uint32_t`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_satellite_constellation_look_angles_ut1_degraded(
+    arcs: *const SidereonSatelliteConstellationLookAngles,
+    satellite_index: usize,
+    out_degraded: *mut u32,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_satellite_constellation_look_angles_ut1_degraded";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_degraded = c_try!(require_out(out_degraded, OP, "out_degraded"));
+        *out_degraded = SidereonUt1Degradation::None as u32;
+        let arcs = c_try!(require_ref(arcs, OP, "arcs"));
+        let Some(degraded) = arcs.degraded.get(satellite_index) else {
+            set_last_error(format!(
+                "{OP}: satellite_index {satellite_index} out of range"
+            ));
+            return SidereonStatus::InvalidArgument;
+        };
+        *out_degraded = SidereonUt1Degradation::from_core(*degraded) as u32;
+        SidereonStatus::Ok
+    })
 }
 
 /// Write the number of satellites (arcs) in a constellation look-angle result to
@@ -1057,6 +1195,252 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_passes_free(
     });
 }
 
+/// Find full-precision satellite passes over a ground station within
+/// `[start_unix_us, end_unix_us)` for every satellite in the constellation,
+/// flattened across the fleet: each `SidereonFleetExactPass` carries the
+/// fleet-order `satellite_index` it belongs to. `options` may be NULL for
+/// strict defaults. A satellite that fails to scan contributes no passes and
+/// records its typed error payload for
+/// `sidereon_satellite_constellation_exact_passes_error_payload`. Release the
+/// handle with `sidereon_satellite_constellation_exact_passes_free`.
+///
+/// Safety: `constellation` must be a live handle; `station` must point to a
+/// `SidereonGroundStation`; `out_passes` must point to handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_satellite_constellation_exact_passes(
+    constellation: *const SidereonSatelliteConstellation,
+    station: *const SidereonGroundStation,
+    start_unix_us: i64,
+    end_unix_us: i64,
+    options: *const crate::tle::SidereonExactPassOptionsV1,
+    out_passes: *mut *mut SidereonSatelliteConstellationExactPasses,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_satellite_constellation_exact_passes";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_passes = c_try!(require_out(out_passes, OP, "out_passes"));
+        *out_passes = ptr::null_mut();
+        let constellation = c_try!(require_ref(constellation, OP, "constellation"));
+        let station = c_try!(require_ref(station, OP, "station"));
+        let (core_options, validity) =
+            c_try!(crate::tle::exact_pass_options_v1_from_c(OP, options));
+        let ground_station = ground_station_from_c(station);
+        let start = UtcInstant::from_unix_microseconds(start_unix_us);
+        let end = UtcInstant::from_unix_microseconds(end_unix_us);
+        let mut inner = Vec::new();
+        let mut degraded = Vec::with_capacity(constellation.satellites.len());
+        let mut errors = Vec::with_capacity(constellation.satellites.len());
+        for (index, satellite) in constellation.satellites.iter().enumerate() {
+            match find_exact_passes_for_satellite_with_validity(
+                satellite,
+                ground_station,
+                start,
+                end,
+                core_options,
+                validity,
+            ) {
+                Ok(validated) => {
+                    degraded.push(validated.degraded);
+                    errors.push(None);
+                    for pass in validated.value {
+                        inner.push((index, pass));
+                    }
+                }
+                Err(error) => {
+                    degraded.push(None);
+                    errors.push(Some(crate::pass_error_value(&error)));
+                }
+            }
+        }
+        write_boxed_handle(
+            out_passes,
+            SidereonSatelliteConstellationExactPasses {
+                inner,
+                degraded,
+                errors,
+            },
+        );
+        SidereonStatus::Ok
+    })
+}
+
+/// Write the number of exact passes in a constellation pass handle to `*out_count`.
+///
+/// Safety: `passes` must be a live handle; `out_count` must point to a `size_t`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_satellite_constellation_exact_passes_count(
+    passes: *const SidereonSatelliteConstellationExactPasses,
+    out_count: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_satellite_constellation_exact_passes_count";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_count = c_try!(require_out(out_count, OP, "out_count"));
+        *out_count = 0;
+        let passes = c_try!(require_ref(passes, OP, "passes"));
+        *out_count = passes.inner.len();
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy flattened fleet exact-pass rows. Uses the variable-length output contract.
+///
+/// Safety: `passes` must be a live handle; `out` must point to `len` writable
+/// entries or be NULL when `len` is 0; `out_written` and `out_required` must
+/// point to `size_t` values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_satellite_constellation_exact_passes_values(
+    passes: *const SidereonSatelliteConstellationExactPasses,
+    out: *mut SidereonFleetExactPass,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_satellite_constellation_exact_passes_values";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let passes = c_try!(require_ref(passes, OP, "passes"));
+        let values: Vec<SidereonFleetExactPass> = passes
+            .inner
+            .iter()
+            .map(|(satellite_index, pass)| SidereonFleetExactPass {
+                satellite_index: *satellite_index,
+                pass: crate::tle::exact_satellite_pass_to_c(pass),
+            })
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &values,
+            out,
+            len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Convert every flattened exact pass in a constellation pass handle to its
+/// microsecond UTC `SidereonFleetPass` form via `ExactSatellitePass::to_utc_pass`.
+/// Uses the variable-length output contract.
+///
+/// Safety: `passes` must be a live handle; `out` must point to `len` writable
+/// entries or be NULL when `len` is 0; `out_written` and `out_required` must
+/// point to `size_t` values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_satellite_constellation_exact_passes_to_utc_passes(
+    passes: *const SidereonSatelliteConstellationExactPasses,
+    out: *mut SidereonFleetPass,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_satellite_constellation_exact_passes_to_utc_passes";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let passes = c_try!(require_ref(passes, OP, "passes"));
+        let mut values = Vec::with_capacity(passes.inner.len());
+        for (satellite_index, pass) in &passes.inner {
+            let Some(utc_pass) = pass.to_utc_pass() else {
+                return map_pass_error(
+                    OP,
+                    PassError::InvalidInput {
+                        field: "pass",
+                        reason: "exact pass instant cannot be represented as UtcInstant",
+                    },
+                );
+            };
+            values.push(SidereonFleetPass {
+                satellite_index: *satellite_index,
+                pass: satellite_pass_to_c(&utc_pass),
+            });
+        }
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &values,
+            out,
+            len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Report the UT1 degradation code (`SidereonUt1Degradation`) recorded for
+/// `satellite_index` in a constellation exact-pass result.
+///
+/// Safety: `passes` must be a live handle; `out_degraded` must point to a `uint32_t`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_satellite_constellation_exact_passes_ut1_degraded(
+    passes: *const SidereonSatelliteConstellationExactPasses,
+    satellite_index: usize,
+    out_degraded: *mut u32,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_satellite_constellation_exact_passes_ut1_degraded";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_degraded = c_try!(require_out(out_degraded, OP, "out_degraded"));
+        *out_degraded = SidereonUt1Degradation::None as u32;
+        let passes = c_try!(require_ref(passes, OP, "passes"));
+        let Some(degraded) = passes.degraded.get(satellite_index) else {
+            set_last_error(format!(
+                "{OP}: satellite_index {satellite_index} out of range"
+            ));
+            return SidereonStatus::InvalidArgument;
+        };
+        *out_degraded = SidereonUt1Degradation::from_core(*degraded) as u32;
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy the complete typed error payload for a failed satellite exact-pass scan.
+/// Uses the variable-length output contract.
+///
+/// Safety: `passes` must be a live handle; when `len` is nonzero, `out_payload`
+/// must point to `len` writable bytes; `out_written` and `out_required` must
+/// point to `size_t` values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_satellite_constellation_exact_passes_error_payload(
+    passes: *const SidereonSatelliteConstellationExactPasses,
+    satellite_index: usize,
+    out_payload: *mut u8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_satellite_constellation_exact_passes_error_payload";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let passes = c_try!(require_ref(passes, OP, "passes"));
+        copy_constellation_error_payload(
+            &passes.errors,
+            satellite_index,
+            OP,
+            out_payload,
+            len,
+            out_written,
+            out_required,
+        )
+    })
+}
+
+/// Release a constellation exact-pass result handle. Null is a no-op.
+///
+/// Safety: `passes` must be NULL or a live handle from
+/// `sidereon_satellite_constellation_exact_passes`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_satellite_constellation_exact_passes_free(
+    passes: *mut SidereonSatelliteConstellationExactPasses,
+) {
+    ffi_boundary(
+        "sidereon_satellite_constellation_exact_passes_free",
+        (),
+        || {
+            free_boxed(passes);
+        },
+    );
+}
+
 /// A combined broadcast orbit + clock evaluation, mirroring
 /// sidereon_core::ephemeris::SatelliteState.
 #[repr(C)]
@@ -1351,6 +1735,250 @@ mod tests {
         }
 
         unsafe {
+            sidereon_satellite_constellation_free(constellation);
+            sidereon_tle_free(tle);
+        }
+    }
+
+    #[test]
+    fn constellation_exact_passes_and_look_angles_at_instants_match_engine_bitwise() {
+        let l1 =
+            CString::new("1 25544U 98067A   18184.80969102  .00001614  00000-0  31745-4 0  9993")
+                .unwrap();
+        let l2 =
+            CString::new("2 25544  51.6414 295.8524 0003435 262.6267 204.2868 15.54005638121106")
+                .unwrap();
+        let mut tle: *mut SidereonTle = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_tle_load(
+                    l1.as_ptr(),
+                    l2.as_ptr(),
+                    SidereonTleOpsMode::Improved as u32,
+                    &mut tle,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let tles = [tle as *const SidereonTle];
+        let mut constellation: *mut SidereonSatelliteConstellation = ptr::null_mut();
+        assert_eq!(
+            unsafe { sidereon_satellite_constellation_build(tles.as_ptr(), 1, &mut constellation) },
+            SidereonStatus::Ok
+        );
+        let station = SidereonGroundStation {
+            latitude_deg: 37.7749,
+            longitude_deg: -122.4194,
+            altitude_m: 15.0,
+        };
+        let start_us: i64 = 1_530_576_000_000_000;
+        let end_us: i64 = start_us + 86_400 * 1_000_000;
+
+        let mut passes: *mut SidereonSatelliteConstellationExactPasses = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_satellite_constellation_exact_passes(
+                    constellation,
+                    &station,
+                    start_us,
+                    end_us,
+                    ptr::null(),
+                    &mut passes,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let mut count = 0;
+        assert_eq!(
+            unsafe { sidereon_satellite_constellation_exact_passes_count(passes, &mut count) },
+            SidereonStatus::Ok
+        );
+        let core_passes = find_exact_passes_for_satellite(
+            unsafe { &(*tle).satellite },
+            ground_station_from_c(&station),
+            UtcInstant::from_unix_microseconds(start_us),
+            UtcInstant::from_unix_microseconds(end_us),
+            PassFinderOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(count, core_passes.len());
+        assert!(count > 0);
+        let mut rows = vec![
+            SidereonFleetExactPass {
+                satellite_index: 99,
+                pass: crate::tle::exact_satellite_pass_to_c(&core_passes[0]),
+            };
+            count
+        ];
+        let (mut written, mut required) = (0, 0);
+        assert_eq!(
+            unsafe {
+                sidereon_satellite_constellation_exact_passes_values(
+                    passes,
+                    rows.as_mut_ptr(),
+                    rows.len(),
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(rows[0].satellite_index, 0);
+        assert_eq!(
+            rows[0].pass.culmination.jd_fraction.to_bits(),
+            crate::tle::exact_satellite_pass_to_c(&core_passes[0])
+                .culmination
+                .jd_fraction
+                .to_bits()
+        );
+
+        // Constellation UTC pass conversion matches to_utc_pass bit for bit.
+        let mut utc_rows = vec![
+            SidereonFleetPass {
+                satellite_index: 0,
+                pass: SidereonSatellitePass {
+                    aos_unix_us: 0,
+                    los_unix_us: 0,
+                    culmination_unix_us: 0,
+                    max_elevation_deg: 0.0,
+                    duration_s: 0.0,
+                },
+            };
+            count
+        ];
+        assert_eq!(
+            unsafe {
+                sidereon_satellite_constellation_exact_passes_to_utc_passes(
+                    passes,
+                    utc_rows.as_mut_ptr(),
+                    utc_rows.len(),
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let exp_utc = satellite_pass_to_c(&core_passes[0].to_utc_pass().unwrap());
+        assert_eq!(utc_rows[0].pass.aos_unix_us, exp_utc.aos_unix_us);
+        assert_eq!(utc_rows[0].pass.los_unix_us, exp_utc.los_unix_us);
+
+        // Look-angle arcs at exact instants (serial and parallel).
+        let instants = [rows[0].pass.aos, rows[0].pass.culmination, rows[0].pass.los];
+        let core_instants = [
+            core_passes[0].aos,
+            core_passes[0].culmination,
+            core_passes[0].los,
+        ];
+        let expected_arc = look_angle_arc_at_instants(
+            unsafe { &(*tle).satellite },
+            ground_station_from_c(&station),
+            &core_instants,
+        )
+        .unwrap();
+        for parallel in [false, true] {
+            let mut arcs: *mut SidereonSatelliteConstellationLookAngles = ptr::null_mut();
+            assert_eq!(
+                unsafe {
+                    sidereon_satellite_constellation_look_angle_arcs_at_instants(
+                        constellation,
+                        &station,
+                        instants.as_ptr(),
+                        instants.len(),
+                        parallel,
+                        ptr::null(),
+                        &mut arcs,
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            let mut degraded = 99;
+            assert_eq!(
+                unsafe {
+                    sidereon_satellite_constellation_look_angles_ut1_degraded(
+                        arcs,
+                        0,
+                        &mut degraded,
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            assert_eq!(degraded, SidereonUt1Degradation::None as u32);
+            let mut vals = [SidereonLookAngle {
+                azimuth_deg: 0.0,
+                elevation_deg: 0.0,
+                range_km: 0.0,
+            }; 3];
+            assert_eq!(
+                unsafe {
+                    sidereon_satellite_constellation_look_angles_values(
+                        arcs,
+                        vals.as_mut_ptr(),
+                        vals.len(),
+                        &mut written,
+                        &mut required,
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            for (c_look, exp) in vals.iter().zip(expected_arc.iter()) {
+                assert_eq!(c_look.azimuth_deg.to_bits(), exp.azimuth_deg.to_bits());
+                assert_eq!(c_look.elevation_deg.to_bits(), exp.elevation_deg.to_bits());
+                assert_eq!(c_look.range_km.to_bits(), exp.range_km.to_bits());
+            }
+            unsafe { sidereon_satellite_constellation_look_angles_free(arcs) };
+        }
+
+        // Strict UT1 refusal records per-satellite error payload in exact passes.
+        let far_start_us: i64 = 4_102_444_800_000_000;
+        let far_end_us: i64 = far_start_us + 7_200 * 1_000_000;
+        let mut far_passes: *mut SidereonSatelliteConstellationExactPasses = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_satellite_constellation_exact_passes(
+                    constellation,
+                    &station,
+                    far_start_us,
+                    far_end_us,
+                    ptr::null(),
+                    &mut far_passes,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            unsafe {
+                sidereon_satellite_constellation_exact_passes_error_payload(
+                    far_passes,
+                    0,
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let mut err_buf = vec![0u8; required];
+        assert_eq!(
+            unsafe {
+                sidereon_satellite_constellation_exact_passes_error_payload(
+                    far_passes,
+                    0,
+                    err_buf.as_mut_ptr(),
+                    err_buf.len(),
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let err_json: serde_json::Value = serde_json::from_slice(&err_buf).unwrap();
+        assert_eq!(err_json["kind"], "ut1_outside_coverage");
+        unsafe { sidereon_satellite_constellation_exact_passes_free(far_passes) };
+
+        unsafe {
+            sidereon_satellite_constellation_exact_passes_free(passes);
+            sidereon_satellite_constellation_exact_passes_free(ptr::null_mut());
             sidereon_satellite_constellation_free(constellation);
             sidereon_tle_free(tle);
         }

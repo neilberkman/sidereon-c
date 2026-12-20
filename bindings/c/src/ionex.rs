@@ -1082,6 +1082,242 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delay_at_instant(
     })
 }
 
+fn ionex_rtklib_epoch_error(
+    fn_name: &str,
+    error: CoreError,
+    out_error: *mut SidereonIonexSlantError,
+    out_epoch_error: *mut SidereonIonexEpochError,
+) -> SidereonStatus {
+    crate::engine_error::record_engine_error(
+        crate::engine_error::SidereonEngineErrorFamily::Atmosphere,
+        fn_name,
+        crate::engine_error::core_error_value(&error),
+    );
+    if let CoreError::IonexEpoch(epoch_error) = &error {
+        if !out_epoch_error.is_null() {
+            unsafe {
+                *out_epoch_error = ionex_epoch_error_to_c(epoch_error);
+            }
+        }
+    } else if !out_error.is_null() {
+        unsafe {
+            *out_error = ionex_slant_error_to_c(&error).0;
+        }
+    }
+    map_iono_error(fn_name, error)
+}
+
+fn ionex_rtklib_epoch_from_c(
+    fn_name: &str,
+    epoch: SidereonRtklibEpoch,
+    out_error: *mut SidereonIonexSlantError,
+    out_epoch_error: *mut SidereonIonexEpochError,
+) -> Result<sidereon_core::astro::time::RtklibEpoch, SidereonStatus> {
+    if epoch.whole_j2000_s == i64::MAX && epoch.fraction_s == 1.0 {
+        return Err(ionex_rtklib_epoch_error(
+            fn_name,
+            CoreError::IonexEpoch(
+                sidereon_core::atmosphere::ionosphere::IonexEpochError::OutOfRange {
+                    scale: TimeScale::Utc,
+                },
+            ),
+            out_error,
+            out_epoch_error,
+        ));
+    }
+    rtklib_epoch_from_c(fn_name, "epoch", epoch).map_err(|_| {
+        let reason = if !epoch.fraction_s.is_finite() {
+            "epoch.fraction not finite"
+        } else {
+            "epoch.fraction out of range"
+        };
+        ionex_rtklib_epoch_error(
+            fn_name,
+            CoreError::InvalidInput(reason.into()),
+            out_error,
+            out_epoch_error,
+        )
+    })
+}
+
+/// Evaluate an IONEX slant delay at a UTC `SidereonRtklibEpoch` with explicit
+/// coverage, missing-node, and mapping policies. Preserves the binary64 second
+/// fraction of the RTKLIB epoch and the full receiver geodetic coordinates
+/// (`lat_rad`, `lon_rad`, `height_m`). Delegates to
+/// `sidereon_core::atmosphere::ionosphere::ionex_slant_delay_with_policy_at_rtklib_epoch`.
+///
+/// Safety: `ionex` must be a live handle; `out` must point to writable storage;
+/// `out_error` and `out_epoch_error` may be NULL or point to disjoint writable
+/// storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ionex_slant_delay_with_policy_at_rtklib_epoch(
+    ionex: *const SidereonIonex,
+    receiver: SidereonGeodetic,
+    elevation_rad: f64,
+    azimuth_rad: f64,
+    epoch: SidereonRtklibEpoch,
+    frequency_hz: f64,
+    policy: SidereonIonexSlantPolicy,
+    out: *mut SidereonIonexSlantDelayEvaluation,
+    out_error: *mut SidereonIonexSlantError,
+    out_epoch_error: *mut SidereonIonexEpochError,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_ionex_slant_delay_with_policy_at_rtklib_epoch";
+    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
+        let outputs = [
+            if out.is_null() {
+                None
+            } else {
+                Some((c_try!(checked_output_range(FN, out, 1, "out")), "out"))
+            },
+            if out_error.is_null() {
+                None
+            } else {
+                Some((
+                    c_try!(checked_output_range(FN, out_error, 1, "out_error")),
+                    "out_error",
+                ))
+            },
+            if out_epoch_error.is_null() {
+                None
+            } else {
+                Some((
+                    c_try!(checked_output_range(
+                        FN,
+                        out_epoch_error,
+                        1,
+                        "out_epoch_error"
+                    )),
+                    "out_epoch_error",
+                ))
+            },
+        ];
+        c_try!(reject_overlapping_optional_outputs(FN, &outputs));
+        if !out.is_null() {
+            *out = refused_ionex_slant_delay_evaluation();
+        }
+        if !out_error.is_null() {
+            *out_error = no_ionex_slant_error();
+        }
+        if !out_epoch_error.is_null() {
+            *out_epoch_error = no_ionex_epoch_error();
+        }
+        let out = c_try!(require_out(out, FN, "out"));
+        let policy = c_try!(ionex_slant_policy_from_c(FN, policy));
+        let ionex = c_try!(require_ref(ionex, FN, "ionex"));
+        let receiver =
+            match Wgs84Geodetic::new(receiver.lat_rad, receiver.lon_rad, receiver.height_m) {
+                Ok(receiver) => receiver,
+                Err(err) => {
+                    return ionex_rtklib_epoch_error(
+                        FN,
+                        CoreError::InvalidInput(err.to_string()),
+                        out_error,
+                        out_epoch_error,
+                    );
+                }
+            };
+        let epoch = c_try!(ionex_rtklib_epoch_from_c(
+            FN,
+            epoch,
+            out_error,
+            out_epoch_error
+        ));
+        match ionex_slant_delay_with_policy_at_rtklib_epoch(
+            &ionex.inner,
+            receiver,
+            elevation_rad,
+            azimuth_rad,
+            epoch,
+            frequency_hz,
+            policy,
+        ) {
+            Ok(evaluation) => {
+                *out = ionex_slant_delay_evaluation_to_c(evaluation);
+                SidereonStatus::Ok
+            }
+            Err(error) => ionex_rtklib_epoch_error(FN, error, out_error, out_epoch_error),
+        }
+    })
+}
+
+/// Evaluate an IONEX slant delay in meters at a UTC `SidereonRtklibEpoch`
+/// under the engine's default policy. Delegates to
+/// `sidereon_core::atmosphere::ionosphere::ionex_slant_delay_at_rtklib_epoch`.
+///
+/// Safety: `ionex` must be a live handle; `out_delay_m` must point to writable
+/// storage; `out_epoch_error` may be NULL or point to disjoint writable
+/// storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ionex_slant_delay_at_rtklib_epoch(
+    ionex: *const SidereonIonex,
+    receiver: SidereonGeodetic,
+    elevation_rad: f64,
+    azimuth_rad: f64,
+    epoch: SidereonRtklibEpoch,
+    frequency_hz: f64,
+    out_delay_m: *mut f64,
+    out_epoch_error: *mut SidereonIonexEpochError,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_ionex_slant_delay_at_rtklib_epoch";
+    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
+        if !out_delay_m.is_null() && !out_epoch_error.is_null() {
+            let out_range = c_try!(checked_output_range(FN, out_delay_m, 1, "out_delay_m"));
+            let err_range = c_try!(checked_output_range(
+                FN,
+                out_epoch_error,
+                1,
+                "out_epoch_error"
+            ));
+            c_try!(reject_overlapping_outputs(
+                FN,
+                out_range,
+                err_range,
+                "out_delay_m",
+                "out_epoch_error"
+            ));
+        }
+        if !out_epoch_error.is_null() {
+            *out_epoch_error = no_ionex_epoch_error();
+        }
+        let out = c_try!(require_out(out_delay_m, FN, "out_delay_m"));
+        *out = 0.0;
+        let ionex = c_try!(require_ref(ionex, FN, "ionex"));
+        let receiver =
+            match Wgs84Geodetic::new(receiver.lat_rad, receiver.lon_rad, receiver.height_m) {
+                Ok(receiver) => receiver,
+                Err(err) => {
+                    return ionex_rtklib_epoch_error(
+                        FN,
+                        CoreError::InvalidInput(err.to_string()),
+                        ptr::null_mut(),
+                        out_epoch_error,
+                    );
+                }
+            };
+        let epoch = c_try!(ionex_rtklib_epoch_from_c(
+            FN,
+            epoch,
+            ptr::null_mut(),
+            out_epoch_error
+        ));
+        match ionex_slant_delay_at_rtklib_epoch(
+            &ionex.inner,
+            receiver,
+            elevation_rad,
+            azimuth_rad,
+            epoch,
+            frequency_hz,
+        ) {
+            Ok(delay_m) => {
+                *out = delay_m;
+                SidereonStatus::Ok
+            }
+            Err(error) => ionex_rtklib_epoch_error(FN, error, ptr::null_mut(), out_epoch_error),
+        }
+    })
+}
+
 /// Evaluate exact-time IONEX requests into caller-owned, input-ordered rows.
 /// Each row keeps its own typed epoch failure; no absolute epoch is reduced to
 /// a floating-point seconds value before the core query.
@@ -13455,4 +13691,167 @@ fn ionex_all_v2_batch_routes_apply_receiver_height_bit_exact() {
         assert!(row1.is_ok);
         sidereon_ionex_slant_result_list_free(bad_list);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn ionex_slant_delay_at_rtklib_epoch_matches_engine_bitwise_and_errors() {
+    let data = include_bytes!("../tests/fixtures/ionex/synthetic_2map_7x7.20i");
+    let ionex = SidereonIonex {
+        inner: Ionex::parse(data).unwrap(),
+    };
+    let receiver = SidereonGeodetic {
+        lat_rad: 0.05,
+        lon_rad: 0.05,
+        height_m: 1_234.5,
+    };
+    let core_receiver =
+        Wgs84Geodetic::new(receiver.lat_rad, receiver.lon_rad, receiver.height_m).unwrap();
+    let el = 32.5_f64.to_radians();
+    let az = 123.4_f64.to_radians();
+    let freq = 1_575_420_000.0;
+
+    let map0_s = ionex.inner.map_epochs_s()[0];
+    let core_epoch =
+        sidereon_core::astro::time::RtklibEpoch::new(map0_s + 123, 0.456_789_012_345).unwrap();
+    let c_epoch = rtklib_epoch_to_c(core_epoch);
+
+    let expected =
+        ionex_slant_delay_at_rtklib_epoch(&ionex.inner, core_receiver, el, az, core_epoch, freq)
+            .unwrap();
+    let mut delay = 0.0;
+    let mut epoch_err = no_ionex_epoch_error();
+    assert_eq!(
+        unsafe {
+            sidereon_ionex_slant_delay_at_rtklib_epoch(
+                &ionex,
+                receiver,
+                el,
+                az,
+                c_epoch,
+                freq,
+                &mut delay,
+                &mut epoch_err,
+            )
+        },
+        SidereonStatus::Ok
+    );
+    assert_eq!(delay.to_bits(), expected.to_bits());
+    assert_eq!(epoch_err.kind, SidereonIonexEpochErrorKind::None);
+
+    // With explicit policy (Hold + SingleLayer) and non-zero receiver height.
+    let policy = SidereonIonexSlantPolicy {
+        coverage: SidereonIonexCoveragePolicy::Hold as u32,
+        missing_nodes: SidereonIonexMissingNodePolicy::Strict as u32,
+        mapping: SidereonIonexMappingPolicy::SingleLayer as u32,
+    };
+    let core_policy = IonexSlantPolicy::default().with_coverage(IonexCoveragePolicy::Hold);
+    let after_epoch = sidereon_core::astro::time::RtklibEpoch::new(map0_s + 90_000, 0.25).unwrap();
+    let expected_eval = ionex_slant_delay_with_policy_at_rtklib_epoch(
+        &ionex.inner,
+        core_receiver,
+        el,
+        az,
+        after_epoch,
+        freq,
+        core_policy,
+    )
+    .unwrap();
+    let mut eval = refused_ionex_slant_delay_evaluation();
+    let mut slant_err = no_ionex_slant_error();
+    assert_eq!(
+        unsafe {
+            sidereon_ionex_slant_delay_with_policy_at_rtklib_epoch(
+                &ionex,
+                receiver,
+                el,
+                az,
+                rtklib_epoch_to_c(after_epoch),
+                freq,
+                policy,
+                &mut eval,
+                &mut slant_err,
+                &mut epoch_err,
+            )
+        },
+        SidereonStatus::Ok
+    );
+    assert_eq!(eval.delay_m.to_bits(), expected_eval.delay_m.to_bits());
+    assert_eq!(eval.status.has_held, expected_eval.status.held.is_some());
+
+    // Strict coverage refusal sets both out_error and Atmosphere engine error.
+    let strict = sidereon_ionex_slant_policy_default();
+    assert_eq!(
+        unsafe {
+            sidereon_ionex_slant_delay_with_policy_at_rtklib_epoch(
+                &ionex,
+                receiver,
+                el,
+                az,
+                rtklib_epoch_to_c(after_epoch),
+                freq,
+                strict,
+                &mut eval,
+                &mut slant_err,
+                &mut epoch_err,
+            )
+        },
+        SidereonStatus::Solve
+    );
+    assert_eq!(slant_err.kind, SidereonIonexSlantErrorKind::OutOfCoverage);
+    let mut info = std::mem::MaybeUninit::<SidereonEngineErrorInfo>::uninit();
+    assert_eq!(
+        unsafe { sidereon_last_engine_error_info(info.as_mut_ptr()) },
+        SidereonStatus::Ok
+    );
+    assert_eq!(
+        unsafe { info.assume_init() }.family,
+        SidereonEngineErrorFamily::Atmosphere
+    );
+
+    // Invalid fraction returns InvalidArgument with Atmosphere engine error.
+    let bad_epoch = SidereonRtklibEpoch {
+        whole_j2000_s: map0_s,
+        fraction_s: -0.25,
+    };
+    assert_eq!(
+        unsafe {
+            sidereon_ionex_slant_delay_at_rtklib_epoch(
+                &ionex,
+                receiver,
+                el,
+                az,
+                bad_epoch,
+                freq,
+                &mut delay,
+                &mut epoch_err,
+            )
+        },
+        SidereonStatus::InvalidArgument
+    );
+
+    // Pre-engine failure (null ionex) clears prior engine error.
+    assert_eq!(
+        unsafe {
+            sidereon_ionex_slant_delay_at_rtklib_epoch(
+                ptr::null(),
+                receiver,
+                el,
+                az,
+                c_epoch,
+                freq,
+                &mut delay,
+                &mut epoch_err,
+            )
+        },
+        SidereonStatus::NullPointer
+    );
+    assert_eq!(
+        unsafe { sidereon_last_engine_error_info(info.as_mut_ptr()) },
+        SidereonStatus::Ok
+    );
+    assert_eq!(
+        unsafe { info.assume_init() }.family,
+        SidereonEngineErrorFamily::None
+    );
 }

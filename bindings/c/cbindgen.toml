@@ -102,6 +102,10 @@ rename_variants = "QualifiedScreamingSnakeCase"
 
 [export]
 include = [
+    "SIDEREON_EXACT_PASS_OPTIONS_V1_ABI",
+    "SIDEREON_LOOK_ANGLE_OPTIONS_V1_ABI",
+    "SIDEREON_TROPO_MAPPING_OPTIONS_V1_ABI",
+    "SidereonTropoMappingModel",
     "SidereonHorizonStationKind",
     "SidereonHorizonCoveragePolicy",
     "SidereonGeoidInterpolation",

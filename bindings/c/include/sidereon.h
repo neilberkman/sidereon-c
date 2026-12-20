@@ -175,6 +175,11 @@
 #define SIDEREON_EXACT_CACHE_SINGLE_FLIGHT_OPTIONS_ABI_VERSION 1
 
 /**
+ * ABI version for `SidereonExactPassOptionsV1`.
+ */
+#define SIDEREON_EXACT_PASS_OPTIONS_V1_ABI 1
+
+/**
  * ABI version for `SidereonGapFitOptions`.
  */
 #define SIDEREON_GAP_FIT_OPTIONS_ABI_VERSION 1
@@ -226,6 +231,11 @@
  * 0/1 bit per byte, most significant first).
  */
 #define SIDEREON_LNAV_SUBFRAME_LENGTH 300
+
+/**
+ * ABI version for `SidereonLookAngleOptionsV1`.
+ */
+#define SIDEREON_LOOK_ANGLE_OPTIONS_V1_ABI 1
 
 
 
@@ -454,6 +464,11 @@
  * Satellite-yaw singularity threshold, rad.
  */
 #define SIDEREON_TOLERANCE_YAW_SINGULARITY_EPS_RAD 1.0e-12
+
+/**
+ * ABI version for `SidereonTropoMappingOptionsV1`.
+ */
+#define SIDEREON_TROPO_MAPPING_OPTIONS_V1_ABI 1
 
 /**
  * Byte size of an `unknown_variant` field, terminator included.
@@ -4690,6 +4705,20 @@ typedef enum SidereonTurnTiming {
      */
     SIDEREON_TURN_TIMING_OREKIT_SINGLE_EPOCH = 1,
 } SidereonTurnTiming;
+
+/**
+ * Troposphere mapping function selector for versioned mapping options.
+ */
+typedef enum SidereonTropoMappingModel {
+    /**
+     * Niell (1996) mapping functions (NMF).
+     */
+    SIDEREON_TROPO_MAPPING_MODEL_NIELL = 0,
+    /**
+     * Vienna Mapping Function 1 (VMF1, Boehm 2006) site-wise form.
+     */
+    SIDEREON_TROPO_MAPPING_MODEL_VMF1 = 1,
+} SidereonTropoMappingModel;
 
 /**
  * Station coordinates accepted by the terrain horizon calculator.
@@ -9365,6 +9394,13 @@ typedef struct SidereonExactEpoch SidereonExactEpoch;
 typedef struct SidereonExactEpochQuery SidereonExactEpochQuery;
 
 /**
+ * Full-precision satellite pass list. Opaque to C. Create with
+ * `sidereon_tle_find_exact_passes` or `sidereon_tle_find_exact_passes_with_validity`
+ * and release with `sidereon_exact_pass_list_free`.
+ */
+typedef struct SidereonExactPassList SidereonExactPassList;
+
+/**
  * Validated, source-independent requirements for one exact SP3 product.
  *
  * Create with `sidereon_sp3_exact_request_new` or
@@ -10110,6 +10146,14 @@ typedef struct SidereonRtklibSppSolution SidereonRtklibSppSolution;
 typedef struct SidereonSatelliteConstellation SidereonSatelliteConstellation;
 
 /**
+ * Flattened full-precision satellite passes over a fleet, each tagged with
+ * the fleet-order `satellite_index` it belongs to. Opaque to C. Create with
+ * `sidereon_satellite_constellation_exact_passes` and release with
+ * `sidereon_satellite_constellation_exact_passes_free`.
+ */
+typedef struct SidereonSatelliteConstellationExactPasses SidereonSatelliteConstellationExactPasses;
+
+/**
  * Per-satellite sub-satellite (ground-track) arcs over a fleet. Opaque to C.
  * Create with sidereon_satellite_constellation_ground_tracks and release with
  * sidereon_satellite_constellation_ground_tracks_free. Element i is satellite
@@ -10427,6 +10471,13 @@ typedef struct SidereonTecSamplesResult SidereonTecSamplesResult;
  * sidereon_tle_load and release with sidereon_tle_free.
  */
 typedef struct SidereonTle SidereonTle;
+
+/**
+ * Batched full-precision satellite pass result. Opaque to C. Create with
+ * `sidereon_tle_batch_find_exact_passes` and release with
+ * `sidereon_tle_batch_exact_passes_free`.
+ */
+typedef struct SidereonTleBatchExactPasses SidereonTleBatchExactPasses;
 
 /**
  * Batched sub-satellite (ground-track) geodetic result. Opaque to C. Create with
@@ -16739,6 +16790,85 @@ typedef struct SidereonExactCacheSingleFlightOptions {
 } SidereonExactCacheSingleFlightOptions;
 
 /**
+ * One pass over a ground station.
+ */
+typedef struct SidereonSatellitePass {
+    /**
+     * Acquisition of signal, UTC unix microseconds.
+     */
+    int64_t aos_unix_us;
+    /**
+     * Loss of signal, UTC unix microseconds.
+     */
+    int64_t los_unix_us;
+    /**
+     * Culmination time, UTC unix microseconds.
+     */
+    int64_t culmination_unix_us;
+    /**
+     * Elevation at culmination in degrees.
+     */
+    double max_elevation_deg;
+    /**
+     * Pass duration in seconds.
+     */
+    double duration_s;
+} SidereonSatellitePass;
+
+/**
+ * One full-precision pass over a ground station, mirroring
+ * `sidereon_core::astro::passes::ExactSatellitePass`.
+ */
+typedef struct SidereonExactSatellitePass {
+    /**
+     * Acquisition of signal as a scale-tagged full-precision instant.
+     */
+    struct SidereonClockEpoch aos;
+    /**
+     * Loss of signal as a scale-tagged full-precision instant.
+     */
+    struct SidereonClockEpoch los;
+    /**
+     * Culmination time as a scale-tagged full-precision instant.
+     */
+    struct SidereonClockEpoch culmination;
+    /**
+     * Elevation at culmination in degrees.
+     */
+    double max_elevation_deg;
+} SidereonExactSatellitePass;
+
+/**
+ * Versioned full-precision pass-finder options. Initialize with
+ * `sidereon_exact_pass_options_v1_init` before overriding fields.
+ */
+typedef struct SidereonExactPassOptionsV1 {
+    /**
+     * ABI version; must be `SIDEREON_EXACT_PASS_OPTIONS_V1_ABI` (1).
+     */
+    uint32_t abi_version;
+    /**
+     * Elevation mask in degrees.
+     */
+    double elevation_mask_deg;
+    /**
+     * Coarse sampling step in seconds.
+     */
+    double step_seconds;
+    /**
+     * Zero selects the default exact event-finder search. A positive tolerance
+     * selects dense sampling with bisection to this many seconds.
+     */
+    double time_tolerance_s;
+    /**
+     * UT1 validity mode: false selects Strict (refuses instants outside the
+     * UT1 table), true selects Permissive (falls back to long-term UT1 and
+     * reports the departure via `sidereon_exact_pass_list_ut1_degraded`).
+     */
+    bool permissive_ut1;
+} SidereonExactPassOptionsV1;
+
+/**
  * One RAIM per-satellite inverse-variance weight for an FDE solve. Supplied as
  * an array on SidereonFdeOptions when weights_mode is BySatellite. A satellite
  * absent from the array defaults to unit weight, matching the engine RAIM
@@ -21213,6 +21343,22 @@ typedef struct SidereonIonexInstantSlantRowResult {
 } SidereonIonexInstantSlantRowResult;
 
 /**
+ * A continuous epoch with separate integer and fractional seconds for RTKLIB
+ * time arithmetic. Whole seconds are measured from J2000 in the time system
+ * of the source product. Compare fields by value.
+ */
+typedef struct SidereonRtklibEpoch {
+    /**
+     * Whole seconds since J2000.
+     */
+    int64_t whole_j2000_s;
+    /**
+     * Fractional seconds, normally in `[0, 1)` (arithmetic may reach `1.0`).
+     */
+    double fraction_s;
+} SidereonRtklibEpoch;
+
+/**
  * One slant-delay query for batch evaluation.
  */
 typedef struct SidereonIonexSlantRequest {
@@ -22112,6 +22258,21 @@ typedef struct SidereonSourceLocateOptions {
      */
     size_t max_nfev;
 } SidereonSourceLocateOptions;
+
+/**
+ * Versioned look-angle validity options. Initialize with
+ * `sidereon_look_angle_options_v1_init` before overriding fields.
+ */
+typedef struct SidereonLookAngleOptionsV1 {
+    /**
+     * ABI version; must be `SIDEREON_LOOK_ANGLE_OPTIONS_V1_ABI` (1).
+     */
+    uint32_t abi_version;
+    /**
+     * UT1 validity mode: false selects Strict (default), true selects Permissive.
+     */
+    bool permissive_ut1;
+} SidereonLookAngleOptionsV1;
 
 /**
  * One topocentric look angle.
@@ -23729,32 +23890,6 @@ typedef struct SidereonPassFinderOptions {
      */
     double time_tolerance_s;
 } SidereonPassFinderOptions;
-
-/**
- * One pass over a ground station.
- */
-typedef struct SidereonSatellitePass {
-    /**
-     * Acquisition of signal, UTC unix microseconds.
-     */
-    int64_t aos_unix_us;
-    /**
-     * Loss of signal, UTC unix microseconds.
-     */
-    int64_t los_unix_us;
-    /**
-     * Culmination time, UTC unix microseconds.
-     */
-    int64_t culmination_unix_us;
-    /**
-     * Elevation at culmination in degrees.
-     */
-    double max_elevation_deg;
-    /**
-     * Pass duration in seconds.
-     */
-    double duration_s;
-} SidereonSatellitePass;
 
 /**
  * Post-event satellite state seeded from the first clean healthy broadcast
@@ -30352,22 +30487,6 @@ typedef struct SidereonRtkWideLaneFixedRinexMetadata {
 } SidereonRtkWideLaneFixedRinexMetadata;
 
 /**
- * A continuous epoch with separate integer and fractional seconds for RTKLIB
- * time arithmetic. Whole seconds are measured from J2000 in the time system
- * of the source product. Compare fields by value.
- */
-typedef struct SidereonRtklibEpoch {
-    /**
-     * Whole seconds since J2000.
-     */
-    int64_t whole_j2000_s;
-    /**
-     * Fractional seconds, normally in `[0, 1)` (arithmetic may reach `1.0`).
-     */
-    double fraction_s;
-} SidereonRtklibEpoch;
-
-/**
  * Current filter output. Both positions are ECEF metres. Fixed covariance
  * is column-major. Status uses SidereonRelposStatus values.
  */
@@ -30507,6 +30626,22 @@ typedef struct SidereonFleetPass {
      */
     struct SidereonSatellitePass pass;
 } SidereonFleetPass;
+
+/**
+ * One full-precision pass in a `sidereon_satellite_constellation_exact_passes`
+ * result: the exact pass plus the fleet-order `satellite_index` of the
+ * satellite it belongs to.
+ */
+typedef struct SidereonFleetExactPass {
+    /**
+     * Fleet-order index of the satellite this pass belongs to.
+     */
+    size_t satellite_index;
+    /**
+     * Full-precision pass geometry and event instants.
+     */
+    struct SidereonExactSatellitePass pass;
+} SidereonFleetExactPass;
 
 /**
  * One piece of evidence supporting an event (`EventEvidence`).
@@ -36649,6 +36784,30 @@ typedef struct SidereonMappingFactors {
      */
     double wet;
 } SidereonMappingFactors;
+
+/**
+ * Versioned troposphere mapping options. Initialize with
+ * `sidereon_tropo_mapping_options_v1_init` before overriding fields.
+ * `vmf1_ah` and `vmf1_aw` are read only when `model == SIDEREON_TROPO_MAPPING_MODEL_VMF1`.
+ */
+typedef struct SidereonTropoMappingOptionsV1 {
+    /**
+     * ABI version; must be `SIDEREON_TROPO_MAPPING_OPTIONS_V1_ABI` (1).
+     */
+    uint32_t abi_version;
+    /**
+     * Mapping model selector (`SidereonTropoMappingModel`).
+     */
+    uint32_t model;
+    /**
+     * Hydrostatic `a` coefficient for VMF1 (read only when `model == Vmf1`).
+     */
+    double vmf1_ah;
+    /**
+     * Wet `a` coefficient for VMF1 (read only when `model == Vmf1`).
+     */
+    double vmf1_aw;
+} SidereonTropoMappingOptionsV1;
 
 /**
  * Typed troposphere mapping error detail.
@@ -43964,6 +44123,68 @@ enum SidereonStatus sidereon_exact_epoch_split_julian_date(const struct Sidereon
                                                            double *out_fraction);
 
 /**
+ * Write the number of passes in an exact pass-list handle to `*out_count`.
+ *
+ * Safety: `passes` must be a live handle; `out_count` must point to a `size_t`.
+ */
+enum SidereonStatus sidereon_exact_pass_list_count(const struct SidereonExactPassList *passes,
+                                                   size_t *out_count);
+
+/**
+ * Release a full-precision pass-list handle. Null is a no-op.
+ *
+ * Safety: `passes` must be NULL or a live handle from
+ * `sidereon_tle_find_exact_passes` or `sidereon_tle_find_exact_passes_with_validity`.
+ */
+void sidereon_exact_pass_list_free(struct SidereonExactPassList *passes);
+
+/**
+ * Convert every exact pass in a pass-list handle to its microsecond UTC
+ * `SidereonSatellitePass` form via `ExactSatellitePass::to_utc_pass`. Uses
+ * the variable-length output contract documented at the top of the header.
+ *
+ * Safety: `passes` must be a live handle; `out` must point to at least `len`
+ * writable entries or be NULL when `len` is 0; `out_written` and `out_required`
+ * must point to `size_t` values.
+ */
+enum SidereonStatus sidereon_exact_pass_list_to_utc_passes(const struct SidereonExactPassList *passes,
+                                                           struct SidereonSatellitePass *out,
+                                                           size_t len,
+                                                           size_t *out_written,
+                                                           size_t *out_required);
+
+/**
+ * Report the UT1 degradation code (`SidereonUt1Degradation`) recorded when
+ * the exact pass list was produced.
+ *
+ * Safety: `passes` must be a live handle; `out_degraded` must point to a `uint32_t`.
+ */
+enum SidereonStatus sidereon_exact_pass_list_ut1_degraded(const struct SidereonExactPassList *passes,
+                                                          uint32_t *out_degraded);
+
+/**
+ * Copy full-precision pass rows from an exact pass-list handle. Uses the
+ * variable-length output contract documented at the top of the header.
+ *
+ * Safety: `passes` must be a live handle; `out` must point to at least `len`
+ * writable entries or be NULL when `len` is 0; `out_written` and `out_required`
+ * must point to `size_t` values.
+ */
+enum SidereonStatus sidereon_exact_pass_list_values(const struct SidereonExactPassList *passes,
+                                                    struct SidereonExactSatellitePass *out,
+                                                    size_t len,
+                                                    size_t *out_written,
+                                                    size_t *out_required);
+
+/**
+ * Initialize versioned full-precision pass-finder options with engine defaults
+ * (strict UT1 validity).
+ *
+ * Safety: `out_options` must point to writable storage.
+ */
+enum SidereonStatus sidereon_exact_pass_options_v1_init(struct SidereonExactPassOptionsV1 *out_options);
+
+/**
  * Fill *out_options with the default FDE options: sidereon-core's
  * FdeOptions::default() (the solve's own variances as RAIM weights, the
  * engine false-alarm probability, RTKLIB demo5's single exclusion and 100 m
@@ -49690,6 +49911,24 @@ enum SidereonStatus sidereon_ionex_slant_delay_at_instant_with_policy(const stru
                                                                       struct SidereonIonexEpochError *out_epoch_error);
 
 /**
+ * Evaluate an IONEX slant delay in meters at a UTC `SidereonRtklibEpoch`
+ * under the engine's default policy. Delegates to
+ * `sidereon_core::atmosphere::ionosphere::ionex_slant_delay_at_rtklib_epoch`.
+ *
+ * Safety: `ionex` must be a live handle; `out_delay_m` must point to writable
+ * storage; `out_epoch_error` may be NULL or point to disjoint writable
+ * storage.
+ */
+enum SidereonStatus sidereon_ionex_slant_delay_at_rtklib_epoch(const struct SidereonIonex *ionex,
+                                                               struct SidereonGeodetic receiver,
+                                                               double elevation_rad,
+                                                               double azimuth_rad,
+                                                               struct SidereonRtklibEpoch epoch,
+                                                               double frequency_hz,
+                                                               double *out_delay_m,
+                                                               struct SidereonIonexEpochError *out_epoch_error);
+
+/**
  * Evaluate a batch of IONEX slant delays into a newly owned result list.
  *
  * Every input row appears in the list in its input order, whether the engine
@@ -49843,6 +50082,28 @@ enum SidereonStatus sidereon_ionex_slant_delay_with_policy(const struct Sidereon
                                                            struct SidereonIonexSlantPolicy policy,
                                                            struct SidereonIonexSlantDelayEvaluation *out,
                                                            struct SidereonIonexSlantError *out_error);
+
+/**
+ * Evaluate an IONEX slant delay at a UTC `SidereonRtklibEpoch` with explicit
+ * coverage, missing-node, and mapping policies. Preserves the binary64 second
+ * fraction of the RTKLIB epoch and the full receiver geodetic coordinates
+ * (`lat_rad`, `lon_rad`, `height_m`). Delegates to
+ * `sidereon_core::atmosphere::ionosphere::ionex_slant_delay_with_policy_at_rtklib_epoch`.
+ *
+ * Safety: `ionex` must be a live handle; `out` must point to writable storage;
+ * `out_error` and `out_epoch_error` may be NULL or point to disjoint writable
+ * storage.
+ */
+enum SidereonStatus sidereon_ionex_slant_delay_with_policy_at_rtklib_epoch(const struct SidereonIonex *ionex,
+                                                                           struct SidereonGeodetic receiver,
+                                                                           double elevation_rad,
+                                                                           double azimuth_rad,
+                                                                           struct SidereonRtklibEpoch epoch,
+                                                                           double frequency_hz,
+                                                                           struct SidereonIonexSlantPolicy policy,
+                                                                           struct SidereonIonexSlantDelayEvaluation *out,
+                                                                           struct SidereonIonexSlantError *out_error,
+                                                                           struct SidereonIonexEpochError *out_epoch_error);
 
 /**
  * Batch IONEX slant delays into a caller-allocated array of `count` doubles
@@ -50892,6 +51153,14 @@ enum SidereonStatus sidereon_locate_source_with(const struct SidereonSourceSenso
                                                 const struct SidereonSourceLocateOptions *options,
                                                 bool include_influence,
                                                 struct SidereonSourceSolution **out_solution);
+
+/**
+ * Initialize versioned look-angle validity options with engine defaults
+ * (strict UT1 validity).
+ *
+ * Safety: `out_options` must point to writable storage.
+ */
+enum SidereonStatus sidereon_look_angle_options_v1_init(struct SidereonLookAngleOptionsV1 *out_options);
 
 /**
  * Write the number of epochs in a look-angle arc to *out_count.
@@ -53763,6 +54032,17 @@ enum SidereonStatus sidereon_parse_tle_file_with_policy(const uint8_t *text,
  * Safety: out_options must point to a SidereonPassFinderOptions.
  */
 enum SidereonStatus sidereon_pass_finder_options_init(struct SidereonPassFinderOptions *out_options);
+
+/**
+ * Convert a full-precision pass event instant (`SidereonClockEpoch`) into a
+ * UTC `SidereonRtklibEpoch`, preserving its binary64 second fraction without
+ * nanosecond truncation. Delegates to `sidereon::passes::pass_instant_to_utc_epoch`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out_epoch` must
+ * point to writable `SidereonRtklibEpoch` storage.
+ */
+enum SidereonStatus sidereon_pass_instant_to_utc_epoch(const struct SidereonClockEpoch *instant,
+                                                       struct SidereonRtklibEpoch *out_epoch);
 
 /**
  * Write the number of passes in a pass-list handle to *out_count.
@@ -61754,6 +62034,95 @@ enum SidereonStatus sidereon_satellite_constellation_catalog_number(const struct
                                                                     size_t *out_required);
 
 /**
+ * Find full-precision satellite passes over a ground station within
+ * `[start_unix_us, end_unix_us)` for every satellite in the constellation,
+ * flattened across the fleet: each `SidereonFleetExactPass` carries the
+ * fleet-order `satellite_index` it belongs to. `options` may be NULL for
+ * strict defaults. A satellite that fails to scan contributes no passes and
+ * records its typed error payload for
+ * `sidereon_satellite_constellation_exact_passes_error_payload`. Release the
+ * handle with `sidereon_satellite_constellation_exact_passes_free`.
+ *
+ * Safety: `constellation` must be a live handle; `station` must point to a
+ * `SidereonGroundStation`; `out_passes` must point to handle storage.
+ */
+enum SidereonStatus sidereon_satellite_constellation_exact_passes(const struct SidereonSatelliteConstellation *constellation,
+                                                                  const struct SidereonGroundStation *station,
+                                                                  int64_t start_unix_us,
+                                                                  int64_t end_unix_us,
+                                                                  const struct SidereonExactPassOptionsV1 *options,
+                                                                  struct SidereonSatelliteConstellationExactPasses **out_passes);
+
+/**
+ * Write the number of exact passes in a constellation pass handle to `*out_count`.
+ *
+ * Safety: `passes` must be a live handle; `out_count` must point to a `size_t`.
+ */
+enum SidereonStatus sidereon_satellite_constellation_exact_passes_count(const struct SidereonSatelliteConstellationExactPasses *passes,
+                                                                        size_t *out_count);
+
+/**
+ * Copy the complete typed error payload for a failed satellite exact-pass scan.
+ * Uses the variable-length output contract.
+ *
+ * Safety: `passes` must be a live handle; when `len` is nonzero, `out_payload`
+ * must point to `len` writable bytes; `out_written` and `out_required` must
+ * point to `size_t` values.
+ */
+enum SidereonStatus sidereon_satellite_constellation_exact_passes_error_payload(const struct SidereonSatelliteConstellationExactPasses *passes,
+                                                                                size_t satellite_index,
+                                                                                uint8_t *out_payload,
+                                                                                size_t len,
+                                                                                size_t *out_written,
+                                                                                size_t *out_required);
+
+/**
+ * Release a constellation exact-pass result handle. Null is a no-op.
+ *
+ * Safety: `passes` must be NULL or a live handle from
+ * `sidereon_satellite_constellation_exact_passes`.
+ */
+void sidereon_satellite_constellation_exact_passes_free(struct SidereonSatelliteConstellationExactPasses *passes);
+
+/**
+ * Convert every flattened exact pass in a constellation pass handle to its
+ * microsecond UTC `SidereonFleetPass` form via `ExactSatellitePass::to_utc_pass`.
+ * Uses the variable-length output contract.
+ *
+ * Safety: `passes` must be a live handle; `out` must point to `len` writable
+ * entries or be NULL when `len` is 0; `out_written` and `out_required` must
+ * point to `size_t` values.
+ */
+enum SidereonStatus sidereon_satellite_constellation_exact_passes_to_utc_passes(const struct SidereonSatelliteConstellationExactPasses *passes,
+                                                                                struct SidereonFleetPass *out,
+                                                                                size_t len,
+                                                                                size_t *out_written,
+                                                                                size_t *out_required);
+
+/**
+ * Report the UT1 degradation code (`SidereonUt1Degradation`) recorded for
+ * `satellite_index` in a constellation exact-pass result.
+ *
+ * Safety: `passes` must be a live handle; `out_degraded` must point to a `uint32_t`.
+ */
+enum SidereonStatus sidereon_satellite_constellation_exact_passes_ut1_degraded(const struct SidereonSatelliteConstellationExactPasses *passes,
+                                                                               size_t satellite_index,
+                                                                               uint32_t *out_degraded);
+
+/**
+ * Copy flattened fleet exact-pass rows. Uses the variable-length output contract.
+ *
+ * Safety: `passes` must be a live handle; `out` must point to `len` writable
+ * entries or be NULL when `len` is 0; `out_written` and `out_required` must
+ * point to `size_t` values.
+ */
+enum SidereonStatus sidereon_satellite_constellation_exact_passes_values(const struct SidereonSatelliteConstellationExactPasses *passes,
+                                                                         struct SidereonFleetExactPass *out,
+                                                                         size_t len,
+                                                                         size_t *out_written,
+                                                                         size_t *out_required);
+
+/**
  * Release a satellite constellation handle. Null is a no-op. A non-null handle
  * must come from sidereon_satellite_constellation_build and must be freed
  * exactly once with this function. The TLE handles it was built from are
@@ -61865,6 +62234,28 @@ enum SidereonStatus sidereon_satellite_constellation_look_angle_arcs(const struc
                                                                      struct SidereonSatelliteConstellationLookAngles **out_arcs);
 
 /**
+ * Compute topocentric az/el/range arcs from a ground station for every
+ * satellite in the constellation over a shared grid of full-precision
+ * scale-tagged instants (`SidereonClockEpoch`), in fleet order. `options` may
+ * be NULL for strict UT1 validity. A satellite that fails to evaluate yields
+ * an empty arc whose typed error is available through
+ * `sidereon_satellite_constellation_look_angles_error_payload`. Release the
+ * handle with `sidereon_satellite_constellation_look_angles_free`.
+ *
+ * Safety: `constellation` must be a live handle; `station` must point to a
+ * `SidereonGroundStation`; `instants` must point to `instant_count` entries
+ * (or be NULL when `instant_count` is 0); `out_arcs` must point to handle
+ * storage.
+ */
+enum SidereonStatus sidereon_satellite_constellation_look_angle_arcs_at_instants(const struct SidereonSatelliteConstellation *constellation,
+                                                                                 const struct SidereonGroundStation *station,
+                                                                                 const struct SidereonClockEpoch *instants,
+                                                                                 size_t instant_count,
+                                                                                 bool parallel,
+                                                                                 const struct SidereonLookAngleOptionsV1 *options,
+                                                                                 struct SidereonSatelliteConstellationLookAngles **out_arcs);
+
+/**
  * Write the number of look angles in the arc of the satellite at index to
  * *out_len. An out-of-range index returns InvalidArgument. Use this to split the
  * flattened sidereon_satellite_constellation_look_angles_values output back into
@@ -61910,6 +62301,16 @@ void sidereon_satellite_constellation_look_angles_free(struct SidereonSatelliteC
  */
 enum SidereonStatus sidereon_satellite_constellation_look_angles_satellite_count(const struct SidereonSatelliteConstellationLookAngles *arcs,
                                                                                  size_t *out_count);
+
+/**
+ * Report the UT1 degradation code (`SidereonUt1Degradation`) recorded for
+ * `satellite_index` in a constellation look-angle result.
+ *
+ * Safety: `arcs` must be a live handle; `out_degraded` must point to a `uint32_t`.
+ */
+enum SidereonStatus sidereon_satellite_constellation_look_angles_ut1_degraded(const struct SidereonSatelliteConstellationLookAngles *arcs,
+                                                                              size_t satellite_index,
+                                                                              uint32_t *out_degraded);
 
 /**
  * Copy the flattened satellite-major look-angle rows from a constellation
@@ -70575,6 +70976,96 @@ enum SidereonStatus sidereon_timescales_from_utc(int32_t year,
                                                  struct SidereonTimeScales *out);
 
 /**
+ * Release a batched full-precision pass handle. Null is a no-op.
+ *
+ * Safety: `batch` must be NULL or a live handle from
+ * `sidereon_tle_batch_find_exact_passes`.
+ */
+void sidereon_tle_batch_exact_passes_free(struct SidereonTleBatchExactPasses *batch);
+
+/**
+ * Write the number of passes for `satellite_index` in a batched exact-pass
+ * handle to `*out_count`.
+ *
+ * Safety: `batch` must be a live handle; `out_count` must point to a `size_t`.
+ */
+enum SidereonStatus sidereon_tle_batch_exact_passes_pass_count(const struct SidereonTleBatchExactPasses *batch,
+                                                               size_t satellite_index,
+                                                               size_t *out_count);
+
+/**
+ * Write the number of satellites in a batched exact-pass handle to `*out_count`.
+ *
+ * Safety: `batch` must be a live handle; `out_count` must point to a `size_t`.
+ */
+enum SidereonStatus sidereon_tle_batch_exact_passes_satellite_count(const struct SidereonTleBatchExactPasses *batch,
+                                                                    size_t *out_count);
+
+/**
+ * Convert the exact passes for `satellite_index` in a batched exact-pass
+ * handle into microsecond UTC `SidereonSatellitePass` rows via
+ * `ExactSatellitePass::to_utc_pass`. Uses the variable-length output contract.
+ *
+ * Safety: `batch` must be a live handle; `out` must point to `len` writable
+ * entries or be NULL when `len` is 0; `out_written` and `out_required` must
+ * point to `size_t` values.
+ */
+enum SidereonStatus sidereon_tle_batch_exact_passes_to_utc_passes(const struct SidereonTleBatchExactPasses *batch,
+                                                                  size_t satellite_index,
+                                                                  struct SidereonSatellitePass *out,
+                                                                  size_t len,
+                                                                  size_t *out_written,
+                                                                  size_t *out_required);
+
+/**
+ * Report the UT1 degradation code (`SidereonUt1Degradation`) for
+ * `satellite_index` in a batched exact-pass handle.
+ *
+ * Safety: `batch` must be a live handle; `out_degraded` must point to a `uint32_t`.
+ */
+enum SidereonStatus sidereon_tle_batch_exact_passes_ut1_degraded(const struct SidereonTleBatchExactPasses *batch,
+                                                                 size_t satellite_index,
+                                                                 uint32_t *out_degraded);
+
+/**
+ * Copy full-precision passes for `satellite_index` in a batched exact-pass
+ * handle. Uses the variable-length output contract.
+ *
+ * Safety: `batch` must be a live handle; `out` must point to `len` writable
+ * entries or be NULL when `len` is 0; `out_written` and `out_required` must
+ * point to `size_t` values.
+ */
+enum SidereonStatus sidereon_tle_batch_exact_passes_values(const struct SidereonTleBatchExactPasses *batch,
+                                                           size_t satellite_index,
+                                                           struct SidereonExactSatellitePass *out,
+                                                           size_t len,
+                                                           size_t *out_written,
+                                                           size_t *out_required);
+
+/**
+ * Find full-precision satellite passes for a fleet of TLE line pairs.
+ * `opsmode` is one of `SidereonTleOpsMode_*` encoded as `uint32_t`. When
+ * `parallel` is true, delegates to
+ * `sidereon::passes::find_exact_passes_batch_parallel_with_validity`;
+ * otherwise delegates to `find_exact_passes_batch_serial_with_validity`.
+ * `options` may be NULL for strict defaults. Release the returned handle with
+ * `sidereon_tle_batch_exact_passes_free`.
+ *
+ * Safety: `tles` must point to `tle_count` line pairs (or be NULL when
+ * `tle_count` is 0); `station` must point to a `SidereonGroundStation`;
+ * `out_batch` must point to handle storage.
+ */
+enum SidereonStatus sidereon_tle_batch_find_exact_passes(const struct SidereonTlePair *tles,
+                                                         size_t tle_count,
+                                                         const struct SidereonGroundStation *station,
+                                                         int64_t start_unix_us,
+                                                         int64_t end_unix_us,
+                                                         uint32_t opsmode,
+                                                         bool parallel,
+                                                         const struct SidereonExactPassOptionsV1 *options,
+                                                         struct SidereonTleBatchExactPasses **out_batch);
+
+/**
  * Compute sub-satellite (ground-track) geodetic points for a fleet of TLEs
  * over a shared UTC unix-microsecond epoch grid. opsmode is one of
  * SidereonTleOpsMode_* encoded as uint32_t. When parallel is true the
@@ -70648,6 +71139,49 @@ enum SidereonStatus sidereon_tle_batch_look_angles(const struct SidereonTlePair 
                                                    uint32_t opsmode,
                                                    bool parallel,
                                                    struct SidereonTleBatchLookAngles **out_batch);
+
+/**
+ * Compute topocentric look angles for a fleet of TLEs over a shared grid of
+ * full-precision scale-tagged instants under strict UT1 validity. Delegates
+ * to `look_angle_batch_at_instants_serial` or `_parallel`. Release the handle
+ * with `sidereon_tle_batch_look_angles_free`.
+ *
+ * Safety: `tles` must point to `tle_count` line pairs; `station` must point
+ * to a `SidereonGroundStation`; `instants` must point to `instant_count`
+ * entries; `out_batch` must point to handle storage.
+ */
+enum SidereonStatus sidereon_tle_batch_look_angles_at_instants(const struct SidereonTlePair *tles,
+                                                               size_t tle_count,
+                                                               const struct SidereonGroundStation *station,
+                                                               const struct SidereonClockEpoch *instants,
+                                                               size_t instant_count,
+                                                               uint32_t opsmode,
+                                                               bool parallel,
+                                                               struct SidereonTleBatchLookAngles **out_batch);
+
+/**
+ * Compute topocentric look angles for a fleet of TLEs over a shared grid of
+ * full-precision scale-tagged instants under an explicit UT1 validity mode.
+ * `options` may be NULL for strict UT1 validity; `out_degraded` may be NULL.
+ * Delegates to `look_angle_batch_at_instants_serial_with_validity` or
+ * `look_angle_batch_at_instants_parallel_with_validity`. Release the handle
+ * with `sidereon_tle_batch_look_angles_free`.
+ *
+ * Safety: `tles` must point to `tle_count` line pairs; `station` must point
+ * to a `SidereonGroundStation`; `instants` must point to `instant_count`
+ * entries; `out_batch` and optional `out_degraded` must point to disjoint
+ * writable storage.
+ */
+enum SidereonStatus sidereon_tle_batch_look_angles_at_instants_with_validity(const struct SidereonTlePair *tles,
+                                                                             size_t tle_count,
+                                                                             const struct SidereonGroundStation *station,
+                                                                             const struct SidereonClockEpoch *instants,
+                                                                             size_t instant_count,
+                                                                             uint32_t opsmode,
+                                                                             bool parallel,
+                                                                             const struct SidereonLookAngleOptionsV1 *options,
+                                                                             uint32_t *out_degraded,
+                                                                             struct SidereonTleBatchLookAngles **out_batch);
 
 /**
  * Release a batched look-angle handle. Null is a no-op. A non-null handle must
@@ -70844,6 +71378,41 @@ enum SidereonStatus sidereon_tle_file_skipped(const struct SidereonTleFile *file
                                               size_t *out_skipped);
 
 /**
+ * Find full-precision satellite passes over a ground station within
+ * `[start_unix_us, end_unix_us)`, preserving split-Julian-date Terrestrial
+ * Time instants for interior events and exact UTC instants for window edges.
+ * `options` may be NULL for engine defaults. Delegates to
+ * `sidereon::passes::find_exact_passes_for_satellite`. Release the returned
+ * handle with `sidereon_exact_pass_list_free`.
+ *
+ * Safety: `tle` must be a live handle; `station` must point to a
+ * `SidereonGroundStation`; `out_passes` must point to handle storage.
+ */
+enum SidereonStatus sidereon_tle_find_exact_passes(const struct SidereonTle *tle,
+                                                   const struct SidereonGroundStation *station,
+                                                   int64_t start_unix_us,
+                                                   int64_t end_unix_us,
+                                                   const struct SidereonPassFinderOptions *options,
+                                                   struct SidereonExactPassList **out_passes);
+
+/**
+ * Find full-precision satellite passes over a ground station under an
+ * explicit UT1 validity mode. `options` may be NULL for strict defaults.
+ * Delegates to `sidereon::passes::find_exact_passes_for_satellite_with_validity`.
+ * Query any UT1 departure with `sidereon_exact_pass_list_ut1_degraded`, and
+ * release the handle with `sidereon_exact_pass_list_free`.
+ *
+ * Safety: `tle` must be a live handle; `station` must point to a
+ * `SidereonGroundStation`; `out_passes` must point to handle storage.
+ */
+enum SidereonStatus sidereon_tle_find_exact_passes_with_validity(const struct SidereonTle *tle,
+                                                                 const struct SidereonGroundStation *station,
+                                                                 int64_t start_unix_us,
+                                                                 int64_t end_unix_us,
+                                                                 const struct SidereonExactPassOptionsV1 *options,
+                                                                 struct SidereonExactPassList **out_passes);
+
+/**
  * Find dense passes over a ground station within [start_unix_us, end_unix_us).
  * options may be NULL for defaults. On success writes a newly owned pass-list
  * handle to *out_passes. Release it with sidereon_pass_list_free.
@@ -70910,6 +71479,37 @@ enum SidereonStatus sidereon_tle_load_with_policy(const char *line1,
                                                   struct SidereonTle **out_tle);
 
 /**
+ * Compute a single topocentric look angle from a TLE at one full-precision
+ * scale-tagged instant under strict UT1 validity. Delegates to
+ * `sidereon::passes::look_angle_arc_at_instants` (preserving the TLE handle's
+ * loaded SGP4 opsmode, matching `look_angle_at_instant` bit for bit).
+ *
+ * Safety: `tle` must be a live handle; `station`, `instant`, and `out` must
+ * point to valid storage.
+ */
+enum SidereonStatus sidereon_tle_look_angle_at_instant(const struct SidereonTle *tle,
+                                                       const struct SidereonGroundStation *station,
+                                                       const struct SidereonClockEpoch *instant,
+                                                       struct SidereonLookAngle *out);
+
+/**
+ * Compute a single topocentric look angle from a TLE at one full-precision
+ * scale-tagged instant under an explicit UT1 validity mode. `options` may be
+ * NULL for strict UT1 validity; `out_degraded` may be NULL. Delegates to
+ * `sidereon::passes::look_angle_arc_at_instants_with_validity`.
+ *
+ * Safety: `tle` must be a live handle; `station`, `instant`, and `out` must
+ * point to valid storage; `out_degraded` may be NULL or disjoint writable
+ * `uint32_t` storage.
+ */
+enum SidereonStatus sidereon_tle_look_angle_at_instant_with_validity(const struct SidereonTle *tle,
+                                                                     const struct SidereonGroundStation *station,
+                                                                     const struct SidereonClockEpoch *instant,
+                                                                     const struct SidereonLookAngleOptionsV1 *options,
+                                                                     struct SidereonLookAngle *out,
+                                                                     uint32_t *out_degraded);
+
+/**
  * Compute topocentric look angles from a TLE over UTC unix-microsecond epochs.
  * On success writes a newly owned handle to *out_look_angles. Release it with
  * sidereon_look_angles_free.
@@ -70923,6 +71523,43 @@ enum SidereonStatus sidereon_tle_look_angles(const struct SidereonTle *tle,
                                              const int64_t *epochs_unix_us,
                                              size_t epoch_count,
                                              struct SidereonLookAngles **out_look_angles);
+
+/**
+ * Compute topocentric look angles from a TLE over full-precision scale-tagged
+ * instants under strict UT1 validity. Delegates to
+ * `sidereon::passes::look_angle_arc_at_instants`. Release the returned handle
+ * with `sidereon_look_angles_free`.
+ *
+ * Safety: `tle` must be a live handle; `station` must point to a
+ * `SidereonGroundStation`; `instants` must point to `instant_count` entries
+ * (or be NULL when `instant_count` is 0); `out_look_angles` must point to
+ * handle storage.
+ */
+enum SidereonStatus sidereon_tle_look_angles_at_instants(const struct SidereonTle *tle,
+                                                         const struct SidereonGroundStation *station,
+                                                         const struct SidereonClockEpoch *instants,
+                                                         size_t instant_count,
+                                                         struct SidereonLookAngles **out_look_angles);
+
+/**
+ * Compute topocentric look angles from a TLE over full-precision scale-tagged
+ * instants under an explicit UT1 validity mode. `options` may be NULL for
+ * strict UT1 validity; `out_degraded` may be NULL. Delegates to
+ * `sidereon::passes::look_angle_arc_at_instants_with_validity`. Release the
+ * returned handle with `sidereon_look_angles_free`.
+ *
+ * Safety: `tle` must be a live handle; `station` must point to a
+ * `SidereonGroundStation`; `instants` must point to `instant_count` entries
+ * (or be NULL when `instant_count` is 0); `out_look_angles` and optional
+ * `out_degraded` must point to disjoint writable storage.
+ */
+enum SidereonStatus sidereon_tle_look_angles_at_instants_with_validity(const struct SidereonTle *tle,
+                                                                       const struct SidereonGroundStation *station,
+                                                                       const struct SidereonClockEpoch *instants,
+                                                                       size_t instant_count,
+                                                                       const struct SidereonLookAngleOptionsV1 *options,
+                                                                       uint32_t *out_degraded,
+                                                                       struct SidereonLookAngles **out_look_angles);
 
 /**
  * Copy parsed TLE metadata into *out_metadata.
@@ -71564,6 +72201,20 @@ enum SidereonStatus sidereon_tropo_mapping_factors(double elevation_rad,
                                                    struct SidereonMappingFactors *out);
 
 /**
+ * Hydrostatic and wet troposphere mapping factors at an RTKLIB epoch.
+ * `options` may be NULL for Niell mapping. Delegates to
+ * `sidereon_core::atmosphere::troposphere::tropo_mapping_at_rtklib_epoch`.
+ *
+ * Safety: `options` must be NULL or point to a `SidereonTropoMappingOptionsV1`;
+ * `out` must point to a `SidereonMappingFactors`.
+ */
+enum SidereonStatus sidereon_tropo_mapping_factors_at_rtklib_epoch(double elevation_rad,
+                                                                   struct SidereonGeodetic receiver,
+                                                                   struct SidereonRtklibEpoch epoch,
+                                                                   const struct SidereonTropoMappingOptionsV1 *options,
+                                                                   struct SidereonMappingFactors *out);
+
+/**
  * Hydrostatic and wet mapping factors with typed low-elevation error detail.
  *
  * Safety: out must point to a SidereonMappingFactors; out_error must point to
@@ -71576,6 +72227,29 @@ enum SidereonStatus sidereon_tropo_mapping_factors_checked(double elevation_rad,
                                                            double jd_fraction,
                                                            struct SidereonMappingFactors *out,
                                                            struct SidereonTropoMappingError *out_error);
+
+/**
+ * Hydrostatic and wet troposphere mapping factors at an RTKLIB epoch with
+ * typed low-elevation error detail. `options` may be NULL for Niell mapping.
+ * Delegates to `sidereon_core::atmosphere::troposphere::tropo_mapping_at_rtklib_epoch`.
+ *
+ * Safety: `options` must be NULL or point to a `SidereonTropoMappingOptionsV1`;
+ * `out` and `out_error` must point to disjoint writable storage.
+ */
+enum SidereonStatus sidereon_tropo_mapping_factors_checked_at_rtklib_epoch(double elevation_rad,
+                                                                           struct SidereonGeodetic receiver,
+                                                                           struct SidereonRtklibEpoch epoch,
+                                                                           const struct SidereonTropoMappingOptionsV1 *options,
+                                                                           struct SidereonMappingFactors *out,
+                                                                           struct SidereonTropoMappingError *out_error);
+
+/**
+ * Initialize versioned troposphere mapping options with the engine default
+ * (Niell mapping).
+ *
+ * Safety: `out_options` must point to writable storage.
+ */
+enum SidereonStatus sidereon_tropo_mapping_options_v1_init(struct SidereonTropoMappingOptionsV1 *out_options);
 
 /**
  * Total slant troposphere delay in meters (Saastamoinen zenith, Niell mapping).
@@ -71591,6 +72265,19 @@ enum SidereonStatus sidereon_tropo_slant_delay(double elevation_rad,
                                                double jd_whole,
                                                double jd_fraction,
                                                double *out);
+
+/**
+ * Total slant troposphere delay in meters (Saastamoinen zenith, Niell mapping)
+ * at an RTKLIB epoch. Delegates to
+ * `sidereon_core::atmosphere::troposphere::tropo_slant_at_rtklib_epoch`.
+ *
+ * Safety: `met` must point to a `SidereonMet`; `out` must point to a double.
+ */
+enum SidereonStatus sidereon_tropo_slant_delay_at_rtklib_epoch(double elevation_rad,
+                                                               struct SidereonGeodetic receiver,
+                                                               const struct SidereonMet *met,
+                                                               struct SidereonRtklibEpoch epoch,
+                                                               double *out);
 
 /**
  * Zenith hydrostatic and wet troposphere delay for a receiver and surface met.

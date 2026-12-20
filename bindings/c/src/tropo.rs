@@ -311,6 +311,251 @@ pub unsafe extern "C" fn sidereon_tropo_slant_delay(
     })
 }
 
+/// Troposphere mapping function selector for versioned mapping options.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonTropoMappingModel {
+    /// Niell (1996) mapping functions (NMF).
+    Niell = 0,
+    /// Vienna Mapping Function 1 (VMF1, Boehm 2006) site-wise form.
+    Vmf1 = 1,
+}
+
+/// ABI version for `SidereonTropoMappingOptionsV1`.
+pub const SIDEREON_TROPO_MAPPING_OPTIONS_V1_ABI: u32 = 1;
+
+/// Versioned troposphere mapping options. Initialize with
+/// `sidereon_tropo_mapping_options_v1_init` before overriding fields.
+/// `vmf1_ah` and `vmf1_aw` are read only when `model == SIDEREON_TROPO_MAPPING_MODEL_VMF1`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonTropoMappingOptionsV1 {
+    /// ABI version; must be `SIDEREON_TROPO_MAPPING_OPTIONS_V1_ABI` (1).
+    pub abi_version: u32,
+    /// Mapping model selector (`SidereonTropoMappingModel`).
+    pub model: u32,
+    /// Hydrostatic `a` coefficient for VMF1 (read only when `model == Vmf1`).
+    pub vmf1_ah: f64,
+    /// Wet `a` coefficient for VMF1 (read only when `model == Vmf1`).
+    pub vmf1_aw: f64,
+}
+
+/// Initialize versioned troposphere mapping options with the engine default
+/// (Niell mapping).
+///
+/// Safety: `out_options` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tropo_mapping_options_v1_init(
+    out_options: *mut SidereonTropoMappingOptionsV1,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tropo_mapping_options_v1_init";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_options = c_try!(require_out(out_options, OP, "out_options"));
+        *out_options = SidereonTropoMappingOptionsV1 {
+            abi_version: SIDEREON_TROPO_MAPPING_OPTIONS_V1_ABI,
+            model: SidereonTropoMappingModel::Niell as u32,
+            vmf1_ah: 0.0,
+            vmf1_aw: 0.0,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Hydrostatic and wet troposphere mapping factors at an RTKLIB epoch.
+/// `options` may be NULL for Niell mapping. Delegates to
+/// `sidereon_core::atmosphere::troposphere::tropo_mapping_at_rtklib_epoch`.
+///
+/// Safety: `options` must be NULL or point to a `SidereonTropoMappingOptionsV1`;
+/// `out` must point to a `SidereonMappingFactors`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tropo_mapping_factors_at_rtklib_epoch(
+    elevation_rad: f64,
+    receiver: SidereonGeodetic,
+    epoch: SidereonRtklibEpoch,
+    options: *const SidereonTropoMappingOptionsV1,
+    out: *mut SidereonMappingFactors,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tropo_mapping_factors_at_rtklib_epoch";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        tropo_mapping_factors_at_rtklib_epoch_common(
+            OP,
+            elevation_rad,
+            receiver,
+            epoch,
+            options,
+            out,
+            ptr::null_mut(),
+        )
+    })
+}
+
+/// Hydrostatic and wet troposphere mapping factors at an RTKLIB epoch with
+/// typed low-elevation error detail. `options` may be NULL for Niell mapping.
+/// Delegates to `sidereon_core::atmosphere::troposphere::tropo_mapping_at_rtklib_epoch`.
+///
+/// Safety: `options` must be NULL or point to a `SidereonTropoMappingOptionsV1`;
+/// `out` and `out_error` must point to disjoint writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tropo_mapping_factors_checked_at_rtklib_epoch(
+    elevation_rad: f64,
+    receiver: SidereonGeodetic,
+    epoch: SidereonRtklibEpoch,
+    options: *const SidereonTropoMappingOptionsV1,
+    out: *mut SidereonMappingFactors,
+    out_error: *mut SidereonTropoMappingError,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tropo_mapping_factors_checked_at_rtklib_epoch";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        if !out.is_null() && !out_error.is_null() {
+            let out_range = c_try!(checked_output_range(OP, out, 1, "out"));
+            let err_range = c_try!(checked_output_range(OP, out_error, 1, "out_error"));
+            c_try!(reject_overlapping_outputs(
+                OP,
+                out_range,
+                err_range,
+                "out",
+                "out_error"
+            ));
+        }
+        let _ = c_try!(require_out(out_error, OP, "out_error"));
+        tropo_mapping_factors_at_rtklib_epoch_common(
+            OP,
+            elevation_rad,
+            receiver,
+            epoch,
+            options,
+            out,
+            out_error,
+        )
+    })
+}
+
+/// Total slant troposphere delay in meters (Saastamoinen zenith, Niell mapping)
+/// at an RTKLIB epoch. Delegates to
+/// `sidereon_core::atmosphere::troposphere::tropo_slant_at_rtklib_epoch`.
+///
+/// Safety: `met` must point to a `SidereonMet`; `out` must point to a double.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tropo_slant_delay_at_rtklib_epoch(
+    elevation_rad: f64,
+    receiver: SidereonGeodetic,
+    met: *const SidereonMet,
+    epoch: SidereonRtklibEpoch,
+    out: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tropo_slant_delay_at_rtklib_epoch";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = 0.0;
+        let receiver = c_try!(tropo_receiver(OP, "receiver", receiver));
+        let met = c_try!(require_ref(met, OP, "met"));
+        let met = c_try!(met_from_c(OP, met));
+        let epoch = c_try!(tropo_rtklib_epoch_from_c(OP, "epoch", epoch));
+        match sidereon_core::atmosphere::troposphere::tropo_slant_at_rtklib_epoch(
+            elevation_rad,
+            receiver,
+            met,
+            epoch,
+        ) {
+            Ok(v) => {
+                *out = v;
+                SidereonStatus::Ok
+            }
+            Err(err) => tropo_core_error(OP, err),
+        }
+    })
+}
+
+pub(crate) fn tropo_mapping_model_from_c(
+    fn_name: &str,
+    model: u32,
+    vmf1_ah: f64,
+    vmf1_aw: f64,
+) -> Result<MappingModel, SidereonStatus> {
+    match model {
+        v if v == SidereonTropoMappingModel::Niell as u32 => Ok(MappingModel::Niell),
+        v if v == SidereonTropoMappingModel::Vmf1 as u32 => Ok(MappingModel::Vmf1 {
+            ah: vmf1_ah,
+            aw: vmf1_aw,
+        }),
+        other => {
+            set_last_error(format!("{fn_name}: unknown tropo mapping model {other}"));
+            Err(SidereonStatus::InvalidArgument)
+        }
+    }
+}
+
+unsafe fn tropo_mapping_options_from_c(
+    fn_name: &str,
+    options: *const SidereonTropoMappingOptionsV1,
+) -> Result<MappingModel, SidereonStatus> {
+    let Some(opts) = options.as_ref() else {
+        return Ok(MappingModel::Niell);
+    };
+    if opts.abi_version != SIDEREON_TROPO_MAPPING_OPTIONS_V1_ABI {
+        set_last_error(format!(
+            "{fn_name}: unsupported SidereonTropoMappingOptionsV1 abi_version {}",
+            opts.abi_version
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    tropo_mapping_model_from_c(fn_name, opts.model, opts.vmf1_ah, opts.vmf1_aw)
+}
+
+fn tropo_rtklib_epoch_from_c(
+    fn_name: &str,
+    arg_name: &str,
+    epoch: SidereonRtklibEpoch,
+) -> Result<sidereon_core::astro::time::RtklibEpoch, SidereonStatus> {
+    rtklib_epoch_from_c(fn_name, arg_name, epoch).map_err(|_| {
+        let reason = if !epoch.fraction_s.is_finite() {
+            "epoch.fraction not finite"
+        } else {
+            "epoch.fraction out of range"
+        };
+        tropo_core_error(fn_name, sidereon_core::Error::InvalidInput(reason.into()))
+    })
+}
+
+unsafe fn tropo_mapping_factors_at_rtklib_epoch_common(
+    fn_name: &str,
+    elevation_rad: f64,
+    receiver: SidereonGeodetic,
+    epoch: SidereonRtklibEpoch,
+    options: *const SidereonTropoMappingOptionsV1,
+    out: *mut SidereonMappingFactors,
+    out_error: *mut SidereonTropoMappingError,
+) -> SidereonStatus {
+    let out = c_try!(require_out(out, fn_name, "out"));
+    *out = SidereonMappingFactors { dry: 0.0, wet: 0.0 };
+    if !out_error.is_null() {
+        *out_error = zero_tropo_mapping_error(elevation_rad);
+    }
+    let model = c_try!(tropo_mapping_options_from_c(fn_name, options));
+    let receiver = c_try!(tropo_receiver(fn_name, "receiver", receiver));
+    let epoch = c_try!(tropo_rtklib_epoch_from_c(fn_name, "epoch", epoch));
+    match sidereon_core::atmosphere::troposphere::tropo_mapping_at_rtklib_epoch(
+        model,
+        elevation_rad,
+        receiver,
+        epoch,
+    ) {
+        Ok(m) => {
+            *out = SidereonMappingFactors {
+                dry: m.dry,
+                wet: m.wet,
+            };
+            SidereonStatus::Ok
+        }
+        Err(err) => {
+            if !out_error.is_null() {
+                *out_error = classify_tropo_mapping_error(elevation_rad);
+            }
+            tropo_core_error(fn_name, err)
+        }
+    }
+}
+
 fn met_from_c(
     fn_name: &str,
     met: &SidereonMet,
@@ -549,6 +794,235 @@ mod tests {
             "time_model_invalid_input",
             "jd_whole",
             "must be finite",
+        );
+    }
+
+    #[test]
+    fn tropo_at_rtklib_epoch_matches_engine_bitwise_and_error_paths() {
+        let receiver = SidereonGeodetic {
+            lat_rad: 49.144_f64.to_radians(),
+            lon_rad: 12.879_f64.to_radians(),
+            height_m: 666.0,
+        };
+        let core_receiver =
+            Wgs84Geodetic::new(receiver.lat_rad, receiver.lon_rad, receiver.height_m).unwrap();
+        let met = SidereonMet {
+            pressure_hpa: 940.2,
+            temperature_k: 281.7,
+            relative_humidity: 0.65,
+        };
+        let core_met =
+            Met::new(met.pressure_hpa, met.temperature_k, met.relative_humidity).unwrap();
+        let core_epoch = sidereon_core::astro::time::RtklibEpoch::from_civil(
+            2020,
+            6,
+            25,
+            4,
+            15,
+            12.345_678_901_234,
+        )
+        .unwrap();
+        let c_epoch = rtklib_epoch_to_c(core_epoch);
+        let el = 25.0_f64.to_radians();
+
+        // Niell via NULL options and via explicit options with non-finite inactive VMF1 fields.
+        let expected_niell = sidereon_core::atmosphere::troposphere::tropo_mapping_at_rtklib_epoch(
+            MappingModel::Niell,
+            el,
+            core_receiver,
+            core_epoch,
+        )
+        .unwrap();
+        let mut out_niell = SidereonMappingFactors { dry: 0.0, wet: 0.0 };
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_at_rtklib_epoch(
+                    el,
+                    receiver,
+                    c_epoch,
+                    ptr::null(),
+                    &mut out_niell,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(out_niell.dry.to_bits(), expected_niell.dry.to_bits());
+        assert_eq!(out_niell.wet.to_bits(), expected_niell.wet.to_bits());
+
+        let mut opts = std::mem::MaybeUninit::<SidereonTropoMappingOptionsV1>::uninit();
+        assert_eq!(
+            unsafe { sidereon_tropo_mapping_options_v1_init(opts.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let mut opts = unsafe { opts.assume_init() };
+        opts.vmf1_ah = f64::NAN;
+        opts.vmf1_aw = -1.0;
+        let mut out_niell_opts = SidereonMappingFactors { dry: 0.0, wet: 0.0 };
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_at_rtklib_epoch(
+                    el,
+                    receiver,
+                    c_epoch,
+                    &opts,
+                    &mut out_niell_opts,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(out_niell_opts.dry.to_bits(), expected_niell.dry.to_bits());
+        assert_eq!(out_niell_opts.wet.to_bits(), expected_niell.wet.to_bits());
+
+        // VMF1 bit-exact match.
+        let vmf1_ah = 0.001_232_03;
+        let vmf1_aw = 0.000_556_5;
+        let expected_vmf1 = sidereon_core::atmosphere::troposphere::tropo_mapping_at_rtklib_epoch(
+            MappingModel::Vmf1 {
+                ah: vmf1_ah,
+                aw: vmf1_aw,
+            },
+            el,
+            core_receiver,
+            core_epoch,
+        )
+        .unwrap();
+        opts.model = SidereonTropoMappingModel::Vmf1 as u32;
+        opts.vmf1_ah = vmf1_ah;
+        opts.vmf1_aw = vmf1_aw;
+        let mut out_vmf1 = SidereonMappingFactors { dry: 0.0, wet: 0.0 };
+        let mut out_err = zero_tropo_mapping_error(0.0);
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_checked_at_rtklib_epoch(
+                    el,
+                    receiver,
+                    c_epoch,
+                    &opts,
+                    &mut out_vmf1,
+                    &mut out_err,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(out_vmf1.dry.to_bits(), expected_vmf1.dry.to_bits());
+        assert_eq!(out_vmf1.wet.to_bits(), expected_vmf1.wet.to_bits());
+        assert_eq!(out_err.kind, SidereonTropoMappingErrorKind::None as u32);
+
+        // Slant delay bit-exact match.
+        let expected_slant = sidereon_core::atmosphere::troposphere::tropo_slant_at_rtklib_epoch(
+            el,
+            core_receiver,
+            core_met,
+            core_epoch,
+        )
+        .unwrap();
+        let mut out_slant = 0.0;
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_slant_delay_at_rtklib_epoch(
+                    el,
+                    receiver,
+                    &met,
+                    c_epoch,
+                    &mut out_slant,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(out_slant.to_bits(), expected_slant.to_bits());
+
+        // Low elevation checked error.
+        let low_el = 1.0_f64.to_radians();
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_checked_at_rtklib_epoch(
+                    low_el,
+                    receiver,
+                    c_epoch,
+                    ptr::null(),
+                    &mut out_niell,
+                    &mut out_err,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!(
+            out_err.kind,
+            SidereonTropoMappingErrorKind::LowElevation as u32
+        );
+        assert_core_invalid_input_detail(
+            "sidereon_tropo_mapping_factors_checked_at_rtklib_epoch",
+            "elevation_rad below mapping validity",
+        );
+
+        // Invalid VMF1 coefficient.
+        opts.vmf1_ah = -0.01;
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_at_rtklib_epoch(
+                    el,
+                    receiver,
+                    c_epoch,
+                    &opts,
+                    &mut out_vmf1,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_core_invalid_input_detail(
+            "sidereon_tropo_mapping_factors_at_rtklib_epoch",
+            "mapping.vmf1.ah not positive",
+        );
+
+        // Invalid fraction in RTKLIB epoch.
+        let bad_epoch = SidereonRtklibEpoch {
+            whole_j2000_s: 0,
+            fraction_s: 1.5,
+        };
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_slant_delay_at_rtklib_epoch(
+                    el,
+                    receiver,
+                    &met,
+                    bad_epoch,
+                    &mut out_slant,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_core_invalid_input_detail(
+            "sidereon_tropo_slant_delay_at_rtklib_epoch",
+            "epoch.fraction out of range",
+        );
+
+        // Pre-engine validation error (bad ABI version) clears prior engine error.
+        let bad_opts = SidereonTropoMappingOptionsV1 {
+            abi_version: 99,
+            model: SidereonTropoMappingModel::Niell as u32,
+            vmf1_ah: 0.0,
+            vmf1_aw: 0.0,
+        };
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_at_rtklib_epoch(
+                    el,
+                    receiver,
+                    c_epoch,
+                    &bad_opts,
+                    &mut out_niell,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        let mut info = std::mem::MaybeUninit::<SidereonEngineErrorInfo>::uninit();
+        assert_eq!(
+            unsafe { sidereon_last_engine_error_info(info.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            unsafe { info.assume_init() }.family,
+            SidereonEngineErrorFamily::None
         );
     }
 }
