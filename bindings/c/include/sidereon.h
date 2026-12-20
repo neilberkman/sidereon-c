@@ -265,6 +265,11 @@
 #define SIDEREON_MAX_LAMBDA_SEARCH_ITERATIONS 10000000
 
 /**
+ * ABI version for `SidereonMediaPredictOptionsV1`.
+ */
+#define SIDEREON_MEDIA_PREDICT_OPTIONS_V1_ABI 1
+
+/**
  * Number of ocean-loading tidal constituents in a BLQ block (matches
  * sidereon_core::ppp_corrections::NUM_OCEAN_CONSTITUENTS).
  */
@@ -4747,6 +4752,32 @@ typedef enum SidereonTropoMappingModel {
      */
     SIDEREON_TROPO_MAPPING_MODEL_VMF1 = 1,
 } SidereonTropoMappingModel;
+
+/**
+ * Ionosphere model selector for `SidereonMediaPredictOptionsV1`.
+ */
+typedef enum SidereonObservableIonosphereKind {
+    /**
+     * Disable ionospheric group delay.
+     */
+    SIDEREON_OBSERVABLE_IONOSPHERE_KIND_NONE = 0,
+    /**
+     * Broadcast GPS Klobuchar model (`klobuchar_alpha` / `klobuchar_beta`).
+     */
+    SIDEREON_OBSERVABLE_IONOSPHERE_KIND_BROADCAST_KLOBUCHAR = 1,
+    /**
+     * Broadcast compact Galileo NeQuick-G model (`galileo_nequick_ai0..ai2`).
+     */
+    SIDEREON_OBSERVABLE_IONOSPHERE_KIND_BROADCAST_GALILEO_NEQUICK_G = 2,
+    /**
+     * Parsed IONEX grid evaluated under the engine default slant policy.
+     */
+    SIDEREON_OBSERVABLE_IONOSPHERE_KIND_IONEX = 3,
+    /**
+     * Parsed IONEX grid evaluated under explicit `ionex_policy`.
+     */
+    SIDEREON_OBSERVABLE_IONOSPHERE_KIND_IONEX_WITH_POLICY = 4,
+} SidereonObservableIonosphereKind;
 
 /**
  * Date layout emitted by ISO 8601 formatting.
@@ -9764,11 +9795,12 @@ typedef struct SidereonLookAngles SidereonLookAngles;
 
 /**
  * Memory-mappable terrain reader backed by terrain store bytes. Create with
- * sidereon_mmap_terrain_from_bytes, sidereon_mmap_terrain_from_vec, or
- * sidereon_mmap_terrain_from_path. A trusted caller can defer payload hashing
- * with sidereon_mmap_terrain_from_path_attested. Release the handle with
- * sidereon_mmap_terrain_free. Terrain lookups use longitude, latitude degrees
- * and return orthometric height.
+ * sidereon_mmap_terrain_from_bytes, sidereon_mmap_terrain_from_vec,
+ * sidereon_mmap_terrain_from_path, sidereon_mmap_terrain_from_dted_tile_list,
+ * or sidereon_mmap_terrain_from_dted_tree. A trusted caller can defer payload
+ * hashing with sidereon_mmap_terrain_from_path_attested. Release the handle
+ * with sidereon_mmap_terrain_free. Terrain lookups use longitude, latitude
+ * degrees and return orthometric height.
  */
 typedef struct SidereonMmapTerrain SidereonMmapTerrain;
 
@@ -13106,6 +13138,123 @@ typedef struct SidereonPredictRequest {
      */
     double t_rx_j2000_s;
 } SidereonPredictRequest;
+
+/**
+ * Versioned options for media-corrected batch observable prediction.
+ * Initialize with `sidereon_media_predict_options_v1_init`.
+ *
+ * Fields belonging to an inactive troposphere or ionosphere mode are not read
+ * or validated.
+ */
+typedef struct SidereonMediaPredictOptionsV1 {
+    /**
+     * ABI version; must be `SIDEREON_MEDIA_PREDICT_OPTIONS_V1_ABI` (1).
+     */
+    uint32_t abi_version;
+    /**
+     * Geometry, light-time, Sagnac, and carrier prediction options.
+     */
+    struct SidereonObservablesOptions prediction;
+    /**
+     * Enable Saastamoinen slant troposphere correction.
+     */
+    bool troposphere_enabled;
+    /**
+     * Surface meteorology; read only when `troposphere_enabled` is true.
+     */
+    struct SidereonMet met;
+    /**
+     * `SidereonTropoMappingModel` code; read only when `troposphere_enabled` is true.
+     */
+    uint32_t tropo_mapping_model;
+    /**
+     * Site-wise VMF1 hydrostatic `a` coefficient; read only when
+     * `troposphere_enabled` is true and `tropo_mapping_model == Vmf1`.
+     */
+    double tropo_vmf1_ah;
+    /**
+     * Site-wise VMF1 wet `a` coefficient; read only when
+     * `troposphere_enabled` is true and `tropo_mapping_model == Vmf1`.
+     */
+    double tropo_vmf1_aw;
+    /**
+     * `SidereonObservableIonosphereKind` code.
+     */
+    uint32_t ionosphere_kind;
+    /**
+     * GPS Klobuchar alpha coefficients `a0..a3`; read only when
+     * `ionosphere_kind == BroadcastKlobuchar`.
+     */
+    double klobuchar_alpha[4];
+    /**
+     * GPS Klobuchar beta coefficients `b0..b3`; read only when
+     * `ionosphere_kind == BroadcastKlobuchar`.
+     */
+    double klobuchar_beta[4];
+    /**
+     * Galileo NeQuick-G `ai0` coefficient; read only when
+     * `ionosphere_kind == BroadcastGalileoNequickG`.
+     */
+    double galileo_nequick_ai0;
+    /**
+     * Galileo NeQuick-G `ai1` coefficient; read only when
+     * `ionosphere_kind == BroadcastGalileoNequickG`.
+     */
+    double galileo_nequick_ai1;
+    /**
+     * Galileo NeQuick-G `ai2` coefficient; read only when
+     * `ionosphere_kind == BroadcastGalileoNequickG`.
+     */
+    double galileo_nequick_ai2;
+    /**
+     * Live `SidereonIonex` handle; read only when `ionosphere_kind` is
+     * `Ionex` or `IonexWithPolicy`.
+     */
+    const struct SidereonIonex *ionex;
+    /**
+     * Coverage, missing-node, and mapping policy; read only when
+     * `ionosphere_kind == IonexWithPolicy`.
+     */
+    struct SidereonIonexSlantPolicy ionex_policy;
+} SidereonMediaPredictOptionsV1;
+
+/**
+ * Media delays applied to a predicted tracking observable, mirroring
+ * `sidereon_core::observables::AppliedMediaCorrections`.
+ */
+typedef struct SidereonAppliedMediaCorrections {
+    /**
+     * Slant tropospheric delay in meters.
+     */
+    double troposphere_m;
+    /**
+     * Ionospheric group delay in meters on the requested carrier.
+     */
+    double ionosphere_m;
+    /**
+     * Sum of troposphere and ionosphere delays in meters.
+     */
+    double total_m;
+} SidereonAppliedMediaCorrections;
+
+/**
+ * Predicted observables together with a media-corrected range, mirroring
+ * `sidereon_core::observables::MediaPredictedObservables`.
+ */
+typedef struct SidereonMediaPredictedObservables {
+    /**
+     * Geometry, range-rate, Doppler, clock, and sky position prediction.
+     */
+    struct SidereonPredictedObservables prediction;
+    /**
+     * Range after adding the selected media delays, meters.
+     */
+    double range_m;
+    /**
+     * Media delays applied to `range_m`.
+     */
+    struct SidereonAppliedMediaCorrections media;
+} SidereonMediaPredictedObservables;
 
 /**
  * Full precision, scale-tagged clock epoch. For `JulianDate`, the nanosecond
@@ -39215,6 +39364,27 @@ enum SidereonStatus sidereon_broadcast_observables_batch(const struct SidereonBr
                                                          struct SidereonPredictedObservables *out,
                                                          bool *out_ok);
 
+/**
+ * Predict media-corrected observables for many `(satellite, receiver, epoch)`
+ * requests from a loaded broadcast ephemeris source in one call. Delegates to
+ * `sidereon_core::observables::predict_batch_with_media`.
+ *
+ * Same per-request `out` / `out_ok` and row-error contract as
+ * `sidereon_sp3_observables_batch_with_media`. `options` may be NULL for
+ * engine defaults (media disabled).
+ *
+ * Safety: `broadcast` must be a live handle; `requests` must point to `count`
+ * entries; `out` and `out_ok` must point to disjoint writable arrays of
+ * `count` entries (or be NULL when `count` is 0); `options` must be NULL or
+ * point to a `SidereonMediaPredictOptionsV1`.
+ */
+enum SidereonStatus sidereon_broadcast_observables_batch_with_media(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                    const struct SidereonPredictRequest *requests,
+                                                                    size_t count,
+                                                                    const struct SidereonMediaPredictOptionsV1 *options,
+                                                                    struct SidereonMediaPredictedObservables *out,
+                                                                    bool *out_ok);
+
 struct SidereonBroadcastOptionsV1 sidereon_broadcast_options_v1_default(void);
 
 /**
@@ -44112,6 +44282,42 @@ enum SidereonStatus sidereon_ephemeris_epoch_count(const struct SidereonEphemeri
  * is invalid.
  */
 void sidereon_ephemeris_free(struct SidereonEphemeris *ephemeris);
+
+/**
+ * Predict observables for many `(satellite, receiver, epoch)` requests from
+ * any ephemeris source described by `SidereonEphemerisSourceRef` (SP3,
+ * broadcast, precise interpolant, precise artifact, SBAS, or SSR). Delegates
+ * to `sidereon_core::observables::predict_batch`.
+ *
+ * Safety: `source` must point to a valid `SidereonEphemerisSourceRef` whose
+ * borrowed handles remain live; `requests` must point to `count` entries;
+ * `out` and `out_ok` must point to disjoint writable arrays of `count` entries
+ * (or be NULL when `count` is 0); `options` may be NULL for engine defaults.
+ */
+enum SidereonStatus sidereon_ephemeris_source_observables_batch(const struct SidereonEphemerisSourceRef *source,
+                                                                const struct SidereonPredictRequest *requests,
+                                                                size_t count,
+                                                                const struct SidereonObservablesOptions *options,
+                                                                struct SidereonPredictedObservables *out,
+                                                                bool *out_ok);
+
+/**
+ * Predict media-corrected observables for many `(satellite, receiver, epoch)`
+ * requests from any ephemeris source described by `SidereonEphemerisSourceRef`
+ * (SP3, broadcast, precise interpolant, precise artifact, SBAS, or SSR).
+ * Delegates to `sidereon_core::observables::predict_batch_with_media`.
+ *
+ * Safety: `source` must point to a valid `SidereonEphemerisSourceRef` whose
+ * borrowed handles remain live; `requests` must point to `count` entries;
+ * `out` and `out_ok` must point to disjoint writable arrays of `count` entries
+ * (or be NULL when `count` is 0); `options` may be NULL for engine defaults.
+ */
+enum SidereonStatus sidereon_ephemeris_source_observables_batch_with_media(const struct SidereonEphemerisSourceRef *source,
+                                                                           const struct SidereonPredictRequest *requests,
+                                                                           size_t count,
+                                                                           const struct SidereonMediaPredictOptionsV1 *options,
+                                                                           struct SidereonMediaPredictedObservables *out,
+                                                                           bool *out_ok);
 
 /**
  * Evaluate satellite position and optional clock at `t_j2000_s` (using
@@ -52207,6 +52413,15 @@ enum SidereonStatus sidereon_mean_to_true_anomaly(double mean_anomaly_rad,
                                                   double eccentricity,
                                                   double *out);
 
+/**
+ * Populate `*out_options` with engine defaults for media-corrected batch
+ * observable prediction (L1 carrier, light-time and Sagnac enabled, media
+ * corrections disabled).
+ *
+ * Safety: `out_options` must point to writable storage.
+ */
+enum SidereonStatus sidereon_media_predict_options_v1_init(struct SidereonMediaPredictOptionsV1 *out_options);
+
 enum SidereonStatus sidereon_mee2coe(const struct SidereonModifiedEquinoctialElements *mee,
                                      struct SidereonClassicalElements *out);
 
@@ -52399,6 +52614,35 @@ void sidereon_mmap_terrain_free(struct SidereonMmapTerrain *terrain);
 enum SidereonStatus sidereon_mmap_terrain_from_bytes(const uint8_t *bytes,
                                                      size_t len,
                                                      struct SidereonMmapTerrain **out_terrain);
+
+/**
+ * Build a canonical memory-mappable terrain store from an explicit DTED tile
+ * list and open it directly without re-hashing the tile payloads that were
+ * just built. The returned handle carries `SIDEREON_DIGEST_PROVENANCE_VERIFIED`
+ * and byte-identical store bytes to `sidereon_dted_tile_list_to_mmap_store`.
+ * Delegates to `sidereon_core::terrain_store::MmapTerrain::from_dted_tile_list`.
+ *
+ * Safety: `entries` points to `entry_count` `SidereonDtedTileListEntry` values
+ * (or is NULL when `entry_count` is zero); each `path` is a non-empty UTF-8 C
+ * string; `out_terrain` must point to a `SidereonMmapTerrain*`.
+ */
+enum SidereonStatus sidereon_mmap_terrain_from_dted_tile_list(const struct SidereonDtedTileListEntry *entries,
+                                                              size_t entry_count,
+                                                              struct SidereonMmapTerrain **out_terrain);
+
+/**
+ * Build a canonical memory-mappable terrain store from a DTED tile tree rooted
+ * at `root` and open it directly without re-hashing the tile payloads that
+ * were just built. The returned handle carries
+ * `SIDEREON_DIGEST_PROVENANCE_VERIFIED` and byte-identical store bytes to
+ * `sidereon_dted_tree_to_mmap_store`. Delegates to
+ * `sidereon_core::terrain_store::MmapTerrain::from_dted_tree`.
+ *
+ * Safety: `root` must be a non-empty UTF-8 C string; `out_terrain` must point
+ * to a `SidereonMmapTerrain*`.
+ */
+enum SidereonStatus sidereon_mmap_terrain_from_dted_tree(const char *root,
+                                                         struct SidereonMmapTerrain **out_terrain);
 
 /**
  * Read and parse a memory-mappable terrain store file. Terrain lookup APIs use
@@ -68344,6 +68588,30 @@ enum SidereonStatus sidereon_sp3_observables_batch(const struct SidereonSp3 *sp3
                                                    const struct SidereonObservablesOptions *options,
                                                    struct SidereonPredictedObservables *out,
                                                    bool *out_ok);
+
+/**
+ * Predict media-corrected observables for many `(satellite, receiver, epoch)`
+ * requests from a loaded SP3 product in one call. Delegates to
+ * `sidereon_core::observables::predict_batch_with_media`.
+ *
+ * `out` and `out_ok` are caller-owned arrays of `count` entries: `out[i]`
+ * holds the media-corrected observables for `requests[i]` when `out_ok[i]` is
+ * true. A per-request failure sets `out_ok[i]` false, zeroes `out[i]`, and
+ * records the structured `Observables` row error retrievable via
+ * `sidereon_observable_row_errors_snapshot`. `options` may be NULL for engine
+ * defaults (media disabled).
+ *
+ * Safety: `sp3` must be a live handle; `requests` must point to `count`
+ * entries; `out` and `out_ok` must point to disjoint writable arrays of
+ * `count` entries (or be NULL when `count` is 0); `options` must be NULL or
+ * point to a `SidereonMediaPredictOptionsV1`.
+ */
+enum SidereonStatus sidereon_sp3_observables_batch_with_media(const struct SidereonSp3 *sp3,
+                                                              const struct SidereonPredictRequest *requests,
+                                                              size_t count,
+                                                              const struct SidereonMediaPredictOptionsV1 *options,
+                                                              struct SidereonMediaPredictedObservables *out,
+                                                              bool *out_ok);
 
 /**
  * Return default `SidereonSp3OrbitEventOptions` matching `Sp3OrbitEventOptions::default()`.

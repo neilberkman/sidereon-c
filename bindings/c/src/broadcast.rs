@@ -1653,48 +1653,19 @@ pub unsafe extern "C" fn sidereon_broadcast_observables_batch(
     out: *mut SidereonPredictedObservables,
     out_ok: *mut bool,
 ) -> SidereonStatus {
-    ffi_boundary(
-        "sidereon_broadcast_observables_batch",
-        SidereonStatus::Panic,
-        || {
-            let broadcast = c_try!(require_ref(
-                broadcast,
-                "sidereon_broadcast_observables_batch",
-                "broadcast"
-            ));
-            let raw = c_try!(require_slice(
-                requests,
-                count,
-                "sidereon_broadcast_observables_batch",
-                "requests"
-            ));
-            // Guard the caller's output arrays (non-null when count > 0, no
-            // element overflow) before writing them element-by-element below.
-            c_try!(require_slice(
-                out as *const SidereonPredictedObservables,
-                count,
-                "sidereon_broadcast_observables_batch",
-                "out"
-            ));
-            c_try!(require_slice(
-                out_ok as *const bool,
-                count,
-                "sidereon_broadcast_observables_batch",
-                "out_ok"
-            ));
-            let opts = c_try!(predict_options_from_c(
-                "sidereon_broadcast_observables_batch",
-                options
-            ));
-            let parsed = c_try!(predict_requests_from_c(
-                "sidereon_broadcast_observables_batch",
-                raw
-            ));
-            let results = core_predict_batch(broadcast.inner.as_ref(), &parsed, opts);
-            write_predict_batch_results(&results, out, out_ok);
-            SidereonStatus::Ok
-        },
-    )
+    const OP: &str = "sidereon_broadcast_observables_batch";
+    crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
+        crate::observables::predict_batch_common(
+            OP,
+            broadcast.inner.as_ref(),
+            requests,
+            count,
+            options,
+            out,
+            out_ok,
+        )
+    })
 }
 
 /// Sample a loaded broadcast-navigation source over a regular grid.

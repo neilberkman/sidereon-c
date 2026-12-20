@@ -587,7 +587,7 @@ pub unsafe extern "C" fn sidereon_dted_tile_list_to_mmap_store(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
-    ffi_boundary(
+    terrain_store_operation_boundary(
         "sidereon_dted_tile_list_to_mmap_store",
         SidereonStatus::Panic,
         || {
@@ -633,7 +633,7 @@ pub unsafe extern "C" fn sidereon_write_dted_tile_list_to_mmap_store(
     entry_count: usize,
     out_path: *const c_char,
 ) -> SidereonStatus {
-    ffi_boundary(
+    terrain_store_operation_boundary(
         "sidereon_write_dted_tile_list_to_mmap_store",
         SidereonStatus::Panic,
         || {
@@ -672,7 +672,7 @@ pub unsafe extern "C" fn sidereon_dted_tree_to_mmap_store(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
-    ffi_boundary(
+    terrain_store_operation_boundary(
         "sidereon_dted_tree_to_mmap_store",
         SidereonStatus::Panic,
         || {
@@ -715,7 +715,7 @@ pub unsafe extern "C" fn sidereon_write_dted_tree_to_mmap_store(
     root: *const c_char,
     out_path: *const c_char,
 ) -> SidereonStatus {
-    ffi_boundary(
+    terrain_store_operation_boundary(
         "sidereon_write_dted_tree_to_mmap_store",
         SidereonStatus::Panic,
         || {
@@ -740,7 +740,7 @@ pub unsafe extern "C" fn sidereon_write_dted_tree_to_mmap_store(
     )
 }
 
-unsafe fn dted_tile_list_entries_from_c(
+pub(crate) unsafe fn dted_tile_list_entries_from_c(
     fn_name: &str,
     entries: *const SidereonDtedTileListEntry,
     entry_count: usize,
