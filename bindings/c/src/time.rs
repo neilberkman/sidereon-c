@@ -1402,17 +1402,29 @@ pub unsafe extern "C" fn sidereon_timescales_from_tt_split_validated(
 
 /// Fractional-second digits guaranteed to survive round-trip across a full
 /// 86,400-second day in a split Julian date (`11`).
-pub const SIDEREON_ISO8601_GUARANTEED_FRACTIONAL_DIGITS: u8 =
-    sidereon_core::astro::time::ISO8601_GUARANTEED_FRACTIONAL_DIGITS;
+pub const SIDEREON_ISO8601_GUARANTEED_FRACTIONAL_DIGITS: u8 = 11;
 
 /// Fractional-second digits guaranteed to survive round-trip inside a UTC or
 /// GLONASST `:60` leap second (`14`).
-pub const SIDEREON_ISO8601_LEAP_SECOND_GUARANTEED_FRACTIONAL_DIGITS: u8 =
-    sidereon_core::astro::time::ISO8601_LEAP_SECOND_GUARANTEED_FRACTIONAL_DIGITS;
+pub const SIDEREON_ISO8601_LEAP_SECOND_GUARANTEED_FRACTIONAL_DIGITS: u8 = 14;
 
 /// Maximum fixed fractional digit width accepted by ISO 8601 formatting (`18`).
-pub const SIDEREON_ISO8601_MAX_FIXED_FRACTIONAL_DIGITS: u8 =
-    sidereon_core::astro::time::ISO8601_MAX_FIXED_FRACTIONAL_DIGITS;
+pub const SIDEREON_ISO8601_MAX_FIXED_FRACTIONAL_DIGITS: u8 = 18;
+
+const _: () = {
+    assert!(
+        SIDEREON_ISO8601_GUARANTEED_FRACTIONAL_DIGITS
+            == sidereon_core::astro::time::ISO8601_GUARANTEED_FRACTIONAL_DIGITS
+    );
+    assert!(
+        SIDEREON_ISO8601_LEAP_SECOND_GUARANTEED_FRACTIONAL_DIGITS
+            == sidereon_core::astro::time::ISO8601_LEAP_SECOND_GUARANTEED_FRACTIONAL_DIGITS
+    );
+    assert!(
+        SIDEREON_ISO8601_MAX_FIXED_FRACTIONAL_DIGITS
+            == sidereon_core::astro::time::ISO8601_MAX_FIXED_FRACTIONAL_DIGITS
+    );
+};
 
 /// ABI version for `SidereonIso8601ParseOptionsV1`.
 pub const SIDEREON_ISO8601_PARSE_OPTIONS_V1_ABI: u32 = 1;
@@ -2008,13 +2020,19 @@ pub unsafe extern "C" fn sidereon_instant_to_iso8601_with_options(
 // ===========================================================================
 
 /// Julian Date of the GPS epoch (`1980-01-06T00:00:00`, `2444244.5`).
-pub const SIDEREON_GPS_EPOCH_JD: f64 = sidereon_core::astro::time::GPS_EPOCH_JD;
+pub const SIDEREON_GPS_EPOCH_JD: f64 = 2_444_244.5;
 
 /// Modified Julian Date of the GPS epoch (`1980-01-06T00:00:00`, `44244`).
-pub const SIDEREON_GPS_EPOCH_MJD: i32 = sidereon_core::astro::time::GPS_EPOCH_MJD;
+pub const SIDEREON_GPS_EPOCH_MJD: i32 = 44_244;
 
 /// Integer Julian Day Number of the GPS epoch calendar day (`2444245`).
-pub const SIDEREON_GPS_EPOCH_JDN: i64 = sidereon_core::astro::time::GPS_EPOCH_JDN;
+pub const SIDEREON_GPS_EPOCH_JDN: i64 = 2_444_245;
+
+const _: () = {
+    assert!(SIDEREON_GPS_EPOCH_JD.to_bits() == sidereon_core::astro::time::GPS_EPOCH_JD.to_bits());
+    assert!(SIDEREON_GPS_EPOCH_MJD == sidereon_core::astro::time::GPS_EPOCH_MJD);
+    assert!(SIDEREON_GPS_EPOCH_JDN == sidereon_core::astro::time::GPS_EPOCH_JDN);
+};
 
 /// Scale-dependent continuous seconds elapsed since `1980-01-06T00:00:00` in
 /// `scale`, split into whole seconds and sub-second fraction in `[0, 1)`.
@@ -2550,15 +2568,25 @@ pub unsafe extern "C" fn sidereon_instant_mjd_split(
 // ===========================================================================
 
 /// Modified Julian Date of the CCSDS standard Level 1 epoch (`1958-01-01`, `36204`).
-pub const SIDEREON_CCSDS_EPOCH_MJD: i32 = sidereon_core::astro::time::CCSDS_EPOCH_MJD;
+pub const SIDEREON_CCSDS_EPOCH_MJD: i32 = 36_204;
 
 /// Julian Date of the CCSDS standard Level 1 epoch (`1958-01-01`, `2436204.5`).
-pub const SIDEREON_CCSDS_EPOCH_JD: f64 = sidereon_core::astro::time::CCSDS_EPOCH_JD;
+pub const SIDEREON_CCSDS_EPOCH_JD: f64 = 2_436_204.5;
 
 /// Modified Julian Date of the `1950-01-01` agency epoch cited in CCSDS
 /// 301.0-B-4 Annex B3.2 (`33282`).
-pub const SIDEREON_CCSDS_AGENCY_1950_EPOCH_MJD: i32 =
-    sidereon_core::astro::time::CCSDS_AGENCY_1950_EPOCH_MJD;
+pub const SIDEREON_CCSDS_AGENCY_1950_EPOCH_MJD: i32 = 33_282;
+
+const _: () = {
+    assert!(SIDEREON_CCSDS_EPOCH_MJD == sidereon_core::astro::time::CCSDS_EPOCH_MJD);
+    assert!(
+        SIDEREON_CCSDS_EPOCH_JD.to_bits() == sidereon_core::astro::time::CCSDS_EPOCH_JD.to_bits()
+    );
+    assert!(
+        SIDEREON_CCSDS_AGENCY_1950_EPOCH_MJD
+            == sidereon_core::astro::time::CCSDS_AGENCY_1950_EPOCH_MJD
+    );
+};
 
 /// ABI version for `SidereonCcsdsCdsDecodeOptionsV1`.
 pub const SIDEREON_CCSDS_CDS_DECODE_OPTIONS_V1_ABI: u32 = 1;
