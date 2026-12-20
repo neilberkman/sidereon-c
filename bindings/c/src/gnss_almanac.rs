@@ -1,7 +1,13 @@
 use super::*;
+use crate::engine_error::{
+    engine_error_operation_boundary, field_error_value, record_engine_error,
+    SidereonEngineErrorFamily,
+};
 use crate::rinex_clock::clock_epoch_from_c;
+use serde_json::{json, Value};
 use sidereon_core::gnss_almanac::{
-    AlmanacFormat, AlmanacParseOptions, AlmanacRecord, AlmanacWriteOptions, GnssAlmanac,
+    AlmanacError, AlmanacFormat, AlmanacParseOptions, AlmanacRecord, AlmanacWriteOptions,
+    GnssAlmanac,
 };
 
 /// A SEM or YUMA GNSS almanac. Release with sidereon_gnss_almanac_free.
@@ -86,6 +92,68 @@ fn almanac_error(op: &str, error: impl std::fmt::Display) -> SidereonStatus {
     SidereonStatus::InvalidArgument
 }
 
+fn gnss_almanac_error_value(error: &AlmanacError) -> Value {
+    match error {
+        AlmanacError::EmptyInput => json!({
+            "kind": "empty_input",
+            "fields": {},
+        }),
+        AlmanacError::InvalidUtf8 => json!({
+            "kind": "invalid_utf8",
+            "fields": {},
+        }),
+        AlmanacError::MalformedLine { line, reason } => json!({
+            "kind": "malformed_line",
+            "fields": {"line": line, "reason": reason},
+        }),
+        AlmanacError::MissingField { record, field } => json!({
+            "kind": "missing_field",
+            "fields": {"record": record, "field": field},
+        }),
+        AlmanacError::MalformedField { line, error } => json!({
+            "kind": "malformed_field",
+            "fields": {"line": line, "cause": field_error_value(error)},
+        }),
+        AlmanacError::RecordCountMismatch { declared, actual } => json!({
+            "kind": "record_count_mismatch",
+            "fields": {"declared": declared, "actual": actual},
+        }),
+        AlmanacError::UnsupportedPrn { prn, system } => json!({
+            "kind": "unsupported_prn",
+            "fields": {"prn": prn, "system": format!("{system:?}")},
+        }),
+        AlmanacError::InvalidReferenceTime { reason } => json!({
+            "kind": "invalid_reference_time",
+            "fields": {"reason": reason},
+        }),
+        AlmanacError::InvalidOrbit { field, reason } => json!({
+            "kind": "invalid_orbit",
+            "fields": {"field": field, "reason": reason},
+        }),
+        AlmanacError::KeplerDidNotConverge { satellite } => json!({
+            "kind": "kepler_did_not_converge",
+            "fields": {"satellite": satellite.to_string()},
+        }),
+        AlmanacError::InvalidSemWrite { reason } => json!({
+            "kind": "invalid_sem_write",
+            "fields": {"reason": reason},
+        }),
+        other => json!({
+            "kind": "unknown",
+            "fields": {"message": other.to_string()},
+        }),
+    }
+}
+
+fn map_gnss_almanac_error(op: &str, error: &AlmanacError) -> SidereonStatus {
+    record_engine_error(
+        SidereonEngineErrorFamily::GnssAlmanac,
+        op,
+        gnss_almanac_error_value(error),
+    );
+    almanac_error(op, error)
+}
+
 fn almanac_format(op: &str, code: u32) -> Result<AlmanacFormat, SidereonStatus> {
     match code {
         0 => Ok(AlmanacFormat::Sem),
@@ -111,8 +179,8 @@ fn almanac_record_from_c(
     let system = gnss_system_from_c_code(op, "system", value.system)?;
     let satellite =
         GnssSatelliteId::new(system, value.satellite_prn).map_err(|e| almanac_error(op, e))?;
-    let mut core =
-        AlmanacRecord::new(satellite, value.week, value.toa_s).map_err(|e| almanac_error(op, e))?;
+    let mut core = AlmanacRecord::new(satellite, value.week, value.toa_s)
+        .map_err(|e| map_gnss_almanac_error(op, &e))?;
     if value.file_prn != 0 {
         core.prn = value.file_prn;
     }
@@ -145,11 +213,12 @@ pub unsafe extern "C" fn sidereon_gnss_almanac_parse(
     out: *mut *mut SidereonGnssAlmanac,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_almanac_parse";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = ptr::null_mut();
         let bytes = c_try!(require_slice(data, len, OP, "data"));
-        let text = c_try!(str::from_utf8(bytes).map_err(|e| almanac_error(OP, e)));
+        let text = c_try!(str::from_utf8(bytes)
+            .map_err(|_| map_gnss_almanac_error(OP, &AlmanacError::InvalidUtf8)));
         let mut core = AlmanacParseOptions::default();
         if let Some(options) = options.as_ref() {
             core.default_system = c_try!(gnss_system_from_c_code(
@@ -172,7 +241,7 @@ pub unsafe extern "C" fn sidereon_gnss_almanac_parse(
             }
             _ => return almanac_error(OP, "unsupported almanac format"),
         };
-        let inner = c_try!(result.map_err(|e| almanac_error(OP, e)));
+        let inner = c_try!(result.map_err(|e| map_gnss_almanac_error(OP, &e)));
         write_boxed_handle(out, SidereonGnssAlmanac { inner });
         SidereonStatus::Ok
     })
@@ -187,7 +256,7 @@ pub unsafe extern "C" fn sidereon_gnss_almanac_new(
     out: *mut *mut SidereonGnssAlmanac,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_almanac_new";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = ptr::null_mut();
         let format = c_try!(almanac_format(OP, format));
@@ -216,7 +285,8 @@ pub unsafe extern "C" fn sidereon_gnss_almanac_records(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_almanac_records";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let almanac = c_try!(require_ref(almanac, OP, "almanac"));
         let records: Vec<_> = almanac
             .inner
@@ -238,7 +308,8 @@ pub unsafe extern "C" fn sidereon_gnss_almanac_records(
 }
 
 /// Serialize to SEM or YUMA. Week mode 1 emits truncated weeks and 0 emits
-/// continuous weeks. For SEM, NULL title uses the input title or CURRENT.ALM.
+/// continuous weeks. For SEM, NULL title uses the input title or CURRENT.ALM;
+/// for YUMA, title must be NULL.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_gnss_almanac_write(
     almanac: *const SidereonGnssAlmanac,
@@ -251,7 +322,8 @@ pub unsafe extern "C" fn sidereon_gnss_almanac_write(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_almanac_write";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let almanac = c_try!(require_ref(almanac, OP, "almanac"));
         if week_modulo_1024 > 1 {
             return almanac_error(OP, "invalid week mode");
@@ -268,10 +340,15 @@ pub unsafe extern "C" fn sidereon_gnss_almanac_write(
                 };
                 almanac.inner.to_sem_with_options(title, options)
             }
-            AlmanacFormat::Yuma => almanac.inner.to_yuma_with_options(options),
+            AlmanacFormat::Yuma => {
+                if !title.is_null() {
+                    return almanac_error(OP, "title is only used for SEM output");
+                }
+                almanac.inner.to_yuma_with_options(options)
+            }
             _ => return almanac_error(OP, "unsupported almanac format"),
         };
-        let value = c_try!(result.map_err(|e| almanac_error(OP, e)));
+        let value = c_try!(result.map_err(|e| map_gnss_almanac_error(OP, &e)));
         c_try!(copy_prefix_to_c(
             OP,
             "out",
@@ -303,7 +380,7 @@ pub unsafe extern "C" fn sidereon_gnss_almanac_satellite_state_at(
     out: *mut SidereonGnssAlmanacState,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_almanac_satellite_state_at";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let almanac = c_try!(require_ref(almanac, OP, "almanac"));
         let epoch = c_try!(clock_epoch_from_c(
             OP,
@@ -316,7 +393,7 @@ pub unsafe extern "C" fn sidereon_gnss_almanac_satellite_state_at(
         };
         let state = c_try!(record
             .satellite_state_at(epoch)
-            .map_err(|e| almanac_error(OP, e)));
+            .map_err(|e| map_gnss_almanac_error(OP, &e)));
         *out = SidereonGnssAlmanacState {
             position_ecef_m: state.position_ecef_m.as_array(),
             clock_bias_s: state.clock_bias_s,
@@ -390,5 +467,83 @@ fn navcen_sem_and_yuma_records_match_engine() {
             }
             sidereon_gnss_almanac_free(handle);
         }
+    }
+}
+
+#[test]
+fn gnss_almanac_errors_record_engine_family_and_clear_stale_state() {
+    unsafe {
+        let mut handle = ptr::null_mut();
+        // Empty input -> GnssAlmanac::empty_input
+        assert_eq!(
+            sidereon_gnss_almanac_parse(b"".as_ptr(), 0, 0, 2450, ptr::null(), &mut handle),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::GnssAlmanac);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "empty_input");
+
+        // Invalid UTF-8 -> GnssAlmanac::invalid_utf8
+        let bad_utf8 = [0xffu8, 0xfeu8];
+        assert_eq!(
+            sidereon_gnss_almanac_parse(
+                bad_utf8.as_ptr(),
+                bad_utf8.len(),
+                0,
+                2450,
+                ptr::null(),
+                &mut handle
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::GnssAlmanac);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "invalid_utf8");
+
+        // Null handle on records clears stale engine error and zeroes counts.
+        let (mut written, mut required) = (7, 7);
+        assert_eq!(
+            sidereon_gnss_almanac_records(
+                ptr::null(),
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::NullPointer
+        );
+        assert_eq!((written, required), (0, 0));
+        assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
+
+        // YUMA write refuses non-null title rather than silently ignoring it.
+        let text = include_str!("../tests/fixtures/gnss_almanac/navcen_2026_w402.alm");
+        assert_eq!(
+            sidereon_gnss_almanac_parse(
+                text.as_ptr(),
+                text.len(),
+                SidereonGnssAlmanacFormat::Yuma as u32,
+                2450,
+                ptr::null(),
+                &mut handle
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_gnss_almanac_write(
+                handle,
+                SidereonGnssAlmanacFormat::Yuma as u32,
+                0,
+                c"UNUSED.ALM".as_ptr(),
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!((written, required), (0, 0));
+        sidereon_gnss_almanac_free(handle);
     }
 }

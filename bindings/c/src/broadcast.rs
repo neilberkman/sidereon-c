@@ -4023,7 +4023,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_set_options_v1(
     options: *const SidereonBroadcastOptionsV1,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_ephemeris_set_options_v1";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let options = *c_try!(require_ref(options, OP, "options"));
         let broadcast = c_try!(require_mut(broadcast, OP, "broadcast"));
         let policy = match options.selection_policy {
@@ -4039,8 +4039,18 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_set_options_v1(
                 .map_err(|e| extra_invalid_arg(OP, e)));
             inner.set_selection_policy(policy);
         } else {
-            let mut inner = c_try!(BroadcastEphemeris::from_nav(&broadcast.nav_text)
-                .map_err(|e| extra_invalid_arg(OP, e)));
+            let mut inner = c_try!(BroadcastEphemeris::from_nav(&broadcast.nav_text).map_err(
+                |e| {
+                    crate::engine_error::record_engine_error(
+                        crate::engine_error::SidereonEngineErrorFamily::Facade,
+                        OP,
+                        crate::engine_error::facade_error_value(&sidereon::Error::RinexNav(
+                            e.clone(),
+                        )),
+                    );
+                    extra_invalid_arg(OP, e)
+                }
+            ));
             inner.set_message_preference(broadcast.inner.message_preference());
             c_try!(inner
                 .set_beidou_spp_signals(first, second)
@@ -4075,7 +4085,7 @@ pub unsafe extern "C" fn sidereon_broadcast_beidou_group_delays(
     out: *mut SidereonBeidouGroupDelay,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_beidou_group_delays";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let delays = broadcast_group_delays_from_c(c_try!(require_ref(delays, OP, "delays")));
         let first = c_try!(beidou_signal(OP, first));
         let second = c_try!(beidou_signal(OP, second));
@@ -4106,7 +4116,7 @@ pub unsafe extern "C" fn sidereon_broadcast_beidou_ionosphere_free_code_at(
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_beidou_ionosphere_free_code_at";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
         let satellite = c_try!(parse_satellite_token(OP, satellite));
         let out = c_try!(require_out(out, OP, "out"));
@@ -4171,7 +4181,8 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_transmission_times(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_ephemeris_transmission_times";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let store = &c_try!(require_ref(broadcast, OP, "broadcast")).inner;
         let rows: Vec<_> = store
             .records()
@@ -4257,10 +4268,18 @@ pub unsafe extern "C" fn sidereon_rinex_nav_frame_transmission_times(
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rinex_nav_frame_transmission_times";
     use sidereon_core::rinex::nav::{parse_nav_file, NavItem};
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let bytes = c_try!(require_slice(data, data_len, OP, "data"));
         let text = c_try!(str::from_utf8(bytes).map_err(|e| extra_invalid_arg(OP, e)));
-        let file = c_try!(parse_nav_file(text).map_err(|e| extra_invalid_arg(OP, e)));
+        let file = c_try!(parse_nav_file(text).map_err(|e| {
+            crate::engine_error::record_engine_error(
+                crate::engine_error::SidereonEngineErrorFamily::Facade,
+                OP,
+                crate::engine_error::facade_error_value(&sidereon::Error::RinexNav(e.clone())),
+            );
+            extra_invalid_arg(OP, e)
+        }));
         let rows: Vec<_> = file
             .entries
             .iter()
@@ -4294,4 +4313,44 @@ pub unsafe extern "C" fn sidereon_rinex_nav_frame_transmission_times(
         ));
         SidereonStatus::Ok
     })
+}
+
+#[test]
+fn rinex_nav_frame_transmission_times_records_nav_parse_error_and_clears_stale_state() {
+    let invalid =
+        b"     4.00           N: GNSS NAV DATA    M: MIXED            RINEX VERSION / TYPE\n";
+    let (mut written, mut required) = (9, 9);
+    unsafe {
+        assert_eq!(
+            sidereon_rinex_nav_frame_transmission_times(
+                invalid.as_ptr(),
+                invalid.len(),
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!((written, required), (0, 0));
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(
+            info.family,
+            crate::engine_error::SidereonEngineErrorFamily::Facade
+        );
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "rinex_nav");
+        assert_eq!(
+            detail["error"]["fields"]["cause"]["kind"],
+            "missing_header_end"
+        );
+
+        // Subsequent invalid-arg call clears stale engine error.
+        let mut out = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_broadcast_beidou_group_delays(ptr::null(), 0, 1, out.as_mut_ptr()),
+            SidereonStatus::NullPointer
+        );
+        assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
+    }
 }

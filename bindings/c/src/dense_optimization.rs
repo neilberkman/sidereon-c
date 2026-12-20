@@ -203,7 +203,7 @@ pub unsafe extern "C" fn sidereon_linear_least_squares_summary(
     out: *mut SidereonLinearLeastSquaresSummary,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_linear_least_squares_summary";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let fit = c_try!(require_ref(solution, OP, "solution"));
         let out = c_try!(require_out(out, OP, "out"));
         *out = match &fit.inner {
@@ -241,7 +241,8 @@ pub unsafe extern "C" fn sidereon_linear_least_squares_values(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_linear_least_squares_values";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let fit = c_try!(require_ref(solution, OP, "solution"));
         let values = match (&fit.inner, field) {
             (LinearFit::Bvls(fit), 0) => &fit.x,
@@ -271,7 +272,8 @@ pub unsafe extern "C" fn sidereon_linear_least_squares_active_mask(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_linear_least_squares_active_mask";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let fit = c_try!(require_ref(solution, OP, "solution"));
         let mask = match &fit.inner {
             LinearFit::Bvls(fit) => &fit.active_mask,
@@ -435,7 +437,7 @@ pub unsafe extern "C" fn sidereon_dense_qp_summary(
     out: *mut SidereonDenseQpSummary,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_dense_qp_summary";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let fit = &c_try!(require_ref(solution, OP, "solution")).inner;
         let out = c_try!(require_out(out, OP, "out"));
         *out = SidereonDenseQpSummary {
@@ -468,7 +470,8 @@ pub unsafe extern "C" fn sidereon_dense_qp_values(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_dense_qp_values";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let fit = &c_try!(require_ref(solution, OP, "solution")).inner;
         let values = match field {
             0 => &fit.x,
@@ -520,7 +523,8 @@ pub unsafe extern "C" fn sidereon_dense_qp_active_set(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_dense_qp_active_set";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let fit = &c_try!(require_ref(solution, OP, "solution")).inner;
         use SidereonDenseQpConstraintKind as Kind;
         let active = c_try!(fit

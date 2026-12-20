@@ -2299,34 +2299,30 @@ typedef enum SidereonEngineErrorFamily {
      */
     SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS = 99,
     /**
+     * Terrain horizon mask computation or query failure.
+     */
+    SIDEREON_ENGINE_ERROR_FAMILY_HORIZON_MASK = 100,
+    /**
+     * Checked geoid lookup, interpolation, or frame-compatibility failure.
+     */
+    SIDEREON_ENGINE_ERROR_FAMILY_GEOID_LOOKUP = 101,
+    /**
+     * SEM or YUMA GNSS almanac parsing, writing, or evaluation failure.
+     */
+    SIDEREON_ENGINE_ERROR_FAMILY_GNSS_ALMANAC = 102,
+    /**
+     * IGS Earth rotation parameter parsing, restoration, or evaluation failure.
+     */
+    SIDEREON_ENGINE_ERROR_FAMILY_IGS_ERP = 103,
+    /**
+     * Earth orientation or leap-second file parsing or conversion failure.
+     */
+    SIDEREON_ENGINE_ERROR_FAMILY_EOP_FILE = 104,
+    /**
      * A family introduced by a later library version.
      */
     SIDEREON_ENGINE_ERROR_FAMILY_UNKNOWN = 999,
 } SidereonEngineErrorFamily;
-
-enum SidereonEopFileErrorKind
-#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
-  : uint32_t
-#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
- {
-    SIDEREON_EOP_FILE_ERROR_KIND_NONE = 0,
-    SIDEREON_EOP_FILE_ERROR_KIND_NOT_UTF8 = 1,
-    SIDEREON_EOP_FILE_ERROR_KIND_EMPTY = 2,
-    SIDEREON_EOP_FILE_ERROR_KIND_MALFORMED_LINE = 3,
-    SIDEREON_EOP_FILE_ERROR_KIND_NON_FINITE = 4,
-    SIDEREON_EOP_FILE_ERROR_KIND_MISSING_CHECKSUM = 5,
-    SIDEREON_EOP_FILE_ERROR_KIND_CHECKSUM_MISMATCH = 6,
-    SIDEREON_EOP_FILE_ERROR_KIND_NON_MONOTONIC_EPOCH = 7,
-    SIDEREON_EOP_FILE_ERROR_KIND_CONVERSION = 8,
-    SIDEREON_EOP_FILE_ERROR_KIND_UNKNOWN = 255,
-};
-#ifndef __cplusplus
-#if __STDC_VERSION__ >= 202311L
-typedef enum SidereonEopFileErrorKind SidereonEopFileErrorKind;
-#else
-typedef uint32_t SidereonEopFileErrorKind;
-#endif // __STDC_VERSION__ >= 202311L
-#endif // __cplusplus
 
 /**
  * Why an FDE solve ended with a fault still detected
@@ -2352,32 +2348,6 @@ typedef enum SidereonFdeUnresolvedReason {
      */
     SIDEREON_FDE_UNRESOLVED_REASON_UNKNOWN = 999,
 } SidereonFdeUnresolvedReason;
-
-enum SidereonHorizonMaskErrorKind
-#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
-  : uint32_t
-#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
- {
-    SIDEREON_HORIZON_MASK_ERROR_KIND_NONE = 0,
-    SIDEREON_HORIZON_MASK_ERROR_KIND_INVALID_INPUT = 1,
-    SIDEREON_HORIZON_MASK_ERROR_KIND_UNDEFINED_LOCAL_FRAME = 2,
-    SIDEREON_HORIZON_MASK_ERROR_KIND_MISSING_TILE = 3,
-    SIDEREON_HORIZON_MASK_ERROR_KIND_TERRAIN = 4,
-    SIDEREON_HORIZON_MASK_ERROR_KIND_STATION_ELEVATION_UNAVAILABLE = 5,
-    SIDEREON_HORIZON_MASK_ERROR_KIND_GEOID_NO_DATA = 6,
-    SIDEREON_HORIZON_MASK_ERROR_KIND_STATION_GEOID_NO_DATA = 7,
-    SIDEREON_HORIZON_MASK_ERROR_KIND_SAMPLE_COUNT_OVERFLOW = 8,
-    SIDEREON_HORIZON_MASK_ERROR_KIND_COINCIDENT_SAMPLE = 9,
-    SIDEREON_HORIZON_MASK_ERROR_KIND_NON_FINITE_SAMPLE = 10,
-    SIDEREON_HORIZON_MASK_ERROR_KIND_UNKNOWN = 255,
-};
-#ifndef __cplusplus
-#if __STDC_VERSION__ >= 202311L
-typedef enum SidereonHorizonMaskErrorKind SidereonHorizonMaskErrorKind;
-#else
-typedef uint32_t SidereonHorizonMaskErrorKind;
-#endif // __STDC_VERSION__ >= 202311L
-#endif // __cplusplus
 
 /**
  * Stable kind of the most recent `sidereon_core::quality::QualityError` from a
@@ -19971,7 +19941,8 @@ typedef struct SidereonGeoidGridSpecV1 {
 /**
  * Options for checked interpolation or height conversion. Coordinates are
  * radians when degrees is 0 and degrees when it is 1. A null coordinate
- * frame means unspecified. Frame matching applies to height conversions.
+ * frame means unspecified. Frame matching applies to height conversions;
+ * coordinate_frame must be NULL for Undulation queries.
  */
 typedef struct SidereonGeoidQueryV1 {
     /**
@@ -21548,14 +21519,6 @@ typedef struct SidereonEngineErrorInfo {
      */
     size_t payload_len;
 } SidereonEngineErrorInfo;
-
-typedef struct SidereonEopFileError {
-    SidereonEopFileErrorKind kind;
-    /**
-     * One-based line number, or 0 when inapplicable.
-     */
-    uint64_t line;
-} SidereonEopFileError;
 
 /**
  * The state the most recent FDE solve on this thread stopped in with a fault
@@ -46430,6 +46393,13 @@ enum SidereonStatus sidereon_geofence_hysteresis_init(struct SidereonGeofenceHys
  */
 enum SidereonStatus sidereon_geofence_probability_options_init(struct SidereonGeofenceProbabilityOptions *out_options);
 
+/**
+ * Check whether a coordinate reference frame label is compatible with the
+ * grid's recorded reference frame. NULL selects an unspecified frame.
+ */
+enum SidereonStatus sidereon_geoid_grid_check_frame_compatibility(const struct SidereonGeoidGrid *grid,
+                                                                  const char *coordinate_frame);
+
 enum SidereonStatus sidereon_geoid_grid_ellipsoidal_height_rad(const struct SidereonGeoidGrid *grid,
                                                                double orthometric_height_m,
                                                                double lat_rad,
@@ -46573,6 +46543,14 @@ enum SidereonStatus sidereon_geoid_grid_reference_text(const struct SidereonGeoi
                                                        size_t len,
                                                        size_t *out_written,
                                                        size_t *out_required);
+
+/**
+ * Attach or replace datum and reference-frame metadata on an existing grid.
+ * Passing NULL resets the grid metadata to unspecified. Requires exclusive
+ * access to the grid handle for the duration of the call.
+ */
+enum SidereonStatus sidereon_geoid_grid_set_reference(struct SidereonGeoidGrid *grid,
+                                                      const struct SidereonGeoidReferenceV1 *reference);
 
 /**
  * Bilinearly interpolated undulation N (metres) at a geodetic position in
@@ -46736,7 +46714,8 @@ enum SidereonStatus sidereon_gnss_almanac_satellite_state_at(const struct Sidere
 
 /**
  * Serialize to SEM or YUMA. Week mode 1 emits truncated weeks and 0 emits
- * continuous weeks. For SEM, NULL title uses the input title or CURRENT.ALM.
+ * continuous weeks. For SEM, NULL title uses the input title or CURRENT.ALM;
+ * for YUMA, title must be NULL.
  */
 enum SidereonStatus sidereon_gnss_almanac_write(const struct SidereonGnssAlmanac *almanac,
                                                 uint32_t format,
@@ -50544,8 +50523,6 @@ enum SidereonStatus sidereon_last_engine_error_payload(uint8_t *out,
                                                        size_t *out_written,
                                                        size_t *out_required);
 
-struct SidereonEopFileError sidereon_last_eop_file_error(void);
-
 /**
  * Copy the current thread's last error message into buf as a null-terminated
  * C string. Returns the number of bytes (excluding the terminator) the full
@@ -50610,13 +50587,6 @@ enum SidereonStatus sidereon_last_fde_unresolved_solution(struct SidereonSppSolu
  * Safety: out_error must point to a SidereonGeoidError.
  */
 enum SidereonStatus sidereon_last_geoid_error(struct SidereonGeoidError *out_error);
-
-/**
- * Return the last engine horizon error on this thread. The main error
- * message carries the coordinates and sample details. Terrain errors also
- * populate sidereon_last_terrain_lookup_error.
- */
-SidereonHorizonMaskErrorKind sidereon_last_horizon_mask_error_kind(void);
 
 /**
  * Copy the retained typed details of the latest artifact producer failure.

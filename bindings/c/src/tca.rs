@@ -1855,7 +1855,8 @@ pub unsafe extern "C" fn sidereon_tca_catalog_report_hits(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tca_catalog_report_hits";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let report = c_try!(require_ref(report, OP, "report"));
         let hits: Vec<_> = report
             .core
@@ -1890,7 +1891,8 @@ pub unsafe extern "C" fn sidereon_tca_catalog_report_errors_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tca_catalog_report_errors_json";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let report = c_try!(require_ref(report, OP, "report"));
         let errors: Vec<_> = report.errors.iter().map(|(_, error)| error).collect();
         let text = c_try!(serde_json::to_string(&errors).map_err(|e| extra_invalid_arg(OP, e)));
@@ -1913,7 +1915,7 @@ pub unsafe extern "C" fn sidereon_tca_catalog_report_stage_counts(
     out: *mut SidereonTcaCatalogStageCounts,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tca_catalog_report_stage_counts";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let report = c_try!(require_ref(report, OP, "report"));
         let out = c_try!(require_out(out, OP, "out"));
         let stats = report.core.stats;
@@ -2033,7 +2035,8 @@ pub unsafe extern "C" fn sidereon_tca_catalog_report_hit_name(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tca_catalog_report_hit_name";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let report = c_try!(require_ref(report, OP, "report"));
         let hit = c_try!(report
             .core

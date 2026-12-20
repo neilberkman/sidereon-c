@@ -207,6 +207,16 @@ pub enum SidereonEngineErrorFamily {
     Has = 98,
     /// Satellite maneuver, clock-jump, and post-event recovery failure.
     SatelliteEvents = 99,
+    /// Terrain horizon mask computation or query failure.
+    HorizonMask = 100,
+    /// Checked geoid lookup, interpolation, or frame-compatibility failure.
+    GeoidLookup = 101,
+    /// SEM or YUMA GNSS almanac parsing, writing, or evaluation failure.
+    GnssAlmanac = 102,
+    /// IGS Earth rotation parameter parsing, restoration, or evaluation failure.
+    IgsErp = 103,
+    /// Earth orientation or leap-second file parsing or conversion failure.
+    EopFile = 104,
     /// A family introduced by a later library version.
     Unknown = 999,
 }
@@ -348,6 +358,11 @@ impl SidereonEngineErrorFamily {
             Self::PredictionQuality => "prediction_quality",
             Self::Has => "has",
             Self::SatelliteEvents => "satellite_events",
+            Self::HorizonMask => "horizon_mask",
+            Self::GeoidLookup => "geoid_lookup",
+            Self::GnssAlmanac => "gnss_almanac",
+            Self::IgsErp => "igs_erp",
+            Self::EopFile => "eop_file",
             Self::Unknown => "unknown",
         }
     }
@@ -365,7 +380,7 @@ pub(crate) fn nmea_error_value(error: &sidereon_core::nmea::NmeaError) -> Value 
         E::Proprietary { address } => rtk_node("proprietary", json!({"address": address})),
         E::MalformedField(error) => rtk_node(
             "malformed_field",
-            json!({"cause": nmea_field_error_value(error)}),
+            json!({"cause": field_error_value(error)}),
         ),
         E::InvalidInput { field, reason } => {
             rtk_node("invalid_input", json!({"field": field, "reason": reason}))
@@ -373,7 +388,7 @@ pub(crate) fn nmea_error_value(error: &sidereon_core::nmea::NmeaError) -> Value 
     }
 }
 
-fn nmea_field_error_value(error: &sidereon_core::nmea::FieldError) -> Value {
+pub(crate) fn field_error_value(error: &sidereon_core::nmea::FieldError) -> Value {
     use sidereon_core::nmea::FieldError as E;
     match error {
         E::Missing { field } => rtk_node("missing", json!({"field": field})),
@@ -436,7 +451,7 @@ pub(crate) fn nmea_skip_value(skip: &sidereon_core::nmea::Skip) -> Value {
         ),
         R::MalformedField(error) => rtk_node(
             "malformed_field",
-            json!({"cause": nmea_field_error_value(error)}),
+            json!({"cause": field_error_value(error)}),
         ),
         R::OutOfRangeEpoch => rtk_node("out_of_range_epoch", json!({})),
         R::Truncated => rtk_node("truncated", json!({})),
