@@ -72,7 +72,7 @@ pub struct SidereonEarthOrientation {
     pub iers2010_quaternion: [f64; 4],
 }
 
-fn orientation_to_c(
+pub(crate) fn orientation_to_c(
     value: &sidereon_core::astro::frames::EarthOrientation,
 ) -> SidereonEarthOrientation {
     let pole = value.polar_motion();

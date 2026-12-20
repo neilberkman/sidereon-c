@@ -4132,7 +4132,8 @@ pub unsafe extern "C" fn sidereon_broadcast_beidou_ionosphere_free_code_at(
 #[derive(Clone, Copy)]
 pub struct SidereonBroadcastTransmissionTime {
     pub satellite: SidereonSatelliteToken,
-    /// 0 is Keplerian broadcast, 1 GLONASS, and 2 SBAS.
+    /// 0 is Keplerian broadcast, 1 GLONASS, 2 SBAS, 3 system time offset,
+    /// and 4 Earth orientation.
     pub record_kind: u32,
     pub record_index: u64,
     pub has_stated: u8,
@@ -4240,4 +4241,57 @@ fn broadcast_beidou_group_delays_match_engine() {
             .unwrap()
             .to_bits(),
     );
+}
+
+/// Read the transmission times of RINEX 4 system time offset and Earth
+/// orientation frames, in original file order. Record indices refer to body
+/// entries, including entries of other kinds. Stated sentinel values are kept.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rinex_nav_frame_transmission_times(
+    data: *const u8,
+    data_len: usize,
+    out: *mut SidereonBroadcastTransmissionTime,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rinex_nav_frame_transmission_times";
+    use sidereon_core::rinex::nav::{parse_nav_file, NavItem};
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let bytes = c_try!(require_slice(data, data_len, OP, "data"));
+        let text = c_try!(str::from_utf8(bytes).map_err(|e| extra_invalid_arg(OP, e)));
+        let file = c_try!(parse_nav_file(text).map_err(|e| extra_invalid_arg(OP, e)));
+        let rows: Vec<_> = file
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| match &entry.item {
+                NavItem::SystemTimeOffset(row) => Some(transmission_time(
+                    row.satellite_id,
+                    3,
+                    index,
+                    Some(row.transmission_time_sow),
+                    row.known_transmission_time_sow(),
+                )),
+                NavItem::EarthOrientation(row) => Some(transmission_time(
+                    row.satellite_id,
+                    4,
+                    index,
+                    Some(row.transmission_time_sow),
+                    row.known_transmission_time_sow(),
+                )),
+                _ => None,
+            })
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &rows,
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
 }

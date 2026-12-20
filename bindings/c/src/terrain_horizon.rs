@@ -508,3 +508,55 @@ mod tests {
         }
     }
 }
+
+#[test]
+fn terrain_horizon_geoid_gaps_preserve_policy() {
+    use sidereon_core::geoid::GeoidGridSpec;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dted/tiles");
+    let mut terrain = SidereonDtedTerrain {
+        inner: DtedTerrain::new(&root),
+    };
+    let grid = SidereonGeoidGrid {
+        inner: GeoidGrid::from_samples(
+            &GeoidGridSpec::new(36.0, -106.0, 1.0, 1.0, 2, 2),
+            &[0.0, -999.0, 0.0, 0.0],
+            Some(-999.0),
+        )
+        .unwrap(),
+    };
+    let station = SidereonHorizonStation {
+        kind: SidereonHorizonStationKind::Geodetic as u32,
+        coordinates: [36.5_f64.to_radians(), -105.5_f64.to_radians(), 4000.0],
+    };
+    let mut options = sidereon_horizon_mask_options_v1_default();
+    options.azimuth_step_deg = 90.0;
+    options.max_range_m = 500.0;
+    options.geoid_grid = &grid;
+    let mut mask = ptr::null_mut();
+    unsafe {
+        assert_eq!(
+            sidereon_terrain_horizon_from_dted(&mut terrain, station, &options, &mut mask),
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!(
+            sidereon_last_horizon_mask_error_kind(),
+            SidereonHorizonMaskErrorKind::GeoidNoData
+        );
+        assert!(mask.is_null());
+        options.coverage = SidereonHorizonCoveragePolicy::AllowPartial as u32;
+        assert_eq!(
+            sidereon_terrain_horizon_from_dted(&mut terrain, station, &options, &mut mask),
+            SidereonStatus::Ok
+        );
+        let mut sector = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_horizon_mask_sector_at_azimuth(mask, 0.0, 1, sector.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sector.assume_init().status,
+            SidereonHorizonSectorStatus::GeoidNoData
+        );
+        sidereon_horizon_mask_free(mask);
+    }
+}

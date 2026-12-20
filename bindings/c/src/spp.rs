@@ -7661,6 +7661,7 @@ pub struct SidereonSppPlacementOptionsV1 {
 
 /// Solve SPP with raw code for satellite placement and the observations in
 /// inputs for fitting. The first supplied raw code per satellite is used.
+/// The reference placement solver uses its built-in solve policy.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_spp_with_placement_pseudoranges(
     source: *const SidereonEphemerisSourceRef,

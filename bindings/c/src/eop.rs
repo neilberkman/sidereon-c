@@ -525,3 +525,68 @@ fn eop_finals_and_loaded_time_scales_match_engine() {
         sidereon_eop_file_free(handle);
     }
 }
+
+use sidereon_core::astro::frames::{
+    EarthOrientationProvider, PolarMotionSeriesEarthOrientationProvider,
+};
+
+/// Skyfield-style Earth orientation with caller-loaded polar motion and UT1.
+/// Release with sidereon_eop_polar_motion_provider_free.
+pub struct SidereonEopPolarMotionProvider {
+    inner: PolarMotionSeriesEarthOrientationProvider,
+}
+
+/// Build a polar-motion-series provider from a C04 or finals table.
+/// NULL leap file uses embedded leap seconds.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_eop_to_polar_motion_provider(
+    file: *const SidereonEopFile,
+    leap_file: *const SidereonEopFile,
+    options: *const SidereonEopConversionOptionsV1,
+    out: *mut *mut SidereonEopPolarMotionProvider,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_eop_to_polar_motion_provider";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        LAST_EOP_ERROR.set(NO_EOP_ERROR);
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = ptr::null_mut();
+        let file = c_try!(require_ref(file, OP, "file"));
+        let leaps = c_try!(eop_leap_steps(OP, leap_file.as_ref()));
+        let (finals, _) = c_try!(eop_options(OP, options));
+        let converted = match &file.inner {
+            EopRows::Finals(table) => table.to_polar_motion_provider(leaps, &finals),
+            EopRows::C04(table) => table.to_polar_motion_provider(leaps),
+            _ => return eop_invalid(OP, "expected an Earth orientation file"),
+        };
+        let inner = c_try!(converted.map_err(|e| eop_error(OP, e)));
+        write_boxed_handle(out, SidereonEopPolarMotionProvider { inner });
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate terrestrial orientation at TDB seconds since J2000.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_eop_polar_motion_provider_orientation_at_tdb_seconds(
+    provider: *const SidereonEopPolarMotionProvider,
+    epoch_tdb_seconds: f64,
+    out: *mut SidereonEarthOrientation,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_eop_polar_motion_provider_orientation_at_tdb_seconds";
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let provider = c_try!(require_ref(provider, OP, "provider"));
+        let out = c_try!(require_out(out, OP, "out"));
+        let orientation = c_try!(provider
+            .inner
+            .orientation_at_tdb_seconds(epoch_tdb_seconds)
+            .map_err(|e| map_frame_transform_error(OP, e)));
+        *out = crate::iers2010::orientation_to_c(&orientation);
+        SidereonStatus::Ok
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_eop_polar_motion_provider_free(
+    provider: *mut SidereonEopPolarMotionProvider,
+) {
+    free_boxed(provider);
+}
