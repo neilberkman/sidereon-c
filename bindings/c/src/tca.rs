@@ -394,9 +394,13 @@ pub struct SidereonTcaCandidate {
 }
 
 /// Collision-probability options for a TCA candidate, mirroring
-/// sidereon_core::astro::tca::TcaPcOptions. When use_default_covariance is true
-/// the fallback per-object position covariances are used and the matrix fields
-/// are ignored.
+/// sidereon_core::astro::tca::TcaPcOptions. When `use_default_covariance` is
+/// true the fallback per-object position covariances are used and the matrix
+/// fields are ignored. Caller-supplied `primary_covariance_km2` and
+/// `secondary_covariance_km2` are read in GCRS (km^2), matching the frame into
+/// which `sidereon_tca_collision_probability` rotates the TEME relative state;
+/// rotate TEME position covariances at the TCA epoch with
+/// `sidereon_tca_teme_to_gcrs_position_covariance` first.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonTcaPcOptions {
@@ -406,9 +410,9 @@ pub struct SidereonTcaPcOptions {
     pub method: u32,
     /// Use the fallback TCA position covariances.
     pub use_default_covariance: bool,
-    /// Primary GCRS position covariance, km^2 (row-major).
+    /// Primary GCRS position covariance, km^2 (row-major; not TEME).
     pub primary_covariance_km2: [[f64; 3]; 3],
-    /// Secondary GCRS position covariance, km^2 (row-major).
+    /// Secondary GCRS position covariance, km^2 (row-major; not TEME).
     pub secondary_covariance_km2: [[f64; 3]; 3],
 }
 
@@ -620,7 +624,57 @@ pub unsafe extern "C" fn sidereon_find_tca_candidates_from_tles(
     )
 }
 
-/// Compute Pc for an already-refined TCA candidate. Delegates to
+/// Rotate a 3x3 Cartesian TEME position covariance matrix (km^2, row-major)
+/// into GCRS at `(jd_whole, jd_fraction)` (`P_gcrs = R * P_teme * R^T`),
+/// writing the 9 row-major doubles into `out_covariance_gcrs_km2`. Uses the
+/// same TEME->GCRS rotation matrix `R` that `sidereon_tca_collision_probability`
+/// applies to the candidate relative state. Delegates to
+/// `sidereon_core::astro::tca::teme_to_gcrs_position_covariance`.
+///
+/// Safety: `covariance_teme_km2` points to 9 readable doubles;
+/// `out_covariance_gcrs_km2` points to 9 writable doubles (may alias the input).
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tca_teme_to_gcrs_position_covariance(
+    covariance_teme_km2: *const f64,
+    jd_whole: f64,
+    jd_fraction: f64,
+    out_covariance_gcrs_km2: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tca_teme_to_gcrs_position_covariance";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out_f64_array::<9>(
+            out_covariance_gcrs_km2,
+            OP,
+            "out_covariance_gcrs_km2"
+        ));
+        let cov = c_try!(read_mat3(OP, "covariance_teme_km2", covariance_teme_km2));
+        out.write([0.0; 9]);
+        match core_tca::teme_to_gcrs_position_covariance(cov, TcaJulianDate(jd_whole, jd_fraction))
+        {
+            Ok(rotated) => {
+                out.write([
+                    rotated[0][0],
+                    rotated[0][1],
+                    rotated[0][2],
+                    rotated[1][0],
+                    rotated[1][1],
+                    rotated[1][2],
+                    rotated[2][0],
+                    rotated[2][1],
+                    rotated[2][2],
+                ]);
+                SidereonStatus::Ok
+            }
+            Err(err) => map_tca_error(OP, err),
+        }
+    })
+}
+
+/// Compute Pc in GCRS for an already-refined TEME TCA candidate.
+/// `options.primary_covariance_km2` and `options.secondary_covariance_km2` are
+/// read in GCRS (km^2), not TEME; rotate TEME covariances at `candidate`'s TCA
+/// epoch with `sidereon_tca_teme_to_gcrs_position_covariance` (or
+/// `sidereon_frame_teme_to_gcrs_matrix`) before calling. Delegates to
 /// sidereon_core::astro::tca::tca_collision_probability.
 ///
 /// Safety: candidate points to a SidereonTcaCandidate; options to a
@@ -676,7 +730,8 @@ pub unsafe extern "C" fn sidereon_tca_collision_probability(
     )
 }
 
-/// Find TCA candidates between two TLE strings and compute Pc at each TCA.
+/// Find TCA candidates between two TLE strings and compute Pc in GCRS at each
+/// TCA (`pc_options` covariances are read in GCRS, km^2, not TEME).
 /// Variable-length output contract. Delegates to
 /// sidereon_core::astro::tca::find_tca_conjunctions_from_tles.
 ///
@@ -1074,7 +1129,8 @@ pub unsafe extern "C" fn sidereon_screen_tca_candidates_from_tle_catalog(
 }
 
 /// Serially screen a primary TLE against a secondary TLE catalog and compute Pc
-/// for each threshold breach. Variable-length output contract. Delegates to
+/// in GCRS for each threshold breach (`pc_options` covariances are read in
+/// GCRS, km^2, not TEME). Variable-length output contract. Delegates to
 /// sidereon_core::astro::tca::screen_tca_conjunctions_from_tle_catalog_serial.
 ///
 /// Safety: the two primary line pointers are null-terminated TLE lines;
@@ -2233,4 +2289,167 @@ fn tca_catalog_parallel_errors_stage_counts_and_hit_names_match_engine() {
 
         sidereon_tca_catalog_report_free(handle);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn tca_teme_to_gcrs_position_covariance_matches_engine_bitwise_and_errors() {
+    let jd_whole = 2_459_033.0;
+    let jd_fraction = 0.228_272_370_692_795_07;
+    let cov_teme = [
+        [1.0e-2, 2.0e-3, -1.0e-3],
+        [2.0e-3, 4.0e-2, 5.0e-4],
+        [-1.0e-3, 5.0e-4, 5.0e-3],
+    ];
+    let flat_in = [
+        cov_teme[0][0],
+        cov_teme[0][1],
+        cov_teme[0][2],
+        cov_teme[1][0],
+        cov_teme[1][1],
+        cov_teme[1][2],
+        cov_teme[2][0],
+        cov_teme[2][1],
+        cov_teme[2][2],
+    ];
+    let expected =
+        core_tca::teme_to_gcrs_position_covariance(cov_teme, TcaJulianDate(jd_whole, jd_fraction))
+            .unwrap();
+
+    let mut flat_out = [0.0; 9];
+    assert_eq!(
+        unsafe {
+            sidereon_tca_teme_to_gcrs_position_covariance(
+                flat_in.as_ptr(),
+                jd_whole,
+                jd_fraction,
+                flat_out.as_mut_ptr(),
+            )
+        },
+        SidereonStatus::Ok
+    );
+    for row in 0..3 {
+        for col in 0..3 {
+            assert_eq!(
+                flat_out[row * 3 + col].to_bits(),
+                expected[row][col].to_bits()
+            );
+        }
+    }
+
+    // In-place aliasing produces identical bits.
+    let mut in_place = flat_in;
+    assert_eq!(
+        unsafe {
+            sidereon_tca_teme_to_gcrs_position_covariance(
+                in_place.as_ptr(),
+                jd_whole,
+                jd_fraction,
+                in_place.as_mut_ptr(),
+            )
+        },
+        SidereonStatus::Ok
+    );
+    assert_eq!(in_place.map(f64::to_bits), flat_out.map(f64::to_bits));
+
+    // Feed rotated GCRS covariance into sidereon_tca_collision_probability and
+    // compare bit-for-bit with core_tca::tca_collision_probability.
+    let candidate = SidereonTcaCandidate {
+        tca_time_jd_whole: jd_whole,
+        tca_time_jd_fraction: jd_fraction,
+        tca_seconds_since_window_start: 0.0,
+        miss_distance_km: 0.05,
+        relative_position_km: [0.03, -0.04, 0.0],
+        relative_velocity_km_s: [0.0, 0.0, 7.5],
+    };
+    let gcrs_mat = [
+        [flat_out[0], flat_out[1], flat_out[2]],
+        [flat_out[3], flat_out[4], flat_out[5]],
+        [flat_out[6], flat_out[7], flat_out[8]],
+    ];
+    let pc_opts = SidereonTcaPcOptions {
+        hard_body_radius_km: 0.02,
+        method: SidereonPcMethod::Alfano2005 as u32,
+        use_default_covariance: false,
+        primary_covariance_km2: gcrs_mat,
+        secondary_covariance_km2: gcrs_mat,
+    };
+    let mut conj = std::mem::MaybeUninit::<SidereonTcaConjunction>::uninit();
+    assert_eq!(
+        unsafe { sidereon_tca_collision_probability(&candidate, &pc_opts, conj.as_mut_ptr()) },
+        SidereonStatus::Ok
+    );
+    let conj = unsafe { conj.assume_init() };
+    let core_conj = core_tca::tca_collision_probability(
+        candidate.to_core(),
+        core_tca::TcaPcOptions::with_covariances(
+            0.02,
+            sidereon_core::astro::conjunction::PcMethod::Alfano2005,
+            expected,
+            expected,
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        conj.collision_probability.pc.to_bits(),
+        core_conj.collision_probability.pc.to_bits()
+    );
+
+    // Non-finite matrix entry fails with Tca engine error.
+    let mut bad_in = flat_in;
+    bad_in[4] = f64::NAN;
+    assert_eq!(
+        unsafe {
+            sidereon_tca_teme_to_gcrs_position_covariance(
+                bad_in.as_ptr(),
+                jd_whole,
+                jd_fraction,
+                flat_out.as_mut_ptr(),
+            )
+        },
+        SidereonStatus::InvalidArgument
+    );
+    let mut info = std::mem::MaybeUninit::<SidereonEngineErrorInfo>::uninit();
+    assert_eq!(
+        unsafe { sidereon_last_engine_error_info(info.as_mut_ptr()) },
+        SidereonStatus::Ok
+    );
+    assert_eq!(
+        unsafe { info.assume_init() }.family,
+        SidereonEngineErrorFamily::Tca
+    );
+
+    // Out-of-range Julian date fails with Tca engine error.
+    assert_eq!(
+        unsafe {
+            sidereon_tca_teme_to_gcrs_position_covariance(
+                flat_in.as_ptr(),
+                1.0e20,
+                0.0,
+                flat_out.as_mut_ptr(),
+            )
+        },
+        SidereonStatus::InvalidArgument
+    );
+
+    // Pre-engine null pointer error clears prior engine error.
+    assert_eq!(
+        unsafe {
+            sidereon_tca_teme_to_gcrs_position_covariance(
+                ptr::null(),
+                jd_whole,
+                jd_fraction,
+                flat_out.as_mut_ptr(),
+            )
+        },
+        SidereonStatus::NullPointer
+    );
+    assert_eq!(
+        unsafe { sidereon_last_engine_error_info(info.as_mut_ptr()) },
+        SidereonStatus::Ok
+    );
+    assert_eq!(
+        unsafe { info.assume_init() }.family,
+        SidereonEngineErrorFamily::None
+    );
 }

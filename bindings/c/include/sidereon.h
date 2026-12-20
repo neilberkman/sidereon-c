@@ -17156,9 +17156,13 @@ typedef struct SidereonTcaCandidate {
 
 /**
  * Collision-probability options for a TCA candidate, mirroring
- * sidereon_core::astro::tca::TcaPcOptions. When use_default_covariance is true
- * the fallback per-object position covariances are used and the matrix fields
- * are ignored.
+ * sidereon_core::astro::tca::TcaPcOptions. When `use_default_covariance` is
+ * true the fallback per-object position covariances are used and the matrix
+ * fields are ignored. Caller-supplied `primary_covariance_km2` and
+ * `secondary_covariance_km2` are read in GCRS (km^2), matching the frame into
+ * which `sidereon_tca_collision_probability` rotates the TEME relative state;
+ * rotate TEME position covariances at the TCA epoch with
+ * `sidereon_tca_teme_to_gcrs_position_covariance` first.
  */
 typedef struct SidereonTcaPcOptions {
     /**
@@ -17174,11 +17178,11 @@ typedef struct SidereonTcaPcOptions {
      */
     bool use_default_covariance;
     /**
-     * Primary GCRS position covariance, km^2 (row-major).
+     * Primary GCRS position covariance, km^2 (row-major; not TEME).
      */
     double primary_covariance_km2[3][3];
     /**
-     * Secondary GCRS position covariance, km^2 (row-major).
+     * Secondary GCRS position covariance, km^2 (row-major; not TEME).
      */
     double secondary_covariance_km2[3][3];
 } SidereonTcaPcOptions;
@@ -44392,7 +44396,8 @@ enum SidereonStatus sidereon_find_tca_candidates_from_tles(const char *primary_l
                                                            size_t *out_required);
 
 /**
- * Find TCA candidates between two TLE strings and compute Pc at each TCA.
+ * Find TCA candidates between two TLE strings and compute Pc in GCRS at each
+ * TCA (`pc_options` covariances are read in GCRS, km^2, not TEME).
  * Variable-length output contract. Delegates to
  * sidereon_core::astro::tca::find_tca_conjunctions_from_tles.
  *
@@ -45723,6 +45728,18 @@ enum SidereonStatus sidereon_frame_teme_to_gcrs(const double *position_km,
                                                 bool skyfield_compat,
                                                 double *out_position_km,
                                                 double *out_velocity_km_s);
+
+/**
+ * TEME->GCRS rotation matrix, row-major in out_matrix (9 doubles). Maps a
+ * TEME position vector to GCRS via `r_gcrs = R * r_teme` and rotates a 3x3
+ * TEME position covariance into GCRS via `P_gcrs = R * P_teme * R^T`.
+ * Delegates to `sidereon_core::astro::frames::transforms::teme_to_gcrs_matrix`.
+ *
+ * Safety: `ts` points to a `SidereonTimeScales`; `out_matrix` points to 9
+ * writable doubles.
+ */
+enum SidereonStatus sidereon_frame_teme_to_gcrs_matrix(const struct SidereonTimeScales *ts,
+                                                       double *out_matrix);
 
 /**
  * Carrier frequency in Hz for a (system, band) pair, or
@@ -63941,7 +63958,8 @@ enum SidereonStatus sidereon_screen_tca_catalog(const struct SidereonTcaCatalogE
 
 /**
  * Serially screen a primary TLE against a secondary TLE catalog and compute Pc
- * for each threshold breach. Variable-length output contract. Delegates to
+ * in GCRS for each threshold breach (`pc_options` covariances are read in
+ * GCRS, km^2, not TEME). Variable-length output contract. Delegates to
  * sidereon_core::astro::tca::screen_tca_conjunctions_from_tle_catalog_serial.
  *
  * Safety: the two primary line pointers are null-terminated TLE lines;
@@ -69686,7 +69704,11 @@ enum SidereonStatus sidereon_tca_catalog_report_stage_counts(const struct Sidere
 struct SidereonTcaCatalogScreeningOptionsV1 sidereon_tca_catalog_screening_options_v1_default(void);
 
 /**
- * Compute Pc for an already-refined TCA candidate. Delegates to
+ * Compute Pc in GCRS for an already-refined TEME TCA candidate.
+ * `options.primary_covariance_km2` and `options.secondary_covariance_km2` are
+ * read in GCRS (km^2), not TEME; rotate TEME covariances at `candidate`'s TCA
+ * epoch with `sidereon_tca_teme_to_gcrs_position_covariance` (or
+ * `sidereon_frame_teme_to_gcrs_matrix`) before calling. Delegates to
  * sidereon_core::astro::tca::tca_collision_probability.
  *
  * Safety: candidate points to a SidereonTcaCandidate; options to a
@@ -69702,6 +69724,22 @@ enum SidereonStatus sidereon_tca_collision_probability(const struct SidereonTcaC
  * Safety: out_options must point to writable storage.
  */
 enum SidereonStatus sidereon_tca_finder_options_init(struct SidereonTcaFinderOptions *out_options);
+
+/**
+ * Rotate a 3x3 Cartesian TEME position covariance matrix (km^2, row-major)
+ * into GCRS at `(jd_whole, jd_fraction)` (`P_gcrs = R * P_teme * R^T`),
+ * writing the 9 row-major doubles into `out_covariance_gcrs_km2`. Uses the
+ * same TEME->GCRS rotation matrix `R` that `sidereon_tca_collision_probability`
+ * applies to the candidate relative state. Delegates to
+ * `sidereon_core::astro::tca::teme_to_gcrs_position_covariance`.
+ *
+ * Safety: `covariance_teme_km2` points to 9 readable doubles;
+ * `out_covariance_gcrs_km2` points to 9 writable doubles (may alias the input).
+ */
+enum SidereonStatus sidereon_tca_teme_to_gcrs_position_covariance(const double *covariance_teme_km2,
+                                                                  double jd_whole,
+                                                                  double jd_fraction,
+                                                                  double *out_covariance_gcrs_km2);
 
 /**
  * Convert TT seconds past J2000 to TDB seconds past J2000.
