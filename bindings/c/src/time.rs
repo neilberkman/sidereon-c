@@ -1284,6 +1284,2174 @@ pub unsafe extern "C" fn sidereon_timescales_from_utc(
     )
 }
 
+/// Resolve the split-Julian-date time scales directly from a split Terrestrial
+/// Time Julian date `(jd_whole, tt_fraction)`. Non-finite or overflowing inputs
+/// fail with `SIDEREON_ENGINE_ERROR_FAMILY_TIME_COVERAGE`. Outside UT1 table
+/// coverage, falls back to the long-term delta-T curve and records the
+/// departure in `out->ut1_degraded`. Delegates to
+/// `sidereon_core::astro::time::TimeScales::from_tt_split`.
+///
+/// Safety: `out` must point to writable `SidereonTimeScales` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_timescales_from_tt_split(
+    jd_whole: f64,
+    tt_fraction: f64,
+    out: *mut SidereonTimeScales,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_timescales_from_tt_split";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonTimeScales {
+            jd_whole: 0.0,
+            ut1_fraction: 0.0,
+            tt_fraction: 0.0,
+            tdb_fraction: 0.0,
+            jd_ut1: 0.0,
+            jd_tt: 0.0,
+            jd_tdb: 0.0,
+            ut1_degraded: SidereonUt1Degradation::None as u32,
+        };
+        match CoreTimeScales::from_tt_split(jd_whole, tt_fraction) {
+            Ok(ts) => {
+                *out = SidereonTimeScales::from_core(&ts);
+                SidereonStatus::Ok
+            }
+            Err(err) => map_time_coverage_error(OP, err),
+        }
+    })
+}
+
+/// Resolve the split-Julian-date time scales directly from a split Terrestrial
+/// Time Julian date under an explicit UT1 validity mode. When `permissive_ut1`
+/// is false (Strict), instants outside UT1 table coverage return
+/// `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE` with
+/// `SIDEREON_ENGINE_ERROR_FAMILY_TIME_COVERAGE`. When `permissive_ut1` is true
+/// (Permissive), the departure is written to `*out_degraded` (when non-NULL)
+/// and `out->ut1_degraded`. Delegates to
+/// `sidereon_core::astro::time::TimeScales::from_tt_split_validated`.
+///
+/// Safety: `out` must point to writable `SidereonTimeScales` storage;
+/// `out_degraded` may be NULL or disjoint writable `uint32_t` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_timescales_from_tt_split_validated(
+    jd_whole: f64,
+    tt_fraction: f64,
+    permissive_ut1: bool,
+    out: *mut SidereonTimeScales,
+    out_degraded: *mut u32,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_timescales_from_tt_split_validated";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        if !out.is_null() && !out_degraded.is_null() {
+            let out_range = c_try!(checked_output_range(OP, out, 1, "out"));
+            let deg_range = c_try!(checked_output_range(OP, out_degraded, 1, "out_degraded"));
+            c_try!(reject_overlapping_outputs(
+                OP,
+                out_range,
+                deg_range,
+                "out",
+                "out_degraded"
+            ));
+        }
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonTimeScales {
+            jd_whole: 0.0,
+            ut1_fraction: 0.0,
+            tt_fraction: 0.0,
+            tdb_fraction: 0.0,
+            jd_ut1: 0.0,
+            jd_tt: 0.0,
+            jd_tdb: 0.0,
+            ut1_degraded: SidereonUt1Degradation::None as u32,
+        };
+        if !out_degraded.is_null() {
+            *out_degraded = SidereonUt1Degradation::None as u32;
+        }
+        let mode = if permissive_ut1 {
+            sidereon_core::astro::time::ValidityMode::Permissive
+        } else {
+            sidereon_core::astro::time::ValidityMode::Strict
+        };
+        match CoreTimeScales::from_tt_split_validated(jd_whole, tt_fraction, mode) {
+            Ok(validated) => {
+                *out = SidereonTimeScales::from_core(&validated.value);
+                if !out_degraded.is_null() {
+                    *out_degraded = SidereonUt1Degradation::from_core(validated.degraded) as u32;
+                }
+                SidereonStatus::Ok
+            }
+            Err(err) => {
+                let is_outside = matches!(
+                    err,
+                    sidereon_core::astro::time::CoverageError::OutsideCoverage(_)
+                );
+                let _ = map_time_coverage_error(OP, err);
+                if is_outside {
+                    SidereonStatus::Ut1OutsideCoverage
+                } else {
+                    SidereonStatus::InvalidArgument
+                }
+            }
+        }
+    })
+}
+
+// ===========================================================================
+// ISO 8601 / RFC 3339 parsing and formatting (sidereon_core::astro::time::iso8601)
+// ===========================================================================
+
+/// Fractional-second digits guaranteed to survive round-trip across a full
+/// 86,400-second day in a split Julian date (`11`).
+pub const SIDEREON_ISO8601_GUARANTEED_FRACTIONAL_DIGITS: u8 =
+    sidereon_core::astro::time::ISO8601_GUARANTEED_FRACTIONAL_DIGITS;
+
+/// Fractional-second digits guaranteed to survive round-trip inside a UTC or
+/// GLONASST `:60` leap second (`14`).
+pub const SIDEREON_ISO8601_LEAP_SECOND_GUARANTEED_FRACTIONAL_DIGITS: u8 =
+    sidereon_core::astro::time::ISO8601_LEAP_SECOND_GUARANTEED_FRACTIONAL_DIGITS;
+
+/// Maximum fixed fractional digit width accepted by ISO 8601 formatting (`18`).
+pub const SIDEREON_ISO8601_MAX_FIXED_FRACTIONAL_DIGITS: u8 =
+    sidereon_core::astro::time::ISO8601_MAX_FIXED_FRACTIONAL_DIGITS;
+
+/// ABI version for `SidereonIso8601ParseOptionsV1`.
+pub const SIDEREON_ISO8601_PARSE_OPTIONS_V1_ABI: u32 = 1;
+
+/// ABI version for `SidereonIso8601FormatOptionsV1`.
+pub const SIDEREON_ISO8601_FORMAT_OPTIONS_V1_ABI: u32 = 1;
+
+/// Date layout emitted by ISO 8601 formatting.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonIso8601DateFormat {
+    /// Extended calendar date `YYYY-MM-DD`.
+    Calendar = 0,
+    /// Extended ordinal date `YYYY-DDD`.
+    Ordinal = 1,
+}
+
+/// Date-time separator emitted by ISO 8601 formatting.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonIso8601Separator {
+    /// ISO 8601 `'T'` separator.
+    T = 0,
+    /// RFC 3339 ASCII space `' '` separator.
+    Space = 1,
+}
+
+/// Fractional-second precision policy for ISO 8601 formatting.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonIso8601PrecisionMode {
+    /// Fixed number of fractional digits (`0..=18`), using `fractional_digits`.
+    Fixed = 0,
+    /// Shortest decimal representation that parses back to exact split bits.
+    Full = 1,
+}
+
+/// UTC suffix policy for ISO 8601 formatting. Non-UTC scales never receive a suffix.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonIso8601UtcSuffix {
+    /// Append `'Z'` for `TimeScale::Utc` only.
+    Auto = 0,
+    /// Omit `'Z'` even for `TimeScale::Utc`.
+    None = 1,
+}
+
+/// Versioned options controlling ISO 8601 / RFC 3339 parsing. Initialize with
+/// `sidereon_iso8601_parse_options_v1_default` or
+/// `sidereon_iso8601_parse_options_v1_rfc3339`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonIso8601ParseOptionsV1 {
+    /// ABI version; must be `SIDEREON_ISO8601_PARSE_OPTIONS_V1_ABI` (1).
+    pub abi_version: u32,
+    /// Accept `24:00:00` end-of-day notation.
+    pub allow_24_hour: bool,
+    /// Require a UTC designator (`Z`/`z` or `±hh:mm`/`±hhmm`).
+    pub require_utc_designator: bool,
+    /// Accept an ASCII space `' '` separator in addition to `'T'`.
+    pub allow_space_separator: bool,
+    /// Accept ordinal dates (`YYYY-DDD`).
+    pub allow_ordinal_date: bool,
+    /// Accept lowercase `'t'` and `'z'` (RFC 3339).
+    pub allow_lowercase: bool,
+}
+
+/// Versioned options controlling ISO 8601 / RFC 3339 formatting. Initialize
+/// with `sidereon_iso8601_format_options_v1_full` or
+/// `sidereon_iso8601_format_options_v1_fixed`. `fractional_digits` is read
+/// only when `precision_mode == SIDEREON_ISO8601_PRECISION_MODE_FIXED`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonIso8601FormatOptionsV1 {
+    /// ABI version; must be `SIDEREON_ISO8601_FORMAT_OPTIONS_V1_ABI` (1).
+    pub abi_version: u32,
+    /// `SidereonIso8601DateFormat` code.
+    pub date_format: u32,
+    /// `SidereonIso8601Separator` code.
+    pub separator: u32,
+    /// `SidereonIso8601PrecisionMode` code.
+    pub precision_mode: u32,
+    /// Fixed fractional digit width (`0..=18`); read only when `precision_mode == Fixed`.
+    pub fractional_digits: u8,
+    /// `SidereonIso8601UtcSuffix` code.
+    pub utc_suffix: u32,
+}
+
+/// Validated civil date-time parsed from an ISO 8601 / RFC 3339 string,
+/// mirroring `sidereon_core::astro::time::Iso8601DateTime`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonIso8601DateTime {
+    /// Explicit `SidereonTimeScale` supplied by the caller.
+    pub scale: u32,
+    /// Proleptic Gregorian year (`0..=9999`), after offset and `24:00:00` normalization.
+    pub year: i32,
+    /// Calendar month (`1..=12`).
+    pub month: u8,
+    /// Day of month (`1..=31`).
+    pub day: u8,
+    /// Hour of day (`0..=23`).
+    pub hour: u8,
+    /// Minute of hour (`0..=59`).
+    pub minute: u8,
+    /// Whole second of minute (`0..=60`).
+    pub second: u8,
+    /// Fractional second in attoseconds (`0..10^18`).
+    pub attosecond: u64,
+    /// True when the input carried a UTC designator (`Z` or numeric offset).
+    pub has_offset: bool,
+    /// Signed UTC offset in minutes when `has_offset` is true; zero otherwise.
+    pub offset_minutes: i16,
+    /// True when the input used an ordinal date (`YYYY-DDD`).
+    pub was_ordinal: bool,
+    /// True when the input used end-of-day `24:00:00`.
+    pub was_end_of_day: bool,
+    /// Day of year (`1..=366`) for the normalized civil date.
+    pub day_of_year: u16,
+    /// Scale-tagged `SidereonClockEpoch` at full split-Julian-date precision.
+    pub instant: SidereonClockEpoch,
+}
+
+fn map_iso8601_error(
+    fn_name: &str,
+    err: sidereon_core::astro::time::Iso8601Error,
+) -> SidereonStatus {
+    crate::engine_error::record_engine_error(
+        crate::engine_error::SidereonEngineErrorFamily::Iso8601,
+        fn_name,
+        crate::engine_error::iso8601_error_value(&err),
+    );
+    set_last_error(format!("{fn_name}: {err}"));
+    SidereonStatus::InvalidArgument
+}
+
+unsafe fn iso8601_parse_options_from_c(
+    fn_name: &str,
+    options: *const SidereonIso8601ParseOptionsV1,
+) -> Result<sidereon_core::astro::time::Iso8601Options, SidereonStatus> {
+    let Some(opts) = options.as_ref() else {
+        return Ok(sidereon_core::astro::time::Iso8601Options::default());
+    };
+    if opts.abi_version != SIDEREON_ISO8601_PARSE_OPTIONS_V1_ABI {
+        set_last_error(format!(
+            "{fn_name}: unsupported SidereonIso8601ParseOptionsV1 abi_version {}",
+            opts.abi_version
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    Ok(sidereon_core::astro::time::Iso8601Options::new()
+        .with_allow_24_hour(opts.allow_24_hour)
+        .with_require_utc_designator(opts.require_utc_designator)
+        .with_allow_space_separator(opts.allow_space_separator)
+        .with_allow_ordinal_date(opts.allow_ordinal_date)
+        .with_allow_lowercase(opts.allow_lowercase))
+}
+
+unsafe fn iso8601_format_options_from_c(
+    fn_name: &str,
+    options: *const SidereonIso8601FormatOptionsV1,
+) -> Result<sidereon_core::astro::time::Iso8601FormatOptions, SidereonStatus> {
+    use sidereon_core::astro::time::{
+        Iso8601DateFormat, Iso8601FormatOptions, Iso8601Precision, Iso8601Separator,
+        Iso8601UtcSuffix,
+    };
+    let Some(opts) = options.as_ref() else {
+        return Ok(Iso8601FormatOptions::full());
+    };
+    if opts.abi_version != SIDEREON_ISO8601_FORMAT_OPTIONS_V1_ABI {
+        set_last_error(format!(
+            "{fn_name}: unsupported SidereonIso8601FormatOptionsV1 abi_version {}",
+            opts.abi_version
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    let date_format = match opts.date_format {
+        v if v == SidereonIso8601DateFormat::Calendar as u32 => Iso8601DateFormat::Calendar,
+        v if v == SidereonIso8601DateFormat::Ordinal as u32 => Iso8601DateFormat::Ordinal,
+        other => {
+            set_last_error(format!("{fn_name}: unknown ISO 8601 date_format {other}"));
+            return Err(SidereonStatus::InvalidArgument);
+        }
+    };
+    let separator = match opts.separator {
+        v if v == SidereonIso8601Separator::T as u32 => Iso8601Separator::T,
+        v if v == SidereonIso8601Separator::Space as u32 => Iso8601Separator::Space,
+        other => {
+            set_last_error(format!("{fn_name}: unknown ISO 8601 separator {other}"));
+            return Err(SidereonStatus::InvalidArgument);
+        }
+    };
+    let precision = match opts.precision_mode {
+        v if v == SidereonIso8601PrecisionMode::Fixed as u32 => {
+            Iso8601Precision::Fixed(opts.fractional_digits)
+        }
+        v if v == SidereonIso8601PrecisionMode::Full as u32 => Iso8601Precision::Full,
+        other => {
+            set_last_error(format!(
+                "{fn_name}: unknown ISO 8601 precision_mode {other}"
+            ));
+            return Err(SidereonStatus::InvalidArgument);
+        }
+    };
+    let utc_suffix = match opts.utc_suffix {
+        v if v == SidereonIso8601UtcSuffix::Auto as u32 => Iso8601UtcSuffix::Auto,
+        v if v == SidereonIso8601UtcSuffix::None as u32 => Iso8601UtcSuffix::None,
+        other => {
+            set_last_error(format!("{fn_name}: unknown ISO 8601 utc_suffix {other}"));
+            return Err(SidereonStatus::InvalidArgument);
+        }
+    };
+    Ok(Iso8601FormatOptions::full()
+        .with_date_format(date_format)
+        .with_separator(separator)
+        .with_precision(precision)
+        .with_utc_suffix(utc_suffix))
+}
+
+unsafe fn utf8_str_from_c_bytes<'a>(
+    fn_name: &str,
+    text: *const u8,
+    text_len: usize,
+) -> Result<&'a str, SidereonStatus> {
+    let bytes = require_slice(text, text_len, fn_name, "text")?;
+    std::str::from_utf8(bytes).map_err(|err| {
+        let pos = err.valid_up_to();
+        crate::engine_error::record_engine_error(
+            crate::engine_error::SidereonEngineErrorFamily::Iso8601,
+            fn_name,
+            serde_json::json!({
+                "kind": "unexpected_syntax",
+                "fields": {"position": pos, "expected": "valid UTF-8"},
+            }),
+        );
+        set_last_error(format!("{fn_name}: invalid UTF-8 at byte {pos}"));
+        SidereonStatus::InvalidArgument
+    })
+}
+
+/// Initialize default ISO 8601 / RFC 3339 parse options.
+///
+/// Safety: `out` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iso8601_parse_options_v1_default(
+    out: *mut SidereonIso8601ParseOptionsV1,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_iso8601_parse_options_v1_default";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let d = sidereon_core::astro::time::Iso8601Options::default();
+        *out = SidereonIso8601ParseOptionsV1 {
+            abi_version: SIDEREON_ISO8601_PARSE_OPTIONS_V1_ABI,
+            allow_24_hour: d.allow_24_hour,
+            require_utc_designator: d.require_utc_designator,
+            allow_space_separator: d.allow_space_separator,
+            allow_ordinal_date: d.allow_ordinal_date,
+            allow_lowercase: d.allow_lowercase,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Initialize strict RFC 3339 parse options.
+///
+/// Safety: `out` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iso8601_parse_options_v1_rfc3339(
+    out: *mut SidereonIso8601ParseOptionsV1,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_iso8601_parse_options_v1_rfc3339";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let d = sidereon_core::astro::time::Iso8601Options::rfc3339();
+        *out = SidereonIso8601ParseOptionsV1 {
+            abi_version: SIDEREON_ISO8601_PARSE_OPTIONS_V1_ABI,
+            allow_24_hour: d.allow_24_hour,
+            require_utc_designator: d.require_utc_designator,
+            allow_space_separator: d.allow_space_separator,
+            allow_ordinal_date: d.allow_ordinal_date,
+            allow_lowercase: d.allow_lowercase,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Initialize full-precision ISO 8601 format options.
+///
+/// Safety: `out` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iso8601_format_options_v1_full(
+    out: *mut SidereonIso8601FormatOptionsV1,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_iso8601_format_options_v1_full";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonIso8601FormatOptionsV1 {
+            abi_version: SIDEREON_ISO8601_FORMAT_OPTIONS_V1_ABI,
+            date_format: SidereonIso8601DateFormat::Calendar as u32,
+            separator: SidereonIso8601Separator::T as u32,
+            precision_mode: SidereonIso8601PrecisionMode::Full as u32,
+            fractional_digits: 0,
+            utc_suffix: SidereonIso8601UtcSuffix::Auto as u32,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Initialize fixed-precision ISO 8601 format options.
+///
+/// Safety: `out` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iso8601_format_options_v1_fixed(
+    fractional_digits: u8,
+    out: *mut SidereonIso8601FormatOptionsV1,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_iso8601_format_options_v1_fixed";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonIso8601FormatOptionsV1 {
+            abi_version: SIDEREON_ISO8601_FORMAT_OPTIONS_V1_ABI,
+            date_format: SidereonIso8601DateFormat::Calendar as u32,
+            separator: SidereonIso8601Separator::T as u32,
+            precision_mode: SidereonIso8601PrecisionMode::Fixed as u32,
+            fractional_digits,
+            utc_suffix: SidereonIso8601UtcSuffix::Auto as u32,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Parse a complete ISO 8601 / RFC 3339 timestamp into civil components,
+/// offset metadata, and a full-precision `SidereonClockEpoch`. `options` may
+/// be NULL for engine defaults. Parse errors record their zero-based byte
+/// `position` under `SIDEREON_ENGINE_ERROR_FAMILY_ISO8601`. Delegates to
+/// `sidereon_core::astro::time::Iso8601DateTime::parse`.
+///
+/// Safety: `text` must point to `text_len` readable UTF-8 bytes (or be NULL
+/// when `text_len` is 0); `out` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iso8601_parse_datetime(
+    text: *const u8,
+    text_len: usize,
+    scale: u32,
+    options: *const SidereonIso8601ParseOptionsV1,
+    out: *mut SidereonIso8601DateTime,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_iso8601_parse_datetime";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonIso8601DateTime {
+            scale: 0,
+            year: 0,
+            month: 0,
+            day: 0,
+            hour: 0,
+            minute: 0,
+            second: 0,
+            attosecond: 0,
+            has_offset: false,
+            offset_minutes: 0,
+            was_ordinal: false,
+            was_end_of_day: false,
+            day_of_year: 0,
+            instant: crate::rinex_clock::absent_clock_epoch(),
+        };
+        let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
+        let opts = c_try!(iso8601_parse_options_from_c(OP, options));
+        let text = c_try!(utf8_str_from_c_bytes(OP, text, text_len));
+        match sidereon_core::astro::time::Iso8601DateTime::parse(text, scale, opts) {
+            Ok(dt) => {
+                *out = SidereonIso8601DateTime {
+                    scale: time_scale_to_c_code(dt.scale),
+                    year: dt.year,
+                    month: dt.month,
+                    day: dt.day,
+                    hour: dt.hour,
+                    minute: dt.minute,
+                    second: dt.second,
+                    attosecond: dt.attosecond,
+                    has_offset: dt.offset_minutes.is_some(),
+                    offset_minutes: dt.offset_minutes.unwrap_or(0),
+                    was_ordinal: dt.was_ordinal,
+                    was_end_of_day: dt.was_end_of_day,
+                    day_of_year: dt.day_of_year(),
+                    instant: crate::rinex_clock::instant_to_clock_epoch(&dt.to_instant()),
+                };
+                SidereonStatus::Ok
+            }
+            Err(err) => map_iso8601_error(OP, err),
+        }
+    })
+}
+
+/// Parse an ISO 8601 / RFC 3339 timestamp and resolve its `SidereonTimeScales`
+/// directly via `Iso8601DateTime::parse` and `Iso8601DateTime::to_time_scales`.
+///
+/// Safety: `text` must point to `text_len` readable UTF-8 bytes (or be NULL
+/// when `text_len` is 0); `out` must point to writable `SidereonTimeScales`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_iso8601_parse_time_scales(
+    text: *const u8,
+    text_len: usize,
+    scale: u32,
+    options: *const SidereonIso8601ParseOptionsV1,
+    out: *mut SidereonTimeScales,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_iso8601_parse_time_scales";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonTimeScales {
+            jd_whole: 0.0,
+            ut1_fraction: 0.0,
+            tt_fraction: 0.0,
+            tdb_fraction: 0.0,
+            jd_ut1: 0.0,
+            jd_tt: 0.0,
+            jd_tdb: 0.0,
+            ut1_degraded: SidereonUt1Degradation::None as u32,
+        };
+        let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
+        let opts = c_try!(iso8601_parse_options_from_c(OP, options));
+        let text = c_try!(utf8_str_from_c_bytes(OP, text, text_len));
+        let dt = match sidereon_core::astro::time::Iso8601DateTime::parse(text, scale, opts) {
+            Ok(dt) => dt,
+            Err(err) => return map_iso8601_error(OP, err),
+        };
+        match dt.to_time_scales() {
+            Ok(ts) => {
+                *out = SidereonTimeScales::from_core(&ts);
+                SidereonStatus::Ok
+            }
+            Err(err) => map_time_coverage_error(OP, err),
+        }
+    })
+}
+
+/// Parse a complete ISO 8601 / RFC 3339 timestamp directly into a scale-tagged
+/// `SidereonClockEpoch`. `options` may be NULL for engine defaults. Delegates
+/// to `Instant::parse_iso8601`.
+///
+/// Safety: `text` must point to `text_len` readable UTF-8 bytes (or be NULL
+/// when `text_len` is 0); `out` must point to writable `SidereonClockEpoch`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_parse_iso8601(
+    text: *const u8,
+    text_len: usize,
+    scale: u32,
+    options: *const SidereonIso8601ParseOptionsV1,
+    out: *mut SidereonClockEpoch,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_parse_iso8601";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = crate::rinex_clock::absent_clock_epoch();
+        let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
+        let opts = c_try!(iso8601_parse_options_from_c(OP, options));
+        let text = c_try!(utf8_str_from_c_bytes(OP, text, text_len));
+        match Instant::parse_iso8601(text, scale, opts) {
+            Ok(instant) => {
+                *out = crate::rinex_clock::instant_to_clock_epoch(&instant);
+                SidereonStatus::Ok
+            }
+            Err(err) => map_iso8601_error(OP, err),
+        }
+    })
+}
+
+/// Format a `SidereonClockEpoch` as calendar ISO 8601 with `fractional_digits`
+/// (`0..=18`) digits after the decimal point. Uses the variable-length UTF-8
+/// byte output contract. Delegates to `Instant::to_iso8601`.
+///
+/// Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+/// `out_len` writable bytes or be NULL when `out_len` is 0; `out_written` and
+/// `out_required` must point to `size_t` values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_to_iso8601(
+    instant: *const SidereonClockEpoch,
+    fractional_digits: u8,
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_to_iso8601";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let instant = c_try!(require_ref(instant, OP, "instant"));
+        let core_instant = c_try!(crate::rinex_clock::clock_epoch_from_c(
+            OP, "instant", instant
+        ));
+        let formatted = match core_instant.to_iso8601(fractional_digits) {
+            Ok(text) => text,
+            Err(err) => return map_iso8601_error(OP, err),
+        };
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            formatted.as_bytes(),
+            out,
+            out_len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Format a `SidereonClockEpoch` using the shortest decimal representation
+/// that parses back to exact split bits. Uses the variable-length UTF-8 byte
+/// output contract. Delegates to `Instant::to_iso8601_full_precision`.
+///
+/// Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+/// `out_len` writable bytes or be NULL when `out_len` is 0; `out_written` and
+/// `out_required` must point to `size_t` values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_to_iso8601_full_precision(
+    instant: *const SidereonClockEpoch,
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_to_iso8601_full_precision";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let instant = c_try!(require_ref(instant, OP, "instant"));
+        let core_instant = c_try!(crate::rinex_clock::clock_epoch_from_c(
+            OP, "instant", instant
+        ));
+        let formatted = match core_instant.to_iso8601_full_precision() {
+            Ok(text) => text,
+            Err(err) => return map_iso8601_error(OP, err),
+        };
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            formatted.as_bytes(),
+            out,
+            out_len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Format a `SidereonClockEpoch` as ISO 8601 / RFC 3339 with explicit layout,
+/// separator, precision, and UTC suffix options (`options` may be NULL for
+/// full-precision defaults). Uses the variable-length UTF-8 byte output
+/// contract. Delegates to `Instant::to_iso8601_with_options`.
+///
+/// Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+/// `out_len` writable bytes or be NULL when `out_len` is 0; `out_written` and
+/// `out_required` must point to `size_t` values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_to_iso8601_with_options(
+    instant: *const SidereonClockEpoch,
+    options: *const SidereonIso8601FormatOptionsV1,
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_to_iso8601_with_options";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let instant = c_try!(require_ref(instant, OP, "instant"));
+        let opts = c_try!(iso8601_format_options_from_c(OP, options));
+        let core_instant = c_try!(crate::rinex_clock::clock_epoch_from_c(
+            OP, "instant", instant
+        ));
+        let formatted = match core_instant.to_iso8601_with_options(opts) {
+            Ok(text) => text,
+            Err(err) => return map_iso8601_error(OP, err),
+        };
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            formatted.as_bytes(),
+            out,
+            out_len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+// ===========================================================================
+// GPS coordinate seconds, GPS coordinate days, and split MJD
+// (sidereon_core::astro::time::gps_coord)
+// ===========================================================================
+
+/// Julian Date of the GPS epoch (`1980-01-06T00:00:00`, `2444244.5`).
+pub const SIDEREON_GPS_EPOCH_JD: f64 = sidereon_core::astro::time::GPS_EPOCH_JD;
+
+/// Modified Julian Date of the GPS epoch (`1980-01-06T00:00:00`, `44244`).
+pub const SIDEREON_GPS_EPOCH_MJD: i32 = sidereon_core::astro::time::GPS_EPOCH_MJD;
+
+/// Integer Julian Day Number of the GPS epoch calendar day (`2444245`).
+pub const SIDEREON_GPS_EPOCH_JDN: i64 = sidereon_core::astro::time::GPS_EPOCH_JDN;
+
+/// Scale-dependent continuous seconds elapsed since `1980-01-06T00:00:00` in
+/// `scale`, split into whole seconds and sub-second fraction in `[0, 1)`.
+/// Mirrors `sidereon_core::astro::time::GpsCoordSeconds`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonGpsCoordSeconds {
+    /// `SidereonTimeScale` code.
+    pub scale: u32,
+    /// Whole continuous seconds elapsed since `1980-01-06T00:00:00` in `scale`.
+    pub whole_s: i64,
+    /// Sub-second residual in `[0.0, 1.0)`.
+    pub frac_s: f64,
+}
+
+/// Scale-dependent continuous days elapsed since `1980-01-06T00:00:00` in
+/// `scale`, split into whole days and day fraction in `[0, 1)`.
+/// Mirrors `sidereon_core::astro::time::GpsCoordDays`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonGpsCoordDays {
+    /// `SidereonTimeScale` code.
+    pub scale: u32,
+    /// Whole days elapsed since `1980-01-06T00:00:00` in `scale`.
+    pub days: i64,
+    /// Within-day fraction in `[0.0, 1.0)`.
+    pub fraction: f64,
+}
+
+/// Scale-dependent two-part Modified Julian Date (`MJD = JD - 2400000.5`).
+/// Mirrors `sidereon_core::astro::time::ModifiedJulianDateSplit`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonModifiedJulianDateSplit {
+    /// `SidereonTimeScale` code.
+    pub scale: u32,
+    /// Whole Modified Julian Day (`0.0` is `1858-11-17T00:00:00`).
+    pub mjd_whole: f64,
+    /// Residual day fraction relative to `mjd_whole` in `[-1.0, 1.0]`.
+    pub fraction: f64,
+}
+
+fn gps_coord_seconds_from_c(
+    fn_name: &str,
+    coord: &SidereonGpsCoordSeconds,
+) -> Result<sidereon_core::astro::time::GpsCoordSeconds, SidereonStatus> {
+    let scale = time_scale_from_c_code(fn_name, "scale", coord.scale)?;
+    sidereon_core::astro::time::GpsCoordSeconds::new(scale, coord.whole_s, coord.frac_s).map_err(
+        |err| {
+            let legacy = format!("{fn_name}: {err}");
+            crate::engine_error::time_model_error(fn_name, err, legacy)
+        },
+    )
+}
+
+fn gps_coord_days_from_c(
+    fn_name: &str,
+    gps_days: &SidereonGpsCoordDays,
+) -> Result<sidereon_core::astro::time::GpsCoordDays, SidereonStatus> {
+    let scale = time_scale_from_c_code(fn_name, "scale", gps_days.scale)?;
+    sidereon_core::astro::time::GpsCoordDays::new(scale, gps_days.days, gps_days.fraction).map_err(
+        |err| {
+            let legacy = format!("{fn_name}: {err}");
+            crate::engine_error::time_model_error(fn_name, err, legacy)
+        },
+    )
+}
+
+fn mjd_split_from_c(
+    fn_name: &str,
+    mjd: &SidereonModifiedJulianDateSplit,
+) -> Result<sidereon_core::astro::time::ModifiedJulianDateSplit, SidereonStatus> {
+    let scale = time_scale_from_c_code(fn_name, "scale", mjd.scale)?;
+    sidereon_core::astro::time::ModifiedJulianDateSplit::new(scale, mjd.mjd_whole, mjd.fraction)
+        .map_err(|err| {
+            let legacy = format!("{fn_name}: {err}");
+            crate::engine_error::time_model_error(fn_name, err, legacy)
+        })
+}
+
+/// Construct and validate a `SidereonGpsCoordSeconds`. Delegates to
+/// `GpsCoordSeconds::new`.
+///
+/// Safety: `out` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gps_coord_seconds_new(
+    scale: u32,
+    whole_s: i64,
+    frac_s: f64,
+    out: *mut SidereonGpsCoordSeconds,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gps_coord_seconds_new";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonGpsCoordSeconds::default();
+        let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
+        match sidereon_core::astro::time::GpsCoordSeconds::new(scale, whole_s, frac_s) {
+            Ok(v) => {
+                *out = SidereonGpsCoordSeconds {
+                    scale: time_scale_to_c_code(v.scale),
+                    whole_s: v.whole_s,
+                    frac_s: v.frac_s,
+                };
+                SidereonStatus::Ok
+            }
+            Err(err) => {
+                let legacy = format!("{OP}: {err}");
+                crate::engine_error::time_model_error(OP, err, legacy)
+            }
+        }
+    })
+}
+
+/// Split a finite floating-point GPS coordinate seconds value into whole and
+/// fractional seconds without intermediate cancellation. Delegates to
+/// `GpsCoordSeconds::from_seconds`.
+///
+/// Safety: `out` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gps_coord_seconds_from_seconds(
+    scale: u32,
+    seconds: f64,
+    out: *mut SidereonGpsCoordSeconds,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gps_coord_seconds_from_seconds";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonGpsCoordSeconds::default();
+        let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
+        match sidereon_core::astro::time::GpsCoordSeconds::from_seconds(scale, seconds) {
+            Ok(v) => {
+                *out = SidereonGpsCoordSeconds {
+                    scale: time_scale_to_c_code(v.scale),
+                    whole_s: v.whole_s,
+                    frac_s: v.frac_s,
+                };
+                SidereonStatus::Ok
+            }
+            Err(err) => {
+                let legacy = format!("{OP}: {err}");
+                crate::engine_error::time_model_error(OP, err, legacy)
+            }
+        }
+    })
+}
+
+/// Recombine a validated `SidereonGpsCoordSeconds` into a single `double`,
+/// rounded once to nearest (ties to even). Delegates to
+/// `GpsCoordSeconds::to_seconds`.
+///
+/// Safety: `coord` must point to a `SidereonGpsCoordSeconds`; `out_seconds`
+/// must point to a writable double.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gps_coord_seconds_to_seconds(
+    coord: *const SidereonGpsCoordSeconds,
+    out_seconds: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gps_coord_seconds_to_seconds";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_seconds = c_try!(require_out(out_seconds, OP, "out_seconds"));
+        *out_seconds = 0.0;
+        let coord = c_try!(require_ref(coord, OP, "coord"));
+        let core_coord = c_try!(gps_coord_seconds_from_c(OP, coord));
+        *out_seconds = core_coord.to_seconds();
+        SidereonStatus::Ok
+    })
+}
+
+/// Construct a `SidereonClockEpoch` in `scale` from continuous coordinate
+/// seconds elapsed since `1980-01-06T00:00:00` in `scale`. Delegates to
+/// `Instant::from_gps_coord_seconds`.
+///
+/// Safety: `out` must point to writable `SidereonClockEpoch` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_from_gps_coord_seconds(
+    scale: u32,
+    seconds: f64,
+    out: *mut SidereonClockEpoch,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_from_gps_coord_seconds";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = crate::rinex_clock::absent_clock_epoch();
+        let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
+        match Instant::from_gps_coord_seconds(scale, seconds) {
+            Ok(instant) => {
+                *out = crate::rinex_clock::instant_to_clock_epoch(&instant);
+                SidereonStatus::Ok
+            }
+            Err(err) => {
+                let legacy = format!("{OP}: {err}");
+                crate::engine_error::time_model_error(OP, err, legacy)
+            }
+        }
+    })
+}
+
+/// Return an instant's continuous GPS coordinate seconds rounded once to
+/// nearest `double`. Delegates to `Instant::gps_coord_seconds`.
+///
+/// Safety: `instant` must point to a `SidereonClockEpoch`; `out_seconds` must
+/// point to a writable double.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_gps_coord_seconds(
+    instant: *const SidereonClockEpoch,
+    out_seconds: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_gps_coord_seconds";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_seconds = c_try!(require_out(out_seconds, OP, "out_seconds"));
+        *out_seconds = 0.0;
+        let instant = c_try!(require_ref(instant, OP, "instant"));
+        let core_instant = c_try!(crate::rinex_clock::clock_epoch_from_c(
+            OP, "instant", instant
+        ));
+        match core_instant.gps_coord_seconds() {
+            Ok(seconds) => {
+                *out_seconds = seconds;
+                SidereonStatus::Ok
+            }
+            Err(err) => {
+                let legacy = format!("{OP}: {err}");
+                crate::engine_error::time_model_error(OP, err, legacy)
+            }
+        }
+    })
+}
+
+/// Construct a `SidereonClockEpoch` from split `SidereonGpsCoordSeconds` at
+/// full split-Julian-date precision. Delegates to
+/// `Instant::from_gps_coord_seconds_split`.
+///
+/// Safety: `coord` must point to a `SidereonGpsCoordSeconds`; `out` must point
+/// to writable `SidereonClockEpoch` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_from_gps_coord_seconds_split(
+    coord: *const SidereonGpsCoordSeconds,
+    out: *mut SidereonClockEpoch,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_from_gps_coord_seconds_split";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = crate::rinex_clock::absent_clock_epoch();
+        let coord = c_try!(require_ref(coord, OP, "coord"));
+        let core_coord = c_try!(gps_coord_seconds_from_c(OP, coord));
+        match Instant::from_gps_coord_seconds_split(core_coord) {
+            Ok(instant) => {
+                *out = crate::rinex_clock::instant_to_clock_epoch(&instant);
+                SidereonStatus::Ok
+            }
+            Err(err) => {
+                let legacy = format!("{OP}: {err}");
+                crate::engine_error::time_model_error(OP, err, legacy)
+            }
+        }
+    })
+}
+
+/// Extract split `SidereonGpsCoordSeconds` from a `SidereonClockEpoch`.
+/// Delegates to `Instant::gps_coord_seconds_split`.
+///
+/// Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+/// writable `SidereonGpsCoordSeconds` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_gps_coord_seconds_split(
+    instant: *const SidereonClockEpoch,
+    out: *mut SidereonGpsCoordSeconds,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_gps_coord_seconds_split";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonGpsCoordSeconds::default();
+        let instant = c_try!(require_ref(instant, OP, "instant"));
+        let core_instant = c_try!(crate::rinex_clock::clock_epoch_from_c(
+            OP, "instant", instant
+        ));
+        match core_instant.gps_coord_seconds_split() {
+            Ok(v) => {
+                *out = SidereonGpsCoordSeconds {
+                    scale: time_scale_to_c_code(v.scale),
+                    whole_s: v.whole_s,
+                    frac_s: v.frac_s,
+                };
+                SidereonStatus::Ok
+            }
+            Err(err) => {
+                let legacy = format!("{OP}: {err}");
+                crate::engine_error::time_model_error(OP, err, legacy)
+            }
+        }
+    })
+}
+
+/// Construct and validate a `SidereonGpsCoordDays`. Delegates to
+/// `GpsCoordDays::new`.
+///
+/// Safety: `out` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gps_coord_days_new(
+    scale: u32,
+    days: i64,
+    fraction: f64,
+    out: *mut SidereonGpsCoordDays,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gps_coord_days_new";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonGpsCoordDays::default();
+        let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
+        match sidereon_core::astro::time::GpsCoordDays::new(scale, days, fraction) {
+            Ok(v) => {
+                *out = SidereonGpsCoordDays {
+                    scale: time_scale_to_c_code(v.scale),
+                    days: v.days,
+                    fraction: v.fraction,
+                };
+                SidereonStatus::Ok
+            }
+            Err(err) => {
+                let legacy = format!("{OP}: {err}");
+                crate::engine_error::time_model_error(OP, err, legacy)
+            }
+        }
+    })
+}
+
+/// Recombine a validated `SidereonGpsCoordDays` into a single `double` day
+/// count, rounded once to nearest (ties to even). Delegates to
+/// `GpsCoordDays::to_days`.
+///
+/// Safety: `gps_days` must point to a `SidereonGpsCoordDays`; `out_days` must
+/// point to a writable double.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gps_coord_days_to_days(
+    gps_days: *const SidereonGpsCoordDays,
+    out_days: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gps_coord_days_to_days";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_days = c_try!(require_out(out_days, OP, "out_days"));
+        *out_days = 0.0;
+        let gps_days = c_try!(require_ref(gps_days, OP, "gps_days"));
+        let core_days = c_try!(gps_coord_days_from_c(OP, gps_days));
+        *out_days = core_days.to_days();
+        SidereonStatus::Ok
+    })
+}
+
+/// Construct a `SidereonClockEpoch` from split `SidereonGpsCoordDays`.
+/// Delegates to `Instant::from_gps_coord_days`.
+///
+/// Safety: `gps_days` must point to a `SidereonGpsCoordDays`; `out` must point
+/// to writable `SidereonClockEpoch` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_from_gps_coord_days(
+    gps_days: *const SidereonGpsCoordDays,
+    out: *mut SidereonClockEpoch,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_from_gps_coord_days";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = crate::rinex_clock::absent_clock_epoch();
+        let gps_days = c_try!(require_ref(gps_days, OP, "gps_days"));
+        let core_days = c_try!(gps_coord_days_from_c(OP, gps_days));
+        match Instant::from_gps_coord_days(core_days) {
+            Ok(instant) => {
+                *out = crate::rinex_clock::instant_to_clock_epoch(&instant);
+                SidereonStatus::Ok
+            }
+            Err(err) => {
+                let legacy = format!("{OP}: {err}");
+                crate::engine_error::time_model_error(OP, err, legacy)
+            }
+        }
+    })
+}
+
+/// Extract split `SidereonGpsCoordDays` from a `SidereonClockEpoch`. Delegates
+/// to `Instant::gps_coord_days`.
+///
+/// Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+/// writable `SidereonGpsCoordDays` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_gps_coord_days(
+    instant: *const SidereonClockEpoch,
+    out: *mut SidereonGpsCoordDays,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_gps_coord_days";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonGpsCoordDays::default();
+        let instant = c_try!(require_ref(instant, OP, "instant"));
+        let core_instant = c_try!(crate::rinex_clock::clock_epoch_from_c(
+            OP, "instant", instant
+        ));
+        match core_instant.gps_coord_days() {
+            Ok(v) => {
+                *out = SidereonGpsCoordDays {
+                    scale: time_scale_to_c_code(v.scale),
+                    days: v.days,
+                    fraction: v.fraction,
+                };
+                SidereonStatus::Ok
+            }
+            Err(err) => {
+                let legacy = format!("{OP}: {err}");
+                crate::engine_error::time_model_error(OP, err, legacy)
+            }
+        }
+    })
+}
+
+/// Construct and validate a `SidereonModifiedJulianDateSplit`. Delegates to
+/// `ModifiedJulianDateSplit::new`.
+///
+/// Safety: `out` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_mjd_split_new(
+    scale: u32,
+    mjd_whole: f64,
+    fraction: f64,
+    out: *mut SidereonModifiedJulianDateSplit,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_mjd_split_new";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonModifiedJulianDateSplit::default();
+        let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
+        match sidereon_core::astro::time::ModifiedJulianDateSplit::new(scale, mjd_whole, fraction) {
+            Ok(v) => {
+                *out = SidereonModifiedJulianDateSplit {
+                    scale: time_scale_to_c_code(v.scale),
+                    mjd_whole: v.mjd_whole,
+                    fraction: v.fraction,
+                };
+                SidereonStatus::Ok
+            }
+            Err(err) => {
+                let legacy = format!("{OP}: {err}");
+                crate::engine_error::time_model_error(OP, err, legacy)
+            }
+        }
+    })
+}
+
+/// Recombine a validated `SidereonModifiedJulianDateSplit` into a single
+/// `double` MJD. Delegates to `ModifiedJulianDateSplit::to_mjd`.
+///
+/// Safety: `mjd` must point to a `SidereonModifiedJulianDateSplit`; `out_mjd`
+/// must point to a writable double.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_mjd_split_to_mjd(
+    mjd: *const SidereonModifiedJulianDateSplit,
+    out_mjd: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_mjd_split_to_mjd";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_mjd = c_try!(require_out(out_mjd, OP, "out_mjd"));
+        *out_mjd = 0.0;
+        let mjd = c_try!(require_ref(mjd, OP, "mjd"));
+        let core_mjd = c_try!(mjd_split_from_c(OP, mjd));
+        *out_mjd = core_mjd.to_mjd();
+        SidereonStatus::Ok
+    })
+}
+
+/// Construct a `SidereonClockEpoch` from a `SidereonModifiedJulianDateSplit`.
+/// Delegates to `Instant::from_mjd_split`.
+///
+/// Safety: `mjd` must point to a `SidereonModifiedJulianDateSplit`; `out` must
+/// point to writable `SidereonClockEpoch` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_from_mjd_split(
+    mjd: *const SidereonModifiedJulianDateSplit,
+    out: *mut SidereonClockEpoch,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_from_mjd_split";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = crate::rinex_clock::absent_clock_epoch();
+        let mjd = c_try!(require_ref(mjd, OP, "mjd"));
+        let core_mjd = c_try!(mjd_split_from_c(OP, mjd));
+        match Instant::from_mjd_split(core_mjd) {
+            Ok(instant) => {
+                *out = crate::rinex_clock::instant_to_clock_epoch(&instant);
+                SidereonStatus::Ok
+            }
+            Err(err) => {
+                let legacy = format!("{OP}: {err}");
+                crate::engine_error::time_model_error(OP, err, legacy)
+            }
+        }
+    })
+}
+
+/// Extract a `SidereonModifiedJulianDateSplit` from a `SidereonClockEpoch`.
+/// Delegates to `Instant::mjd_split`.
+///
+/// Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+/// writable `SidereonModifiedJulianDateSplit` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_mjd_split(
+    instant: *const SidereonClockEpoch,
+    out: *mut SidereonModifiedJulianDateSplit,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_mjd_split";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonModifiedJulianDateSplit::default();
+        let instant = c_try!(require_ref(instant, OP, "instant"));
+        let core_instant = c_try!(crate::rinex_clock::clock_epoch_from_c(
+            OP, "instant", instant
+        ));
+        match core_instant.mjd_split() {
+            Ok(v) => {
+                *out = SidereonModifiedJulianDateSplit {
+                    scale: time_scale_to_c_code(v.scale),
+                    mjd_whole: v.mjd_whole,
+                    fraction: v.fraction,
+                };
+                SidereonStatus::Ok
+            }
+            Err(err) => {
+                let legacy = format!("{OP}: {err}");
+                crate::engine_error::time_model_error(OP, err, legacy)
+            }
+        }
+    })
+}
+
+// ===========================================================================
+// CCSDS 301.0-B-4 CDS and CUC binary time codes (sidereon_core::astro::time::ccsds)
+// ===========================================================================
+
+/// Modified Julian Date of the CCSDS standard Level 1 epoch (`1958-01-01`, `36204`).
+pub const SIDEREON_CCSDS_EPOCH_MJD: i32 = sidereon_core::astro::time::CCSDS_EPOCH_MJD;
+
+/// Julian Date of the CCSDS standard Level 1 epoch (`1958-01-01`, `2436204.5`).
+pub const SIDEREON_CCSDS_EPOCH_JD: f64 = sidereon_core::astro::time::CCSDS_EPOCH_JD;
+
+/// Modified Julian Date of the `1950-01-01` agency epoch cited in CCSDS
+/// 301.0-B-4 Annex B3.2 (`33282`).
+pub const SIDEREON_CCSDS_AGENCY_1950_EPOCH_MJD: i32 =
+    sidereon_core::astro::time::CCSDS_AGENCY_1950_EPOCH_MJD;
+
+/// ABI version for `SidereonCcsdsCdsDecodeOptionsV1`.
+pub const SIDEREON_CCSDS_CDS_DECODE_OPTIONS_V1_ABI: u32 = 1;
+
+/// ABI version for `SidereonCcsdsCucDecodeOptionsV1`.
+pub const SIDEREON_CCSDS_CUC_DECODE_OPTIONS_V1_ABI: u32 = 1;
+
+/// Reference epoch kind for a CCSDS Day Segmented (CDS) time code.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonCcsdsCdsEpochKind {
+    /// Level 1 standard epoch `1958-01-01T00:00:00 UTC` (MJD 36204).
+    Standard1958 = 0,
+    /// Level 2 agency-defined epoch at `00:00:00 UTC` of `agency_mjd`.
+    Agency = 1,
+}
+
+/// Day-counter width in a CCSDS CDS T-field.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonCcsdsCdsDayWidth {
+    /// 16-bit unsigned big-endian day counter (`0..=65535`).
+    Bits16 = 0,
+    /// 24-bit unsigned big-endian day counter (`0..=16777215`).
+    Bits24 = 1,
+}
+
+/// Sub-millisecond resolution selector for CCSDS CDS time codes.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonCcsdsCdsSubmillisResolution {
+    /// No sub-millisecond segment (millisecond resolution).
+    None = 0,
+    /// 16-bit microsecond-of-millisecond segment (`0..=999`).
+    Microseconds = 1,
+    /// 32-bit picosecond-of-millisecond segment (`0..=999999999`).
+    Picoseconds = 2,
+}
+
+/// Reference epoch kind for a CCSDS Unsegmented (CUC) time code.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonCcsdsCucEpochKind {
+    /// Level 1 standard epoch `1958-01-01T00:00:00 TAI` (MJD 36204).
+    Standard1958Tai = 0,
+    /// Level 2 agency-defined epoch in a continuous time scale at `agency_epoch_mjd`.
+    Agency = 1,
+}
+
+/// Reference epoch for a CCSDS CDS timestamp.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SidereonCcsdsCdsEpoch {
+    /// `SidereonCcsdsCdsEpochKind` code.
+    pub kind: u32,
+    /// Integer MJD of the agency epoch (read only when `kind == Agency`).
+    pub agency_mjd: i32,
+}
+
+/// Decoded 1-octet P-field for CCSDS Day Segmented (CDS) time.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SidereonCcsdsCdsPField {
+    /// False for Level 1 1958 epoch; true for Level 2 agency epoch.
+    pub agency_epoch: bool,
+    /// `SidereonCcsdsCdsDayWidth` code.
+    pub day_width: u32,
+    /// `SidereonCcsdsCdsSubmillisResolution` code.
+    pub submillis_resolution: u32,
+}
+
+/// CCSDS 301.0-B-4 Day Segmented (CDS) UTC timestamp, mirroring `CcsdsCdsTime`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SidereonCcsdsCdsTime {
+    /// Reference epoch (`Standard1958` or `Agency`).
+    pub epoch: SidereonCcsdsCdsEpoch,
+    /// `SidereonCcsdsCdsDayWidth` code.
+    pub day_width: u32,
+    /// Whole UTC days elapsed since `epoch`.
+    pub days: u32,
+    /// Milliseconds elapsed within the UTC day (`0..=86399999`, or up to `86400999` on a leap-second day).
+    pub millis_of_day: u32,
+    /// `SidereonCcsdsCdsSubmillisResolution` code.
+    pub submillis_resolution: u32,
+    /// Microseconds within the millisecond (`0..=999`, read only when `submillis_resolution == Microseconds`).
+    pub microseconds: u16,
+    /// Picoseconds within the millisecond (`0..=999999999`, read only when `submillis_resolution == Picoseconds`).
+    pub picoseconds: u32,
+}
+
+/// Versioned decode options for CCSDS CDS binary time codes.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SidereonCcsdsCdsDecodeOptionsV1 {
+    /// ABI version; must be `SIDEREON_CCSDS_CDS_DECODE_OPTIONS_V1_ABI` (1).
+    pub abi_version: u32,
+    /// When true, `implicit_p_field` supplies the P-field and the T-field starts at byte 0.
+    pub has_implicit_p_field: bool,
+    /// Implicit 1-octet CDS P-field (read only when `has_implicit_p_field` is true).
+    pub implicit_p_field: u8,
+    /// When true, `agency_epoch_mjd` supplies the Level 2 agency MJD.
+    pub has_agency_epoch_mjd: bool,
+    /// Agency epoch MJD (read only when `has_agency_epoch_mjd` is true).
+    pub agency_epoch_mjd: i32,
+}
+
+/// Reference epoch and continuous scale for a CCSDS CUC timestamp.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SidereonCcsdsCucEpoch {
+    /// `SidereonCcsdsCucEpochKind` code.
+    pub kind: u32,
+    /// Continuous `SidereonTimeScale` (read only when `kind == Agency`).
+    pub agency_scale: u32,
+    /// Integer MJD of the agency epoch (read only when `kind == Agency`).
+    pub agency_epoch_mjd: i32,
+}
+
+/// Decoded 1- or 2-octet P-field for CCSDS Unsegmented (CUC) time.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SidereonCcsdsCucPField {
+    /// False for Level 1 1958 TAI (`001`); true for Level 2 agency (`010`).
+    pub agency_epoch: bool,
+    /// Number of coarse whole-second octets (`1..=7`).
+    pub coarse_octets: u8,
+    /// Number of fine fractional-second octets (`0..=10`).
+    pub fine_octets: u8,
+    /// Mission-reserved bits 6-7 of the optional second P-field octet (`0..=3`).
+    pub agency_reserved_bits: u8,
+}
+
+/// CCSDS 301.0-B-4 Unsegmented (CUC) continuous binary timestamp, mirroring
+/// `CcsdsCucTime`. The unsigned 128-bit `fine_fraction` (up to 10 octets = 80
+/// bits) is carried losslessly in `fine_fraction_high` and `fine_fraction_low`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SidereonCcsdsCucTime {
+    /// Reference epoch and continuous scale.
+    pub epoch: SidereonCcsdsCucEpoch,
+    /// Number of coarse whole-second octets (`1..=7`).
+    pub coarse_octets: u8,
+    /// Number of fine fractional-second octets (`0..=10`).
+    pub fine_octets: u8,
+    /// Elapsed whole seconds since `epoch`.
+    pub coarse_seconds: u64,
+    /// High 64 bits of unsigned 128-bit binary fractional second (`fine_fraction >> 64`).
+    pub fine_fraction_high: u64,
+    /// Low 64 bits of unsigned 128-bit binary fractional second (`fine_fraction & u64::MAX`).
+    pub fine_fraction_low: u64,
+}
+
+/// Versioned decode options for CCSDS CUC binary time codes.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SidereonCcsdsCucDecodeOptionsV1 {
+    /// ABI version; must be `SIDEREON_CCSDS_CUC_DECODE_OPTIONS_V1_ABI` (1).
+    pub abi_version: u32,
+    /// When true, `implicit_p_field` supplies the P-field and the T-field starts at byte 0.
+    pub has_implicit_p_field: bool,
+    /// Implicit CUC P-field (read only when `has_implicit_p_field` is true).
+    pub implicit_p_field: SidereonCcsdsCucPField,
+    /// When true, `agency_scale` and `agency_epoch_mjd` supply the Level 2 agency epoch.
+    pub has_agency_epoch: bool,
+    /// Continuous `SidereonTimeScale` (read only when `has_agency_epoch` is true).
+    pub agency_scale: u32,
+    /// Integer MJD of the agency epoch (read only when `has_agency_epoch` is true).
+    pub agency_epoch_mjd: i32,
+}
+
+fn map_ccsds_time_error(
+    fn_name: &str,
+    err: sidereon_core::astro::time::CcsdsTimeError,
+) -> SidereonStatus {
+    crate::engine_error::record_engine_error(
+        crate::engine_error::SidereonEngineErrorFamily::CcsdsTime,
+        fn_name,
+        crate::engine_error::ccsds_time_error_value(&err),
+    );
+    set_last_error(format!("{fn_name}: {err}"));
+    SidereonStatus::InvalidArgument
+}
+
+fn cds_epoch_from_c(
+    fn_name: &str,
+    epoch: SidereonCcsdsCdsEpoch,
+) -> Result<sidereon_core::astro::time::CdsEpoch, SidereonStatus> {
+    use sidereon_core::astro::time::CdsEpoch;
+    match epoch.kind {
+        v if v == SidereonCcsdsCdsEpochKind::Standard1958 as u32 => Ok(CdsEpoch::Standard1958),
+        v if v == SidereonCcsdsCdsEpochKind::Agency as u32 => Ok(CdsEpoch::Agency {
+            mjd: epoch.agency_mjd,
+        }),
+        other => {
+            set_last_error(format!("{fn_name}: unknown CDS epoch kind {other}"));
+            Err(SidereonStatus::InvalidArgument)
+        }
+    }
+}
+
+fn cds_epoch_to_c(epoch: sidereon_core::astro::time::CdsEpoch) -> SidereonCcsdsCdsEpoch {
+    use sidereon_core::astro::time::CdsEpoch;
+    match epoch {
+        CdsEpoch::Standard1958 => SidereonCcsdsCdsEpoch {
+            kind: SidereonCcsdsCdsEpochKind::Standard1958 as u32,
+            agency_mjd: 0,
+        },
+        CdsEpoch::Agency { mjd } => SidereonCcsdsCdsEpoch {
+            kind: SidereonCcsdsCdsEpochKind::Agency as u32,
+            agency_mjd: mjd,
+        },
+        _ => SidereonCcsdsCdsEpoch::default(),
+    }
+}
+
+fn cds_day_width_from_c(
+    fn_name: &str,
+    day_width: u32,
+) -> Result<sidereon_core::astro::time::CdsDayWidth, SidereonStatus> {
+    use sidereon_core::astro::time::CdsDayWidth;
+    match day_width {
+        v if v == SidereonCcsdsCdsDayWidth::Bits16 as u32 => Ok(CdsDayWidth::Bits16),
+        v if v == SidereonCcsdsCdsDayWidth::Bits24 as u32 => Ok(CdsDayWidth::Bits24),
+        other => {
+            set_last_error(format!("{fn_name}: unknown CDS day_width {other}"));
+            Err(SidereonStatus::InvalidArgument)
+        }
+    }
+}
+
+fn cds_day_width_to_c(day_width: sidereon_core::astro::time::CdsDayWidth) -> u32 {
+    use sidereon_core::astro::time::CdsDayWidth;
+    match day_width {
+        CdsDayWidth::Bits16 => SidereonCcsdsCdsDayWidth::Bits16 as u32,
+        CdsDayWidth::Bits24 => SidereonCcsdsCdsDayWidth::Bits24 as u32,
+        _ => SidereonCcsdsCdsDayWidth::Bits16 as u32,
+    }
+}
+
+fn cds_resolution_from_c(
+    fn_name: &str,
+    resolution: u32,
+) -> Result<sidereon_core::astro::time::CdsSubmillisResolution, SidereonStatus> {
+    use sidereon_core::astro::time::CdsSubmillisResolution;
+    match resolution {
+        v if v == SidereonCcsdsCdsSubmillisResolution::None as u32 => {
+            Ok(CdsSubmillisResolution::None)
+        }
+        v if v == SidereonCcsdsCdsSubmillisResolution::Microseconds as u32 => {
+            Ok(CdsSubmillisResolution::Microseconds)
+        }
+        v if v == SidereonCcsdsCdsSubmillisResolution::Picoseconds as u32 => {
+            Ok(CdsSubmillisResolution::Picoseconds)
+        }
+        other => {
+            set_last_error(format!(
+                "{fn_name}: unknown CDS submillis_resolution {other}"
+            ));
+            Err(SidereonStatus::InvalidArgument)
+        }
+    }
+}
+
+fn cds_resolution_to_c(res: sidereon_core::astro::time::CdsSubmillisResolution) -> u32 {
+    use sidereon_core::astro::time::CdsSubmillisResolution;
+    match res {
+        CdsSubmillisResolution::None => SidereonCcsdsCdsSubmillisResolution::None as u32,
+        CdsSubmillisResolution::Microseconds => {
+            SidereonCcsdsCdsSubmillisResolution::Microseconds as u32
+        }
+        CdsSubmillisResolution::Picoseconds => {
+            SidereonCcsdsCdsSubmillisResolution::Picoseconds as u32
+        }
+        _ => SidereonCcsdsCdsSubmillisResolution::None as u32,
+    }
+}
+
+fn cds_time_from_c(
+    fn_name: &str,
+    time: &SidereonCcsdsCdsTime,
+) -> Result<sidereon_core::astro::time::CcsdsCdsTime, SidereonStatus> {
+    use sidereon_core::astro::time::{CcsdsCdsTime, CdsSubmillis, CdsSubmillisResolution};
+    let epoch = cds_epoch_from_c(fn_name, time.epoch)?;
+    let day_width = cds_day_width_from_c(fn_name, time.day_width)?;
+    let sub_millis = match cds_resolution_from_c(fn_name, time.submillis_resolution)? {
+        CdsSubmillisResolution::None => CdsSubmillis::None,
+        CdsSubmillisResolution::Microseconds => CdsSubmillis::Microseconds(time.microseconds),
+        CdsSubmillisResolution::Picoseconds => CdsSubmillis::Picoseconds(time.picoseconds),
+        _ => CdsSubmillis::None,
+    };
+    CcsdsCdsTime::new(epoch, day_width, time.days, time.millis_of_day, sub_millis)
+        .map_err(|err| map_ccsds_time_error(fn_name, err))
+}
+
+fn cds_time_to_c(time: sidereon_core::astro::time::CcsdsCdsTime) -> SidereonCcsdsCdsTime {
+    use sidereon_core::astro::time::CdsSubmillis;
+    let (submillis_resolution, microseconds, picoseconds) = match time.sub_millis {
+        CdsSubmillis::None => (SidereonCcsdsCdsSubmillisResolution::None as u32, 0, 0),
+        CdsSubmillis::Microseconds(us) => (
+            SidereonCcsdsCdsSubmillisResolution::Microseconds as u32,
+            us,
+            0,
+        ),
+        CdsSubmillis::Picoseconds(ps) => (
+            SidereonCcsdsCdsSubmillisResolution::Picoseconds as u32,
+            0,
+            ps,
+        ),
+        _ => (SidereonCcsdsCdsSubmillisResolution::None as u32, 0, 0),
+    };
+    SidereonCcsdsCdsTime {
+        epoch: cds_epoch_to_c(time.epoch),
+        day_width: cds_day_width_to_c(time.day_width),
+        days: time.days,
+        millis_of_day: time.millis_of_day,
+        submillis_resolution,
+        microseconds,
+        picoseconds,
+    }
+}
+
+fn cuc_epoch_from_c(
+    fn_name: &str,
+    epoch: SidereonCcsdsCucEpoch,
+) -> Result<sidereon_core::astro::time::CucEpoch, SidereonStatus> {
+    use sidereon_core::astro::time::CucEpoch;
+    match epoch.kind {
+        v if v == SidereonCcsdsCucEpochKind::Standard1958Tai as u32 => {
+            Ok(CucEpoch::Standard1958Tai)
+        }
+        v if v == SidereonCcsdsCucEpochKind::Agency as u32 => {
+            let scale = time_scale_from_c_code(fn_name, "agency_scale", epoch.agency_scale)?;
+            Ok(CucEpoch::Agency {
+                scale,
+                epoch_mjd: epoch.agency_epoch_mjd,
+            })
+        }
+        other => {
+            set_last_error(format!("{fn_name}: unknown CUC epoch kind {other}"));
+            Err(SidereonStatus::InvalidArgument)
+        }
+    }
+}
+
+fn cuc_epoch_to_c(epoch: sidereon_core::astro::time::CucEpoch) -> SidereonCcsdsCucEpoch {
+    use sidereon_core::astro::time::CucEpoch;
+    match epoch {
+        CucEpoch::Standard1958Tai => SidereonCcsdsCucEpoch {
+            kind: SidereonCcsdsCucEpochKind::Standard1958Tai as u32,
+            agency_scale: 0,
+            agency_epoch_mjd: 0,
+        },
+        CucEpoch::Agency { scale, epoch_mjd } => SidereonCcsdsCucEpoch {
+            kind: SidereonCcsdsCucEpochKind::Agency as u32,
+            agency_scale: time_scale_to_c_code(scale),
+            agency_epoch_mjd: epoch_mjd,
+        },
+        _ => SidereonCcsdsCucEpoch::default(),
+    }
+}
+
+fn cuc_p_field_from_c(
+    fn_name: &str,
+    p_field: &SidereonCcsdsCucPField,
+) -> Result<sidereon_core::astro::time::CcsdsCucPField, SidereonStatus> {
+    let mut pf = sidereon_core::astro::time::CcsdsCucPField::new(
+        p_field.agency_epoch,
+        p_field.coarse_octets,
+        p_field.fine_octets,
+    )
+    .map_err(|err| map_ccsds_time_error(fn_name, err))?;
+    pf.agency_reserved_bits = p_field.agency_reserved_bits;
+    Ok(pf)
+}
+
+fn cuc_p_field_to_c(pf: sidereon_core::astro::time::CcsdsCucPField) -> SidereonCcsdsCucPField {
+    SidereonCcsdsCucPField {
+        agency_epoch: pf.agency_epoch,
+        coarse_octets: pf.coarse_octets,
+        fine_octets: pf.fine_octets,
+        agency_reserved_bits: pf.agency_reserved_bits,
+    }
+}
+
+fn cuc_time_from_c(
+    fn_name: &str,
+    time: &SidereonCcsdsCucTime,
+) -> Result<sidereon_core::astro::time::CcsdsCucTime, SidereonStatus> {
+    let epoch = cuc_epoch_from_c(fn_name, time.epoch)?;
+    let fine_fraction =
+        (u128::from(time.fine_fraction_high) << 64) | u128::from(time.fine_fraction_low);
+    sidereon_core::astro::time::CcsdsCucTime::new(
+        epoch,
+        time.coarse_octets,
+        time.fine_octets,
+        time.coarse_seconds,
+        fine_fraction,
+    )
+    .map_err(|err| map_ccsds_time_error(fn_name, err))
+}
+
+fn cuc_time_to_c(time: sidereon_core::astro::time::CcsdsCucTime) -> SidereonCcsdsCucTime {
+    SidereonCcsdsCucTime {
+        epoch: cuc_epoch_to_c(time.epoch),
+        coarse_octets: time.coarse_octets,
+        fine_octets: time.fine_octets,
+        coarse_seconds: time.coarse_seconds,
+        fine_fraction_high: (time.fine_fraction >> 64) as u64,
+        fine_fraction_low: time.fine_fraction as u64,
+    }
+}
+
+/// Initialize default CCSDS CDS decode options (explicit P-field, Level 1 1958 epoch).
+///
+/// Safety: `out` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ccsds_cds_decode_options_v1_default(
+    out: *mut SidereonCcsdsCdsDecodeOptionsV1,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ccsds_cds_decode_options_v1_default";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonCcsdsCdsDecodeOptionsV1 {
+            abi_version: SIDEREON_CCSDS_CDS_DECODE_OPTIONS_V1_ABI,
+            has_implicit_p_field: false,
+            implicit_p_field: 0,
+            has_agency_epoch_mjd: false,
+            agency_epoch_mjd: 0,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Decode a 1-octet CCSDS CDS P-field byte. Delegates to
+/// `CcsdsCdsPField::from_byte`.
+///
+/// Safety: `out` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ccsds_cds_p_field_from_byte(
+    byte: u8,
+    out: *mut SidereonCcsdsCdsPField,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ccsds_cds_p_field_from_byte";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonCcsdsCdsPField::default();
+        match sidereon_core::astro::time::CcsdsCdsPField::from_byte(byte) {
+            Ok(pf) => {
+                *out = SidereonCcsdsCdsPField {
+                    agency_epoch: pf.agency_epoch,
+                    day_width: cds_day_width_to_c(pf.day_width),
+                    submillis_resolution: cds_resolution_to_c(pf.submillis_resolution),
+                };
+                SidereonStatus::Ok
+            }
+            Err(err) => map_ccsds_time_error(OP, err),
+        }
+    })
+}
+
+/// Encode a CCSDS CDS P-field descriptor to its wire octet. Delegates to
+/// `CcsdsCdsPField::to_byte`.
+///
+/// Safety: `p_field` must point to a `SidereonCcsdsCdsPField`; `out_byte` must
+/// point to writable `uint8_t` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ccsds_cds_p_field_to_byte(
+    p_field: *const SidereonCcsdsCdsPField,
+    out_byte: *mut u8,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ccsds_cds_p_field_to_byte";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_byte = c_try!(require_out(out_byte, OP, "out_byte"));
+        *out_byte = 0;
+        let pf = c_try!(require_ref(p_field, OP, "p_field"));
+        let day_width = c_try!(cds_day_width_from_c(OP, pf.day_width));
+        let resolution = c_try!(cds_resolution_from_c(OP, pf.submillis_resolution));
+        *out_byte =
+            sidereon_core::astro::time::CcsdsCdsPField::new(pf.agency_epoch, day_width, resolution)
+                .to_byte();
+        SidereonStatus::Ok
+    })
+}
+
+/// Decode a CCSDS 301.0-B-4 Day Segmented (CDS) binary time code. `options`
+/// may be NULL for an explicit P-field with the standard 1958 epoch. Delegates
+/// to `sidereon_core::astro::time::decode_ccsds_cds`.
+///
+/// Safety: `bytes` must point to `len` readable bytes (or be NULL when `len` is
+/// 0); `out` must point to writable `SidereonCcsdsCdsTime` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ccsds_cds_decode(
+    bytes: *const u8,
+    len: usize,
+    options: *const SidereonCcsdsCdsDecodeOptionsV1,
+    out: *mut SidereonCcsdsCdsTime,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ccsds_cds_decode";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonCcsdsCdsTime::default();
+        let data = c_try!(require_slice(bytes, len, OP, "bytes"));
+        let (implicit_p_field, agency_epoch_mjd) = match options.as_ref() {
+            Some(opts) => {
+                if opts.abi_version != SIDEREON_CCSDS_CDS_DECODE_OPTIONS_V1_ABI {
+                    set_last_error(format!(
+                        "{OP}: unsupported SidereonCcsdsCdsDecodeOptionsV1 abi_version {}",
+                        opts.abi_version
+                    ));
+                    return SidereonStatus::InvalidArgument;
+                }
+                (
+                    opts.has_implicit_p_field.then_some(opts.implicit_p_field),
+                    opts.has_agency_epoch_mjd.then_some(opts.agency_epoch_mjd),
+                )
+            }
+            None => (None, None),
+        };
+        match sidereon_core::astro::time::decode_ccsds_cds(data, implicit_p_field, agency_epoch_mjd)
+        {
+            Ok(cds) => {
+                *out = cds_time_to_c(cds);
+                SidereonStatus::Ok
+            }
+            Err(err) => map_ccsds_time_error(OP, err),
+        }
+    })
+}
+
+/// Encode a CCSDS 301.0-B-4 Day Segmented (CDS) timestamp to big-endian wire
+/// bytes. Uses the variable-length output contract. Delegates to
+/// `sidereon_core::astro::time::encode_ccsds_cds`.
+///
+/// Safety: `time` must point to a `SidereonCcsdsCdsTime`; `out` must point to
+/// `out_len` writable bytes or be NULL when `out_len` is 0; `out_written` and
+/// `out_required` must point to `size_t` values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ccsds_cds_encode(
+    time: *const SidereonCcsdsCdsTime,
+    include_p_field: bool,
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ccsds_cds_encode";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let time = c_try!(require_ref(time, OP, "time"));
+        let core_time = c_try!(cds_time_from_c(OP, time));
+        let encoded = match sidereon_core::astro::time::encode_ccsds_cds(core_time, include_p_field)
+        {
+            Ok(bytes) => bytes,
+            Err(err) => return map_ccsds_time_error(OP, err),
+        };
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &encoded,
+            out,
+            out_len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Convert a CCSDS CDS timestamp into a UTC `SidereonClockEpoch`. Delegates to
+/// `Instant::from_ccsds_cds`.
+///
+/// Safety: `cds` must point to a `SidereonCcsdsCdsTime`; `out` must point to
+/// writable `SidereonClockEpoch` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_from_ccsds_cds(
+    cds: *const SidereonCcsdsCdsTime,
+    out: *mut SidereonClockEpoch,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_from_ccsds_cds";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = crate::rinex_clock::absent_clock_epoch();
+        let cds = c_try!(require_ref(cds, OP, "cds"));
+        let core_cds = c_try!(cds_time_from_c(OP, cds));
+        match Instant::from_ccsds_cds(core_cds) {
+            Ok(instant) => {
+                *out = crate::rinex_clock::instant_to_clock_epoch(&instant);
+                SidereonStatus::Ok
+            }
+            Err(err) => map_ccsds_time_error(OP, err),
+        }
+    })
+}
+
+/// Convert a UTC `SidereonClockEpoch` into a `SidereonCcsdsCdsTime`. Delegates
+/// to `Instant::to_ccsds_cds`.
+///
+/// Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+/// writable `SidereonCcsdsCdsTime` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_to_ccsds_cds(
+    instant: *const SidereonClockEpoch,
+    epoch: SidereonCcsdsCdsEpoch,
+    day_width: u32,
+    resolution: u32,
+    out: *mut SidereonCcsdsCdsTime,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_to_ccsds_cds";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonCcsdsCdsTime::default();
+        let instant = c_try!(require_ref(instant, OP, "instant"));
+        let core_instant = c_try!(crate::rinex_clock::clock_epoch_from_c(
+            OP, "instant", instant
+        ));
+        let core_epoch = c_try!(cds_epoch_from_c(OP, epoch));
+        let core_day_width = c_try!(cds_day_width_from_c(OP, day_width));
+        let core_resolution = c_try!(cds_resolution_from_c(OP, resolution));
+        match core_instant.to_ccsds_cds(core_epoch, core_day_width, core_resolution) {
+            Ok(cds) => {
+                *out = cds_time_to_c(cds);
+                SidereonStatus::Ok
+            }
+            Err(err) => map_ccsds_time_error(OP, err),
+        }
+    })
+}
+
+/// Initialize default CCSDS CUC decode options (explicit P-field, Level 1 1958 TAI epoch).
+///
+/// Safety: `out` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ccsds_cuc_decode_options_v1_default(
+    out: *mut SidereonCcsdsCucDecodeOptionsV1,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ccsds_cuc_decode_options_v1_default";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonCcsdsCucDecodeOptionsV1 {
+            abi_version: SIDEREON_CCSDS_CUC_DECODE_OPTIONS_V1_ABI,
+            has_implicit_p_field: false,
+            implicit_p_field: SidereonCcsdsCucPField::default(),
+            has_agency_epoch: false,
+            agency_scale: 0,
+            agency_epoch_mjd: 0,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Decode a 1- or 2-octet CCSDS CUC P-field from the start of `bytes`, writing
+/// the decoded descriptor and consumed P-field length (`1` or `2`). Delegates
+/// to `CcsdsCucPField::from_bytes`.
+///
+/// Safety: `bytes` must point to `len` readable bytes (or be NULL when `len` is
+/// 0); `out` and optional `out_p_field_len` must point to disjoint writable
+/// storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ccsds_cuc_p_field_from_bytes(
+    bytes: *const u8,
+    len: usize,
+    out: *mut SidereonCcsdsCucPField,
+    out_p_field_len: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ccsds_cuc_p_field_from_bytes";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        if !out.is_null() && !out_p_field_len.is_null() {
+            let out_range = c_try!(checked_output_range(OP, out, 1, "out"));
+            let len_range = c_try!(checked_output_range(
+                OP,
+                out_p_field_len,
+                1,
+                "out_p_field_len"
+            ));
+            c_try!(reject_overlapping_outputs(
+                OP,
+                out_range,
+                len_range,
+                "out",
+                "out_p_field_len"
+            ));
+        }
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonCcsdsCucPField::default();
+        if !out_p_field_len.is_null() {
+            *out_p_field_len = 0;
+        }
+        let data = c_try!(require_slice(bytes, len, OP, "bytes"));
+        match sidereon_core::astro::time::CcsdsCucPField::from_bytes(data) {
+            Ok((pf, p_len)) => {
+                *out = cuc_p_field_to_c(pf);
+                if !out_p_field_len.is_null() {
+                    *out_p_field_len = p_len;
+                }
+                SidereonStatus::Ok
+            }
+            Err(err) => map_ccsds_time_error(OP, err),
+        }
+    })
+}
+
+/// Encode a CCSDS CUC P-field descriptor to 1 or 2 wire octets. Uses the
+/// variable-length output contract. Delegates to `CcsdsCucPField::to_bytes`.
+///
+/// Safety: `p_field` must point to a `SidereonCcsdsCucPField`; `out` must point
+/// to `out_len` writable bytes or be NULL when `out_len` is 0; `out_written`
+/// and `out_required` must point to `size_t` values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ccsds_cuc_p_field_to_bytes(
+    p_field: *const SidereonCcsdsCucPField,
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ccsds_cuc_p_field_to_bytes";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let p_field = c_try!(require_ref(p_field, OP, "p_field"));
+        let core_pf = c_try!(cuc_p_field_from_c(OP, p_field));
+        let encoded = match core_pf.to_bytes() {
+            Ok(bytes) => bytes,
+            Err(err) => return map_ccsds_time_error(OP, err),
+        };
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &encoded,
+            out,
+            out_len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Decode a CCSDS 301.0-B-4 Unsegmented (CUC) binary time code. `options` may
+/// be NULL for an explicit P-field with the standard 1958 TAI epoch. Delegates
+/// to `sidereon_core::astro::time::decode_ccsds_cuc`.
+///
+/// Safety: `bytes` must point to `len` readable bytes (or be NULL when `len` is
+/// 0); `out` must point to writable `SidereonCcsdsCucTime` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ccsds_cuc_decode(
+    bytes: *const u8,
+    len: usize,
+    options: *const SidereonCcsdsCucDecodeOptionsV1,
+    out: *mut SidereonCcsdsCucTime,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ccsds_cuc_decode";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonCcsdsCucTime::default();
+        let data = c_try!(require_slice(bytes, len, OP, "bytes"));
+        let (implicit_p_field, agency_epoch) = match options.as_ref() {
+            Some(opts) => {
+                if opts.abi_version != SIDEREON_CCSDS_CUC_DECODE_OPTIONS_V1_ABI {
+                    set_last_error(format!(
+                        "{OP}: unsupported SidereonCcsdsCucDecodeOptionsV1 abi_version {}",
+                        opts.abi_version
+                    ));
+                    return SidereonStatus::InvalidArgument;
+                }
+                let pf = if opts.has_implicit_p_field {
+                    Some(c_try!(cuc_p_field_from_c(OP, &opts.implicit_p_field)))
+                } else {
+                    None
+                };
+                let agency = if opts.has_agency_epoch {
+                    let scale = c_try!(time_scale_from_c_code(
+                        OP,
+                        "agency_scale",
+                        opts.agency_scale
+                    ));
+                    Some((scale, opts.agency_epoch_mjd))
+                } else {
+                    None
+                };
+                (pf, agency)
+            }
+            None => (None, None),
+        };
+        match sidereon_core::astro::time::decode_ccsds_cuc(data, implicit_p_field, agency_epoch) {
+            Ok(cuc) => {
+                *out = cuc_time_to_c(cuc);
+                SidereonStatus::Ok
+            }
+            Err(err) => map_ccsds_time_error(OP, err),
+        }
+    })
+}
+
+/// Encode a CCSDS 301.0-B-4 Unsegmented (CUC) timestamp to big-endian wire
+/// bytes. Uses the variable-length output contract. Delegates to
+/// `sidereon_core::astro::time::encode_ccsds_cuc`.
+///
+/// Safety: `time` must point to a `SidereonCcsdsCucTime`; `out` must point to
+/// `out_len` writable bytes or be NULL when `out_len` is 0; `out_written` and
+/// `out_required` must point to `size_t` values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ccsds_cuc_encode(
+    time: *const SidereonCcsdsCucTime,
+    include_p_field: bool,
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ccsds_cuc_encode";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let time = c_try!(require_ref(time, OP, "time"));
+        let core_time = c_try!(cuc_time_from_c(OP, time));
+        let encoded = match sidereon_core::astro::time::encode_ccsds_cuc(core_time, include_p_field)
+        {
+            Ok(bytes) => bytes,
+            Err(err) => return map_ccsds_time_error(OP, err),
+        };
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &encoded,
+            out,
+            out_len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Convert a CCSDS CUC timestamp into a continuous-scale `SidereonClockEpoch`.
+/// Delegates to `Instant::from_ccsds_cuc`.
+///
+/// Safety: `cuc` must point to a `SidereonCcsdsCucTime`; `out` must point to
+/// writable `SidereonClockEpoch` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_from_ccsds_cuc(
+    cuc: *const SidereonCcsdsCucTime,
+    out: *mut SidereonClockEpoch,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_from_ccsds_cuc";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = crate::rinex_clock::absent_clock_epoch();
+        let cuc = c_try!(require_ref(cuc, OP, "cuc"));
+        let core_cuc = c_try!(cuc_time_from_c(OP, cuc));
+        match Instant::from_ccsds_cuc(core_cuc) {
+            Ok(instant) => {
+                *out = crate::rinex_clock::instant_to_clock_epoch(&instant);
+                SidereonStatus::Ok
+            }
+            Err(err) => map_ccsds_time_error(OP, err),
+        }
+    })
+}
+
+/// Convert a continuous-scale `SidereonClockEpoch` into a
+/// `SidereonCcsdsCucTime`. Refuses UTC and GLONASST scales with
+/// `SIDEREON_ENGINE_ERROR_FAMILY_CCSDS_TIME`. Delegates to
+/// `Instant::to_ccsds_cuc`.
+///
+/// Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+/// writable `SidereonCcsdsCucTime` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_instant_to_ccsds_cuc(
+    instant: *const SidereonClockEpoch,
+    epoch: SidereonCcsdsCucEpoch,
+    coarse_octets: u8,
+    fine_octets: u8,
+    out: *mut SidereonCcsdsCucTime,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_instant_to_ccsds_cuc";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonCcsdsCucTime::default();
+        let instant = c_try!(require_ref(instant, OP, "instant"));
+        let core_instant = c_try!(crate::rinex_clock::clock_epoch_from_c(
+            OP, "instant", instant
+        ));
+        let core_epoch = c_try!(cuc_epoch_from_c(OP, epoch));
+        match core_instant.to_ccsds_cuc(core_epoch, coarse_octets, fine_octets) {
+            Ok(cuc) => {
+                *out = cuc_time_to_c(cuc);
+                SidereonStatus::Ok
+            }
+            Err(err) => map_ccsds_time_error(OP, err),
+        }
+    })
+}
+
 // Shared body for the time-scales-only frame matrix entry points. cbindgen does
 // not expand macros, so each public function below is written out explicitly and
 // delegates here.
@@ -2728,5 +4896,830 @@ fn map_time_coverage_error_preserves_every_input_error_kind() {
         let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
         assert_eq!(detail["error"]["kind"], "outside_coverage");
         assert_eq!(detail["error"]["fields"]["reason"], expected_name);
+    }
+}
+
+#[cfg(test)]
+mod time_formats_47_tests {
+    use super::*;
+    use crate::engine_error::{snapshot_engine_error_for_test, SidereonEngineErrorFamily};
+    use sidereon_core::astro::time::{
+        decode_ccsds_cds, decode_ccsds_cuc, encode_ccsds_cds, encode_ccsds_cuc, CcsdsCdsPField,
+        CcsdsCucPField, CdsDayWidth, CdsEpoch, CdsSubmillisResolution, CucEpoch, GpsCoordDays,
+        GpsCoordSeconds, Iso8601DateFormat, Iso8601DateTime, Iso8601FormatOptions, Iso8601Options,
+        Iso8601Precision, Iso8601Separator, Iso8601UtcSuffix, ModifiedJulianDateSplit,
+        ValidityMode,
+    };
+
+    #[test]
+    fn timescales_from_tt_split_matches_engine_bitwise_and_errors() {
+        for (jd_w, tt_f) in [
+            (2_459_025.0, 0.125),
+            (1.0e14, -99_999_997_540_975.0 + 0.125),
+            (2_459_024.5, 0.5),
+            (2_459_025.0, 1.000_372_5),
+        ] {
+            let expected = CoreTimeScales::from_tt_split(jd_w, tt_f).unwrap();
+            let mut got = std::mem::MaybeUninit::<SidereonTimeScales>::uninit();
+            assert_eq!(
+                unsafe { sidereon_timescales_from_tt_split(jd_w, tt_f, got.as_mut_ptr()) },
+                SidereonStatus::Ok
+            );
+            let got = unsafe { got.assume_init() };
+            assert_eq!(got.jd_whole.to_bits(), expected.jd_whole.to_bits());
+            assert_eq!(got.ut1_fraction.to_bits(), expected.ut1_fraction.to_bits());
+            assert_eq!(got.tt_fraction.to_bits(), expected.tt_fraction.to_bits());
+            assert_eq!(got.tdb_fraction.to_bits(), expected.tdb_fraction.to_bits());
+            assert_eq!(got.jd_ut1.to_bits(), expected.jd_ut1.to_bits());
+            assert_eq!(got.jd_tt.to_bits(), expected.jd_tt.to_bits());
+            assert_eq!(got.jd_tdb.to_bits(), expected.jd_tdb.to_bits());
+            assert_eq!(
+                got.ut1_degraded,
+                SidereonUt1Degradation::from_core(expected.ut1_degraded) as u32
+            );
+        }
+
+        // Strict outside UT1 coverage returns Ut1OutsideCoverage + TimeCoverage family.
+        let mut out = std::mem::MaybeUninit::<SidereonTimeScales>::uninit();
+        let mut degraded = 99u32;
+        assert_eq!(
+            unsafe {
+                sidereon_timescales_from_tt_split_validated(
+                    2_500_000.0,
+                    0.0,
+                    false,
+                    out.as_mut_ptr(),
+                    &mut degraded,
+                )
+            },
+            SidereonStatus::Ut1OutsideCoverage
+        );
+        let (info, payload) = snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::TimeCoverage);
+        let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(v["error"]["kind"], "outside_coverage");
+        assert_eq!(v["error"]["fields"]["reason"], "after_coverage");
+
+        // Permissive succeeds and matches engine validated result bit for bit.
+        let expected_perm =
+            CoreTimeScales::from_tt_split_validated(2_500_000.0, 0.0, ValidityMode::Permissive)
+                .unwrap();
+        assert_eq!(
+            unsafe {
+                sidereon_timescales_from_tt_split_validated(
+                    2_500_000.0,
+                    0.0,
+                    true,
+                    out.as_mut_ptr(),
+                    &mut degraded,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let out_val = unsafe { out.assume_init() };
+        assert_eq!(
+            out_val.jd_ut1.to_bits(),
+            expected_perm.value.jd_ut1.to_bits()
+        );
+        assert_eq!(
+            degraded,
+            SidereonUt1Degradation::from_core(expected_perm.degraded) as u32
+        );
+
+        // Non-finite fails with TimeCoverage invalid_input.
+        assert_eq!(
+            unsafe { sidereon_timescales_from_tt_split(f64::NAN, 0.0, out.as_mut_ptr()) },
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::TimeCoverage);
+        let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(v["error"]["kind"], "invalid_input");
+        assert_eq!(v["error"]["fields"]["field"], "jd_whole");
+    }
+
+    #[test]
+    fn iso8601_parse_format_and_error_positions_match_engine_bitwise() {
+        // Parse with non-zero UTC offset across a positive leap second!
+        let text = b"2017-01-01T01:59:60.5+02:00";
+        let expected_dt = Iso8601DateTime::parse(
+            "2017-01-01T01:59:60.5+02:00",
+            TimeScale::Utc,
+            Iso8601Options::default(),
+        )
+        .unwrap();
+        let mut dt = std::mem::MaybeUninit::<SidereonIso8601DateTime>::uninit();
+        assert_eq!(
+            unsafe {
+                sidereon_iso8601_parse_datetime(
+                    text.as_ptr(),
+                    text.len(),
+                    SidereonTimeScale::Utc as u32,
+                    ptr::null(),
+                    dt.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let dt = unsafe { dt.assume_init() };
+        assert_eq!(dt.year, expected_dt.year);
+        assert_eq!(dt.month, expected_dt.month);
+        assert_eq!(dt.day, expected_dt.day);
+        assert_eq!(dt.hour, expected_dt.hour);
+        assert_eq!(dt.minute, expected_dt.minute);
+        assert_eq!(dt.second, expected_dt.second);
+        assert_eq!(dt.attosecond, expected_dt.attosecond);
+        assert!(dt.has_offset);
+        assert_eq!(dt.offset_minutes, 120);
+        assert_eq!(dt.day_of_year, expected_dt.day_of_year());
+        let exp_inst = crate::rinex_clock::instant_to_clock_epoch(&expected_dt.to_instant());
+        assert_eq!(dt.instant.jd_whole.to_bits(), exp_inst.jd_whole.to_bits());
+        assert_eq!(
+            dt.instant.jd_fraction.to_bits(),
+            exp_inst.jd_fraction.to_bits()
+        );
+
+        // parse_time_scales matches Iso8601DateTime::to_time_scales bit for bit.
+        let expected_ts = expected_dt.to_time_scales().unwrap();
+        let mut got_ts = std::mem::MaybeUninit::<SidereonTimeScales>::uninit();
+        assert_eq!(
+            unsafe {
+                sidereon_iso8601_parse_time_scales(
+                    text.as_ptr(),
+                    text.len(),
+                    SidereonTimeScale::Utc as u32,
+                    ptr::null(),
+                    got_ts.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let got_ts = unsafe { got_ts.assume_init() };
+        assert_eq!(got_ts.jd_tt.to_bits(), expected_ts.jd_tt.to_bits());
+        assert_eq!(
+            got_ts.tt_fraction.to_bits(),
+            expected_ts.tt_fraction.to_bits()
+        );
+
+        // Full-precision format + parse round-trip bit-exact on GPST.
+        let gpst_text = b"2026-06-17T23:59:59.12345678901";
+        let mut epoch = crate::rinex_clock::absent_clock_epoch();
+        assert_eq!(
+            unsafe {
+                sidereon_instant_parse_iso8601(
+                    gpst_text.as_ptr(),
+                    gpst_text.len(),
+                    SidereonTimeScale::Gpst as u32,
+                    ptr::null(),
+                    &mut epoch,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let core_epoch = Instant::parse_iso8601(
+            "2026-06-17T23:59:59.12345678901",
+            TimeScale::Gpst,
+            Iso8601Options::default(),
+        )
+        .unwrap();
+        let expected_full = core_epoch.to_iso8601_full_precision().unwrap();
+        let (mut written, mut required) = (0, 0);
+        assert_eq!(
+            unsafe {
+                sidereon_instant_to_iso8601_full_precision(
+                    &epoch,
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(required, expected_full.len());
+        let mut buf = vec![0u8; required];
+        assert_eq!(
+            unsafe {
+                sidereon_instant_to_iso8601_full_precision(
+                    &epoch,
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(std::str::from_utf8(&buf[..written]).unwrap(), expected_full);
+
+        // Fixed precision carry across leap second + custom format options (ordinal, space, no Z).
+        let mut fmt_opts = std::mem::MaybeUninit::<SidereonIso8601FormatOptionsV1>::uninit();
+        assert_eq!(
+            unsafe { sidereon_iso8601_format_options_v1_full(fmt_opts.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let mut fmt_opts = unsafe { fmt_opts.assume_init() };
+        // Inactive fractional_digits=255 must NOT be checked in Full mode!
+        fmt_opts.fractional_digits = 255;
+        fmt_opts.date_format = SidereonIso8601DateFormat::Ordinal as u32;
+        fmt_opts.separator = SidereonIso8601Separator::Space as u32;
+        fmt_opts.utc_suffix = SidereonIso8601UtcSuffix::None as u32;
+        let core_fmt = Iso8601FormatOptions::full()
+            .with_date_format(Iso8601DateFormat::Ordinal)
+            .with_separator(Iso8601Separator::Space)
+            .with_precision(Iso8601Precision::Full)
+            .with_utc_suffix(Iso8601UtcSuffix::None);
+        let expected_custom = expected_dt
+            .to_instant()
+            .to_iso8601_with_options(core_fmt)
+            .unwrap();
+        assert_eq!(
+            unsafe {
+                sidereon_instant_to_iso8601_with_options(
+                    &dt.instant,
+                    &fmt_opts,
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let mut custom_buf = vec![0u8; required];
+        assert_eq!(
+            unsafe {
+                sidereon_instant_to_iso8601_with_options(
+                    &dt.instant,
+                    &fmt_opts,
+                    custom_buf.as_mut_ptr(),
+                    custom_buf.len(),
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            std::str::from_utf8(&custom_buf[..written]).unwrap(),
+            expected_custom
+        );
+
+        // Error positions and variants match engine verbatim.
+        let mut rfc_opts = std::mem::MaybeUninit::<SidereonIso8601ParseOptionsV1>::uninit();
+        assert_eq!(
+            unsafe { sidereon_iso8601_parse_options_v1_rfc3339(rfc_opts.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let rfc_opts = unsafe { rfc_opts.assume_init() };
+
+        // 1. OffsetRequiresUtc at exact byte position 19.
+        let bad_offset = b"2026-06-17T12:00:00Z";
+        assert_eq!(
+            unsafe {
+                sidereon_instant_parse_iso8601(
+                    bad_offset.as_ptr(),
+                    bad_offset.len(),
+                    SidereonTimeScale::Tai as u32,
+                    ptr::null(),
+                    &mut epoch,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::Iso8601);
+        let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(v["error"]["kind"], "offset_requires_utc");
+        assert_eq!(v["error"]["fields"]["position"], 19);
+        assert_eq!(v["error"]["fields"]["scale"], "TAI");
+
+        // 2. MissingUtcDesignator under RFC 3339 at exact byte position 19.
+        let no_z = b"2026-06-17T12:00:00";
+        assert_eq!(
+            unsafe {
+                sidereon_instant_parse_iso8601(
+                    no_z.as_ptr(),
+                    no_z.len(),
+                    SidereonTimeScale::Utc as u32,
+                    &rfc_opts,
+                    &mut epoch,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::Iso8601);
+        let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(v["error"]["kind"], "missing_utc_designator");
+        assert_eq!(v["error"]["fields"]["position"], 19);
+
+        // 3. InvalidPrecision > 18.
+        assert_eq!(
+            unsafe {
+                sidereon_instant_to_iso8601(
+                    &dt.instant,
+                    19,
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::Iso8601);
+        let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(v["error"]["kind"], "invalid_precision");
+        assert_eq!(v["error"]["fields"]["digits"], 19);
+        assert_eq!(v["error"]["fields"]["max"], 18);
+
+        // 4. Pre-engine bad ABI clears prior engine error.
+        let bad_abi = SidereonIso8601ParseOptionsV1 {
+            abi_version: 99,
+            ..rfc_opts
+        };
+        assert_eq!(
+            unsafe {
+                sidereon_instant_parse_iso8601(
+                    no_z.as_ptr(),
+                    no_z.len(),
+                    SidereonTimeScale::Utc as u32,
+                    &bad_abi,
+                    &mut epoch,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(snapshot_engine_error_for_test().is_none());
+    }
+
+    #[test]
+    fn gps_coord_and_mjd_split_match_engine_bitwise_and_errors() {
+        // GPS coordinate seconds (split and scalar).
+        let core_coord = GpsCoordSeconds::new(TimeScale::Tt, 1_234_567_890, 0.123_456_789).unwrap();
+        let mut c_coord = SidereonGpsCoordSeconds::default();
+        assert_eq!(
+            unsafe {
+                sidereon_gps_coord_seconds_new(
+                    SidereonTimeScale::Tt as u32,
+                    1_234_567_890,
+                    0.123_456_789,
+                    &mut c_coord,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(c_coord.whole_s, core_coord.whole_s);
+        assert_eq!(c_coord.frac_s.to_bits(), core_coord.frac_s.to_bits());
+
+        let mut secs_f64 = 0.0;
+        assert_eq!(
+            unsafe { sidereon_gps_coord_seconds_to_seconds(&c_coord, &mut secs_f64) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(secs_f64.to_bits(), core_coord.to_seconds().to_bits());
+
+        let mut c_inst = crate::rinex_clock::absent_clock_epoch();
+        assert_eq!(
+            unsafe { sidereon_instant_from_gps_coord_seconds_split(&c_coord, &mut c_inst) },
+            SidereonStatus::Ok
+        );
+        let core_inst = Instant::from_gps_coord_seconds_split(core_coord).unwrap();
+        let exp_inst = crate::rinex_clock::instant_to_clock_epoch(&core_inst);
+        assert_eq!(c_inst.jd_whole.to_bits(), exp_inst.jd_whole.to_bits());
+        assert_eq!(c_inst.jd_fraction.to_bits(), exp_inst.jd_fraction.to_bits());
+
+        let mut back_coord = SidereonGpsCoordSeconds::default();
+        assert_eq!(
+            unsafe { sidereon_instant_gps_coord_seconds_split(&c_inst, &mut back_coord) },
+            SidereonStatus::Ok
+        );
+        let core_back = core_inst.gps_coord_seconds_split().unwrap();
+        assert_eq!(back_coord.whole_s, core_back.whole_s);
+        assert_eq!(back_coord.frac_s.to_bits(), core_back.frac_s.to_bits());
+
+        let mut inst_sec = 0.0;
+        assert_eq!(
+            unsafe { sidereon_instant_gps_coord_seconds(&c_inst, &mut inst_sec) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            inst_sec.to_bits(),
+            core_inst.gps_coord_seconds().unwrap().to_bits()
+        );
+
+        // Scalar GPS coordinate seconds.
+        let mut from_scalar = crate::rinex_clock::absent_clock_epoch();
+        assert_eq!(
+            unsafe {
+                sidereon_instant_from_gps_coord_seconds(
+                    SidereonTimeScale::Gpst as u32,
+                    1_126_259_462.0,
+                    &mut from_scalar,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let core_scalar =
+            Instant::from_gps_coord_seconds(TimeScale::Gpst, 1_126_259_462.0).unwrap();
+        let exp_scalar = crate::rinex_clock::instant_to_clock_epoch(&core_scalar);
+        assert_eq!(
+            from_scalar.jd_whole.to_bits(),
+            exp_scalar.jd_whole.to_bits()
+        );
+        assert_eq!(
+            from_scalar.jd_fraction.to_bits(),
+            exp_scalar.jd_fraction.to_bits()
+        );
+
+        // GPS coordinate days.
+        let mut c_days = SidereonGpsCoordDays::default();
+        assert_eq!(
+            unsafe { sidereon_instant_gps_coord_days(&c_inst, &mut c_days) },
+            SidereonStatus::Ok
+        );
+        let core_days = core_inst.gps_coord_days().unwrap();
+        assert_eq!(c_days.days, core_days.days);
+        assert_eq!(c_days.fraction.to_bits(), core_days.fraction.to_bits());
+        let mut days_f64 = 0.0;
+        assert_eq!(
+            unsafe { sidereon_gps_coord_days_to_days(&c_days, &mut days_f64) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(days_f64.to_bits(), core_days.to_days().to_bits());
+        let mut from_days = crate::rinex_clock::absent_clock_epoch();
+        assert_eq!(
+            unsafe { sidereon_instant_from_gps_coord_days(&c_days, &mut from_days) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(from_days.jd_whole.to_bits(), exp_inst.jd_whole.to_bits());
+        assert_eq!(
+            from_days.jd_fraction.to_bits(),
+            exp_inst.jd_fraction.to_bits()
+        );
+        let _ = GpsCoordDays::new(TimeScale::Tt, c_days.days, c_days.fraction).unwrap();
+
+        // Split MJD.
+        let mut c_mjd = SidereonModifiedJulianDateSplit::default();
+        assert_eq!(
+            unsafe { sidereon_instant_mjd_split(&c_inst, &mut c_mjd) },
+            SidereonStatus::Ok
+        );
+        let core_mjd = core_inst.mjd_split().unwrap();
+        assert_eq!(c_mjd.mjd_whole.to_bits(), core_mjd.mjd_whole.to_bits());
+        assert_eq!(c_mjd.fraction.to_bits(), core_mjd.fraction.to_bits());
+        let mut mjd_f64 = 0.0;
+        assert_eq!(
+            unsafe { sidereon_mjd_split_to_mjd(&c_mjd, &mut mjd_f64) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(mjd_f64.to_bits(), core_mjd.to_mjd().to_bits());
+        let mut from_mjd = crate::rinex_clock::absent_clock_epoch();
+        assert_eq!(
+            unsafe { sidereon_instant_from_mjd_split(&c_mjd, &mut from_mjd) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(from_mjd.jd_whole.to_bits(), exp_inst.jd_whole.to_bits());
+        assert_eq!(
+            from_mjd.jd_fraction.to_bits(),
+            exp_inst.jd_fraction.to_bits()
+        );
+        let _ =
+            ModifiedJulianDateSplit::new(TimeScale::Tt, c_mjd.mjd_whole, c_mjd.fraction).unwrap();
+
+        // Leap-second UTC instant is refused with TimeModel family.
+        let leap = Instant::parse_iso8601(
+            "2016-12-31T23:59:60.5Z",
+            TimeScale::Utc,
+            Iso8601Options::default(),
+        )
+        .unwrap();
+        let c_leap = crate::rinex_clock::instant_to_clock_epoch(&leap);
+        assert_eq!(
+            unsafe { sidereon_instant_gps_coord_seconds_split(&c_leap, &mut back_coord) },
+            SidereonStatus::InvalidArgument
+        );
+        let (info, _) = snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::TimeModel);
+
+        // Non-finite input refused with TimeModel family.
+        assert_eq!(
+            unsafe {
+                sidereon_gps_coord_seconds_from_seconds(
+                    SidereonTimeScale::Gpst as u32,
+                    f64::NAN,
+                    &mut c_coord,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        let (info, _) = snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::TimeModel);
+    }
+
+    #[test]
+    fn ccsds_cds_and_cuc_codecs_match_engine_bitwise_and_errors() {
+        // CDS with leap second (2016-12-31T23:59:60.500250Z) and Microseconds resolution.
+        let utc_leap = Instant::parse_iso8601(
+            "2016-12-31T23:59:60.500250Z",
+            TimeScale::Utc,
+            Iso8601Options::default(),
+        )
+        .unwrap();
+        let c_utc_leap = crate::rinex_clock::instant_to_clock_epoch(&utc_leap);
+        let core_cds = utc_leap
+            .to_ccsds_cds(
+                CdsEpoch::Standard1958,
+                CdsDayWidth::Bits16,
+                CdsSubmillisResolution::Microseconds,
+            )
+            .unwrap();
+        let mut c_cds = SidereonCcsdsCdsTime::default();
+        assert_eq!(
+            unsafe {
+                sidereon_instant_to_ccsds_cds(
+                    &c_utc_leap,
+                    SidereonCcsdsCdsEpoch {
+                        kind: SidereonCcsdsCdsEpochKind::Standard1958 as u32,
+                        agency_mjd: 99_999, // inactive field must be ignored
+                    },
+                    SidereonCcsdsCdsDayWidth::Bits16 as u32,
+                    SidereonCcsdsCdsSubmillisResolution::Microseconds as u32,
+                    &mut c_cds,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(c_cds.days, core_cds.days);
+        assert_eq!(c_cds.millis_of_day, core_cds.millis_of_day);
+        assert_eq!(c_cds.microseconds, 250);
+
+        // Encode CDS and compare bytes verbatim.
+        let expected_wire = encode_ccsds_cds(core_cds, true).unwrap();
+        let (mut written, mut required) = (0, 0);
+        assert_eq!(
+            unsafe {
+                sidereon_ccsds_cds_encode(
+                    &c_cds,
+                    true,
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(required, expected_wire.len());
+        let mut wire = vec![0u8; required];
+        assert_eq!(
+            unsafe {
+                sidereon_ccsds_cds_encode(
+                    &c_cds,
+                    true,
+                    wire.as_mut_ptr(),
+                    wire.len(),
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(wire, expected_wire);
+
+        // Decode CDS + P-field byte round-trip + convert back to Instant.
+        let mut pf = SidereonCcsdsCdsPField::default();
+        assert_eq!(
+            unsafe { sidereon_ccsds_cds_p_field_from_byte(wire[0], &mut pf) },
+            SidereonStatus::Ok
+        );
+        let mut pf_byte = 0u8;
+        assert_eq!(
+            unsafe { sidereon_ccsds_cds_p_field_to_byte(&pf, &mut pf_byte) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            pf_byte,
+            CcsdsCdsPField::from_byte(wire[0]).unwrap().to_byte()
+        );
+
+        let mut decoded_cds = SidereonCcsdsCdsTime::default();
+        assert_eq!(
+            unsafe {
+                sidereon_ccsds_cds_decode(wire.as_ptr(), wire.len(), ptr::null(), &mut decoded_cds)
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            decoded_cds,
+            cds_time_to_c(decode_ccsds_cds(&wire, None, None).unwrap())
+        );
+
+        let mut roundtrip_inst = crate::rinex_clock::absent_clock_epoch();
+        assert_eq!(
+            unsafe { sidereon_instant_from_ccsds_cds(&decoded_cds, &mut roundtrip_inst) },
+            SidereonStatus::Ok
+        );
+        let exp_rt =
+            crate::rinex_clock::instant_to_clock_epoch(&Instant::from_ccsds_cds(core_cds).unwrap());
+        assert_eq!(roundtrip_inst.jd_whole.to_bits(), exp_rt.jd_whole.to_bits());
+        assert_eq!(
+            roundtrip_inst.jd_fraction.to_bits(),
+            exp_rt.jd_fraction.to_bits()
+        );
+
+        // CUC with 2-octet P-field (5 coarse + 10 fine = 80-bit fine fraction!) on Level 2 agency GPST.
+        let gpst = Instant::parse_iso8601(
+            "2026-06-17T12:34:56.12345678901",
+            TimeScale::Gpst,
+            Iso8601Options::default(),
+        )
+        .unwrap();
+        let c_gpst = crate::rinex_clock::instant_to_clock_epoch(&gpst);
+        let core_cuc_epoch = CucEpoch::Agency {
+            scale: TimeScale::Gpst,
+            epoch_mjd: SIDEREON_GPS_EPOCH_MJD,
+        };
+        let core_cuc = gpst.to_ccsds_cuc(core_cuc_epoch, 5, 10).unwrap();
+        let mut c_cuc = SidereonCcsdsCucTime::default();
+        assert_eq!(
+            unsafe {
+                sidereon_instant_to_ccsds_cuc(
+                    &c_gpst,
+                    SidereonCcsdsCucEpoch {
+                        kind: SidereonCcsdsCucEpochKind::Agency as u32,
+                        agency_scale: SidereonTimeScale::Gpst as u32,
+                        agency_epoch_mjd: SIDEREON_GPS_EPOCH_MJD,
+                    },
+                    5,
+                    10,
+                    &mut c_cuc,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(c_cuc, cuc_time_to_c(core_cuc));
+        // Verify upper bits of 80-bit fine_fraction are non-zero and preserved.
+        assert_ne!(c_cuc.fine_fraction_high, 0);
+
+        let expected_cuc_wire = encode_ccsds_cuc(core_cuc, true).unwrap();
+        assert_eq!(
+            unsafe {
+                sidereon_ccsds_cuc_encode(
+                    &c_cuc,
+                    true,
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let mut cuc_wire = vec![0u8; required];
+        assert_eq!(
+            unsafe {
+                sidereon_ccsds_cuc_encode(
+                    &c_cuc,
+                    true,
+                    cuc_wire.as_mut_ptr(),
+                    cuc_wire.len(),
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(cuc_wire, expected_cuc_wire);
+
+        // CUC P-field decode/encode round-trip (2 octets).
+        let mut cuc_pf = SidereonCcsdsCucPField::default();
+        let mut pf_len = 0usize;
+        assert_eq!(
+            unsafe {
+                sidereon_ccsds_cuc_p_field_from_bytes(
+                    cuc_wire.as_ptr(),
+                    cuc_wire.len(),
+                    &mut cuc_pf,
+                    &mut pf_len,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(pf_len, 2);
+        let mut pf_out = [0u8; 2];
+        assert_eq!(
+            unsafe {
+                sidereon_ccsds_cuc_p_field_to_bytes(
+                    &cuc_pf,
+                    pf_out.as_mut_ptr(),
+                    pf_out.len(),
+                    &mut written,
+                    &mut required,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(written, 2);
+        assert_eq!(
+            pf_out.as_slice(),
+            CcsdsCucPField::from_bytes(&cuc_wire)
+                .unwrap()
+                .0
+                .to_bytes()
+                .unwrap()
+                .as_slice()
+        );
+
+        // Missing agency epoch returns CcsdsTime::missing_agency_epoch.
+        let mut decoded_cuc = SidereonCcsdsCucTime::default();
+        assert_eq!(
+            unsafe {
+                sidereon_ccsds_cuc_decode(
+                    cuc_wire.as_ptr(),
+                    cuc_wire.len(),
+                    ptr::null(),
+                    &mut decoded_cuc,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::CcsdsTime);
+        let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(v["error"]["kind"], "missing_agency_epoch");
+
+        // Supply agency epoch -> decodes and round-trips to exact Instant bits.
+        let mut cuc_dec_opts = std::mem::MaybeUninit::<SidereonCcsdsCucDecodeOptionsV1>::uninit();
+        assert_eq!(
+            unsafe { sidereon_ccsds_cuc_decode_options_v1_default(cuc_dec_opts.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let mut cuc_dec_opts = unsafe { cuc_dec_opts.assume_init() };
+        cuc_dec_opts.has_agency_epoch = true;
+        cuc_dec_opts.agency_scale = SidereonTimeScale::Gpst as u32;
+        cuc_dec_opts.agency_epoch_mjd = SIDEREON_GPS_EPOCH_MJD;
+        assert_eq!(
+            unsafe {
+                sidereon_ccsds_cuc_decode(
+                    cuc_wire.as_ptr(),
+                    cuc_wire.len(),
+                    &cuc_dec_opts,
+                    &mut decoded_cuc,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            decoded_cuc,
+            cuc_time_to_c(
+                decode_ccsds_cuc(
+                    &cuc_wire,
+                    None,
+                    Some((TimeScale::Gpst, SIDEREON_GPS_EPOCH_MJD))
+                )
+                .unwrap()
+            )
+        );
+        let mut back_gpst = crate::rinex_clock::absent_clock_epoch();
+        assert_eq!(
+            unsafe { sidereon_instant_from_ccsds_cuc(&decoded_cuc, &mut back_gpst) },
+            SidereonStatus::Ok
+        );
+        let exp_cuc_inst =
+            crate::rinex_clock::instant_to_clock_epoch(&Instant::from_ccsds_cuc(core_cuc).unwrap());
+        assert_eq!(
+            back_gpst.jd_whole.to_bits(),
+            exp_cuc_inst.jd_whole.to_bits()
+        );
+        assert_eq!(
+            back_gpst.jd_fraction.to_bits(),
+            exp_cuc_inst.jd_fraction.to_bits()
+        );
+
+        // UTC refused for CUC with unsupported_scale.
+        assert_eq!(
+            unsafe {
+                sidereon_instant_to_ccsds_cuc(
+                    &c_utc_leap,
+                    SidereonCcsdsCucEpoch {
+                        kind: SidereonCcsdsCucEpochKind::Standard1958Tai as u32,
+                        agency_scale: 999, // inactive field must be ignored
+                        agency_epoch_mjd: 0,
+                    },
+                    4,
+                    2,
+                    &mut c_cuc,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::CcsdsTime);
+        let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(v["error"]["kind"], "unsupported_scale");
+        assert_eq!(v["error"]["fields"]["actual"], "UTC");
     }
 }
