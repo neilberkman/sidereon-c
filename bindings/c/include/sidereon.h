@@ -9081,6 +9081,11 @@ typedef struct SidereonGeofence SidereonGeofence;
 typedef struct SidereonGeoidGrid SidereonGeoidGrid;
 
 /**
+ * A SEM or YUMA GNSS almanac. Release with sidereon_gnss_almanac_free.
+ */
+typedef struct SidereonGnssAlmanac SidereonGnssAlmanac;
+
+/**
  * Owned GNSS satellite attitude law. Release with sidereon_gnss_attitude_law_free.
  */
 typedef struct SidereonGnssAttitudeLaw SidereonGnssAttitudeLaw;
@@ -9149,6 +9154,11 @@ typedef struct SidereonIcgemGravityField SidereonIcgemGravityField;
  * sidereon_iers2010_earth_orientation_provider_free.
  */
 typedef struct SidereonIers2010EarthOrientationProvider SidereonIers2010EarthOrientationProvider;
+
+/**
+ * Parsed IGS Earth Rotation Parameters. Release with sidereon_igs_erp_free.
+ */
+typedef struct SidereonIgsErp SidereonIgsErp;
 
 typedef struct SidereonImuSimulator SidereonImuSimulator;
 
@@ -19439,6 +19449,52 @@ typedef struct SidereonGeometryQualityThresholds {
     double gdop_cutoff;
 } SidereonGeometryQualityThresholds;
 
+typedef struct SidereonGnssAlmanacRecord {
+    /**
+     * SidereonGnssSystem code.
+     */
+    uint32_t system;
+    uint8_t satellite_prn;
+    /**
+     * PRN stored in the file. Zero selects the canonical file PRN on input.
+     */
+    uint16_t file_prn;
+    /**
+     * -1 marks absent SEM metadata.
+     */
+    int32_t svn;
+    int32_t ura;
+    int32_t satellite_config;
+    uint8_t health;
+    uint32_t week;
+    uint32_t raw_week;
+    double toa_s;
+    double eccentricity;
+    double inclination_rad;
+    double omega_dot_rad_s;
+    double sqrt_a_m_sqrt;
+    double omega0_rad;
+    double argument_of_perigee_rad;
+    double mean_anomaly_rad;
+    double af0_s;
+    double af1_s_s;
+} SidereonGnssAlmanacRecord;
+
+typedef struct SidereonGnssAlmanacParseOptionsV1 {
+    /**
+     * SidereonGnssSystem code.
+     */
+    uint32_t default_system;
+    uint8_t auto_detect_qzss_prns;
+    uint32_t rollover_modulus;
+} SidereonGnssAlmanacParseOptionsV1;
+
+typedef struct SidereonGnssAlmanacState {
+    double position_ecef_m[3];
+    double clock_bias_s;
+    double tk_s;
+} SidereonGnssAlmanacState;
+
 /**
  * Satellite body axes and yaw from a GNSS attitude law. Compare fields by value.
  */
@@ -20161,6 +20217,32 @@ typedef struct SidereonEarthOrientation {
      */
     double iers2010_quaternion[4];
 } SidereonEarthOrientation;
+
+typedef struct SidereonIgsErpEvalOptionsV1 {
+    /**
+     * 0 refuses regularized values and 1 restores IERS 2010 zonal tides.
+     */
+    uint8_t restore_zonal_tides;
+    /**
+     * 0 requires coverage and 1 uses RTKLIB extrapolation.
+     */
+    uint8_t extrapolate;
+} SidereonIgsErpEvalOptionsV1;
+
+typedef struct SidereonIgsErpValue {
+    double mjd_utc;
+    double xp_rad;
+    double yp_rad;
+    double ut1_minus_utc_s;
+    double ut1_minus_tai_s;
+    double lod_s_d;
+    double xpr_rad_d;
+    double ypr_rad_d;
+    uint8_t has_xpr;
+    uint8_t has_ypr;
+    uint8_t extrapolated;
+    uint8_t zonal_tides_restored;
+} SidereonIgsErpValue;
 
 typedef struct SidereonInertialSimulationOptions {
     uint32_t output;
@@ -45662,6 +45744,57 @@ double sidereon_glonass_m_default_yaw_rate_rad_s(void);
  */
 double sidereon_glonass_m_shadow_limit_rad(void);
 
+void sidereon_gnss_almanac_free(struct SidereonGnssAlmanac *almanac);
+
+/**
+ * Construct an almanac from caller-owned records. The handle owns a copy.
+ */
+enum SidereonStatus sidereon_gnss_almanac_new(uint32_t format,
+                                              const struct SidereonGnssAlmanacRecord *records,
+                                              size_t len,
+                                              struct SidereonGnssAlmanac **out);
+
+/**
+ * Parse SEM or YUMA bytes using the continuous reference week in the selected
+ * constellation's time scale. NULL options use the GPS and QZSS defaults.
+ */
+enum SidereonStatus sidereon_gnss_almanac_parse(const uint8_t *data,
+                                                size_t len,
+                                                uint32_t format,
+                                                uint32_t reference_week,
+                                                const struct SidereonGnssAlmanacParseOptionsV1 *options,
+                                                struct SidereonGnssAlmanac **out);
+
+/**
+ * Copy records in file order with the variable-length output contract.
+ */
+enum SidereonStatus sidereon_gnss_almanac_records(const struct SidereonGnssAlmanac *almanac,
+                                                  struct SidereonGnssAlmanacRecord *out,
+                                                  size_t len,
+                                                  size_t *out_written,
+                                                  size_t *out_required);
+
+/**
+ * Evaluate the record at a scale-tagged epoch.
+ */
+enum SidereonStatus sidereon_gnss_almanac_satellite_state_at(const struct SidereonGnssAlmanac *almanac,
+                                                             size_t index,
+                                                             const struct SidereonClockEpoch *epoch,
+                                                             struct SidereonGnssAlmanacState *out);
+
+/**
+ * Serialize to SEM or YUMA. Week mode 1 emits truncated weeks and 0 emits
+ * continuous weeks. For SEM, NULL title uses the input title or CURRENT.ALM.
+ */
+enum SidereonStatus sidereon_gnss_almanac_write(const struct SidereonGnssAlmanac *almanac,
+                                                uint32_t format,
+                                                uint8_t week_modulo_1024,
+                                                const char *title,
+                                                uint8_t *out,
+                                                size_t len,
+                                                size_t *out_written,
+                                                size_t *out_required);
+
 /**
  * Evaluate a GNSS yaw law along a trajectory at TDB seconds past J2000.
  * The result's body and DYB axes are expressed in GCRF.
@@ -46989,6 +47122,37 @@ enum SidereonStatus sidereon_iers2010_earth_orientation_provider_orientation_at_
 enum SidereonStatus sidereon_iers2010_earth_orientation_provider_with_validity(const struct SidereonIers2010EarthOrientationProvider *provider,
                                                                                bool permissive,
                                                                                struct SidereonIers2010EarthOrientationProvider **out);
+
+/**
+ * Evaluate at UTC MJD. NULL options use strict coverage and require full UT1 and LOD.
+ */
+enum SidereonStatus sidereon_igs_erp_evaluate_at_utc_mjd(const struct SidereonIgsErp *erp,
+                                                         double mjd_utc,
+                                                         const struct SidereonIgsErpEvalOptionsV1 *options,
+                                                         struct SidereonIgsErpValue *out);
+
+void sidereon_igs_erp_free(struct SidereonIgsErp *erp);
+
+enum SidereonStatus sidereon_igs_erp_parse(const uint8_t *data,
+                                           size_t len,
+                                           struct SidereonIgsErp **out);
+
+/**
+ * Serialize the file's header and native rows as JSON. Absent measurements
+ * are null. UT1 and LOD offsets use the conventions stated in the header.
+ */
+enum SidereonStatus sidereon_igs_erp_records_json(const struct SidereonIgsErp *erp,
+                                                  uint8_t *out,
+                                                  size_t len,
+                                                  size_t *out_written,
+                                                  size_t *out_required);
+
+/**
+ * Convert ERP data to an Earth orientation provider for frame functions.
+ */
+enum SidereonStatus sidereon_igs_erp_to_iers2010_provider(const struct SidereonIgsErp *erp,
+                                                          uint8_t restore_zonal_tides,
+                                                          struct SidereonIers2010EarthOrientationProvider **out);
 
 /**
  * Release a synthetic IMU simulator; null is accepted.
