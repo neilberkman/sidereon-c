@@ -492,3 +492,12 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     "${here}/fixtures/body_frames/synthetic_type3.bpc" \
     "${here}/fixtures/body_frames/synthetic_type20.bpc" \
     "${here}/fixtures/body_frames/moon_mars_de440s_excerpt.bsp"
+
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" "${here}/rinex_nav_modern_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${target_dir}/rinex_nav_modern_smoke_ci"
+"${target_dir}/rinex_nav_modern_smoke_ci" \
+    "${here}/fixtures/rinex_nav_modern/beidou.rnx" \
+    "${here}/fixtures/rinex_nav_modern/navic.rnx" \
+    "${here}/fixtures/rinex_nav_modern/station.rnx"

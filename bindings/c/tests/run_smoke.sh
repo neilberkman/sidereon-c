@@ -787,3 +787,16 @@ echo "== running body_frames_smoke program =="
     "${fixtures}/body_frames/synthetic_type3.bpc" \
     "${fixtures}/body_frames/synthetic_type20.bpc" \
     "${fixtures}/body_frames/moon_mars_de440s_excerpt.bsp"
+
+echo "== compiling rinex_nav_modern_smoke program =="
+rinex_nav_modern_out="${target_dir}/rinex_nav_modern_smoke"
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" \
+    "${here}/rinex_nav_modern_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${rinex_nav_modern_out}"
+echo "== running rinex_nav_modern_smoke program =="
+"${rinex_nav_modern_out}" \
+    "${fixtures}/rinex_nav_modern/beidou.rnx" \
+    "${fixtures}/rinex_nav_modern/navic.rnx" \
+    "${fixtures}/rinex_nav_modern/station.rnx"

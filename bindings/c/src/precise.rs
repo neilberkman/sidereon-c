@@ -339,6 +339,14 @@ pub(crate) fn precise_source_error_to_status(fn_name: &str, error: CoreError) ->
     set_last_error(format!("{fn_name}: {error} ({error:?})"));
     match error {
         CoreError::Ut1OutsideCoverage(_) => SidereonStatus::Ut1OutsideCoverage,
+        CoreError::MissingBroadcastGroupDelay(_) => {
+            crate::engine_error::record_engine_error(
+                crate::engine_error::SidereonEngineErrorFamily::RinexNav,
+                fn_name,
+                crate::engine_error::core_error_value(&error),
+            );
+            SidereonStatus::InvalidArgument
+        }
         CoreError::EpochOutOfRange | CoreError::InsufficientPreciseNodes { .. } => {
             SidereonStatus::InvalidArgument
         }

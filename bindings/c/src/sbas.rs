@@ -1850,7 +1850,7 @@ pub unsafe extern "C" fn sidereon_sbas_corrected_state_at_epoch_queries(
     out: *mut SidereonEphemerisSourceState,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sbas_corrected_state_at_epoch_queries";
-    ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, FN_NAME, "out"));
         *out = SidereonEphemerisSourceState::default();
         record_degrade_reason(None);
@@ -1900,7 +1900,7 @@ pub unsafe extern "C" fn sidereon_sbas_transmit_epoch_clock_at_epoch_queries(
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sbas_transmit_epoch_clock_at_epoch_queries";
-    ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_has_clock = c_try!(require_out(out_has_clock, FN_NAME, "out_has_clock"));
         let out_clock_s = c_try!(require_out(out_clock_s, FN_NAME, "out_clock_s"));
         let out_degraded = c_try!(require_out(out_degraded, FN_NAME, "out_degraded"));

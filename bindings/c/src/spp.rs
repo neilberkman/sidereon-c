@@ -3676,6 +3676,7 @@ fn rtklib_spp_error_value(error: sidereon_core::positioning::RtklibSppError) -> 
         E::Singular => "singular",
         E::IterationLimit => "iteration_limit",
         E::Gdop => "gdop",
+        E::MissingGroupDelay => "missing_group_delay",
         _ => "unknown",
     };
     json!({"kind": kind, "fields": {}})
@@ -3686,7 +3687,10 @@ fn map_rtklib_spp_error(
     error: sidereon_core::positioning::RtklibSppError,
 ) -> SidereonStatus {
     let status = match error {
-        sidereon_core::positioning::RtklibSppError::InvalidInput => SidereonStatus::InvalidArgument,
+        sidereon_core::positioning::RtklibSppError::InvalidInput
+        | sidereon_core::positioning::RtklibSppError::MissingGroupDelay => {
+            SidereonStatus::InvalidArgument
+        }
         _ => SidereonStatus::Solve,
     };
     crate::engine_error::record_engine_error(
@@ -4009,6 +4013,11 @@ mod tests {
             (E::Singular, SidereonStatus::Solve, "singular"),
             (E::IterationLimit, SidereonStatus::Solve, "iteration_limit"),
             (E::Gdop, SidereonStatus::Solve, "gdop"),
+            (
+                E::MissingGroupDelay,
+                SidereonStatus::InvalidArgument,
+                "missing_group_delay",
+            ),
         ];
         for (err, expected_status, expected_kind) in cases {
             assert_eq!(

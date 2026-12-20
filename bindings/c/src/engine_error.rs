@@ -227,6 +227,8 @@ pub enum SidereonEngineErrorFamily {
     Pck = 108,
     /// Body-surface target observation failure, including observer speed limit.
     BodyObserve = 109,
+    /// RINEX navigation modern record parsing, writing, or group-delay failure.
+    RinexNav = 110,
     /// A family introduced by a later library version.
     Unknown = 999,
 }
@@ -378,6 +380,7 @@ impl SidereonEngineErrorFamily {
             Self::BodyFrame => "body_frame",
             Self::Pck => "pck",
             Self::BodyObserve => "body_observe",
+            Self::RinexNav => "rinex_nav",
             Self::Unknown => "unknown",
         }
     }
@@ -2410,6 +2413,9 @@ pub(crate) fn core_error_value(error: &sidereon_core::Error) -> Value {
             "ut1_outside_coverage",
             json!({"reason": degrade_reason_name(*reason)}),
         ),
+        E::MissingBroadcastGroupDelay(message) => {
+            rtk_node("missing_broadcast_group_delay", json!({"message": message}))
+        }
         E::MissingTerrainTile {
             lat_index,
             lon_index,
@@ -3295,6 +3301,15 @@ pub(crate) fn nav_parse_error_value(error: &sidereon_core::rinex::nav::NavParseE
         E::UnexpectedLine { line } => rtk_node("unexpected_line", json!({"line": line})),
         E::ExtraRecordLines { satellite } => {
             rtk_node("extra_record_lines", json!({"satellite": satellite}))
+        }
+    }
+}
+
+pub(crate) fn nav_write_error_value(error: &sidereon_core::rinex::nav::NavWriteError) -> Value {
+    use sidereon_core::rinex::nav::NavWriteError as E;
+    match error {
+        E::NotRepresentable { line, reason } => {
+            rtk_node("not_representable", json!({"line": line, "reason": reason}))
         }
     }
 }
@@ -5396,6 +5411,11 @@ mod tests {
         use sidereon_core::Error as E;
 
         // 1. Terrain datum variants
+        let mgd = E::MissingBroadcastGroupDelay("C19 CNV3 lacks B1C".into());
+        let v_mgd = core_error_value(&mgd);
+        assert_eq!(v_mgd["kind"], json!("missing_broadcast_group_delay"));
+        assert_eq!(v_mgd["fields"]["message"], json!("C19 CNV3 lacks B1C"));
+
         let datums = [
             (DtedHorizontalDatum::Wgs84, "wgs84"),
             (DtedHorizontalDatum::Wgs72, "wgs72"),
@@ -6224,6 +6244,7 @@ mod tests {
             (SidereonEngineErrorFamily::BodyFrame, 107, "body_frame"),
             (SidereonEngineErrorFamily::Pck, 108, "pck"),
             (SidereonEngineErrorFamily::BodyObserve, 109, "body_observe"),
+            (SidereonEngineErrorFamily::RinexNav, 110, "rinex_nav"),
             (SidereonEngineErrorFamily::Unknown, 999, "unknown"),
         ];
 
