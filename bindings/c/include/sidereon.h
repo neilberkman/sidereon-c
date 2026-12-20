@@ -1577,6 +1577,42 @@ typedef enum SidereonHasPhaseBiasConversionKind {
     SIDEREON_HAS_PHASE_BIAS_CONVERSION_KIND_INVALID_INPUT = 3,
 } SidereonHasPhaseBiasConversionKind;
 
+enum SidereonHorizonSectorStatus
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_HORIZON_SECTOR_STATUS_KNOWN = 0,
+    SIDEREON_HORIZON_SECTOR_STATUS_ALL_SAMPLES_VOID = 1,
+    SIDEREON_HORIZON_SECTOR_STATUS_MISSING_TILE = 2,
+    SIDEREON_HORIZON_SECTOR_STATUS_GEOID_NO_DATA = 3,
+    SIDEREON_HORIZON_SECTOR_STATUS_UNKNOWN = 255,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonHorizonSectorStatus SidereonHorizonSectorStatus;
+#else
+typedef uint32_t SidereonHorizonSectorStatus;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum SidereonHorizonVerdict
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_HORIZON_VERDICT_BLOCKED = 0,
+    SIDEREON_HORIZON_VERDICT_CLEAR = 1,
+    SIDEREON_HORIZON_VERDICT_UNKNOWN = 2,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonHorizonVerdict SidereonHorizonVerdict;
+#else
+typedef uint32_t SidereonHorizonVerdict;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
 typedef enum SidereonInertialErrorKind {
     SIDEREON_INERTIAL_ERROR_KIND_NONE = 0,
     SIDEREON_INERTIAL_ERROR_KIND_INVALID_INPUT = 1,
@@ -2249,6 +2285,32 @@ typedef enum SidereonFdeUnresolvedReason {
      */
     SIDEREON_FDE_UNRESOLVED_REASON_UNKNOWN = 999,
 } SidereonFdeUnresolvedReason;
+
+enum SidereonHorizonMaskErrorKind
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    SIDEREON_HORIZON_MASK_ERROR_KIND_NONE = 0,
+    SIDEREON_HORIZON_MASK_ERROR_KIND_INVALID_INPUT = 1,
+    SIDEREON_HORIZON_MASK_ERROR_KIND_UNDEFINED_LOCAL_FRAME = 2,
+    SIDEREON_HORIZON_MASK_ERROR_KIND_MISSING_TILE = 3,
+    SIDEREON_HORIZON_MASK_ERROR_KIND_TERRAIN = 4,
+    SIDEREON_HORIZON_MASK_ERROR_KIND_STATION_ELEVATION_UNAVAILABLE = 5,
+    SIDEREON_HORIZON_MASK_ERROR_KIND_GEOID_NO_DATA = 6,
+    SIDEREON_HORIZON_MASK_ERROR_KIND_STATION_GEOID_NO_DATA = 7,
+    SIDEREON_HORIZON_MASK_ERROR_KIND_SAMPLE_COUNT_OVERFLOW = 8,
+    SIDEREON_HORIZON_MASK_ERROR_KIND_COINCIDENT_SAMPLE = 9,
+    SIDEREON_HORIZON_MASK_ERROR_KIND_NON_FINITE_SAMPLE = 10,
+    SIDEREON_HORIZON_MASK_ERROR_KIND_UNKNOWN = 255,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonHorizonMaskErrorKind SidereonHorizonMaskErrorKind;
+#else
+typedef uint32_t SidereonHorizonMaskErrorKind;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
 
 /**
  * Stable kind of the most recent `sidereon_core::quality::QualityError` from a
@@ -9051,6 +9113,12 @@ typedef struct SidereonHasMt1Context SidereonHasMt1Context;
  * `sidereon_has_mt1_message_free`.
  */
 typedef struct SidereonHasMt1Message SidereonHasMt1Message;
+
+/**
+ * An immutable terrain horizon, independent of the terrain and geoid handles
+ * used at construction. Release with sidereon_horizon_mask_free.
+ */
+typedef struct SidereonHorizonMask SidereonHorizonMask;
 
 /**
  * Owned IAU 2006 orientation with separate celestial and terrestrial rotations
@@ -19700,6 +19768,45 @@ typedef struct SidereonHasPhaseBiasConversion {
      */
     double frequency_hz;
 } SidereonHasPhaseBiasConversion;
+
+/**
+ * Initialize with sidereon_horizon_mask_options_v1_default. Use at most one
+ * geoid handle, or leave both null to use the embedded one-degree EGM96.
+ */
+typedef struct SidereonHorizonMaskOptionsV1 {
+    double azimuth_step_deg;
+    double min_range_m;
+    double max_range_m;
+    double range_step_m;
+    double antenna_height_m;
+    /**
+     * SidereonDtedInterpolation code.
+     */
+    uint32_t interpolation;
+    /**
+     * SidereonHorizonCoveragePolicy code.
+     */
+    uint32_t coverage;
+    const struct SidereonGeoidGrid *geoid_grid;
+    const struct SidereonEgm96FifteenMinuteGeoid *egm96_fifteen_minute;
+} SidereonHorizonMaskOptionsV1;
+
+typedef struct SidereonHorizonSector {
+    double azimuth_rad;
+    double azimuth_deg;
+    SidereonHorizonSectorStatus status;
+    /**
+     * Elevation and ranges are present only when status is Known.
+     */
+    double elevation_rad;
+    double range_m;
+    double horizontal_range_m;
+    /**
+     * Tile indices are present only when status is MissingTile.
+     */
+    int32_t lat_index;
+    int32_t lon_index;
+} SidereonHorizonSector;
 
 /**
  * A daily IERS Earth orientation sample. Compare fields by value.
@@ -35231,6 +35338,19 @@ typedef struct SidereonTecSamplesOutcome {
 } SidereonTecSamplesOutcome;
 
 /**
+ * Interpret coordinates as XYZ metres for ITRF, or latitude, longitude and
+ * ellipsoidal height for geodetic. Terrain stations use only the first two
+ * coordinates, with angular units selected by kind.
+ */
+typedef struct SidereonHorizonStation {
+    /**
+     * SidereonHorizonStationKind code.
+     */
+    uint32_t kind;
+    double coordinates[3];
+} SidereonHorizonStation;
+
+/**
  * A line whose column 69 did not confirm its checksum.
  */
 typedef struct SidereonTleChecksumWarning {
@@ -46178,6 +46298,45 @@ enum SidereonStatus sidereon_has_validity_interval_s(uint8_t index,
  */
 enum SidereonStatus sidereon_hessian_trace(const double *jacobian, size_t m, size_t n, double *out);
 
+void sidereon_horizon_mask_free(struct SidereonHorizonMask *mask);
+
+struct SidereonHorizonMaskOptionsV1 sidereon_horizon_mask_options_v1_default(void);
+
+/**
+ * Query the nearest sector. Pass 0 for radians or 1 for degrees.
+ */
+enum SidereonStatus sidereon_horizon_mask_sector_at_azimuth(const struct SidereonHorizonMask *mask,
+                                                            double azimuth,
+                                                            uint8_t degrees,
+                                                            struct SidereonHorizonSector *out);
+
+/**
+ * Copy sectors in ascending azimuth order using the variable-length output contract.
+ */
+enum SidereonStatus sidereon_horizon_mask_sectors(const struct SidereonHorizonMask *mask,
+                                                  struct SidereonHorizonSector *out,
+                                                  size_t len,
+                                                  size_t *out_written,
+                                                  size_t *out_required);
+
+/**
+ * Classify a look direction. Pass 0 for radians or 1 for degrees.
+ */
+enum SidereonStatus sidereon_horizon_mask_verdict(const struct SidereonHorizonMask *mask,
+                                                  double azimuth,
+                                                  double elevation,
+                                                  uint8_t degrees,
+                                                  SidereonHorizonVerdict *out);
+
+/**
+ * Classify an ITRF target given in metres.
+ */
+enum SidereonStatus sidereon_horizon_mask_verdict_for_target(const struct SidereonHorizonMask *mask,
+                                                             double x_m,
+                                                             double y_m,
+                                                             double z_m,
+                                                             SidereonHorizonVerdict *out);
+
 /**
  * Read the 3x3 CIRS-to-ITRS rotation matrix in row-major order.
  *
@@ -48929,6 +49088,13 @@ enum SidereonStatus sidereon_last_fde_unresolved_solution(struct SidereonSppSolu
  * Safety: out_error must point to a SidereonGeoidError.
  */
 enum SidereonStatus sidereon_last_geoid_error(struct SidereonGeoidError *out_error);
+
+/**
+ * Return the last engine horizon error on this thread. The main error
+ * message carries the coordinates and sample details. Terrain errors also
+ * populate sidereon_last_terrain_lookup_error.
+ */
+SidereonHorizonMaskErrorKind sidereon_last_horizon_mask_error_kind(void);
 
 /**
  * Copy the retained typed details of the latest artifact producer failure.
@@ -68557,6 +68723,23 @@ enum SidereonStatus sidereon_terrain_geoid_model_label(uint32_t model,
                                                        size_t len,
                                                        size_t *out_written,
                                                        size_t *out_required);
+
+/**
+ * Compute a mask from a DTED terrain directory. NULL options use defaults.
+ * The terrain handle requires exclusive access during this call.
+ */
+enum SidereonStatus sidereon_terrain_horizon_from_dted(struct SidereonDtedTerrain *terrain,
+                                                       struct SidereonHorizonStation station,
+                                                       const struct SidereonHorizonMaskOptionsV1 *options,
+                                                       struct SidereonHorizonMask **out);
+
+/**
+ * Compute a mask from a memory-mapped terrain store. NULL options use defaults.
+ */
+enum SidereonStatus sidereon_terrain_horizon_from_mmap(const struct SidereonMmapTerrain *terrain,
+                                                       struct SidereonHorizonStation station,
+                                                       const struct SidereonHorizonMaskOptionsV1 *options,
+                                                       struct SidereonHorizonMask **out);
 
 /**
  * Return an FNV-1a checksum for terrain store bytes.
