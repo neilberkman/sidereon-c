@@ -25,6 +25,7 @@ pub struct SidereonBroadcastEphemeris {
     // parsed header value beside the public store handle so the C surface does
     // not replace an optional value with a sentinel.
     pub(crate) leap_seconds: Option<f64>,
+    beidou_signals: (BeidouSppSignal, BeidouSppSignal),
 }
 
 #[no_mangle]
@@ -398,6 +399,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_parse_nav(
                     inner: Arc::new(inner),
                     nav_text: text.into(),
                     leap_seconds,
+                    beidou_signals: (BeidouSppSignal::B1i, BeidouSppSignal::B3i),
                 },
             );
             SidereonStatus::Ok
@@ -471,6 +473,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_load_nav(
                     inner: Arc::new(inner),
                     nav_text: source.into(),
                     leap_seconds,
+                    beidou_signals: (BeidouSppSignal::B1i, BeidouSppSignal::B3i),
                 },
             );
             SidereonStatus::Ok
@@ -2615,6 +2618,14 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_set_nav_message_preference
                     }
                 };
                 inner.set_message_preference(preference);
+                inner.set_selection_policy(broadcast.inner.selection_policy());
+                let (first, second) = broadcast.beidou_signals;
+                c_try!(inner
+                    .set_beidou_spp_signals(first, second)
+                    .map_err(|e| extra_invalid_arg(
+                        "sidereon_broadcast_ephemeris_set_nav_message_preference",
+                        e
+                    )));
                 broadcast.inner = Arc::new(inner);
             }
             SidereonStatus::Ok
@@ -3952,4 +3963,281 @@ mod lnav_word_tests {
 
         unsafe { sidereon_broadcast_ephemeris_free(handle) };
     }
+}
+
+use sidereon_core::rinex::nav::{BeidouSppSignal, BroadcastSelectionPolicy};
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonBroadcastSelectionPolicy {
+    RtklibNearestReference = 0,
+    LatestUsable = 1,
+}
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonBeidouSppSignal {
+    B1i = 0,
+    B2i = 1,
+    B3i = 2,
+    B1c = 3,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonBroadcastOptionsV1 {
+    /// SidereonBroadcastSelectionPolicy code.
+    pub selection_policy: u32,
+    /// SidereonBeidouSppSignal codes for the dual-frequency combination.
+    pub beidou_first: u32,
+    pub beidou_second: u32,
+}
+
+#[no_mangle]
+pub extern "C" fn sidereon_broadcast_options_v1_default() -> SidereonBroadcastOptionsV1 {
+    SidereonBroadcastOptionsV1 {
+        selection_policy: SidereonBroadcastSelectionPolicy::RtklibNearestReference as u32,
+        beidou_first: SidereonBeidouSppSignal::B1i as u32,
+        beidou_second: SidereonBeidouSppSignal::B3i as u32,
+    }
+}
+
+fn beidou_signal(op: &str, code: u32) -> Result<BeidouSppSignal, SidereonStatus> {
+    match code {
+        0 => Ok(BeidouSppSignal::B1i),
+        1 => Ok(BeidouSppSignal::B2i),
+        2 => Ok(BeidouSppSignal::B3i),
+        3 => Ok(BeidouSppSignal::B1c),
+        _ => Err(extra_invalid_arg(op, "invalid BeiDou signal")),
+    }
+}
+
+/// Apply a selection policy and BeiDou carrier pair. Existing source handles
+/// sharing the underlying navigation store retain their original configuration.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_broadcast_ephemeris_set_options_v1(
+    broadcast: *mut SidereonBroadcastEphemeris,
+    options: *const SidereonBroadcastOptionsV1,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_broadcast_ephemeris_set_options_v1";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let options = *c_try!(require_ref(options, OP, "options"));
+        let broadcast = c_try!(require_mut(broadcast, OP, "broadcast"));
+        let policy = match options.selection_policy {
+            0 => BroadcastSelectionPolicy::RtklibNearestReference,
+            1 => BroadcastSelectionPolicy::LatestUsable,
+            _ => return extra_invalid_arg(OP, "invalid broadcast selection policy"),
+        };
+        let first = c_try!(beidou_signal(OP, options.beidou_first));
+        let second = c_try!(beidou_signal(OP, options.beidou_second));
+        if let Some(inner) = Arc::get_mut(&mut broadcast.inner) {
+            c_try!(inner
+                .set_beidou_spp_signals(first, second)
+                .map_err(|e| extra_invalid_arg(OP, e)));
+            inner.set_selection_policy(policy);
+        } else {
+            let mut inner = c_try!(BroadcastEphemeris::from_nav(&broadcast.nav_text)
+                .map_err(|e| extra_invalid_arg(OP, e)));
+            inner.set_message_preference(broadcast.inner.message_preference());
+            c_try!(inner
+                .set_beidou_spp_signals(first, second)
+                .map_err(|e| extra_invalid_arg(OP, e)));
+            inner.set_selection_policy(policy);
+            broadcast.inner = Arc::new(inner);
+        }
+        broadcast.beidou_signals = (first, second);
+        SidereonStatus::Ok
+    })
+}
+
+/// One delay for a selected BeiDou code, and the combined delay for a
+/// two-carrier ionosphere-free pseudorange.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonBeidouGroupDelay {
+    pub first_delay_m: f64,
+    pub second_delay_m: f64,
+    pub first_frequency_hz: f64,
+    pub second_frequency_hz: f64,
+    pub has_ionosphere_free_delay: u8,
+    pub ionosphere_free_delay_m: f64,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_broadcast_beidou_group_delays(
+    delays: *const SidereonBroadcastGroupDelays,
+    first: u32,
+    second: u32,
+    out: *mut SidereonBeidouGroupDelay,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_broadcast_beidou_group_delays";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let delays = broadcast_group_delays_from_c(c_try!(require_ref(delays, OP, "delays")));
+        let first = c_try!(beidou_signal(OP, first));
+        let second = c_try!(beidou_signal(OP, second));
+        let out = c_try!(require_out(out, OP, "out"));
+        let combined = delays.beidou_ionosphere_free_delay_m(first, second);
+        *out = SidereonBeidouGroupDelay {
+            first_delay_m: delays.beidou_code_delay_m(first),
+            second_delay_m: delays.beidou_code_delay_m(second),
+            first_frequency_hz: first.frequency_hz(),
+            second_frequency_hz: second.frequency_hz(),
+            has_ionosphere_free_delay: u8::from(combined.is_some()),
+            ionosphere_free_delay_m: combined.unwrap_or(0.0),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Form the bias-corrected BeiDou ionosphere-free code using the navigation
+/// record selected at a split GPST epoch in seconds since J2000.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_broadcast_beidou_ionosphere_free_code_at(
+    broadcast: *const SidereonBroadcastEphemeris,
+    satellite: *const c_char,
+    receive_whole_j2000_s: i64,
+    receive_fraction_s: f64,
+    first_m: f64,
+    second_m: f64,
+    out: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_broadcast_beidou_ionosphere_free_code_at";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
+        let satellite = c_try!(parse_satellite_token(OP, satellite));
+        let out = c_try!(require_out(out, OP, "out"));
+        let epoch =
+            sidereon_core::astro::time::RtklibEpoch::new(receive_whole_j2000_s, receive_fraction_s);
+        let Some(epoch) = epoch else {
+            return extra_invalid_arg(OP, "invalid receive epoch");
+        };
+        let Some(value) = broadcast
+            .inner
+            .beidou_ionosphere_free_code_at(satellite, epoch, first_m, second_m)
+        else {
+            return extra_invalid_arg(OP, "no bias-corrected code for this satellite and epoch");
+        };
+        *out = value;
+        SidereonStatus::Ok
+    })
+}
+
+/// A broadcast transmission time has independent stated and usable values.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonBroadcastTransmissionTime {
+    pub satellite: SidereonSatelliteToken,
+    /// 0 is Keplerian broadcast, 1 GLONASS, and 2 SBAS.
+    pub record_kind: u32,
+    pub record_index: u64,
+    pub has_stated: u8,
+    pub has_known: u8,
+    pub stated_s: f64,
+    pub known_s: f64,
+}
+
+fn transmission_time(
+    satellite: GnssSatelliteId,
+    kind: u32,
+    index: usize,
+    stated: Option<f64>,
+    known: Option<f64>,
+) -> SidereonBroadcastTransmissionTime {
+    SidereonBroadcastTransmissionTime {
+        satellite: satellite_token(satellite),
+        record_kind: kind,
+        record_index: index as u64,
+        has_stated: u8::from(stated.is_some()),
+        has_known: u8::from(known.is_some()),
+        stated_s: stated.unwrap_or(0.0),
+        known_s: known.unwrap_or(0.0),
+    }
+}
+
+/// Copy transmission times in store order within each record kind. Unknown
+/// sentinel values are retained in stated_s but have has_known set to zero.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_broadcast_ephemeris_transmission_times(
+    broadcast: *const SidereonBroadcastEphemeris,
+    out: *mut SidereonBroadcastTransmissionTime,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_broadcast_ephemeris_transmission_times";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let store = &c_try!(require_ref(broadcast, OP, "broadcast")).inner;
+        let rows: Vec<_> = store
+            .records()
+            .iter()
+            .enumerate()
+            .map(|(i, row)| {
+                let stated = row
+                    .cnav
+                    .map(|c| c.transmission_time_sow)
+                    .or(row.stated.transmission_time_sow);
+                transmission_time(row.satellite_id, 0, i, stated, row.transmission_time_sow())
+            })
+            .chain(store.glonass_records().iter().enumerate().map(|(i, row)| {
+                transmission_time(
+                    row.satellite_id,
+                    1,
+                    i,
+                    row.message_frame_time_s,
+                    row.known_message_frame_time_s(),
+                )
+            }))
+            .chain(store.sbas_records().iter().enumerate().map(|(i, row)| {
+                transmission_time(
+                    row.satellite_id,
+                    2,
+                    i,
+                    row.message_frame_time_s,
+                    row.known_message_frame_time_s(),
+                )
+            }))
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &rows,
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+#[test]
+fn broadcast_beidou_group_delays_match_engine() {
+    let mut delays: SidereonBroadcastGroupDelays = unsafe { std::mem::zeroed() };
+    delays.has_beidou_tgd1_s = true;
+    delays.beidou_tgd1_s = -2.346e-9;
+    delays.has_beidou_tgd2_s = true;
+    delays.beidou_tgd2_s = 4.09e-9;
+    let engine = broadcast_group_delays_from_c(&delays);
+    let mut out = std::mem::MaybeUninit::uninit();
+    assert_eq!(
+        unsafe { sidereon_broadcast_beidou_group_delays(&delays, 0, 1, out.as_mut_ptr()) },
+        SidereonStatus::Ok
+    );
+    let out = unsafe { out.assume_init() };
+    assert_eq!(
+        out.first_delay_m.to_bits(),
+        engine.beidou_code_delay_m(BeidouSppSignal::B1i).to_bits()
+    );
+    assert_eq!(
+        out.ionosphere_free_delay_m.to_bits(),
+        engine
+            .beidou_ionosphere_free_delay_m(BeidouSppSignal::B1i, BeidouSppSignal::B2i)
+            .unwrap()
+            .to_bits(),
+    );
 }

@@ -221,7 +221,7 @@ use sidereon_core::orbit::{
 };
 use sidereon_core::positioning::{
     solve_broadcast, solve_static as core_solve_static,
-    solve_with_doppler_velocity as core_solve_with_doppler_velocity, solve_with_fallback,
+    solve_with_fallback,
     BroadcastReason, Corrections, DopplerObservation as CoreDopplerObservation, EphemerisSource,
     FallbackError, FixSource, KlobucharCoeffs, Observation, ReceiverSolution,
     RejectionReason as CoreSppRejectionReason, RinexSppEpochInputs, RinexSppEpochSolution,

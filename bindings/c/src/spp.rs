@@ -1,5 +1,7 @@
 use super::*;
 use serde_json::json;
+#[cfg(test)]
+use sidereon_core::positioning::solve_with_doppler_velocity as core_solve_with_doppler_velocity;
 
 /// The result of an SPP solve. Opaque to C. Create with sidereon_solve_spp or
 /// sidereon_solve_spp_v2 and release with sidereon_spp_solution_free.
@@ -1419,6 +1421,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity(
                 doppler_observations,
                 doppler_count,
                 out_solution,
+                DopplerVelocityOptions::default(),
             )
         },
     )
@@ -1454,6 +1457,7 @@ pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity(
                 doppler_observations,
                 doppler_count,
                 out_solution,
+                DopplerVelocityOptions::default(),
             )
         },
     )
@@ -3402,6 +3406,7 @@ unsafe fn solve_spp_with_doppler_common<E>(
     doppler_observations: *const SidereonSppDopplerObservation,
     doppler_count: usize,
     out_solution: *mut *mut SidereonSppDopplerSolution,
+    options: DopplerVelocityOptions,
 ) -> SidereonStatus
 where
     E: EphemerisSource + ObservableEphemerisSource,
@@ -3423,11 +3428,12 @@ where
         doppler_observations,
         doppler_count
     ));
-    match core_solve_with_doppler_velocity(
+    match solve_with_doppler_velocity_with_options(
         source,
         &solve_inputs,
         &doppler,
         inputs.base.with_geodetic,
+        options,
     ) {
         Ok(solution) => {
             let velocity_error_detail = solution.velocity_error.as_ref().map(|error| {
@@ -7536,4 +7542,173 @@ mod galileo_tests {
             sidereon_sp3_free(sp3);
         }
     }
+}
+
+use sidereon_core::positioning::{
+    solve_with_doppler_velocity_with_options, solve_with_placement_pseudoranges,
+    DopplerEarthRotation, DopplerVelocityOptions, SppPlacementOptions,
+};
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonDopplerEarthRotation {
+    RtklibResdop = 0,
+    RangeDerivative = 1,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonDopplerVelocityOptionsV1 {
+    /// SidereonDopplerEarthRotation code.
+    pub earth_rotation: u32,
+}
+
+fn doppler_options_from_c(
+    op: &str,
+    options: Option<&SidereonDopplerVelocityOptionsV1>,
+) -> Result<DopplerVelocityOptions, SidereonStatus> {
+    let model = match options.map_or(0, |value| value.earth_rotation) {
+        0 => DopplerEarthRotation::RtklibResdop,
+        1 => DopplerEarthRotation::RangeDerivative,
+        _ => {
+            return Err(extra_invalid_arg(
+                op,
+                "invalid Doppler Earth rotation convention",
+            ))
+        }
+    };
+    Ok(DopplerVelocityOptions::default().with_earth_rotation(model))
+}
+
+/// Solve SPP and Doppler velocity with an explicit Earth rotation convention.
+/// NULL options select RTKLIB resdop.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity_v2(
+    sp3: *const SidereonSp3,
+    inputs: *const SidereonSppInputsV2,
+    doppler_observations: *const SidereonSppDopplerObservation,
+    doppler_count: usize,
+    options: *const SidereonDopplerVelocityOptionsV1,
+    out_solution: *mut *mut SidereonSppDopplerSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_spp_with_doppler_velocity_v2";
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+        *out_solution = ptr::null_mut();
+        let config = c_try!(doppler_options_from_c(OP, options.as_ref()));
+        let source = c_try!(require_ref(sp3, OP, "sp3"));
+        solve_spp_with_doppler_common(
+            OP,
+            &source.inner,
+            inputs,
+            doppler_observations,
+            doppler_count,
+            out_solution,
+            config,
+        )
+    })
+}
+
+/// Solve SPP and Doppler velocity with an explicit Earth rotation convention.
+/// NULL options select RTKLIB resdop.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity_v2(
+    broadcast: *const SidereonBroadcastEphemeris,
+    inputs: *const SidereonSppInputsV2,
+    doppler_observations: *const SidereonSppDopplerObservation,
+    doppler_count: usize,
+    options: *const SidereonDopplerVelocityOptionsV1,
+    out_solution: *mut *mut SidereonSppDopplerSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_broadcast_with_doppler_velocity_v2";
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+        *out_solution = ptr::null_mut();
+        let config = c_try!(doppler_options_from_c(OP, options.as_ref()));
+        let source = c_try!(require_ref(broadcast, OP, "broadcast"));
+        solve_spp_with_doppler_common(
+            OP,
+            source.inner.as_ref(),
+            inputs,
+            doppler_observations,
+            doppler_count,
+            out_solution,
+            config,
+        )
+    })
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonSppPlacementPseudorange {
+    pub satellite: *const c_char,
+    pub pseudorange_m: f64,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonSppPlacementOptionsV1 {
+    pub pseudoranges: *const SidereonSppPlacementPseudorange,
+    pub count: usize,
+    /// Set to 1 when fitted BeiDou ionosphere-free codes already account for
+    /// broadcast code biases.
+    pub beidou_if_bias_corrected: u8,
+}
+
+/// Solve SPP with raw code for satellite placement and the observations in
+/// inputs for fitting. The first supplied raw code per satellite is used.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_spp_with_placement_pseudoranges(
+    source: *const SidereonEphemerisSourceRef,
+    inputs: *const SidereonSppInputsV3,
+    placement: *const SidereonSppPlacementOptionsV1,
+    out: *mut *mut SidereonSppSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_spp_with_placement_pseudoranges";
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = ptr::null_mut();
+        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
+        let placement = c_try!(require_ref(placement, OP, "placement"));
+        if placement.beidou_if_bias_corrected > 1 {
+            return extra_invalid_arg(OP, "invalid BeiDou bias flag");
+        }
+        let rows = c_try!(require_slice(
+            placement.pseudoranges,
+            placement.count,
+            OP,
+            "pseudoranges"
+        ));
+        let mut pseudoranges = BTreeMap::new();
+        for row in rows {
+            let satellite = c_try!(parse_satellite_token(OP, row.satellite));
+            pseudoranges.entry(satellite).or_insert(row.pseudorange_m);
+        }
+        let solve_inputs = c_try!(build_spp_solve_inputs_v3(OP, inputs));
+        let mut options = SppPlacementOptions::new(&pseudoranges);
+        options.beidou_if_bias_corrected = placement.beidou_if_bias_corrected == 1;
+        let result = c_try!(crate::ephemeris_source::with_ephemeris_source(
+            OP,
+            source,
+            |eph| {
+                solve_with_placement_pseudoranges(
+                    eph,
+                    &solve_inputs,
+                    options,
+                    inputs.base.base.with_geodetic,
+                )
+            }
+        ));
+        let inner = c_try!(result.map_err(|err| {
+            set_last_error(format!("{OP}: {err}"));
+            crate::engine_error::RecordEngineError::record_engine_error(OP, &err);
+            SidereonStatus::Solve
+        }));
+        write_boxed_handle(out, SidereonSppSolution { inner });
+        SidereonStatus::Ok
+    })
 }

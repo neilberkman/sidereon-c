@@ -2998,3 +2998,75 @@ mod sbas_mask_c_tests {
         }
     }
 }
+
+use sidereon_core::sbas::SbasIonoVarianceModel;
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonSbasIonoVarianceModel {
+    RtklibAgeScaled = 0,
+    Do229 = 1,
+}
+
+fn sbas_variance_model(op: &str, model: u32) -> Result<SbasIonoVarianceModel, SidereonStatus> {
+    match model {
+        0 => Ok(SbasIonoVarianceModel::RtklibAgeScaled),
+        1 => Ok(SbasIonoVarianceModel::Do229),
+        _ => Err(extra_invalid_arg(
+            op,
+            "invalid SBAS ionosphere variance model",
+        )),
+    }
+}
+
+/// Select the variance model used when this grid is supplied to SPP. Requires
+/// exclusive access for the duration of the call.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sbas_iono_grid_set_variance_model(
+    grid: *mut SidereonSbasIonoGrid,
+    model: u32,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_sbas_iono_grid_set_variance_model";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let grid = c_try!(require_mut(grid, OP, "grid"));
+        grid.inner
+            .set_variance_model(c_try!(sbas_variance_model(OP, model)));
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate slant delay variance using a SidereonSbasIonoVarianceModel.
+/// has_value is 0 when the grid did not supply a variance.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sbas_iono_grid_slant_variance_m2_with_model(
+    grid: *const SidereonSbasIonoGrid,
+    receiver: SidereonGeodetic,
+    elevation_rad: f64,
+    azimuth_rad: f64,
+    frequency_hz: f64,
+    t_j2000_s: f64,
+    model: u32,
+    out: *mut f64,
+    has_value: *mut u8,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_sbas_iono_grid_slant_variance_m2_with_model";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let grid = c_try!(require_ref(grid, OP, "grid"));
+        let receiver = c_try!(geodetic_to_wgs84(OP, "receiver", receiver));
+        let model = c_try!(sbas_variance_model(OP, model));
+        let out = c_try!(require_out(out, OP, "out"));
+        let has_value = c_try!(require_out(has_value, OP, "has_value"));
+        let value = grid.inner.slant_variance_m2_with_model(
+            receiver,
+            elevation_rad,
+            azimuth_rad,
+            frequency_hz,
+            t_j2000_s,
+            model,
+        );
+        *out = value.unwrap_or(0.0);
+        *has_value = u8::from(value.is_some());
+        SidereonStatus::Ok
+    })
+}
