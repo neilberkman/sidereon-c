@@ -1162,3 +1162,174 @@ mod error_tests {
         }
     }
 }
+
+use analytic::EcksteinHechlerTerms;
+
+/// Select the terms used for Eckstein-Hechler analytical propagation.
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonEcksteinHechlerTerms {
+    Orekit = 0,
+    Published = 1,
+}
+
+fn eckstein_hechler_terms_from_c(
+    terms: u32,
+) -> Result<EcksteinHechlerTerms, AnalyticPropagationError> {
+    match terms {
+        0 => Ok(EcksteinHechlerTerms::Orekit),
+        1 => Ok(EcksteinHechlerTerms::Published),
+        _ => Err(AnalyticPropagationError::InvalidParameter {
+            field: "terms",
+            reason: "unknown coefficient selection",
+        }),
+    }
+}
+
+/// Create a propagator from osculating state with explicit theory terms.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_eckstein_hechler_propagator_new_with_terms(
+    initial: SidereonCartesianState,
+    gravity: SidereonZonalHarmonics,
+    options: SidereonMeanConversionOptions,
+    terms: u32,
+    out: *mut *mut SidereonEcksteinHechlerPropagator,
+) -> SidereonStatus {
+    new_analytic(
+        "sidereon_eckstein_hechler_propagator_new_with_terms",
+        out,
+        || {
+            let inner = EcksteinHechlerPropagator::new_with_terms(
+                &cartesian_state_from_c(&initial),
+                &gravity.into(),
+                options.into(),
+                eckstein_hechler_terms_from_c(terms)?,
+            )?;
+            Ok(SidereonEcksteinHechlerPropagator { inner })
+        },
+    )
+}
+
+/// Create a propagator from mean elements with explicit theory terms.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_eckstein_hechler_propagator_from_mean_elements_with_terms(
+    epoch_tdb_seconds: f64,
+    mean: SidereonCircularElements,
+    gravity: SidereonZonalHarmonics,
+    terms: u32,
+    out: *mut *mut SidereonEcksteinHechlerPropagator,
+) -> SidereonStatus {
+    new_analytic(
+        "sidereon_eckstein_hechler_propagator_from_mean_elements_with_terms",
+        out,
+        || {
+            let inner = EcksteinHechlerPropagator::from_mean_elements_with_terms(
+                epoch_tdb_seconds,
+                mean.into(),
+                &gravity.into(),
+                eckstein_hechler_terms_from_c(terms)?,
+            )?;
+            Ok(SidereonEcksteinHechlerPropagator { inner })
+        },
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_eckstein_hechler_propagator_terms(
+    propagator: *const SidereonEcksteinHechlerPropagator,
+    out: *mut SidereonEcksteinHechlerTerms,
+) -> SidereonStatus {
+    analytic_query(
+        "sidereon_eckstein_hechler_propagator_terms",
+        propagator,
+        out,
+        |propagator| match propagator.inner.terms() {
+            EcksteinHechlerTerms::Orekit => Ok(SidereonEcksteinHechlerTerms::Orekit),
+            EcksteinHechlerTerms::Published => Ok(SidereonEcksteinHechlerTerms::Published),
+            _ => Err(AnalyticPropagationError::InvalidParameter {
+                field: "terms",
+                reason: "unknown coefficient selection",
+            }),
+        },
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_eckstein_hechler_mean_elements_with_terms(
+    state: SidereonAnalyticCartesian,
+    gravity: SidereonZonalHarmonics,
+    options: SidereonMeanConversionOptions,
+    terms: u32,
+    out: *mut SidereonEcksteinHechlerMeanElements,
+) -> SidereonStatus {
+    write_analytic(
+        "sidereon_eckstein_hechler_mean_elements_with_terms",
+        out,
+        || {
+            let state = CartesianState::new(0.0, state.position_km, state.velocity_km_s);
+            let value = analytic::eckstein_hechler_mean_elements_with_terms(
+                &state,
+                &gravity.into(),
+                options.into(),
+                eckstein_hechler_terms_from_c(terms)?,
+            )?;
+            Ok(SidereonEcksteinHechlerMeanElements {
+                elements: value.elements.into(),
+                iterations: value.iterations,
+            })
+        },
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_eckstein_hechler_osculating_elements_with_terms(
+    mean: SidereonCircularElements,
+    gravity: SidereonZonalHarmonics,
+    terms: u32,
+    out: *mut SidereonCircularElements,
+) -> SidereonStatus {
+    write_analytic(
+        "sidereon_eckstein_hechler_osculating_elements_with_terms",
+        out,
+        || {
+            analytic::eckstein_hechler_osculating_elements_with_terms(
+                &mean.into(),
+                &gravity.into(),
+                eckstein_hechler_terms_from_c(terms)?,
+            )
+            .map(Into::into)
+        },
+    )
+}
+
+#[test]
+fn eckstein_hechler_published_terms_match_engine() {
+    let mean = SidereonCircularElements {
+        a_km: 7200.0,
+        ex: 0.001,
+        ey: 0.003,
+        i_rad: 0.9,
+        raan_rad: 0.8,
+        mean_latitude_argument_rad: 0.3,
+    };
+    let gravity = sidereon_zonal_harmonics_earth();
+    let expected = analytic::eckstein_hechler_osculating_elements_with_terms(
+        &mean.into(),
+        &gravity.into(),
+        EcksteinHechlerTerms::Published,
+    )
+    .unwrap();
+    let mut actual = SidereonCircularElements::default();
+    assert_eq!(
+        unsafe {
+            sidereon_eckstein_hechler_osculating_elements_with_terms(mean, gravity, 1, &mut actual)
+        },
+        SidereonStatus::Ok
+    );
+    assert_eq!(
+        actual.mean_latitude_argument_rad.to_bits(),
+        expected.mean_latitude_argument_rad.to_bits()
+    );
+    assert_eq!(actual.ey.to_bits(), expected.ey.to_bits());
+}
