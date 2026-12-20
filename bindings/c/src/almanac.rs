@@ -3995,3 +3995,263 @@ fn arg2_displacement_matches_all_components() {
         displacement([4.5e6, 4.5e6, 0.0])
     );
 }
+
+use sidereon_core::astro::almanac::AlmanacTimeScale;
+
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonAlmanacTimeScale {
+    Tt = 0,
+    Tdb = 1,
+}
+
+/// An integral Julian day and its fractional part.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonAlmanacJulianDate {
+    pub jd_whole: f64,
+    pub fraction: f64,
+}
+
+impl From<SidereonAlmanacJulianDate> for JulianDateSplit {
+    fn from(value: SidereonAlmanacJulianDate) -> Self {
+        Self {
+            jd_whole: value.jd_whole,
+            fraction: value.fraction,
+        }
+    }
+}
+
+impl From<JulianDateSplit> for SidereonAlmanacJulianDate {
+    fn from(value: JulianDateSplit) -> Self {
+        Self {
+            jd_whole: value.jd_whole,
+            fraction: value.fraction,
+        }
+    }
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonAlmanacJdWindowV1 {
+    pub start: SidereonAlmanacJulianDate,
+    pub end: SidereonAlmanacJulianDate,
+    /// SidereonAlmanacTimeScale code.
+    pub scale: u32,
+    pub step_seconds: f64,
+    pub time_tolerance_seconds: f64,
+}
+
+fn almanac_scale(op: &str, scale: u32) -> Result<AlmanacTimeScale, SidereonStatus> {
+    match scale {
+        0 => Ok(AlmanacTimeScale::Tt),
+        1 => Ok(AlmanacTimeScale::Tdb),
+        _ => Err(extra_invalid_arg(op, "invalid almanac time scale")),
+    }
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonSeasonEventJd {
+    pub time: SidereonAlmanacJulianDate,
+    pub kind: SidereonSeasonKind,
+}
+
+/// Search a split Julian date interval. Results use the input dynamical scale.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_almanac_seasons_jd(
+    spk: *const SidereonSpk,
+    window: *const SidereonAlmanacJdWindowV1,
+    out: *mut SidereonSeasonEventJd,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_almanac_seasons_jd";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let source = c_try!(almanac_source_from_c(OP, spk));
+        let w = *c_try!(require_ref(window, OP, "window"));
+        let scale = c_try!(almanac_scale(OP, w.scale));
+        let events = c_try!(sidereon_core::astro::almanac::seasons_jd(
+            source,
+            scale,
+            w.start.into(),
+            w.end.into(),
+            w.step_seconds,
+            w.time_tolerance_seconds,
+        )
+        .map_err(|e| map_almanac_error(OP, e)));
+        let rows: Vec<_> = events
+            .into_iter()
+            .map(|event| SidereonSeasonEventJd {
+                time: event.time.into(),
+                kind: season_kind_to_c(event.kind),
+            })
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &rows,
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonMoonPhaseEventJd {
+    pub time: SidereonAlmanacJulianDate,
+    pub kind: SidereonMoonPhaseKind,
+}
+
+/// Search a split Julian date interval. Results use the input dynamical scale.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_almanac_moon_phases_jd(
+    spk: *const SidereonSpk,
+    window: *const SidereonAlmanacJdWindowV1,
+    out: *mut SidereonMoonPhaseEventJd,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_almanac_moon_phases_jd";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let source = c_try!(almanac_source_from_c(OP, spk));
+        let w = *c_try!(require_ref(window, OP, "window"));
+        let scale = c_try!(almanac_scale(OP, w.scale));
+        let events = c_try!(sidereon_core::astro::almanac::moon_phases_jd(
+            source,
+            scale,
+            w.start.into(),
+            w.end.into(),
+            w.step_seconds,
+            w.time_tolerance_seconds,
+        )
+        .map_err(|e| map_almanac_error(OP, e)));
+        let rows: Vec<_> = events
+            .into_iter()
+            .map(|event| SidereonMoonPhaseEventJd {
+                time: event.time.into(),
+                kind: moon_phase_kind_to_c(event.kind),
+            })
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &rows,
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonAlmanacEclipseEventJd {
+    pub time_maximum: SidereonAlmanacJulianDate,
+    pub kind: SidereonAlmanacEclipseKind,
+    pub magnitude: f64,
+    pub moon_latitude_deg: f64,
+    pub gamma: f64,
+    pub uncertain: u8,
+}
+
+/// Search a split Julian date interval. Results use the input dynamical scale.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_almanac_lunar_solar_eclipses_jd(
+    spk: *const SidereonSpk,
+    window: *const SidereonAlmanacJdWindowV1,
+    out: *mut SidereonAlmanacEclipseEventJd,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_almanac_lunar_solar_eclipses_jd";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let source = c_try!(almanac_source_from_c(OP, spk));
+        let w = *c_try!(require_ref(window, OP, "window"));
+        let scale = c_try!(almanac_scale(OP, w.scale));
+        let events = c_try!(sidereon_core::astro::almanac::lunar_solar_eclipses_jd(
+            source,
+            scale,
+            w.start.into(),
+            w.end.into(),
+            w.step_seconds,
+            w.time_tolerance_seconds,
+        )
+        .map_err(|e| map_almanac_error(OP, e)));
+        let rows: Vec<_> = events
+            .into_iter()
+            .map(|event| SidereonAlmanacEclipseEventJd {
+                time_maximum: event.time_maximum.into(),
+                kind: almanac_eclipse_kind_to_c(event.kind),
+                magnitude: event.magnitude,
+                moon_latitude_deg: event.moon_latitude_deg,
+                gamma: event.gamma,
+                uncertain: u8::from(event.uncertain),
+            })
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &rows,
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Compute the lunar phase angle in degrees at a split TT or TDB Julian date.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_almanac_moon_phase_deg_jd(
+    spk: *const SidereonSpk,
+    at: SidereonAlmanacJulianDate,
+    scale: u32,
+    out: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_almanac_moon_phase_deg_jd";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let source = c_try!(almanac_source_from_c(OP, spk));
+        let scale = c_try!(almanac_scale(OP, scale));
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = c_try!(
+            sidereon_core::astro::almanac::moon_phase_deg_jd(source, scale, at.into())
+                .map_err(|e| map_almanac_error(OP, e))
+        );
+        SidereonStatus::Ok
+    })
+}
+
+#[test]
+fn almanac_split_moon_phase_preserves_engine_bits() {
+    use sidereon_core::astro::almanac::{moon_phase_deg_jd, EphemerisSource};
+    let at = SidereonAlmanacJulianDate {
+        jd_whole: 2460409.0,
+        fraction: 0.254667,
+    };
+    for (code, scale) in [(0, AlmanacTimeScale::Tt), (1, AlmanacTimeScale::Tdb)] {
+        let expected = moon_phase_deg_jd(EphemerisSource::Analytic, scale, at.into()).unwrap();
+        let mut actual = 0.0;
+        assert_eq!(
+            unsafe { sidereon_almanac_moon_phase_deg_jd(ptr::null(), at, code, &mut actual) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(actual.to_bits(), expected.to_bits());
+    }
+}

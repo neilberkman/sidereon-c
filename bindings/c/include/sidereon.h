@@ -10213,6 +10213,34 @@ typedef struct SidereonAlmanacEclipseEvent {
 } SidereonAlmanacEclipseEvent;
 
 /**
+ * An integral Julian day and its fractional part.
+ */
+typedef struct SidereonAlmanacJulianDate {
+    double jd_whole;
+    double fraction;
+} SidereonAlmanacJulianDate;
+
+typedef struct SidereonAlmanacJdWindowV1 {
+    struct SidereonAlmanacJulianDate start;
+    struct SidereonAlmanacJulianDate end;
+    /**
+     * SidereonAlmanacTimeScale code.
+     */
+    uint32_t scale;
+    double step_seconds;
+    double time_tolerance_seconds;
+} SidereonAlmanacJdWindowV1;
+
+typedef struct SidereonAlmanacEclipseEventJd {
+    struct SidereonAlmanacJulianDate time_maximum;
+    enum SidereonAlmanacEclipseKind kind;
+    double magnitude;
+    double moon_latitude_deg;
+    double gamma;
+    uint8_t uncertain;
+} SidereonAlmanacEclipseEventJd;
+
+/**
  * A geodetic ground station for the Sun/Moon observation helpers.
  */
 typedef struct SidereonGeodeticStation {
@@ -10241,6 +10269,11 @@ typedef struct SidereonMoonPhaseEvent {
     enum SidereonMoonPhaseKind kind;
 } SidereonMoonPhaseEvent;
 
+typedef struct SidereonMoonPhaseEventJd {
+    struct SidereonAlmanacJulianDate time;
+    enum SidereonMoonPhaseKind kind;
+} SidereonMoonPhaseEventJd;
+
 typedef struct SidereonPlanetaryEvent {
     int64_t time_unix_us;
     enum SidereonPlanet planet;
@@ -10252,6 +10285,11 @@ typedef struct SidereonSeasonEvent {
     int64_t time_unix_us;
     enum SidereonSeasonKind kind;
 } SidereonSeasonEvent;
+
+typedef struct SidereonSeasonEventJd {
+    struct SidereonAlmanacJulianDate time;
+    enum SidereonSeasonKind kind;
+} SidereonSeasonEventJd;
 
 /**
  * State of one scalar level and rate alpha-beta channel.
@@ -36136,6 +36174,16 @@ enum SidereonStatus sidereon_almanac_lunar_solar_eclipses(const struct SidereonS
                                                           size_t *out_written,
                                                           size_t *out_required);
 
+/**
+ * Search a split Julian date interval. Results use the input dynamical scale.
+ */
+enum SidereonStatus sidereon_almanac_lunar_solar_eclipses_jd(const struct SidereonSpk *spk,
+                                                             const struct SidereonAlmanacJdWindowV1 *window,
+                                                             struct SidereonAlmanacEclipseEventJd *out,
+                                                             size_t len,
+                                                             size_t *out_written,
+                                                             size_t *out_required);
+
 enum SidereonStatus sidereon_almanac_meridian_transits(const struct SidereonSpk *spk,
                                                        uint32_t body_kind,
                                                        uint32_t planet,
@@ -36149,6 +36197,14 @@ enum SidereonStatus sidereon_almanac_meridian_transits(const struct SidereonSpk 
                                                        size_t *out_written,
                                                        size_t *out_required);
 
+/**
+ * Compute the lunar phase angle in degrees at a split TT or TDB Julian date.
+ */
+enum SidereonStatus sidereon_almanac_moon_phase_deg_jd(const struct SidereonSpk *spk,
+                                                       struct SidereonAlmanacJulianDate at,
+                                                       uint32_t scale,
+                                                       double *out);
+
 enum SidereonStatus sidereon_almanac_moon_phases(const struct SidereonSpk *spk,
                                                  int64_t start_unix_us,
                                                  int64_t end_unix_us,
@@ -36158,6 +36214,16 @@ enum SidereonStatus sidereon_almanac_moon_phases(const struct SidereonSpk *spk,
                                                  size_t len,
                                                  size_t *out_written,
                                                  size_t *out_required);
+
+/**
+ * Search a split Julian date interval. Results use the input dynamical scale.
+ */
+enum SidereonStatus sidereon_almanac_moon_phases_jd(const struct SidereonSpk *spk,
+                                                    const struct SidereonAlmanacJdWindowV1 *window,
+                                                    struct SidereonMoonPhaseEventJd *out,
+                                                    size_t len,
+                                                    size_t *out_written,
+                                                    size_t *out_required);
 
 enum SidereonStatus sidereon_almanac_planetary_events(const struct SidereonSpk *spk,
                                                       uint32_t planet,
@@ -36180,6 +36246,16 @@ enum SidereonStatus sidereon_almanac_seasons(const struct SidereonSpk *spk,
                                              size_t len,
                                              size_t *out_written,
                                              size_t *out_required);
+
+/**
+ * Search a split Julian date interval. Results use the input dynamical scale.
+ */
+enum SidereonStatus sidereon_almanac_seasons_jd(const struct SidereonSpk *spk,
+                                                const struct SidereonAlmanacJdWindowV1 *window,
+                                                struct SidereonSeasonEventJd *out,
+                                                size_t len,
+                                                size_t *out_written,
+                                                size_t *out_required);
 
 /**
  * Run one scalar alpha-beta predict and measurement update.
