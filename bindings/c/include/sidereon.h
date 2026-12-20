@@ -136,6 +136,12 @@
 #define SIDEREON_BROADCAST_FIT_OPTIONS_ABI_VERSION 1
 
 /**
+ * Modified Julian Date of the `1950-01-01` agency epoch cited in CCSDS
+ * 301.0-B-4 Annex B3.2 (`33282`).
+ */
+#define SIDEREON_CCSDS_AGENCY_1950_EPOCH_MJD 33282
+
+/**
  * ABI version for `SidereonCcsdsCdsDecodeOptionsV1`.
  */
 #define SIDEREON_CCSDS_CDS_DECODE_OPTIONS_V1_ABI 1
@@ -144,6 +150,16 @@
  * ABI version for `SidereonCcsdsCucDecodeOptionsV1`.
  */
 #define SIDEREON_CCSDS_CUC_DECODE_OPTIONS_V1_ABI 1
+
+/**
+ * Julian Date of the CCSDS standard Level 1 epoch (`1958-01-01`, `2436204.5`).
+ */
+#define SIDEREON_CCSDS_EPOCH_JD 2436204.5
+
+/**
+ * Modified Julian Date of the CCSDS standard Level 1 epoch (`1958-01-01`, `36204`).
+ */
+#define SIDEREON_CCSDS_EPOCH_MJD 36204
 
 /**
  * ABI version for `SidereonClockJumpOptions`.
@@ -206,6 +222,21 @@
 #define SIDEREON_GPS_CNAV_OMEGA_DOT_REF_SEMICIRCLES_S -2.6e-9
 
 /**
+ * Julian Date of the GPS epoch (`1980-01-06T00:00:00`, `2444244.5`).
+ */
+#define SIDEREON_GPS_EPOCH_JD 2444244.5
+
+/**
+ * Integer Julian Day Number of the GPS epoch calendar day (`2444245`).
+ */
+#define SIDEREON_GPS_EPOCH_JDN 2444245
+
+/**
+ * Modified Julian Date of the GPS epoch (`1980-01-06T00:00:00`, `44244`).
+ */
+#define SIDEREON_GPS_EPOCH_MJD 44244
+
+/**
  * HAS clock delta satellite shall-not-be-used sentinel (+4095).
  */
 #define SIDEREON_HAS_CLOCK_DO_NOT_USE 4095
@@ -239,6 +270,23 @@
  * ABI version for `SidereonIso8601FormatOptionsV1`.
  */
 #define SIDEREON_ISO8601_FORMAT_OPTIONS_V1_ABI 1
+
+/**
+ * Fractional-second digits guaranteed to survive round-trip across a full
+ * 86,400-second day in a split Julian date (`11`).
+ */
+#define SIDEREON_ISO8601_GUARANTEED_FRACTIONAL_DIGITS 11
+
+/**
+ * Fractional-second digits guaranteed to survive round-trip inside a UTC or
+ * GLONASST `:60` leap second (`14`).
+ */
+#define SIDEREON_ISO8601_LEAP_SECOND_GUARANTEED_FRACTIONAL_DIGITS 14
+
+/**
+ * Maximum fixed fractional digit width accepted by ISO 8601 formatting (`18`).
+ */
+#define SIDEREON_ISO8601_MAX_FIXED_FRACTIONAL_DIGITS 18
 
 /**
  * ABI version for `SidereonIso8601ParseOptionsV1`.
