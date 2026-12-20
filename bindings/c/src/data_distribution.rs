@@ -7086,10 +7086,8 @@ pub unsafe extern "C" fn sidereon_data_earth_orientation_product_json(
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let code = c_try!(parse_bounded_c_string(OP, "code", code, 64));
-        let Some(product) = core_data::EarthOrientationProduct::from_code(&code) else {
-            set_last_error(format!("{OP}: unknown Earth orientation product {code}"));
-            return SidereonStatus::InvalidToken;
-        };
+        let product: core_data::EarthOrientationProduct =
+            c_try!(code.parse().map_err(|error| map_catalog_error(OP, error)));
         let value = serde_json::json!({
             "code": product.code(),
             "filename": core_data::earth_orientation_filename(product),
@@ -7163,8 +7161,29 @@ fn data_earth_orientation_product_json_matches_engine_catalog() {
                 &mut written,
                 &mut required
             ),
-            SidereonStatus::InvalidToken
+            SidereonStatus::InvalidArgument
         );
         assert_eq!((written, required), (0, 0));
+        let expected_err = "no_such_product"
+            .parse::<core_data::EarthOrientationProduct>()
+            .unwrap_err();
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::Catalog);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"], data_catalog_error_value(&expected_err));
+        assert_eq!(detail["error"]["kind"], "unknown_product_type");
+        assert_eq!(detail["error"]["fields"]["product_type"], "no_such_product");
+        assert_eq!(
+            sidereon_data_earth_orientation_product_json(
+                ptr::null(),
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::NullPointer
+        );
+        assert_eq!((written, required), (0, 0));
+        assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
     }
 }

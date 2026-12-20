@@ -2641,9 +2641,15 @@ pub(crate) fn map_time_coverage_error(
     let detail = match &err {
         CoverageError::InvalidInput { field, kind } => {
             let reason = match kind {
+                TimeScaleInputErrorKind::Missing => "missing",
                 TimeScaleInputErrorKind::NonFinite => "non_finite",
+                TimeScaleInputErrorKind::NotPositive => "not_positive",
+                TimeScaleInputErrorKind::Negative => "negative",
                 TimeScaleInputErrorKind::OutOfRange => "out_of_range",
-                _ => "unknown",
+                TimeScaleInputErrorKind::FloatParse => "float_parse",
+                TimeScaleInputErrorKind::IntParse => "int_parse",
+                TimeScaleInputErrorKind::InvalidCivilDate => "invalid_civil_date",
+                TimeScaleInputErrorKind::InvalidCivilTime => "invalid_civil_time",
             };
             json!({"kind": "invalid_input", "fields": {"field": field, "kind": reason}})
         }
@@ -2668,4 +2674,59 @@ pub(crate) fn map_time_coverage_error(
 
 fn jd_error(op: &str, err: sidereon::astro::time::CoverageError) -> SidereonStatus {
     map_time_coverage_error(op, err)
+}
+
+#[test]
+fn map_time_coverage_error_preserves_every_input_error_kind() {
+    use crate::engine_error::{
+        engine_error_operation_boundary, snapshot_engine_error_for_test, SidereonEngineErrorFamily,
+    };
+    use sidereon::astro::time::{CoverageError, DegradeReason, TimeScaleInputErrorKind as K};
+
+    let cases = [
+        (K::Missing, "missing"),
+        (K::NonFinite, "non_finite"),
+        (K::NotPositive, "not_positive"),
+        (K::Negative, "negative"),
+        (K::OutOfRange, "out_of_range"),
+        (K::FloatParse, "float_parse"),
+        (K::IntParse, "int_parse"),
+        (K::InvalidCivilDate, "invalid_civil_date"),
+        (K::InvalidCivilTime, "invalid_civil_time"),
+    ];
+    for (kind, expected_name) in cases {
+        let status =
+            engine_error_operation_boundary("test_time_cov", SidereonStatus::Panic, || {
+                map_time_coverage_error(
+                    "test_time_cov",
+                    CoverageError::InvalidInput {
+                        field: "sample_field",
+                        kind,
+                    },
+                )
+            });
+        assert_eq!(status, SidereonStatus::InvalidArgument);
+        let (info, payload) = snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::TimeCoverage);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "invalid_input");
+        assert_eq!(detail["error"]["fields"]["field"], "sample_field");
+        assert_eq!(detail["error"]["fields"]["kind"], expected_name);
+    }
+
+    for (reason, expected_name) in [
+        (DegradeReason::BeforeCoverage, "before_coverage"),
+        (DegradeReason::AfterCoverage, "after_coverage"),
+    ] {
+        let status =
+            engine_error_operation_boundary("test_time_cov", SidereonStatus::Panic, || {
+                map_time_coverage_error("test_time_cov", CoverageError::OutsideCoverage(reason))
+            });
+        assert_eq!(status, SidereonStatus::InvalidArgument);
+        let (info, payload) = snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::TimeCoverage);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "outside_coverage");
+        assert_eq!(detail["error"]["fields"]["reason"], expected_name);
+    }
 }

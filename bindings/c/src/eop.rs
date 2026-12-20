@@ -1271,3 +1271,155 @@ fn eop_all_formats_info_rows_leaps_and_providers_match_engine() {
         sidereon_eop_file_free(leap_handle);
     }
 }
+
+#[test]
+fn eop_timescales_invalid_tables_and_civil_epochs_record_time_coverage_kinds() {
+    let bytes = include_bytes!("../tests/fixtures/eop/finals2000A_daily_excerpt.txt");
+    let first_line_end = bytes
+        .iter()
+        .position(|&b| b == b'\n')
+        .map_or(bytes.len(), |idx| idx + 1);
+    let single_row = &bytes[..first_line_end];
+
+    let assert_time_coverage_kind = |expected_kind: &str| {
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test()
+            .expect("expected TimeCoverage error");
+        assert_eq!(info.family, SidereonEngineErrorFamily::TimeCoverage);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "invalid_input");
+        assert_eq!(detail["error"]["fields"]["kind"], expected_kind);
+    };
+
+    unsafe {
+        // 1. Single-row UT1 table triggers TimeScaleInputErrorKind::Missing ("missing").
+        let mut short_handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_eop_file_parse(
+                single_row.as_ptr(),
+                single_row.len(),
+                SidereonEopFileFormat::Finals2000a as u32,
+                &mut short_handle
+            ),
+            SidereonStatus::Ok
+        );
+        let valid_civil = SidereonClockCivilEpoch {
+            year: 2026,
+            month: 11,
+            day: 1,
+            hour: 0,
+            minute: 0,
+            second: 0.0,
+        };
+        let mut ts = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_timescales_from_scale_with_eop(
+                SidereonTimeScale::Utc as u32,
+                valid_civil,
+                short_handle,
+                ptr::null(),
+                ptr::null(),
+                ts.as_mut_ptr()
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert_time_coverage_kind("missing");
+        sidereon_eop_file_free(short_handle);
+
+        // 2. Full table with invalid civil date (2001-02-29), invalid civil time, and NaN second.
+        let mut handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_eop_file_parse(
+                bytes.as_ptr(),
+                bytes.len(),
+                SidereonEopFileFormat::Finals2000a as u32,
+                &mut handle
+            ),
+            SidereonStatus::Ok
+        );
+        let bad_date = SidereonClockCivilEpoch {
+            year: 2001,
+            month: 2,
+            day: 29,
+            hour: 0,
+            minute: 0,
+            second: 0.0,
+        };
+        assert_eq!(
+            sidereon_timescales_from_scale_with_eop(
+                SidereonTimeScale::Utc as u32,
+                bad_date,
+                handle,
+                ptr::null(),
+                ptr::null(),
+                ts.as_mut_ptr()
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert_time_coverage_kind("invalid_civil_date");
+
+        let bad_time = SidereonClockCivilEpoch {
+            year: 2026,
+            month: 11,
+            day: 1,
+            hour: 25,
+            minute: 0,
+            second: 0.0,
+        };
+        assert_eq!(
+            sidereon_timescales_from_scale_with_eop(
+                SidereonTimeScale::Utc as u32,
+                bad_time,
+                handle,
+                ptr::null(),
+                ptr::null(),
+                ts.as_mut_ptr()
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert_time_coverage_kind("invalid_civil_time");
+
+        let bad_leap_second = SidereonClockCivilEpoch {
+            year: 2026,
+            month: 11,
+            day: 1,
+            hour: 23,
+            minute: 59,
+            second: 60.5,
+        };
+        assert_eq!(
+            sidereon_timescales_from_scale_with_eop(
+                SidereonTimeScale::Utc as u32,
+                bad_leap_second,
+                handle,
+                ptr::null(),
+                ptr::null(),
+                ts.as_mut_ptr()
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert_time_coverage_kind("invalid_civil_time");
+
+        let nan_second = SidereonClockCivilEpoch {
+            year: 2026,
+            month: 11,
+            day: 1,
+            hour: 0,
+            minute: 0,
+            second: f64::NAN,
+        };
+        assert_eq!(
+            sidereon_timescales_from_scale_with_eop(
+                SidereonTimeScale::Utc as u32,
+                nan_second,
+                handle,
+                ptr::null(),
+                ptr::null(),
+                ts.as_mut_ptr()
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert_time_coverage_kind("non_finite");
+
+        sidereon_eop_file_free(handle);
+    }
+}
