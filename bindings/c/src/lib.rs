@@ -220,10 +220,9 @@ use sidereon_core::orbit::{
     ReducedOrbitSourceError, ReducedOrbitSourceFitOptions, ReducedOrbitSourceSampling,
 };
 use sidereon_core::positioning::{
-    solve_broadcast, solve_static as core_solve_static,
-    solve_with_fallback,
-    BroadcastReason, Corrections, DopplerObservation as CoreDopplerObservation, EphemerisSource,
-    FallbackError, FixSource, KlobucharCoeffs, Observation, ReceiverSolution,
+    solve_broadcast, solve_static as core_solve_static, solve_with_fallback, BroadcastReason,
+    Corrections, DopplerObservation as CoreDopplerObservation, EphemerisSource, FallbackError,
+    FixSource, KlobucharCoeffs, Observation, ReceiverSolution,
     RejectionReason as CoreSppRejectionReason, RinexSppEpochInputs, RinexSppEpochSolution,
     RinexSppError, RinexSppOptions, RobustConfig, SolveInputs, SolvePolicy,
     StaticClockBias as CoreStaticClockBias, StaticEpoch as CoreStaticEpoch,
@@ -754,8 +753,8 @@ mod covariance;
 mod coverage;
 mod data_distribution;
 mod de;
-mod dense_optimization;
 mod decay;
+mod dense_optimization;
 mod dgnss;
 mod dop;
 mod doppler;
@@ -780,8 +779,8 @@ mod geofence;
 mod geoid;
 mod geometry;
 mod glonass;
-mod gnss_attitude;
 mod gnss_almanac;
+mod gnss_attitude;
 mod gravity_field;
 mod has;
 mod iers2010;
@@ -877,8 +876,8 @@ pub use covariance::*;
 pub use coverage::*;
 pub use data_distribution::*;
 pub use de::*;
-pub use dense_optimization::*;
 pub use decay::*;
+pub use dense_optimization::*;
 pub use dgnss::*;
 pub use dop::*;
 pub use doppler::*;
@@ -903,8 +902,8 @@ pub use geofence::*;
 pub use geoid::*;
 pub use geometry::*;
 pub use glonass::*;
-pub use gnss_attitude::*;
 pub use gnss_almanac::*;
+pub use gnss_attitude::*;
 pub use gravity_field::*;
 pub use has::*;
 pub use iers2010::*;
