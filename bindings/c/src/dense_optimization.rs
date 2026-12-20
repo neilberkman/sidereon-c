@@ -736,3 +736,174 @@ fn dense_optimization_nnls_options_match_engine() {
         assert!(handle.is_null());
     }
 }
+
+#[test]
+fn dense_optimization_qp_summary_values_active_set_and_errors_match_engine() {
+    // 3-variable strictly convex QP with an equality, an inequality, a lower bound,
+    // an upper bound, and a fixed variable.
+    let h = [4.0, 1.0, 0.0, 1.0, 2.0, 0.0, 0.0, 0.0, 2.0];
+    let c = [-10.0, -2.0, -3.0];
+    let lb = [0.0, 0.0, 1.5];
+    let ub = [1.0, 10.0, 1.5]; // x2 fixed at 1.5; x0 hits upper bound 1.0
+    let eq_a = [1.0, 1.0, 0.0];
+    let eq_b = [2.0];
+    let ineq_g = [0.0, 1.0, 0.0];
+    let ineq_h = [1.0];
+
+    let expected = solve_dense_qp(
+        &h,
+        &c,
+        Some((&eq_a, &eq_b)),
+        Some((&ineq_g, &ineq_h)),
+        &lb,
+        &ub,
+        &QpOptions::default(),
+    )
+    .unwrap();
+
+    let problem = SidereonDenseQpProblem {
+        hessian: h.as_ptr(),
+        linear: c.as_ptr(),
+        lower_bounds: lb.as_ptr(),
+        upper_bounds: ub.as_ptr(),
+        variables: 3,
+        equalities: SidereonDenseQpConstraintBlock {
+            matrix: eq_a.as_ptr(),
+            rhs: eq_b.as_ptr(),
+            rows: 1,
+        },
+        inequalities: SidereonDenseQpConstraintBlock {
+            matrix: ineq_g.as_ptr(),
+            rhs: ineq_h.as_ptr(),
+            rows: 1,
+        },
+    };
+    let opts = sidereon_dense_qp_options_v1_default();
+    unsafe {
+        let mut handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_dense_qp(&problem, &opts, &mut handle),
+            SidereonStatus::Ok
+        );
+        let mut summary = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_dense_qp_summary(handle, summary.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let summary = summary.assume_init();
+        assert_eq!(summary.objective.to_bits(), expected.objective.to_bits());
+        assert_eq!(summary.steps, expected.steps as u64);
+
+        let expected_vecs: [(u32, &[f64]); 5] = [
+            (SidereonDenseQpValues::Parameters as u32, &expected.x),
+            (
+                SidereonDenseQpValues::EqualityMultipliers as u32,
+                &expected.equality_multipliers,
+            ),
+            (
+                SidereonDenseQpValues::InequalityMultipliers as u32,
+                &expected.inequality_multipliers,
+            ),
+            (
+                SidereonDenseQpValues::LowerMultipliers as u32,
+                &expected.lower_multipliers,
+            ),
+            (
+                SidereonDenseQpValues::UpperMultipliers as u32,
+                &expected.upper_multipliers,
+            ),
+        ];
+        for (field, exp) in expected_vecs {
+            let (mut written, mut required) = (0, 0);
+            assert_eq!(
+                sidereon_dense_qp_values(
+                    handle,
+                    field,
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!((written, required), (0, exp.len()));
+            let mut actual = vec![0.0; required];
+            assert_eq!(
+                sidereon_dense_qp_values(
+                    handle,
+                    field,
+                    actual.as_mut_ptr(),
+                    actual.len(),
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(written, exp.len());
+            assert_eq!(
+                actual.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                exp.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+            );
+        }
+
+        let (mut written, mut required) = (0, 0);
+        assert_eq!(
+            sidereon_dense_qp_active_set(handle, ptr::null_mut(), 0, &mut written, &mut required),
+            SidereonStatus::Ok
+        );
+        assert_eq!(required, expected.active_set.len());
+        let mut active = vec![std::mem::zeroed::<SidereonDenseQpConstraint>(); required];
+        assert_eq!(
+            sidereon_dense_qp_active_set(
+                handle,
+                active.as_mut_ptr(),
+                active.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(written, expected.active_set.len());
+        for (got, exp) in active.iter().zip(&expected.active_set) {
+            let (exp_kind, exp_idx) = match *exp {
+                QpConstraint::Equality(i) => (SidereonDenseQpConstraintKind::Equality as u32, i),
+                QpConstraint::Inequality(i) => {
+                    (SidereonDenseQpConstraintKind::Inequality as u32, i)
+                }
+                QpConstraint::LowerBound(i) => {
+                    (SidereonDenseQpConstraintKind::LowerBound as u32, i)
+                }
+                QpConstraint::UpperBound(i) => {
+                    (SidereonDenseQpConstraintKind::UpperBound as u32, i)
+                }
+                QpConstraint::FixedBound(i) => {
+                    (SidereonDenseQpConstraintKind::FixedBound as u32, i)
+                }
+                _ => panic!("unexpected constraint variant"),
+            };
+            assert_eq!(got.kind as u32, exp_kind);
+            assert_eq!(got.index, exp_idx as u64);
+        }
+        sidereon_dense_qp_free(handle);
+
+        // Infeasible QP records Trls engine error with kind "infeasible".
+        let bad_eq_b = [100.0];
+        let infeasible = SidereonDenseQpProblem {
+            equalities: SidereonDenseQpConstraintBlock {
+                matrix: eq_a.as_ptr(),
+                rhs: bad_eq_b.as_ptr(),
+                rows: 1,
+            },
+            ..problem
+        };
+        assert_eq!(
+            sidereon_solve_dense_qp(&infeasible, &opts, &mut handle),
+            SidereonStatus::Solve
+        );
+        assert!(handle.is_null());
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::Trls);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "infeasible");
+    }
+}

@@ -13268,3 +13268,197 @@ fn ionex_batch_receiver_height_uses_engine_bits() {
     assert_eq!(delays.map(f64::to_bits), expected.map(f64::to_bits));
     assert_ne!(delays[0].to_bits(), delays[1].to_bits());
 }
+
+#[test]
+fn ionex_all_v2_batch_routes_apply_receiver_height_bit_exact() {
+    let data = include_bytes!("../tests/fixtures/ionex/synthetic_2map_7x7.20i");
+    let ionex = SidereonIonex {
+        inner: Ionex::parse(data).unwrap(),
+    };
+    let epoch_s = ionex.inner.map_epochs_s()[0];
+    let heights = [
+        SidereonIonexReceiverHeight {
+            present: 1,
+            height_m: 424.0,
+        },
+        SidereonIonexReceiverHeight::default(),
+    ];
+    let policy = sidereon_ionex_slant_policy_default();
+    let core_policy = IonexSlantPolicy::default();
+
+    // Expected core results for 424 m and 0 m.
+    let expected: Vec<_> = heights
+        .iter()
+        .map(|h| {
+            let rx = Wgs84Geodetic::new(0.0, 0.0, if h.present == 1 { h.height_m } else { 0.0 })
+                .unwrap();
+            ionex_slant_delay_with_policy(
+                &ionex.inner,
+                rx,
+                6.5 * IONO_DEG_TO_RAD,
+                0.0,
+                ionex_epoch_from_j2000_seconds(epoch_s),
+                1_575_420_000.0,
+                core_policy,
+            )
+            .unwrap()
+        })
+        .collect();
+    assert_ne!(expected[0].delay_m.to_bits(), expected[1].delay_m.to_bits());
+
+    // 1. sidereon_ionex_slant_delay_results_v2
+    let j2000_reqs = [SidereonIonexSlantRequest {
+        lat_deg: 0.0,
+        lon_deg: 0.0,
+        azimuth_deg: 0.0,
+        elevation_deg: 6.5,
+        epoch_j2000_s: epoch_s,
+        frequency_hz: 1_575_420_000.0,
+    }; 2];
+    unsafe {
+        let mut slant_list = ptr::null_mut();
+        assert_eq!(
+            sidereon_ionex_slant_delay_results_v2(
+                &ionex,
+                j2000_reqs.as_ptr(),
+                2,
+                heights.as_ptr(),
+                policy,
+                &mut slant_list
+            ),
+            SidereonStatus::Ok
+        );
+        let mut slant_count = 0;
+        assert_eq!(
+            sidereon_ionex_slant_result_list_count(slant_list, &mut slant_count),
+            SidereonStatus::Ok
+        );
+        assert_eq!(slant_count, 2);
+        for i in 0..2 {
+            let mut row = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_ionex_slant_result_get_row(slant_list, i, row.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let row = row.assume_init();
+            assert!(row.is_ok);
+            assert_eq!(
+                row.evaluation.delay_m.to_bits(),
+                expected[i].delay_m.to_bits()
+            );
+        }
+        sidereon_ionex_slant_result_list_free(slant_list);
+
+        // Exact UTC instant for the two instant-based v2 routes.
+        let nanos = i128::from(epoch_s) * 1_000_000_000;
+        let c_epoch = SidereonClockEpoch {
+            scale: SidereonTimeScale::Utc as u32,
+            representation: crate::rinex_clock::SidereonRinexClockInstantRepresentation::Nanos
+                as u32,
+            jd_whole: 0.0,
+            jd_fraction: 0.0,
+            nanos_high: (nanos >> 64) as i64,
+            nanos_low: nanos as u64,
+        };
+        let instant_reqs = [SidereonIonexInstantSlantRequest {
+            lat_deg: 0.0,
+            lon_deg: 0.0,
+            azimuth_deg: 0.0,
+            elevation_deg: 6.5,
+            epoch: c_epoch,
+            frequency_hz: 1_575_420_000.0,
+        }; 2];
+
+        // 2. sidereon_ionex_slant_delay_results_at_instants_v2
+        let mut inst_rows = [std::mem::zeroed::<SidereonIonexInstantSlantRowResult>(); 2];
+        assert_eq!(
+            sidereon_ionex_slant_delay_results_at_instants_v2(
+                &ionex,
+                instant_reqs.as_ptr(),
+                2,
+                heights.as_ptr(),
+                policy,
+                inst_rows.as_mut_ptr()
+            ),
+            SidereonStatus::Ok
+        );
+        for i in 0..2 {
+            assert!(inst_rows[i].is_ok);
+            assert_eq!(
+                inst_rows[i].evaluation.delay_m.to_bits(),
+                expected[i].delay_m.to_bits()
+            );
+        }
+
+        // 3. sidereon_ionex_slant_delay_results_at_instants_owned_v2
+        let mut list = ptr::null_mut();
+        assert_eq!(
+            sidereon_ionex_slant_delay_results_at_instants_owned_v2(
+                &ionex,
+                instant_reqs.as_ptr(),
+                2,
+                heights.as_ptr(),
+                policy,
+                &mut list
+            ),
+            SidereonStatus::Ok
+        );
+        let mut count = 0;
+        assert_eq!(
+            sidereon_ionex_instant_slant_result_list_count(list, &mut count),
+            SidereonStatus::Ok
+        );
+        assert_eq!(count, 2);
+        for i in 0..2 {
+            let mut row = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_ionex_instant_slant_result_get_row(list, i, row.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let row = row.assume_init();
+            assert!(row.is_ok);
+            assert_eq!(
+                row.evaluation.delay_m.to_bits(),
+                expected[i].delay_m.to_bits()
+            );
+        }
+        sidereon_ionex_instant_slant_result_list_free(list);
+
+        // Invalid presence flag (2) fails cleanly in results_v2.
+        let bad_heights = [
+            SidereonIonexReceiverHeight {
+                present: 2,
+                height_m: 100.0,
+            },
+            SidereonIonexReceiverHeight::default(),
+        ];
+        let mut bad_list = ptr::null_mut();
+        assert_eq!(
+            sidereon_ionex_slant_delay_results_v2(
+                &ionex,
+                j2000_reqs.as_ptr(),
+                2,
+                bad_heights.as_ptr(),
+                policy,
+                &mut bad_list
+            ),
+            SidereonStatus::Ok
+        );
+        let mut row0 = std::mem::MaybeUninit::uninit();
+        let mut row1 = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_ionex_slant_result_get_row(bad_list, 0, row0.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_ionex_slant_result_get_row(bad_list, 1, row1.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let row0 = row0.assume_init();
+        let row1 = row1.assume_init();
+        assert!(!row0.is_ok);
+        assert_eq!(row0.status, SidereonStatus::InvalidArgument);
+        assert!(row1.is_ok);
+        sidereon_ionex_slant_result_list_free(bad_list);
+    }
+}

@@ -2060,3 +2060,177 @@ pub unsafe extern "C" fn sidereon_tca_catalog_report_hit_name(
         SidereonStatus::Ok
     })
 }
+
+#[test]
+fn tca_catalog_parallel_errors_stage_counts_and_hit_names_match_engine() {
+    let line1 = c"1 25544U 98067A   18184.80969102  .00001614  00000-0  31745-4 0  9993";
+    let line2 = c"2 25544  51.6414 295.8524 0003435 262.6267 204.2868 15.54005638121106";
+    let chaser = c"2 25544  51.6414 295.8524 0003435 262.6267 202.7868 15.64005638121100";
+    let bad_l1 = c"1 99999U 98067A   18184.80969102  .00001614  00000-0  31745-4 4  9999";
+    let sat = Satellite::from_tle(line1.to_str().unwrap(), line2.to_str().unwrap()).unwrap();
+    let elements = |line: &CStr| {
+        Satellite::from_tle(line1.to_str().unwrap(), line.to_str().unwrap())
+            .unwrap()
+            .elements()
+            .clone()
+    };
+    let core_catalog = [
+        core_tca::TcaCatalogEntry::new("ISS", elements(line2)),
+        core_tca::TcaCatalogEntry::new("CHASER", elements(chaser)),
+    ];
+    let window =
+        core_tca::TcaWindow::from_start_and_duration_seconds(sat.epoch_jd(), 12_000.0).unwrap();
+    let expected = core_tca::screen_tca_catalog_parallel(
+        &core_catalog,
+        window,
+        30.0,
+        core_tca::TcaCatalogScreeningOptions::default(),
+    )
+    .unwrap();
+    let rows = [
+        SidereonTcaCatalogEntry {
+            name: c"BAD_TLE".as_ptr(),
+            line1: bad_l1.as_ptr(),
+            line2: line2.as_ptr(),
+            opsmode: SidereonTleOpsMode::Improved as u32,
+        },
+        SidereonTcaCatalogEntry {
+            name: c"ISS".as_ptr(),
+            line1: line1.as_ptr(),
+            line2: line2.as_ptr(),
+            opsmode: SidereonTleOpsMode::Improved as u32,
+        },
+        SidereonTcaCatalogEntry {
+            name: c"CHASER".as_ptr(),
+            line1: line1.as_ptr(),
+            line2: chaser.as_ptr(),
+            opsmode: SidereonTleOpsMode::Improved as u32,
+        },
+    ];
+    let mut opts = sidereon_tca_catalog_screening_options_v1_default();
+    opts.parallel = 1;
+    unsafe {
+        let mut handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_screen_tca_catalog(
+                rows.as_ptr(),
+                rows.len(),
+                window.start.0,
+                window.start.1,
+                window.end.0,
+                window.end.1,
+                30.0,
+                &opts,
+                &mut handle
+            ),
+            SidereonStatus::Ok
+        );
+
+        // Hits use original input indices (1 and 2, skipping index 0 BAD_TLE).
+        let mut hit = std::mem::MaybeUninit::uninit();
+        let (mut written, mut required) = (0, 0);
+        assert_eq!(
+            sidereon_tca_catalog_report_hits(
+                handle,
+                hit.as_mut_ptr(),
+                1,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!((written, required), (1, 1));
+        let hit = hit.assume_init();
+        assert_eq!((hit.primary_index, hit.secondary_index), (1, 2));
+        let exp_cand = SidereonTcaCandidate::from_core(&expected.hits[0].candidate);
+        assert_eq!(
+            hit.candidate.miss_distance_km.to_bits(),
+            exp_cand.miss_distance_km.to_bits()
+        );
+
+        // Hit names (primary = 0, secondary = 1).
+        let mut name_buf = [0u8; 32];
+        assert_eq!(
+            sidereon_tca_catalog_report_hit_name(
+                handle,
+                0,
+                0,
+                name_buf.as_mut_ptr(),
+                name_buf.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(&name_buf[..written], b"ISS");
+        assert_eq!(
+            sidereon_tca_catalog_report_hit_name(
+                handle,
+                0,
+                1,
+                name_buf.as_mut_ptr(),
+                name_buf.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(&name_buf[..written], b"CHASER");
+
+        // Stage counts match engine stats exactly.
+        let mut counts = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_tca_catalog_report_stage_counts(handle, counts.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let counts = counts.assume_init();
+        assert_eq!(counts.pairs_total, expected.stats.pairs_total);
+        assert_eq!(counts.discarded_radial, expected.stats.discarded_radial);
+        assert_eq!(
+            counts.discarded_orbit_geometry,
+            expected.stats.discarded_orbit_geometry
+        );
+        assert_eq!(
+            counts.discarded_time_window,
+            expected.stats.discarded_time_window
+        );
+        assert_eq!(counts.discarded_grid, expected.stats.discarded_grid);
+        assert_eq!(counts.searched_pairs, expected.stats.searched_pairs);
+        assert_eq!(
+            counts.unbounded_satellites,
+            expected.stats.unbounded_satellites as u64
+        );
+        assert_eq!(counts.time_tiles, expected.stats.time_tiles as u64);
+
+        // Errors JSON records BAD_TLE at index 0.
+        assert_eq!(
+            sidereon_tca_catalog_report_errors_json(
+                handle,
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        let mut err_buf = vec![0u8; required];
+        assert_eq!(
+            sidereon_tca_catalog_report_errors_json(
+                handle,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        let errs: serde_json::Value = serde_json::from_slice(&err_buf[..written]).unwrap();
+        let arr = errs.as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["index"], 0);
+        assert_eq!(arr[0]["name"], "BAD_TLE");
+        assert_eq!(arr[0]["kind"], "tle");
+
+        sidereon_tca_catalog_report_free(handle);
+    }
+}

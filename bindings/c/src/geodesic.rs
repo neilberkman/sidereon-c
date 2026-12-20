@@ -660,3 +660,180 @@ fn polygon_options(
         _ => Err(extra_invalid_arg(op, "invalid polygon options")),
     }
 }
+
+#[test]
+fn geodesic_custom_ellipsoids_polylines_edges_and_holes_match_engine() {
+    let cases = [
+        (6_378_137.0, 1.0 / 298.257_222_101), // GRS80
+        (6_371_000.0, 0.0),                   // sphere
+        (6_378_137.0, -1.0 / 300.0),          // prolate
+    ];
+    unsafe {
+        // Invalid ellipsoid rejected cleanly.
+        let mut bad = ptr::null_mut();
+        assert_eq!(
+            sidereon_geodesic_ellipsoid_new(-1.0, 0.0, &mut bad),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(bad.is_null());
+
+        for (a, f) in cases {
+            let core_ell = GeodesicEllipsoid::new(a, f).unwrap();
+            let mut ell = ptr::null_mut();
+            assert_eq!(
+                sidereon_geodesic_ellipsoid_new(a, f, &mut ell),
+                SidereonStatus::Ok
+            );
+
+            // Direct & inverse on non-WGS84 ellipsoid.
+            let exp_dir = core_ell.direct(37.5, -122.2, 42.75, 1_234_567.0).unwrap();
+            let mut dir = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_geodesic_ellipsoid_direct(
+                    ell,
+                    37.5,
+                    -122.2,
+                    42.75,
+                    1_234_567.0,
+                    dir.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            let dir = dir.assume_init();
+            assert_eq!(dir.lat2_deg.to_bits(), exp_dir.lat2_deg.to_bits());
+            assert_eq!(dir.lon2_deg.to_bits(), exp_dir.lon2_deg.to_bits());
+            assert_eq!(dir.azi2_deg.to_bits(), exp_dir.azi2_deg.to_bits());
+            assert_eq!(dir.s12_m.to_bits(), exp_dir.s12_m.to_bits());
+            assert_eq!(dir.a12_deg.to_bits(), exp_dir.a12_deg.to_bits());
+            assert_eq!(dir.m12_m.to_bits(), exp_dir.m12_m.to_bits());
+            assert_eq!(dir.scale12.to_bits(), exp_dir.scale12.to_bits());
+            assert_eq!(dir.scale21.to_bits(), exp_dir.scale21.to_bits());
+
+            let exp_inv = core_ell.inverse(37.5, -122.2, -33.86, 151.21).unwrap();
+            let mut inv = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_geodesic_ellipsoid_inverse(
+                    ell,
+                    37.5,
+                    -122.2,
+                    -33.86,
+                    151.21,
+                    inv.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            let inv = inv.assume_init();
+            assert_eq!(inv.s12_m.to_bits(), exp_inv.s12_m.to_bits());
+            assert_eq!(inv.azi1_deg.to_bits(), exp_inv.azi1_deg.to_bits());
+            assert_eq!(inv.azi2_deg.to_bits(), exp_inv.azi2_deg.to_bits());
+            assert_eq!(inv.a12_deg.to_bits(), exp_inv.a12_deg.to_bits());
+            assert_eq!(inv.m12_m.to_bits(), exp_inv.m12_m.to_bits());
+            assert_eq!(inv.scale12.to_bits(), exp_inv.scale12.to_bits());
+            assert_eq!(inv.scale21.to_bits(), exp_inv.scale21.to_bits());
+
+            // Open polyline (polyline = 1) with add_point, add_edge, test_edge.
+            let mut line = ptr::null_mut();
+            let mut exp_line = core_ell.polyline();
+            assert_eq!(
+                sidereon_geodesic_polygon_new(ell, 1, &mut line),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_geodesic_polygon_add_point(line, 10.0, 20.0),
+                SidereonStatus::Ok
+            );
+            exp_line.add_point(10.0, 20.0).unwrap();
+            assert_eq!(
+                sidereon_geodesic_polygon_add_edge(line, 60.0, 50_000.0),
+                SidereonStatus::Ok
+            );
+            exp_line.add_edge(60.0, 50_000.0).unwrap();
+
+            let mut preview = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_geodesic_polygon_test_edge(
+                    line,
+                    120.0,
+                    75_000.0,
+                    ptr::null(),
+                    preview.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            let preview = preview.assume_init();
+            let exp_preview = exp_line.test_edge(120.0, 75_000.0).unwrap();
+            assert_eq!(preview.has_area, 0);
+            assert_eq!(preview.vertices, exp_preview.vertices as u64);
+            assert_eq!(
+                preview.perimeter_m.to_bits(),
+                exp_preview.perimeter_m.to_bits()
+            );
+
+            let mut after = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_geodesic_polygon_compute(line, ptr::null(), after.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let after = after.assume_init();
+            let exp_after = exp_line.compute().unwrap();
+            assert_eq!(after.has_area, 0);
+            assert_eq!(after.vertices, exp_after.vertices as u64);
+            assert_eq!(after.perimeter_m.to_bits(), exp_after.perimeter_m.to_bits());
+            sidereon_geodesic_polygon_free(line);
+
+            // Polygon with holes (and reverse/signed options).
+            let exterior = [[0.0, 0.0], [0.0, 10.0], [10.0, 10.0], [10.0, 0.0]];
+            let hole = [[2.0, 2.0], [2.0, 4.0], [4.0, 4.0], [4.0, 2.0]];
+            let ext_ring = SidereonGeodesicRing {
+                vertices_deg: exterior.as_ptr(),
+                count: exterior.len(),
+            };
+            let hole_rings = [SidereonGeodesicRing {
+                vertices_deg: hole.as_ptr(),
+                count: hole.len(),
+            }];
+            let poly_opts = SidereonGeodesicPolygonOptionsV1 {
+                reverse: 1,
+                signed_area: 0,
+            };
+            let mut holes_out = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_geodesic_polygon_with_holes_area_perimeter(
+                    ell,
+                    ext_ring,
+                    hole_rings.as_ptr(),
+                    hole_rings.len(),
+                    &poly_opts,
+                    holes_out.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            let holes_out = holes_out.assume_init();
+            let ext_pairs: Vec<_> = exterior.iter().map(|&[x, y]| (x, y)).collect();
+            let hole_pairs: Vec<_> = hole.iter().map(|&[x, y]| (x, y)).collect();
+            let exp_holes = core_ell
+                .polygon_with_holes_area_perimeter_with(
+                    &ext_pairs,
+                    &[hole_pairs.as_slice()],
+                    GeodesicPolygonOptions::new(true, false),
+                )
+                .unwrap();
+            assert_eq!(
+                holes_out.exterior_area_m2.to_bits(),
+                exp_holes.exterior_area_m2.to_bits()
+            );
+            assert_eq!(
+                holes_out.holes_area_m2.to_bits(),
+                exp_holes.holes_area_m2.to_bits()
+            );
+            assert_eq!(holes_out.area_m2.to_bits(), exp_holes.area_m2.to_bits());
+            assert_eq!(
+                holes_out.perimeter_m.to_bits(),
+                exp_holes.perimeter_m.to_bits()
+            );
+            assert_eq!(holes_out.hole_count, exp_holes.hole_count as u64);
+
+            sidereon_geodesic_ellipsoid_free(ell);
+        }
+    }
+}

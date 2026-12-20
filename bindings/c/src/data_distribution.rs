@@ -7109,3 +7109,62 @@ pub unsafe extern "C" fn sidereon_data_earth_orientation_product_json(
         SidereonStatus::Ok
     })
 }
+
+#[test]
+fn data_earth_orientation_product_json_matches_engine_catalog() {
+    use core_data::EarthOrientationProduct as P;
+    let products = [
+        P::Finals2000AAll,
+        P::Finals2000ADaily,
+        P::FinalsAll,
+        P::Eop20C04,
+        P::Eop14C04,
+        P::IersLeapSecondsList,
+        P::IanaLeapSecondsList,
+        P::IersLeapSecondDat,
+        P::UsnoTaiUtcDat,
+    ];
+    let mut buf = [0u8; 512];
+    let (mut written, mut required) = (0, 0);
+    unsafe {
+        for product in products {
+            let code = std::ffi::CString::new(product.code()).unwrap();
+            assert_eq!(
+                sidereon_data_earth_orientation_product_json(
+                    code.as_ptr(),
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(written, required);
+            let parsed: serde_json::Value = serde_json::from_slice(&buf[..written]).unwrap();
+            assert_eq!(parsed["code"], product.code());
+            assert_eq!(
+                parsed["filename"],
+                core_data::earth_orientation_filename(product)
+            );
+            assert_eq!(
+                parsed["archive_url"],
+                core_data::earth_orientation_archive_url(product)
+            );
+            assert_eq!(
+                parsed["cache_relpath"],
+                core_data::earth_orientation_cache_relpath(product)
+            );
+        }
+        assert_eq!(
+            sidereon_data_earth_orientation_product_json(
+                c"no_such_product".as_ptr(),
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::InvalidToken
+        );
+        assert_eq!((written, required), (0, 0));
+    }
+}

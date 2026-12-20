@@ -922,3 +922,130 @@ pub unsafe extern "C" fn sidereon_rtklib_relpos_new_v2(
         SidereonStatus::Ok
     })
 }
+
+#[test]
+fn relpos_new_v2_hydrostatic_troposphere_switch_matches_engine() {
+    let base = [4_075_580.0, 931_853.0, 4_801_568.0];
+    let satellites = [
+        [26_560_000.0, 0.0, 0.0],
+        [18_000_000.0, 19_000_000.0, 0.0],
+        [18_000_000.0, 0.0, 19_000_000.0],
+        [18_000_000.0, -19_000_000.0, 0.0],
+        [18_000_000.0, 0.0, -19_000_000.0],
+        [21_000_000.0, 10_000_000.0, -12_000_000.0],
+    ];
+    let angles = [SidereonAzimuthElevationRad {
+        azimuth_rad: 0.1,
+        elevation_rad: 0.7,
+    }; 6];
+    let time = sidereon::astro::time::RtklibEpoch::new(630_000_000, 0.125).unwrap();
+    let mut core_obs = Vec::new();
+    let mut c_obs = Vec::new();
+    for (receiver, code) in [
+        (RelposReceiver::Rover, SidereonRelposReceiver::Rover),
+        (RelposReceiver::Base, SidereonRelposReceiver::Base),
+    ] {
+        for (i, &position) in satellites.iter().enumerate() {
+            let mut obs = RelposObservation::new(GnssSystem::Gps, i as u16 + 1, receiver, time);
+            obs.satellite_position_m = position;
+            obs.satellite_health = 0;
+            obs.codes[0] = 1;
+            obs.frequency_hz[0] = 1_575_420_000.0;
+            obs.pseudorange_m[0] = 22_000_000.0
+                + if receiver == RelposReceiver::Rover {
+                    50.0
+                } else {
+                    0.0
+                };
+            obs.carrier_phase_cycles[0] = 115_610_000.0;
+            c_obs.push(SidereonRelposObservation {
+                system: SidereonGnssSystem::Gps as u32,
+                receiver: code as u32,
+                time: rtklib_epoch_to_c(time),
+                prn: obs.prn,
+                satellite_position_m: position,
+                codes: obs.codes,
+                frequency_hz: obs.frequency_hz,
+                pseudorange_m: obs.pseudorange_m,
+                carrier_phase_cycles: obs.carrier_phase_cycles,
+                ..Default::default()
+            });
+            core_obs.push(obs);
+        }
+    }
+    let rover_pos = [base[0] + 1500.0, base[1] + 500.0, base[2] + 800.0];
+    let mut core_fix = RelposRoverFix::new(true, time, rover_pos);
+    core_fix.azimuth_elevation_rad = vec![[0.1, 0.7]; 6];
+    let core_epoch = RelposEpoch::new(core_obs, core_fix);
+    let c_epoch = SidereonRelposEpoch {
+        observations: c_obs.as_ptr(),
+        observation_count: c_obs.len(),
+        rover_fix: SidereonRelposRoverFix {
+            solved: true,
+            time: rtklib_epoch_to_c(time),
+            ecef_m: rover_pos,
+            status: SidereonRelposStatus::Single as u8,
+            satellites: 0,
+            ratio: 0.0,
+            azimuth_elevation_rad: angles.as_ptr(),
+            angle_count: angles.len(),
+        },
+    };
+
+    for hydro in [0u8, 1u8] {
+        let mut opts_v2 = sidereon_relpos_options_v2_default();
+        opts_v2.base.dynamics = false;
+        opts_v2.base.frequencies = 1;
+        opts_v2.base.mode = SidereonRelposMode::Static as u32;
+        opts_v2.base.glonass_ambiguity_mode = SidereonRelposGlonassAmbiguityMode::Off as u32;
+        opts_v2.base.systems = 1 << SidereonGnssSystem::Gps as u32;
+        opts_v2.base.base_ecef_m = base;
+        opts_v2.hydrostatic_troposphere = hydro;
+
+        let mut core_opts = RelposOptions::default();
+        core_opts.dynamics = false;
+        core_opts.frequencies = 1;
+        core_opts.mode = RelposMode::Static;
+        core_opts.glonass_ambiguity_mode = RelposGlonassAmbiguityMode::Off;
+        core_opts.systems = vec![GnssSystem::Gps];
+        core_opts.base_ecef_m = base;
+        core_opts.hydrostatic_troposphere = hydro == 1;
+        let mut expected = RtklibRelpos::new(core_opts).unwrap();
+        let exp_ok = expected.update(&core_epoch).unwrap();
+
+        let mut filter = ptr::null_mut();
+        let mut solved = false;
+        unsafe {
+            assert_eq!(
+                sidereon_rtklib_relpos_new_v2(&opts_v2, &mut filter),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_rtklib_relpos_update(filter, &c_epoch, &mut solved),
+                SidereonStatus::Ok
+            );
+            assert_eq!(solved, exp_ok);
+            let mut sol = SidereonRelposSolution::default();
+            assert_eq!(
+                sidereon_rtklib_relpos_solution(filter, &mut sol),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sol.position_ecef_m.map(f64::to_bits),
+                expected.position_ecef_m().map(f64::to_bits)
+            );
+            assert_eq!(sol.ratio.to_bits(), expected.ratio().to_bits());
+            sidereon_rtklib_relpos_free(filter);
+        }
+    }
+
+    // Invalid flag refused.
+    let mut bad = sidereon_relpos_options_v2_default();
+    bad.hydrostatic_troposphere = 2;
+    let mut filter = ptr::null_mut();
+    assert_eq!(
+        unsafe { sidereon_rtklib_relpos_new_v2(&bad, &mut filter) },
+        SidereonStatus::InvalidArgument
+    );
+    assert!(filter.is_null());
+}

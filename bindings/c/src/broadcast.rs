@@ -4354,3 +4354,148 @@ fn rinex_nav_frame_transmission_times_records_nav_parse_error_and_clears_stale_s
         assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
     }
 }
+
+#[test]
+fn broadcast_options_beidou_if_code_and_transmission_times_match_engine() {
+    let nav_text = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+    let mut core_store = BroadcastEphemeris::from_nav(nav_text).unwrap();
+    core_store
+        .set_beidou_spp_signals(BeidouSppSignal::B1i, BeidouSppSignal::B2i)
+        .unwrap();
+    core_store.set_selection_policy(BroadcastSelectionPolicy::LatestUsable);
+
+    let mut handle = ptr::null_mut();
+    unsafe {
+        assert_eq!(
+            sidereon_broadcast_ephemeris_parse_nav(nav_text.as_ptr(), nav_text.len(), &mut handle),
+            SidereonStatus::Ok
+        );
+        let opts = SidereonBroadcastOptionsV1 {
+            selection_policy: SidereonBroadcastSelectionPolicy::LatestUsable as u32,
+            beidou_first: SidereonBeidouSppSignal::B1i as u32,
+            beidou_second: SidereonBeidouSppSignal::B2i as u32,
+        };
+        assert_eq!(
+            sidereon_broadcast_ephemeris_set_options_v1(handle, &opts),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            (*handle).inner.selection_policy(),
+            BroadcastSelectionPolicy::LatestUsable
+        );
+
+        // Equal BeiDou carriers refused.
+        let bad_opts = SidereonBroadcastOptionsV1 {
+            beidou_second: SidereonBeidouSppSignal::B1i as u32,
+            ..opts
+        };
+        assert_eq!(
+            sidereon_broadcast_ephemeris_set_options_v1(handle, &bad_opts),
+            SidereonStatus::InvalidArgument
+        );
+
+        // Find a BeiDou record in ESBC nav and compare beidou_ionosphere_free_code_at bit for bit.
+        let bds = core_store
+            .records()
+            .iter()
+            .find(|r| r.satellite_id.system == GnssSystem::BeiDou)
+            .expect("ESBC nav contains BeiDou records");
+        let sat_c = std::ffi::CString::new(bds.satellite_id.to_string()).unwrap();
+        let whole_s =
+            189_345_600_i64 + i64::from(bds.toe.week) * 604_800 + bds.toe.tow_s.floor() as i64 + 74;
+        let frac_s = 0.25;
+        let core_epoch = sidereon_core::astro::time::RtklibEpoch::new(whole_s, frac_s).unwrap();
+        let p1 = 23_456_789.125;
+        let p2 = 23_456_792.625;
+        let expected_if = core_store
+            .beidou_ionosphere_free_code_at(bds.satellite_id, core_epoch, p1, p2)
+            .unwrap();
+        let mut actual_if = 0.0;
+        assert_eq!(
+            sidereon_broadcast_beidou_ionosphere_free_code_at(
+                handle,
+                sat_c.as_ptr(),
+                whole_s,
+                frac_s,
+                p1,
+                p2,
+                &mut actual_if
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(actual_if.to_bits(), expected_if.to_bits());
+
+        // transmission_times matches every Keplerian, GLONASS, and SBAS record in store order.
+        let (mut written, mut required) = (0, 0);
+        assert_eq!(
+            sidereon_broadcast_ephemeris_transmission_times(
+                handle,
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        let expected_len = core_store.records().len()
+            + core_store.glonass_records().len()
+            + core_store.sbas_records().len();
+        assert_eq!((written, required), (0, expected_len));
+        let mut rows = vec![std::mem::zeroed::<SidereonBroadcastTransmissionTime>(); required];
+        assert_eq!(
+            sidereon_broadcast_ephemeris_transmission_times(
+                handle,
+                rows.as_mut_ptr(),
+                rows.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(written, expected_len);
+        for (i, row) in core_store.records().iter().enumerate() {
+            assert_eq!(rows[i].record_kind, 0);
+            assert_eq!(rows[i].record_index, i as u64);
+            let known = row.transmission_time_sow();
+            assert_eq!(rows[i].has_known, u8::from(known.is_some()));
+            if let Some(val) = known {
+                assert_eq!(rows[i].known_s.to_bits(), val.to_bits());
+            }
+        }
+        sidereon_broadcast_ephemeris_free(handle);
+
+        // RINEX 4 STO + EOP frames, including unknown .9999E+09 sentinel.
+        let v4_text = concat!(
+            "     4.00           N: GNSS NAV DATA    M: MIXED            RINEX VERSION / TYPE\n",
+            "                                                            END OF HEADER       \n",
+            "> STO G26 LNAV\n",
+            "    2022 06 10 19 56 48 GPUT                                  UTC(USNO)         \n",
+            "     2.952840000000E+05 9.313225746155E-10 2.664535259100E-15 0.000000000000E+00\n",
+            "> EOP G01 CNVX\n",
+            "    2020 06 25 00 00 00 1.000000000000E-01 2.000000000000E-03 0.000000000000E+00\n",
+            "                        3.000000000000E-01-4.000000000000E-03 0.000000000000E+00\n",
+            "     9.999000000000E+08-2.000000000000E-01 5.000000000000E-04 0.000000000000E+00\n",
+        );
+        let mut frame_rows = [std::mem::zeroed::<SidereonBroadcastTransmissionTime>(); 2];
+        assert_eq!(
+            sidereon_rinex_nav_frame_transmission_times(
+                v4_text.as_ptr(),
+                v4_text.len(),
+                frame_rows.as_mut_ptr(),
+                frame_rows.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!((written, required), (2, 2));
+        assert_eq!(frame_rows[0].record_kind, 3);
+        assert_eq!(frame_rows[0].has_stated, 1);
+        assert_eq!(frame_rows[0].has_known, 1);
+        assert_eq!(frame_rows[0].known_s.to_bits(), 295_284.0_f64.to_bits());
+        assert_eq!(frame_rows[1].record_kind, 4);
+        assert_eq!(frame_rows[1].has_stated, 1);
+        assert_eq!(frame_rows[1].has_known, 0);
+        assert_eq!(frame_rows[1].stated_s.to_bits(), 9.999e8_f64.to_bits());
+    }
+}
