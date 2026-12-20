@@ -230,6 +230,11 @@
 
 
 /**
+ * LAMBDA's largest supported iteration limit.
+ */
+#define SIDEREON_MAX_LAMBDA_SEARCH_ITERATIONS 10000000
+
+/**
  * Number of ocean-loading tidal constituents in a BLQ block (matches
  * sidereon_core::ppp_corrections::NUM_OCEAN_CONSTITUENTS).
  */
@@ -21076,6 +21081,13 @@ typedef struct SidereonScalarKalmanGains {
     double rate_gain;
 } SidereonScalarKalmanGains;
 
+typedef struct SidereonLambdaSearchOptionsV1 {
+    /**
+     * Total iteration budget, including recovery. Defaults to 1,000,000.
+     */
+    uint64_t iteration_limit;
+} SidereonLambdaSearchOptionsV1;
+
 /**
  * Fixed numeric payload of the last bias operation error on this thread.
  */
@@ -26640,6 +26652,17 @@ typedef struct SidereonRelposOptions {
     double antenna_offset_enu_m[2][3][3];
     double antenna_delta_enu_m[2][3];
 } SidereonRelposOptions;
+
+/**
+ * Relative positioning options with an explicit hydrostatic delay switch.
+ */
+typedef struct SidereonRelposOptionsV2 {
+    struct SidereonRelposOptions base;
+    /**
+     * 1 applies the hydrostatic troposphere term. 0 disables it.
+     */
+    uint8_t hydrostatic_troposphere;
+} SidereonRelposOptionsV2;
 
 /**
  * Jarque-Bera normality test result.
@@ -49761,6 +49784,21 @@ enum SidereonStatus sidereon_lambda_ils_search(const double *float_cycles,
                                                struct SidereonIlsResult *out_result);
 
 /**
+ * Resolve ambiguities with a bounded LAMBDA search. Exhaustion records
+ * iteration_limit_exceeded and its limit in the ILS engine-error details.
+ */
+enum SidereonStatus sidereon_lambda_ils_search_with_options(const double *float_cycles,
+                                                            size_t n,
+                                                            const double *covariance,
+                                                            size_t covariance_len,
+                                                            double ratio_threshold,
+                                                            const struct SidereonLambdaSearchOptionsV1 *options,
+                                                            int64_t *out_fixed,
+                                                            struct SidereonIlsResult *out_result);
+
+struct SidereonLambdaSearchOptionsV1 sidereon_lambda_search_options_v1_default(void);
+
+/**
  * Battin Lambert boundary-value solve. dm: 0 short-way, 1 long-way. de: 0 low-
  * energy, 1 high-energy. nrev: number of complete revolutions. Writes the
  * departure and arrival transfer velocities (km/s). Delegates to
@@ -56715,6 +56753,8 @@ enum SidereonStatus sidereon_reliability_report_summary(const struct SidereonRel
  */
 struct SidereonRelposOptions sidereon_relpos_options_default(void);
 
+struct SidereonRelposOptionsV2 sidereon_relpos_options_v2_default(void);
+
 /**
  * Jarque-Bera normality test on a residual set, written to *out. Uses the
  * biased skewness and excess kurtosis (scipy.stats.jarque_bera). Needs at least
@@ -60808,6 +60848,12 @@ void sidereon_rtklib_relpos_free(struct SidereonRtklibRelpos *filter);
  */
 enum SidereonStatus sidereon_rtklib_relpos_new(const struct SidereonRelposOptions *options,
                                                struct SidereonRtklibRelpos **out_filter);
+
+/**
+ * Create a filter supporting the hydrostatic troposphere switch.
+ */
+enum SidereonStatus sidereon_rtklib_relpos_new_v2(const struct SidereonRelposOptionsV2 *options,
+                                                  struct SidereonRtklibRelpos **out_filter);
 
 /**
  * Copy the current solution, including the fixed state and covariance.

@@ -881,3 +881,44 @@ mod tests {
         unsafe { sidereon_rtklib_relpos_free(filter) };
     }
 }
+
+/// Relative positioning options with an explicit hydrostatic delay switch.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonRelposOptionsV2 {
+    pub base: SidereonRelposOptions,
+    /// 1 applies the hydrostatic troposphere term. 0 disables it.
+    pub hydrostatic_troposphere: u8,
+}
+
+#[no_mangle]
+pub extern "C" fn sidereon_relpos_options_v2_default() -> SidereonRelposOptionsV2 {
+    SidereonRelposOptionsV2 {
+        base: sidereon_relpos_options_default(),
+        hydrostatic_troposphere: u8::from(RelposOptions::default().hydrostatic_troposphere),
+    }
+}
+
+/// Create a filter supporting the hydrostatic troposphere switch.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtklib_relpos_new_v2(
+    options: *const SidereonRelposOptionsV2,
+    out_filter: *mut *mut SidereonRtklibRelpos,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rtklib_relpos_new_v2";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_filter, OP, "out_filter"));
+        let options = require_ref(options, OP, "options").copied();
+        out.write(ptr::null_mut());
+        let options = c_try!(options);
+        if options.hydrostatic_troposphere > 1 {
+            return extra_invalid_arg(OP, "invalid hydrostatic troposphere flag");
+        }
+        let mut core = c_try!(options.base.to_core(OP));
+        core.hydrostatic_troposphere = options.hydrostatic_troposphere == 1;
+        let inner = c_try!(RtklibRelpos::new(core).map_err(|e| relpos_error(OP, e)));
+        write_boxed_handle(out, SidereonRtklibRelpos { inner });
+        SidereonStatus::Ok
+    })
+}
