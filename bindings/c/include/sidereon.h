@@ -9046,6 +9046,17 @@ typedef struct SidereonFusionRtsHistory SidereonFusionRtsHistory;
 typedef struct SidereonFusionRtsHistoryBuilder SidereonFusionRtsHistoryBuilder;
 
 /**
+ * A Karney geodesic ellipsoid. Release with sidereon_geodesic_ellipsoid_free.
+ */
+typedef struct SidereonGeodesicEllipsoid SidereonGeodesicEllipsoid;
+
+/**
+ * Polygon or polyline accumulator. Calls to add points or edges require
+ * exclusive access. Release with sidereon_geodesic_polygon_free.
+ */
+typedef struct SidereonGeodesicPolygon SidereonGeodesicPolygon;
+
+/**
  * Network motion field handle. Create with sidereon_geodetic_network_field and
  * release with sidereon_geodetic_motion_field_free.
  */
@@ -18684,24 +18695,6 @@ typedef struct SidereonGeodesicDirectDetailedResult {
 } SidereonGeodesicDirectDetailedResult;
 
 /**
- * Geodesic inverse solution on WGS84.
- */
-typedef struct SidereonGeodesicInverseResult {
-    /**
-     * Ellipsoidal distance in meters.
-     */
-    double distance_m;
-    /**
-     * Forward azimuth at the first point, degrees clockwise from north.
-     */
-    double initial_azimuth_deg;
-    /**
-     * Forward azimuth at the second point, degrees clockwise from north.
-     */
-    double final_azimuth_deg;
-} SidereonGeodesicInverseResult;
-
-/**
  * WGS84 inverse geodesic with differential quantities.
  */
 typedef struct SidereonGeodesicInverseDetailedResult {
@@ -18734,6 +18727,45 @@ typedef struct SidereonGeodesicInverseDetailedResult {
      */
     double scale21;
 } SidereonGeodesicInverseDetailedResult;
+
+/**
+ * Geodesic inverse solution on WGS84.
+ */
+typedef struct SidereonGeodesicInverseResult {
+    /**
+     * Ellipsoidal distance in meters.
+     */
+    double distance_m;
+    /**
+     * Forward azimuth at the first point, degrees clockwise from north.
+     */
+    double initial_azimuth_deg;
+    /**
+     * Forward azimuth at the second point, degrees clockwise from north.
+     */
+    double final_azimuth_deg;
+} SidereonGeodesicInverseResult;
+
+typedef struct SidereonGeodesicPolygonOptionsV1 {
+    /**
+     * 1 counts clockwise traversal as positive. Default is 0.
+     */
+    uint8_t reverse;
+    /**
+     * 1 returns signed area. Default is 1.
+     */
+    uint8_t signed_area;
+} SidereonGeodesicPolygonOptionsV1;
+
+typedef struct SidereonGeodesicPolygonResult {
+    uint64_t vertices;
+    double perimeter_m;
+    /**
+     * 0 for an open polyline and 1 for a closed polygon.
+     */
+    uint8_t has_area;
+    double area_m2;
+} SidereonGeodesicPolygonResult;
 
 /**
  * One position sample in a station time series.
@@ -44869,6 +44901,36 @@ enum SidereonStatus sidereon_geodesic_direct_detailed(double lat1_deg,
                                                       struct SidereonGeodesicDirectDetailedResult *out_result);
 
 /**
+ * Detailed direct geodesic on the supplied ellipsoid. NULL selects WGS84.
+ */
+enum SidereonStatus sidereon_geodesic_ellipsoid_direct(const struct SidereonGeodesicEllipsoid *ellipsoid,
+                                                       double lat_deg,
+                                                       double lon_deg,
+                                                       double azimuth_deg,
+                                                       double distance_m,
+                                                       struct SidereonGeodesicDirectDetailedResult *out);
+
+void sidereon_geodesic_ellipsoid_free(struct SidereonGeodesicEllipsoid *ellipsoid);
+
+/**
+ * Detailed inverse geodesic on the supplied ellipsoid. NULL selects WGS84.
+ */
+enum SidereonStatus sidereon_geodesic_ellipsoid_inverse(const struct SidereonGeodesicEllipsoid *ellipsoid,
+                                                        double lat1_deg,
+                                                        double lon1_deg,
+                                                        double lat2_deg,
+                                                        double lon2_deg,
+                                                        struct SidereonGeodesicInverseDetailedResult *out);
+
+/**
+ * Initialize an ellipsoid from equatorial radius in metres and flattening.
+ * Zero flattening describes a sphere. Negative values describe prolate ellipsoids.
+ */
+enum SidereonStatus sidereon_geodesic_ellipsoid_new(double radius_m,
+                                                    double flattening,
+                                                    struct SidereonGeodesicEllipsoid **out);
+
+/**
  * Solve the WGS84 Karney inverse geodesic from point 1 to point 2.
  *
  * Safety: out_result must point to writable SidereonGeodesicInverseResult
@@ -44890,6 +44952,49 @@ enum SidereonStatus sidereon_geodesic_inverse_detailed(double lat1_deg,
                                                        double lat2_deg,
                                                        double lon2_deg,
                                                        struct SidereonGeodesicInverseDetailedResult *out_result);
+
+enum SidereonStatus sidereon_geodesic_polygon_add_edge(struct SidereonGeodesicPolygon *polygon,
+                                                       double azimuth_deg,
+                                                       double distance_m);
+
+enum SidereonStatus sidereon_geodesic_polygon_add_point(struct SidereonGeodesicPolygon *polygon,
+                                                        double lat_deg,
+                                                        double lon_deg);
+
+/**
+ * Measure the accumulated polygon or polyline. NULL options use defaults.
+ */
+enum SidereonStatus sidereon_geodesic_polygon_compute(const struct SidereonGeodesicPolygon *polygon,
+                                                      const struct SidereonGeodesicPolygonOptionsV1 *options,
+                                                      struct SidereonGeodesicPolygonResult *out);
+
+void sidereon_geodesic_polygon_free(struct SidereonGeodesicPolygon *polygon);
+
+/**
+ * Create a closed polygon (polyline = 0) or open polyline (polyline = 1).
+ * NULL ellipsoid selects WGS84. The accumulator owns a copy of the ellipsoid.
+ */
+enum SidereonStatus sidereon_geodesic_polygon_new(const struct SidereonGeodesicEllipsoid *ellipsoid,
+                                                  uint8_t polyline,
+                                                  struct SidereonGeodesicPolygon **out);
+
+/**
+ * Preview a final edge without changing the accumulator. NULL options use defaults.
+ */
+enum SidereonStatus sidereon_geodesic_polygon_test_edge(const struct SidereonGeodesicPolygon *polygon,
+                                                        double azimuth_deg,
+                                                        double distance_m,
+                                                        const struct SidereonGeodesicPolygonOptionsV1 *options,
+                                                        struct SidereonGeodesicPolygonResult *out);
+
+/**
+ * Preview a final point without changing the accumulator. NULL options use defaults.
+ */
+enum SidereonStatus sidereon_geodesic_polygon_test_point(const struct SidereonGeodesicPolygon *polygon,
+                                                         double lat_deg,
+                                                         double lon_deg,
+                                                         const struct SidereonGeodesicPolygonOptionsV1 *options,
+                                                         struct SidereonGeodesicPolygonResult *out);
 
 /**
  * Detect candidate displacement steps. Uses the variable-length output

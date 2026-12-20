@@ -151,16 +151,7 @@ pub unsafe extern "C" fn sidereon_geodesic_direct_detailed(
         out.write(SidereonGeodesicDirectDetailedResult::default());
         match sidereon::geodesic_direct_detailed(lat1_deg, lon1_deg, azi1_deg, distance_m) {
             Ok(value) => {
-                out.write(SidereonGeodesicDirectDetailedResult {
-                    lat2_deg: value.lat2_deg,
-                    lon2_deg: value.lon2_deg,
-                    azi2_deg: value.azi2_deg,
-                    s12_m: value.s12_m,
-                    a12_deg: value.a12_deg,
-                    m12_m: value.m12_m,
-                    scale12: value.scale12,
-                    scale21: value.scale21,
-                });
+                out.write(value.into());
                 SidereonStatus::Ok
             }
             Err(err) => map_geodesic_error(OP, err),
@@ -206,15 +197,7 @@ pub unsafe extern "C" fn sidereon_geodesic_inverse_detailed(
         out.write(SidereonGeodesicInverseDetailedResult::default());
         match sidereon::geodesic_inverse_detailed(lat1_deg, lon1_deg, lat2_deg, lon2_deg) {
             Ok(value) => {
-                out.write(SidereonGeodesicInverseDetailedResult {
-                    s12_m: value.s12_m,
-                    azi1_deg: value.azi1_deg,
-                    azi2_deg: value.azi2_deg,
-                    a12_deg: value.a12_deg,
-                    m12_m: value.m12_m,
-                    scale12: value.scale12,
-                    scale21: value.scale21,
-                });
+                out.write(value.into());
                 SidereonStatus::Ok
             }
             Err(err) => map_geodesic_error(OP, err),
@@ -251,4 +234,356 @@ fn detailed_geodesics_preserve_endpoints_and_scales() {
     assert_eq!(result.m12_m.to_bits(), expected.m12_m.to_bits());
     assert_eq!(result.scale12.to_bits(), expected.scale12.to_bits());
     assert_eq!(result.scale21.to_bits(), expected.scale21.to_bits());
+}
+
+use sidereon_core::geodesic::{
+    GeodesicDirectResult, GeodesicEllipsoid, GeodesicError, GeodesicInverseResult, GeodesicPolygon,
+    GeodesicPolygonOptions, GeodesicPolygonResult,
+};
+
+/// A Karney geodesic ellipsoid. Release with sidereon_geodesic_ellipsoid_free.
+pub struct SidereonGeodesicEllipsoid {
+    inner: GeodesicEllipsoid,
+}
+
+/// Initialize an ellipsoid from equatorial radius in metres and flattening.
+/// Zero flattening describes a sphere. Negative values describe prolate ellipsoids.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_ellipsoid_new(
+    radius_m: f64,
+    flattening: f64,
+    out: *mut *mut SidereonGeodesicEllipsoid,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geodesic_ellipsoid_new";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = ptr::null_mut();
+        let inner = c_try!(
+            GeodesicEllipsoid::new(radius_m, flattening).map_err(|e| map_geodesic_error(OP, e))
+        );
+        write_boxed_handle(out, SidereonGeodesicEllipsoid { inner });
+        SidereonStatus::Ok
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_ellipsoid_free(
+    ellipsoid: *mut SidereonGeodesicEllipsoid,
+) {
+    free_boxed(ellipsoid);
+}
+
+fn selected_ellipsoid(ellipsoid: Option<&SidereonGeodesicEllipsoid>) -> GeodesicEllipsoid {
+    ellipsoid.map_or_else(GeodesicEllipsoid::wgs84, |value| value.inner)
+}
+
+impl From<GeodesicDirectResult> for SidereonGeodesicDirectDetailedResult {
+    fn from(value: GeodesicDirectResult) -> Self {
+        Self {
+            lat2_deg: value.lat2_deg,
+            lon2_deg: value.lon2_deg,
+            azi2_deg: value.azi2_deg,
+            s12_m: value.s12_m,
+            a12_deg: value.a12_deg,
+            m12_m: value.m12_m,
+            scale12: value.scale12,
+            scale21: value.scale21,
+        }
+    }
+}
+
+impl From<GeodesicInverseResult> for SidereonGeodesicInverseDetailedResult {
+    fn from(value: GeodesicInverseResult) -> Self {
+        Self {
+            s12_m: value.s12_m,
+            azi1_deg: value.azi1_deg,
+            azi2_deg: value.azi2_deg,
+            a12_deg: value.a12_deg,
+            m12_m: value.m12_m,
+            scale12: value.scale12,
+            scale21: value.scale21,
+        }
+    }
+}
+
+/// Detailed direct geodesic on the supplied ellipsoid. NULL selects WGS84.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_ellipsoid_direct(
+    ellipsoid: *const SidereonGeodesicEllipsoid,
+    lat_deg: f64,
+    lon_deg: f64,
+    azimuth_deg: f64,
+    distance_m: f64,
+    out: *mut SidereonGeodesicDirectDetailedResult,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geodesic_ellipsoid_direct";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let result = selected_ellipsoid(ellipsoid.as_ref()).direct(
+            lat_deg,
+            lon_deg,
+            azimuth_deg,
+            distance_m,
+        );
+        *out = c_try!(result.map_err(|e| map_geodesic_error(OP, e))).into();
+        SidereonStatus::Ok
+    })
+}
+
+/// Detailed inverse geodesic on the supplied ellipsoid. NULL selects WGS84.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_ellipsoid_inverse(
+    ellipsoid: *const SidereonGeodesicEllipsoid,
+    lat1_deg: f64,
+    lon1_deg: f64,
+    lat2_deg: f64,
+    lon2_deg: f64,
+    out: *mut SidereonGeodesicInverseDetailedResult,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geodesic_ellipsoid_inverse";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let result =
+            selected_ellipsoid(ellipsoid.as_ref()).inverse(lat1_deg, lon1_deg, lat2_deg, lon2_deg);
+        *out = c_try!(result.map_err(|e| map_geodesic_error(OP, e))).into();
+        SidereonStatus::Ok
+    })
+}
+
+/// Polygon or polyline accumulator. Calls to add points or edges require
+/// exclusive access. Release with sidereon_geodesic_polygon_free.
+pub struct SidereonGeodesicPolygon {
+    inner: GeodesicPolygon,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonGeodesicPolygonOptionsV1 {
+    /// 1 counts clockwise traversal as positive. Default is 0.
+    pub reverse: u8,
+    /// 1 returns signed area. Default is 1.
+    pub signed_area: u8,
+}
+
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonGeodesicPolygonResult {
+    pub vertices: u64,
+    pub perimeter_m: f64,
+    /// 0 for an open polyline and 1 for a closed polygon.
+    pub has_area: u8,
+    pub area_m2: f64,
+}
+
+impl From<GeodesicPolygonResult> for SidereonGeodesicPolygonResult {
+    fn from(value: GeodesicPolygonResult) -> Self {
+        Self {
+            vertices: value.vertices as u64,
+            perimeter_m: value.perimeter_m,
+            has_area: u8::from(value.area_m2.is_some()),
+            area_m2: value.area_m2.unwrap_or(0.0),
+        }
+    }
+}
+
+/// Create a closed polygon (polyline = 0) or open polyline (polyline = 1).
+/// NULL ellipsoid selects WGS84. The accumulator owns a copy of the ellipsoid.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_polygon_new(
+    ellipsoid: *const SidereonGeodesicEllipsoid,
+    polyline: u8,
+    out: *mut *mut SidereonGeodesicPolygon,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geodesic_polygon_new";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = ptr::null_mut();
+        let ellipsoid = selected_ellipsoid(ellipsoid.as_ref());
+        let inner = match polyline {
+            0 => ellipsoid.polygon(),
+            1 => ellipsoid.polyline(),
+            _ => {
+                set_last_error(format!("{OP}: invalid polyline flag"));
+                return SidereonStatus::InvalidArgument;
+            }
+        };
+        write_boxed_handle(out, SidereonGeodesicPolygon { inner });
+        SidereonStatus::Ok
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_polygon_add_point(
+    polygon: *mut SidereonGeodesicPolygon,
+    lat_deg: f64,
+    lon_deg: f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geodesic_polygon_add_point";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let polygon = c_try!(require_mut(polygon, OP, "polygon"));
+        c_try!(polygon
+            .inner
+            .add_point(lat_deg, lon_deg)
+            .map_err(|e| map_geodesic_error(OP, e)));
+        SidereonStatus::Ok
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_polygon_add_edge(
+    polygon: *mut SidereonGeodesicPolygon,
+    azimuth_deg: f64,
+    distance_m: f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geodesic_polygon_add_edge";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let polygon = c_try!(require_mut(polygon, OP, "polygon"));
+        c_try!(polygon
+            .inner
+            .add_edge(azimuth_deg, distance_m)
+            .map_err(|e| map_geodesic_error(OP, e)));
+        SidereonStatus::Ok
+    })
+}
+
+unsafe fn polygon_result(
+    op: &str,
+    polygon: *const SidereonGeodesicPolygon,
+    options: *const SidereonGeodesicPolygonOptionsV1,
+    out: *mut SidereonGeodesicPolygonResult,
+    compute: impl FnOnce(
+        &GeodesicPolygon,
+        GeodesicPolygonOptions,
+    ) -> Result<GeodesicPolygonResult, GeodesicError>,
+) -> SidereonStatus {
+    ffi_boundary(op, SidereonStatus::Panic, || {
+        let polygon = c_try!(require_ref(polygon, op, "polygon"));
+        let out = c_try!(require_out(out, op, "out"));
+        let options = match options.as_ref() {
+            Some(value) if value.reverse <= 1 && value.signed_area <= 1 => {
+                GeodesicPolygonOptions::new(value.reverse == 1, value.signed_area == 1)
+            }
+            None => GeodesicPolygonOptions::default(),
+            _ => {
+                set_last_error(format!("{op}: invalid polygon options"));
+                return SidereonStatus::InvalidArgument;
+            }
+        };
+        *out =
+            c_try!(compute(&polygon.inner, options).map_err(|e| map_geodesic_error(op, e))).into();
+        SidereonStatus::Ok
+    })
+}
+
+/// Measure the accumulated polygon or polyline. NULL options use defaults.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_polygon_compute(
+    polygon: *const SidereonGeodesicPolygon,
+    options: *const SidereonGeodesicPolygonOptionsV1,
+    out: *mut SidereonGeodesicPolygonResult,
+) -> SidereonStatus {
+    polygon_result(
+        "sidereon_geodesic_polygon_compute",
+        polygon,
+        options,
+        out,
+        GeodesicPolygon::compute_with,
+    )
+}
+
+/// Preview a final point without changing the accumulator. NULL options use defaults.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_polygon_test_point(
+    polygon: *const SidereonGeodesicPolygon,
+    lat_deg: f64,
+    lon_deg: f64,
+    options: *const SidereonGeodesicPolygonOptionsV1,
+    out: *mut SidereonGeodesicPolygonResult,
+) -> SidereonStatus {
+    polygon_result(
+        "sidereon_geodesic_polygon_test_point",
+        polygon,
+        options,
+        out,
+        |polygon, options| polygon.test_point_with(lat_deg, lon_deg, options),
+    )
+}
+
+/// Preview a final edge without changing the accumulator. NULL options use defaults.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_polygon_test_edge(
+    polygon: *const SidereonGeodesicPolygon,
+    azimuth_deg: f64,
+    distance_m: f64,
+    options: *const SidereonGeodesicPolygonOptionsV1,
+    out: *mut SidereonGeodesicPolygonResult,
+) -> SidereonStatus {
+    polygon_result(
+        "sidereon_geodesic_polygon_test_edge",
+        polygon,
+        options,
+        out,
+        |polygon, options| polygon.test_edge_with(azimuth_deg, distance_m, options),
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_polygon_free(polygon: *mut SidereonGeodesicPolygon) {
+    free_boxed(polygon);
+}
+
+#[test]
+fn geodesic_polygon_octant_matches_engine() {
+    let mut polygon = ptr::null_mut();
+    let mut expected = GeodesicEllipsoid::wgs84().polygon();
+    unsafe {
+        assert_eq!(
+            sidereon_geodesic_polygon_new(ptr::null(), 0, &mut polygon),
+            SidereonStatus::Ok
+        );
+        for (lat, lon) in [(0.0, 0.0), (0.0, 90.0)] {
+            expected.add_point(lat, lon).unwrap();
+            assert_eq!(
+                sidereon_geodesic_polygon_add_point(polygon, lat, lon),
+                SidereonStatus::Ok
+            );
+        }
+        let preview = expected.test_point(90.0, 0.0).unwrap();
+        let mut result = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_geodesic_polygon_test_point(
+                polygon,
+                90.0,
+                0.0,
+                ptr::null(),
+                result.as_mut_ptr()
+            ),
+            SidereonStatus::Ok
+        );
+        let result = result.assume_init();
+        assert_eq!(result.vertices, preview.vertices as u64);
+        assert_eq!(result.perimeter_m.to_bits(), preview.perimeter_m.to_bits());
+        assert_eq!(result.area_m2.to_bits(), preview.area_m2.unwrap().to_bits());
+        assert_eq!(
+            sidereon_geodesic_polygon_add_point(polygon, 90.0, 0.0),
+            SidereonStatus::Ok
+        );
+        expected.add_point(90.0, 0.0).unwrap();
+        let expected = expected.compute().unwrap();
+        let mut result = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_geodesic_polygon_compute(polygon, ptr::null(), result.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let result = result.assume_init();
+        assert_eq!(result.vertices, expected.vertices as u64);
+        assert_eq!(result.perimeter_m.to_bits(), expected.perimeter_m.to_bits());
+        assert_eq!(
+            result.area_m2.to_bits(),
+            expected.area_m2.unwrap().to_bits()
+        );
+        sidereon_geodesic_polygon_free(polygon);
+    }
 }
