@@ -8380,7 +8380,7 @@ EOF
                 .unwrap_or(error.sat_id.bytes.len());
             let token: String = error.sat_id.bytes[..end]
                 .iter()
-                .map(|byte| *byte as u8 as char)
+                .map(|byte| c_char_to_u8(*byte) as char)
                 .collect();
             assert_eq!(token, core_sat.to_string());
             assert!(!error.has_field && !error.has_epoch_index);
@@ -10045,7 +10045,7 @@ mod sp3_write_error_epoch_mapping_tests {
                 .iter()
                 .copied()
                 .take_while(|byte| *byte != 0)
-                .map(|byte| byte as u8)
+                .map(c_char_to_u8)
                 .collect::<Vec<_>>();
             String::from_utf8(bytes).unwrap()
         });

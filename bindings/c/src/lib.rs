@@ -4780,6 +4780,11 @@ unsafe fn rtk_dual_frequency_observation_from_c(
     })
 }
 
+#[allow(clippy::unnecessary_cast)]
+pub(crate) const fn c_char_to_u8(byte: c_char) -> u8 {
+    byte as u8
+}
+
 fn fixed_c_token_to_string<const N: usize>(
     fn_name: &str,
     arg_name: &str,
@@ -4792,7 +4797,7 @@ fn fixed_c_token_to_string<const N: usize>(
     }
     let raw = bytes[..len]
         .iter()
-        .map(|byte| *byte as u8)
+        .map(|byte| c_char_to_u8(*byte))
         .collect::<Vec<_>>();
     match str::from_utf8(&raw) {
         Ok(text) => Ok(text.to_owned()),
@@ -5650,7 +5655,7 @@ fn fixed_c_array_to_string(
     bytes: &[c_char],
 ) -> Result<String, SidereonStatus> {
     let len = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    let raw: Vec<u8> = bytes[..len].iter().map(|&b| b as u8).collect();
+    let raw: Vec<u8> = bytes[..len].iter().map(|&b| c_char_to_u8(b)).collect();
     str::from_utf8(&raw).map(str::to_owned).map_err(|_| {
         set_last_error(format!("{fn_name}: {field} is not valid UTF-8"));
         SidereonStatus::InvalidToken

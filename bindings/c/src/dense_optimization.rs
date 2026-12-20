@@ -141,10 +141,12 @@ unsafe fn linear_start_from_c(
     }
 }
 
+type DenseLinearProblemView<'a> = (&'a [f64], &'a [f64], usize, usize);
+
 unsafe fn dense_linear_problem_from_c<'a>(
     op: &str,
     problem: *const SidereonDenseLinearProblem,
-) -> Result<(&'a [f64], &'a [f64], usize, usize), SidereonStatus> {
+) -> Result<DenseLinearProblemView<'a>, SidereonStatus> {
     let problem = require_ref(problem, op, "problem")?;
     let (rows, cols) = (problem.rows, problem.columns);
     let a_len = rows
@@ -404,11 +406,13 @@ fn qp_error(op: &str, error: QpError) -> SidereonStatus {
     status
 }
 
+type QpConstraintBlockView<'a> = (&'a [f64], &'a [f64]);
+
 unsafe fn qp_block<'a>(
     op: &str,
     block: SidereonDenseQpConstraintBlock,
     n: usize,
-) -> Result<Option<(&'a [f64], &'a [f64])>, SidereonStatus> {
+) -> Result<Option<QpConstraintBlockView<'a>>, SidereonStatus> {
     let size = block
         .rows
         .checked_mul(n)

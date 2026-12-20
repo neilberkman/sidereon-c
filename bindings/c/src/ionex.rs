@@ -13334,7 +13334,7 @@ fn ionex_all_v2_batch_routes_apply_receiver_height_bit_exact() {
             SidereonStatus::Ok
         );
         assert_eq!(slant_count, 2);
-        for i in 0..2 {
+        for (i, exp) in expected.iter().enumerate() {
             let mut row = std::mem::MaybeUninit::uninit();
             assert_eq!(
                 sidereon_ionex_slant_result_get_row(slant_list, i, row.as_mut_ptr()),
@@ -13342,10 +13342,7 @@ fn ionex_all_v2_batch_routes_apply_receiver_height_bit_exact() {
             );
             let row = row.assume_init();
             assert!(row.is_ok);
-            assert_eq!(
-                row.evaluation.delay_m.to_bits(),
-                expected[i].delay_m.to_bits()
-            );
+            assert_eq!(row.evaluation.delay_m.to_bits(), exp.delay_m.to_bits());
         }
         sidereon_ionex_slant_result_list_free(slant_list);
 
@@ -13409,7 +13406,7 @@ fn ionex_all_v2_batch_routes_apply_receiver_height_bit_exact() {
             SidereonStatus::Ok
         );
         assert_eq!(count, 2);
-        for i in 0..2 {
+        for (i, exp) in expected.iter().enumerate() {
             let mut row = std::mem::MaybeUninit::uninit();
             assert_eq!(
                 sidereon_ionex_instant_slant_result_get_row(list, i, row.as_mut_ptr()),
@@ -13417,10 +13414,7 @@ fn ionex_all_v2_batch_routes_apply_receiver_height_bit_exact() {
             );
             let row = row.assume_init();
             assert!(row.is_ok);
-            assert_eq!(
-                row.evaluation.delay_m.to_bits(),
-                expected[i].delay_m.to_bits()
-            );
+            assert_eq!(row.evaluation.delay_m.to_bits(), exp.delay_m.to_bits());
         }
         sidereon_ionex_instant_slant_result_list_free(list);
 
