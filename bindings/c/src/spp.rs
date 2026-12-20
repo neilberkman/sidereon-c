@@ -7659,9 +7659,41 @@ pub struct SidereonSppPlacementOptionsV1 {
     pub beidou_if_bias_corrected: u8,
 }
 
+fn reject_non_default_placement_policy(
+    op: &str,
+    policy: &SidereonSppSolvePolicy,
+) -> Result<(), SidereonStatus> {
+    if policy.coarse_search_enabled {
+        return Err(extra_invalid_arg(
+            op,
+            "policy.coarse_search_enabled is not supported by placement pseudorange solve",
+        ));
+    }
+    if policy.use_validation_options {
+        let configured = validation_options_from_c(true, &policy.validation);
+        let default = SolutionValidationOptions::default();
+        let same = configured.max_gdop == default.max_gdop
+            && configured.max_pdop == default.max_pdop
+            && configured.min_plausible_radius_m.to_bits()
+                == default.min_plausible_radius_m.to_bits()
+            && configured.max_plausible_radius_m.to_bits()
+                == default.max_plausible_radius_m.to_bits()
+            && configured.max_converged_residual_rms_m.to_bits()
+                == default.max_converged_residual_rms_m.to_bits();
+        if !same {
+            return Err(extra_invalid_arg(
+                op,
+                "non-default policy.validation is not supported by placement pseudorange solve",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Solve SPP with raw code for satellite placement and the observations in
 /// inputs for fitting. The first supplied raw code per satellite is used.
-/// The reference placement solver uses its built-in solve policy.
+/// The reference placement solver uses its built-in solve policy and refuses
+/// non-default `inputs.base.policy` settings with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_spp_with_placement_pseudoranges(
     source: *const SidereonEphemerisSourceRef,
@@ -7675,6 +7707,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_placement_pseudoranges(
         *out = ptr::null_mut();
         let inputs = c_try!(require_ref(inputs, OP, "inputs"));
         let placement = c_try!(require_ref(placement, OP, "placement"));
+        c_try!(reject_non_default_placement_policy(OP, &inputs.base.policy));
         if placement.beidou_if_bias_corrected > 1 {
             return extra_invalid_arg(OP, "invalid BeiDou bias flag");
         }
@@ -7712,4 +7745,185 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_placement_pseudoranges(
         write_boxed_handle(out, SidereonSppSolution { inner });
         SidereonStatus::Ok
     })
+}
+
+#[test]
+fn spp_placement_pseudoranges_refuses_non_default_policy_and_matches_engine() {
+    let nav_text = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+    let obs_text =
+        include_str!("../tests/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx");
+    let broadcast = BroadcastEphemeris::from_nav(nav_text).unwrap();
+    let rinex_obs = sidereon::parse_rinex_obs(obs_text).unwrap();
+    let opts = sidereon_core::positioning::RinexSppOptions::default_for(&rinex_obs).unwrap();
+    let epoch_inputs = sidereon::spp_inputs_from_rinex_obs(&rinex_obs, &broadcast, &opts).unwrap();
+    let mut sample = epoch_inputs[0].inputs.clone();
+    sample.corrections.ionosphere = false;
+    sample.corrections.troposphere = false;
+    let raw_names: Vec<std::ffi::CString> = sample
+        .observations
+        .iter()
+        .map(|obs| std::ffi::CString::new(obs.satellite_id.to_string()).unwrap())
+        .collect();
+    let c_obs: Vec<SidereonObservation> = sample
+        .observations
+        .iter()
+        .zip(&raw_names)
+        .map(|(obs, name)| SidereonObservation {
+            sat_id: name.as_ptr(),
+            pseudorange_m: obs.pseudorange_m,
+        })
+        .collect();
+    let raw_rows: Vec<SidereonSppPlacementPseudorange> = sample
+        .observations
+        .iter()
+        .zip(&raw_names)
+        .map(|(obs, name)| SidereonSppPlacementPseudorange {
+            satellite: name.as_ptr(),
+            pseudorange_m: obs.pseudorange_m + 3.5,
+        })
+        .collect();
+    let mut raw_map = BTreeMap::new();
+    for obs in &sample.observations {
+        raw_map
+            .entry(obs.satellite_id)
+            .or_insert(obs.pseudorange_m + 3.5);
+    }
+
+    let expected = solve_with_placement_pseudoranges(
+        &broadcast,
+        &sample,
+        SppPlacementOptions::new(&raw_map),
+        false,
+    )
+    .unwrap();
+
+    let mut b_handle = ptr::null_mut();
+    let mut v3 = std::mem::MaybeUninit::uninit();
+    unsafe {
+        assert_eq!(
+            crate::broadcast::sidereon_broadcast_ephemeris_parse_nav(
+                nav_text.as_ptr(),
+                nav_text.len(),
+                &mut b_handle
+            ),
+            SidereonStatus::Ok
+        );
+        let mut src_ref = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            crate::ephemeris_source::sidereon_ephemeris_source_ref_broadcast(
+                b_handle,
+                src_ref.as_mut_ptr()
+            ),
+            SidereonStatus::Ok
+        );
+        let src_ref = src_ref.assume_init();
+        assert_eq!(
+            sidereon_spp_inputs_v3_init(v3.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let mut v3 = v3.assume_init();
+        v3.base.base.observations = c_obs.as_ptr();
+        v3.base.base.observation_count = c_obs.len();
+        v3.base.base.t_rx_j2000_s = sample.t_rx_j2000_s;
+        v3.base.base.t_rx_second_of_day_s = sample.t_rx_second_of_day_s;
+        v3.base.base.day_of_year = sample.day_of_year;
+        v3.base.base.initial_guess = sample.initial_guess;
+        v3.base.base.ionosphere = sample.corrections.ionosphere;
+        v3.base.base.troposphere = sample.corrections.troposphere;
+        v3.base.base.pressure_hpa = sample.met.pressure_hpa;
+        v3.base.base.temperature_k = sample.met.temperature_k;
+        v3.base.base.relative_humidity = sample.met.relative_humidity;
+        v3.base.base.with_geodetic = false;
+        let placement = SidereonSppPlacementOptionsV1 {
+            pseudoranges: raw_rows.as_ptr(),
+            count: raw_rows.len(),
+            beidou_if_bias_corrected: 0,
+        };
+
+        // 1. Default policy succeeds and matches engine bit for bit.
+        let mut sol = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_with_placement_pseudoranges(&src_ref, &v3, &placement, &mut sol),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            (*sol).inner.position.as_array().map(f64::to_bits),
+            expected.position.as_array().map(f64::to_bits)
+        );
+        assert_eq!(
+            (*sol).inner.rx_clock_s.to_bits(),
+            expected.rx_clock_s.to_bits()
+        );
+        sidereon_spp_solution_free(sol);
+
+        // 2. Non-default policy fields are refused with InvalidArgument.
+        let mut bad_coarse = v3;
+        bad_coarse.base.policy.coarse_search_enabled = true;
+        bad_coarse.base.policy.coarse_search_seeds = 4;
+        assert_eq!(
+            sidereon_solve_spp_with_placement_pseudoranges(
+                &src_ref,
+                &bad_coarse,
+                &placement,
+                &mut sol
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(sol.is_null());
+
+        let mut bad_gdop = v3;
+        bad_gdop.base.policy.validation.max_gdop_enabled = true;
+        bad_gdop.base.policy.validation.max_gdop = 20.0;
+        assert_eq!(
+            sidereon_solve_spp_with_placement_pseudoranges(
+                &src_ref, &bad_gdop, &placement, &mut sol
+            ),
+            SidereonStatus::InvalidArgument
+        );
+
+        let mut bad_pdop = v3;
+        bad_pdop.base.policy.validation.max_pdop_enabled = true;
+        bad_pdop.base.policy.validation.max_pdop = 10.0;
+        assert_eq!(
+            sidereon_solve_spp_with_placement_pseudoranges(
+                &src_ref, &bad_pdop, &placement, &mut sol
+            ),
+            SidereonStatus::InvalidArgument
+        );
+
+        let mut bad_rms = v3;
+        bad_rms.base.policy.validation.max_converged_residual_rms_m = 50.0;
+        assert_eq!(
+            sidereon_solve_spp_with_placement_pseudoranges(
+                &src_ref, &bad_rms, &placement, &mut sol
+            ),
+            SidereonStatus::InvalidArgument
+        );
+
+        // 3. Inactive validation fields when use_validation_options == false are NOT checked.
+        let mut default_off = v3;
+        default_off.base.policy.use_validation_options = false;
+        default_off.base.policy.validation.max_gdop_enabled = true;
+        default_off
+            .base
+            .policy
+            .validation
+            .max_converged_residual_rms_m = f64::NAN;
+        assert_eq!(
+            sidereon_solve_spp_with_placement_pseudoranges(
+                &src_ref,
+                &default_off,
+                &placement,
+                &mut sol
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            (*sol).inner.position.as_array().map(f64::to_bits),
+            expected.position.as_array().map(f64::to_bits)
+        );
+        sidereon_spp_solution_free(sol);
+
+        crate::broadcast::sidereon_broadcast_ephemeris_free(b_handle);
+    }
 }

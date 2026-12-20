@@ -101,59 +101,58 @@ fn linear_error(op: &str, error: LinearLeastSquaresError) -> SidereonStatus {
     status
 }
 
-unsafe fn linear_fit(
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonNnlsOptionsV1 {
+    /// Zero selects the solver's default iteration budget.
+    pub max_iterations: u64,
+    /// Optional warm-start parameters of length columns.
+    pub start_parameters: *const f64,
+    /// Optional warm-start active mask of length columns. Supply only one
+    /// start. Mask values are -1 lower bound and 0 free.
+    pub start_active_mask: *const i8,
+}
+
+#[no_mangle]
+pub extern "C" fn sidereon_nnls_options_v1_default() -> SidereonNnlsOptionsV1 {
+    SidereonNnlsOptionsV1 {
+        max_iterations: 0,
+        start_parameters: ptr::null(),
+        start_active_mask: ptr::null(),
+    }
+}
+
+unsafe fn linear_start_from_c(
+    op: &str,
+    cols: usize,
+    start_parameters: *const f64,
+    start_active_mask: *const i8,
+) -> Result<Option<LeastSquaresStart>, SidereonStatus> {
+    match (start_parameters.is_null(), start_active_mask.is_null()) {
+        (true, true) => Ok(None),
+        (false, true) => Ok(Some(LeastSquaresStart::Parameters(
+            require_slice(start_parameters, cols, op, "start parameters")?.to_vec(),
+        ))),
+        (true, false) => Ok(Some(LeastSquaresStart::ActiveMask(
+            require_slice(start_active_mask, cols, op, "start active mask")?.to_vec(),
+        ))),
+        (false, false) => Err(extra_invalid_arg(op, "supply only one starting point")),
+    }
+}
+
+unsafe fn dense_linear_problem_from_c<'a>(
     op: &str,
     problem: *const SidereonDenseLinearProblem,
-    options: *const SidereonLinearLeastSquaresOptionsV1,
-    out: *mut *mut SidereonLinearLeastSquares,
-    solve: impl FnOnce(&[f64], &[f64], usize, usize, BvlsOptions) -> Result<LinearFit, SidereonStatus>,
-) -> SidereonStatus {
-    engine_error_operation_boundary(op, SidereonStatus::Panic, || {
-        let out = c_try!(require_out(out, op, "out"));
-        *out = ptr::null_mut();
-        let problem = c_try!(require_ref(problem, op, "problem"));
-        let (rows, cols) = (problem.rows, problem.columns);
-        let a_len = c_try!(rows
-            .checked_mul(cols)
-            .ok_or_else(|| extra_invalid_arg(op, "matrix size overflow")));
-        let a = c_try!(require_slice(problem.a, a_len, op, "a"));
-        let b = c_try!(require_slice(problem.b, rows, op, "b"));
-        let mut core = BvlsOptions::default();
-        if let Some(options) = options.as_ref() {
-            let limit = c_try!(
-                usize::try_from(options.max_iterations).map_err(|e| extra_invalid_arg(op, e))
-            );
-            core = BvlsOptions::new(options.tolerance, (limit != 0).then_some(limit));
-            core.start = match (
-                options.start_parameters.is_null(),
-                options.start_active_mask.is_null(),
-            ) {
-                (true, true) => None,
-                (false, true) => Some(LeastSquaresStart::Parameters(
-                    c_try!(require_slice(
-                        options.start_parameters,
-                        cols,
-                        op,
-                        "start parameters"
-                    ))
-                    .to_vec(),
-                )),
-                (true, false) => Some(LeastSquaresStart::ActiveMask(
-                    c_try!(require_slice(
-                        options.start_active_mask,
-                        cols,
-                        op,
-                        "start active mask"
-                    ))
-                    .to_vec(),
-                )),
-                (false, false) => return extra_invalid_arg(op, "supply only one starting point"),
-            };
-        }
-        let inner = c_try!(solve(a, b, rows, cols, core));
-        write_boxed_handle(out, SidereonLinearLeastSquares { inner });
-        SidereonStatus::Ok
-    })
+) -> Result<(&'a [f64], &'a [f64], usize, usize), SidereonStatus> {
+    let problem = require_ref(problem, op, "problem")?;
+    let (rows, cols) = (problem.rows, problem.columns);
+    let a_len = rows
+        .checked_mul(cols)
+        .ok_or_else(|| extra_invalid_arg(op, "matrix size overflow"))?;
+    let a = require_slice(problem.a, a_len, op, "a")?;
+    let b = require_slice(problem.b, rows, op, "b")?;
+    Ok((a, b, rows, cols))
 }
 
 /// Solve bounded-variable least squares. Bounds each contain columns values.
@@ -167,12 +166,30 @@ pub unsafe extern "C" fn sidereon_lsq_linear_bvls(
     out: *mut *mut SidereonLinearLeastSquares,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_lsq_linear_bvls";
-    linear_fit(OP, problem, options, out, |a, b, m, n, options| {
-        let lb = require_slice(lb, n, OP, "lb")?;
-        let ub = require_slice(ub, n, OP, "ub")?;
-        lsq_linear_bvls(a, b, m, n, lb, ub, &options)
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = ptr::null_mut();
+        let (a, b, rows, cols) = c_try!(dense_linear_problem_from_c(OP, problem));
+        let lb = c_try!(require_slice(lb, cols, OP, "lb"));
+        let ub = c_try!(require_slice(ub, cols, OP, "ub"));
+        let mut core = BvlsOptions::default();
+        if let Some(options) = options.as_ref() {
+            let limit = c_try!(
+                usize::try_from(options.max_iterations).map_err(|e| extra_invalid_arg(OP, e))
+            );
+            core = BvlsOptions::new(options.tolerance, (limit != 0).then_some(limit));
+            core.start = c_try!(linear_start_from_c(
+                OP,
+                cols,
+                options.start_parameters,
+                options.start_active_mask
+            ));
+        }
+        let inner = c_try!(lsq_linear_bvls(a, b, rows, cols, lb, ub, &core)
             .map(LinearFit::Bvls)
-            .map_err(|e| linear_error(OP, e))
+            .map_err(|e| linear_error(OP, e)));
+        write_boxed_handle(out, SidereonLinearLeastSquares { inner });
+        SidereonStatus::Ok
     })
 }
 
@@ -180,20 +197,33 @@ pub unsafe extern "C" fn sidereon_lsq_linear_bvls(
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_nnls(
     problem: *const SidereonDenseLinearProblem,
-    options: *const SidereonLinearLeastSquaresOptionsV1,
+    options: *const SidereonNnlsOptionsV1,
     out: *mut *mut SidereonLinearLeastSquares,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_nnls";
-    linear_fit(OP, problem, options, out, |a, b, m, n, options| {
-        nnls_with_options(
-            a,
-            b,
-            m,
-            n,
-            &NnlsOptions::new(options.max_iter, options.start),
-        )
-        .map(LinearFit::Nnls)
-        .map_err(|e| linear_error(OP, e))
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = ptr::null_mut();
+        let (a, b, rows, cols) = c_try!(dense_linear_problem_from_c(OP, problem));
+        let core = if let Some(options) = options.as_ref() {
+            let limit = c_try!(
+                usize::try_from(options.max_iterations).map_err(|e| extra_invalid_arg(OP, e))
+            );
+            let start = c_try!(linear_start_from_c(
+                OP,
+                cols,
+                options.start_parameters,
+                options.start_active_mask
+            ));
+            NnlsOptions::new((limit != 0).then_some(limit), start)
+        } else {
+            NnlsOptions::default()
+        };
+        let inner = c_try!(nnls_with_options(a, b, rows, cols, &core)
+            .map(LinearFit::Nnls)
+            .map_err(|e| linear_error(OP, e)));
+        write_boxed_handle(out, SidereonLinearLeastSquares { inner });
+        SidereonStatus::Ok
     })
 }
 
@@ -606,5 +636,103 @@ fn dense_optimization_warm_bvls_matches_engine() {
             expected.x.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
         );
         sidereon_linear_least_squares_free(handle);
+    }
+}
+
+#[test]
+fn dense_optimization_nnls_options_match_engine() {
+    let a = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+    let b = [1.0, -2.0, 3.0];
+    let problem = SidereonDenseLinearProblem {
+        a: a.as_ptr(),
+        b: b.as_ptr(),
+        rows: 3,
+        columns: 2,
+    };
+    let start_params = [0.5, 0.0];
+    let start_mask = [0i8, -1i8];
+    let mut opts = sidereon_nnls_options_v1_default();
+    opts.start_parameters = start_params.as_ptr();
+    let expected = nnls_with_options(
+        &a,
+        &b,
+        3,
+        2,
+        &NnlsOptions::new(
+            None,
+            Some(LeastSquaresStart::Parameters(start_params.to_vec())),
+        ),
+    )
+    .unwrap();
+    unsafe {
+        let mut handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_nnls(&problem, &opts, &mut handle),
+            SidereonStatus::Ok
+        );
+        let mut summary = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_linear_least_squares_summary(handle, summary.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let summary = summary.assume_init();
+        assert_eq!(summary.kind, 1);
+        assert_eq!(summary.factorizations, expected.factorizations as u64);
+        assert_eq!(
+            summary.residual_norm.to_bits(),
+            expected.residual_norm.to_bits()
+        );
+        let mut x = [0.0; 2];
+        let (mut written, mut required) = (0, 0);
+        assert_eq!(
+            sidereon_linear_least_squares_values(
+                handle,
+                0,
+                x.as_mut_ptr(),
+                2,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(written, 2);
+        assert_eq!(
+            x.map(f64::to_bits).as_slice(),
+            expected.x.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+        // Field 1 (residuals) is BVLS-only and rejected on NNLS.
+        assert_eq!(
+            sidereon_linear_least_squares_values(
+                handle,
+                1,
+                x.as_mut_ptr(),
+                2,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!((written, required), (0, 0));
+        let mut mask = [0i8; 2];
+        assert_eq!(
+            sidereon_linear_least_squares_active_mask(
+                handle,
+                mask.as_mut_ptr(),
+                2,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(mask.as_slice(), expected.active_mask.as_slice());
+        sidereon_linear_least_squares_free(handle);
+
+        // Passing both starts at once is rejected.
+        opts.start_active_mask = start_mask.as_ptr();
+        assert_eq!(
+            sidereon_nnls(&problem, &opts, &mut handle),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(handle.is_null());
     }
 }

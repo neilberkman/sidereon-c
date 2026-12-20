@@ -16466,8 +16466,12 @@ typedef struct SidereonEncounterFrame {
 
 /**
  * Options for projecting parsed EOP rows to time and frame tables. Flags
- * take 0 or 1. The default includes predictions, prefers Bulletin B, uses
- * pole rates and substitutes zero for blank optional values.
+ * take 0 or 1. Initialize with sidereon_eop_conversion_options_v1_default.
+ * `prefer_bulletin_b` and `include_predictions` apply only to finals tables;
+ * `use_pole_rates` applies only to C04 tables in `sidereon_eop_to_iers2010_provider`;
+ * `skip_missing_lod` and `skip_missing_celestial_pole` apply only to
+ * `sidereon_eop_to_iers2010_provider`. Changing an inactive flag from its
+ * default value is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  */
 typedef struct SidereonEopConversionOptionsV1 {
     uint8_t prefer_bulletin_b;
@@ -22716,6 +22720,22 @@ typedef struct SidereonNmeaVtgOptionsV1 {
     double speed_kn;
     double speed_kmh;
 } SidereonNmeaVtgOptionsV1;
+
+typedef struct SidereonNnlsOptionsV1 {
+    /**
+     * Zero selects the solver's default iteration budget.
+     */
+    uint64_t max_iterations;
+    /**
+     * Optional warm-start parameters of length columns.
+     */
+    const double *start_parameters;
+    /**
+     * Optional warm-start active mask of length columns. Supply only one
+     * start. Mask values are -1 lower bound and 0 free.
+     */
+    const int8_t *start_active_mask;
+} SidereonNnlsOptionsV1;
 
 /**
  * Nominal yaw and body axes. Compare fields by value.
@@ -51815,8 +51835,10 @@ enum SidereonStatus sidereon_nmea_write_vtg(const struct SidereonNmeaVtgOptionsV
  * Solve nonnegative least squares with an optional warm start.
  */
 enum SidereonStatus sidereon_nnls(const struct SidereonDenseLinearProblem *problem,
-                                  const struct SidereonLinearLeastSquaresOptionsV1 *options,
+                                  const struct SidereonNnlsOptionsV1 *options,
                                   struct SidereonLinearLeastSquares **out);
+
+struct SidereonNnlsOptionsV1 sidereon_nnls_options_v1_default(void);
 
 /**
  * Evaluate nominal yaw and body axes at a single epoch.
@@ -65316,7 +65338,8 @@ enum SidereonStatus sidereon_solve_spp_with_doppler_velocity_v2(const struct Sid
 /**
  * Solve SPP with raw code for satellite placement and the observations in
  * inputs for fitting. The first supplied raw code per satellite is used.
- * The reference placement solver uses its built-in solve policy.
+ * The reference placement solver uses its built-in solve policy and refuses
+ * non-default `inputs.base.policy` settings with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  */
 enum SidereonStatus sidereon_solve_spp_with_placement_pseudoranges(const struct SidereonEphemerisSourceRef *source,
                                                                    const struct SidereonSppInputsV3 *inputs,
