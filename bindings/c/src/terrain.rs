@@ -354,6 +354,14 @@ pub(crate) fn terrain_lookup_error_texts(err: &CoreError) -> Vec<(u32, String)> 
     }
 }
 
+/// Clear the last typed terrain lookup failure, its texts, and any nested
+/// DTED tile error on this thread.
+pub(crate) fn reset_terrain_lookup_error() {
+    LAST_TERRAIN_LOOKUP_ERROR.with(|slot| *slot.borrow_mut() = None);
+    record_terrain_error_texts(SidereonTerrainErrorFamily::TerrainLookup, Vec::new());
+    crate::dted::reset_dted_tile_error();
+}
+
 /// Record a failed single-point terrain lookup for
 /// sidereon_last_terrain_lookup_error, its texts in the TerrainLookup family,
 /// a Tile failure's typed tile error for sidereon_last_dted_tile_error, and

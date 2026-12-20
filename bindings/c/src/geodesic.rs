@@ -255,7 +255,7 @@ pub unsafe extern "C" fn sidereon_geodesic_ellipsoid_new(
     out: *mut *mut SidereonGeodesicEllipsoid,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geodesic_ellipsoid_new";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = ptr::null_mut();
         let inner = c_try!(
@@ -317,7 +317,7 @@ pub unsafe extern "C" fn sidereon_geodesic_ellipsoid_direct(
     out: *mut SidereonGeodesicDirectDetailedResult,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geodesic_ellipsoid_direct";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let result = selected_ellipsoid(ellipsoid.as_ref()).direct(
             lat_deg,
@@ -341,7 +341,7 @@ pub unsafe extern "C" fn sidereon_geodesic_ellipsoid_inverse(
     out: *mut SidereonGeodesicInverseDetailedResult,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geodesic_ellipsoid_inverse";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let result =
             selected_ellipsoid(ellipsoid.as_ref()).inverse(lat1_deg, lon1_deg, lat2_deg, lon2_deg);
@@ -397,7 +397,7 @@ pub unsafe extern "C" fn sidereon_geodesic_polygon_new(
     out: *mut *mut SidereonGeodesicPolygon,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geodesic_polygon_new";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = ptr::null_mut();
         let ellipsoid = selected_ellipsoid(ellipsoid.as_ref());
@@ -421,7 +421,7 @@ pub unsafe extern "C" fn sidereon_geodesic_polygon_add_point(
     lon_deg: f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geodesic_polygon_add_point";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let polygon = c_try!(require_mut(polygon, OP, "polygon"));
         c_try!(polygon
             .inner
@@ -438,7 +438,7 @@ pub unsafe extern "C" fn sidereon_geodesic_polygon_add_edge(
     distance_m: f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geodesic_polygon_add_edge";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let polygon = c_try!(require_mut(polygon, OP, "polygon"));
         c_try!(polygon
             .inner
@@ -458,7 +458,7 @@ unsafe fn polygon_result(
         GeodesicPolygonOptions,
     ) -> Result<GeodesicPolygonResult, GeodesicError>,
 ) -> SidereonStatus {
-    ffi_boundary(op, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(op, SidereonStatus::Panic, || {
         let polygon = c_try!(require_ref(polygon, op, "polygon"));
         let out = c_try!(require_out(out, op, "out"));
         let options = c_try!(polygon_options(op, options.as_ref()));
@@ -624,7 +624,7 @@ pub unsafe extern "C" fn sidereon_geodesic_polygon_with_holes_area_perimeter(
     out: *mut SidereonGeodesicPolygonWithHolesResult,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geodesic_polygon_with_holes_area_perimeter";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let exterior = c_try!(geodesic_ring(OP, exterior));
         let holes = c_try!(require_slice(holes, hole_count, OP, "holes"));

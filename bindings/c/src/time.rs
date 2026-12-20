@@ -2632,9 +2632,12 @@ fn split_dates_preserve_drift_leap_seconds_and_part_order() {
     }
 }
 
-fn jd_error(op: &str, err: sidereon::astro::time::CoverageError) -> SidereonStatus {
+pub(crate) fn map_time_coverage_error(
+    op: &str,
+    err: sidereon::astro::time::CoverageError,
+) -> SidereonStatus {
     use serde_json::json;
-    use sidereon::astro::time::{CoverageError, TimeScaleInputErrorKind};
+    use sidereon::astro::time::{CoverageError, DegradeReason, TimeScaleInputErrorKind};
     let detail = match &err {
         CoverageError::InvalidInput { field, kind } => {
             let reason = match kind {
@@ -2642,9 +2645,18 @@ fn jd_error(op: &str, err: sidereon::astro::time::CoverageError) -> SidereonStat
                 TimeScaleInputErrorKind::OutOfRange => "out_of_range",
                 _ => "unknown",
             };
-            json!({"kind":"invalid_input", "fields":{"field": field, "kind": reason}})
+            json!({"kind": "invalid_input", "fields": {"field": field, "kind": reason}})
         }
-        _ => json!({"kind":"outside_coverage", "fields":{"message":err.to_string()}}),
+        CoverageError::OutsideCoverage(reason) => {
+            let reason = match reason {
+                DegradeReason::BeforeCoverage => "before_coverage",
+                DegradeReason::AfterCoverage => "after_coverage",
+            };
+            json!({
+                "kind": "outside_coverage",
+                "fields": {"reason": reason, "message": err.to_string()},
+            })
+        }
     };
     crate::engine_error::record_engine_error(
         crate::engine_error::SidereonEngineErrorFamily::TimeCoverage,
@@ -2652,4 +2664,8 @@ fn jd_error(op: &str, err: sidereon::astro::time::CoverageError) -> SidereonStat
         detail,
     );
     extra_invalid_arg(op, err)
+}
+
+fn jd_error(op: &str, err: sidereon::astro::time::CoverageError) -> SidereonStatus {
+    map_time_coverage_error(op, err)
 }

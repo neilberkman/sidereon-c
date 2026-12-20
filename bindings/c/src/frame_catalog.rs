@@ -1095,7 +1095,8 @@ pub unsafe extern "C" fn sidereon_frame_catalog_plate_motion_poles(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_frame_catalog_plate_motion_poles";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let model = c_try!(pmm_model(OP, model));
         let origin = model.origin_rate_bias();
         let poles: Vec<_> = model

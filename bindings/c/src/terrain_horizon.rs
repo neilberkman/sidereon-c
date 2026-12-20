@@ -1,4 +1,9 @@
 use super::*;
+use crate::engine_error::{
+    core_error_value, engine_error_operation_boundary, engine_f64, record_engine_error,
+    SidereonEngineErrorFamily,
+};
+use serde_json::{json, Value};
 use sidereon_core::terrain_horizon::{
     horizon_mask, HorizonCoveragePolicy, HorizonEarthModel, HorizonMask, HorizonMaskError,
     HorizonMaskOptions, HorizonSector, HorizonStation, HorizonVerdict, TerrainSource,
@@ -160,65 +165,121 @@ impl From<HorizonVerdict> for SidereonHorizonVerdict {
     }
 }
 
-#[repr(u32)]
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SidereonHorizonMaskErrorKind {
-    None = 0,
-    InvalidInput = 1,
-    UndefinedLocalFrame = 2,
-    MissingTile = 3,
-    Terrain = 4,
-    StationElevationUnavailable = 5,
-    GeoidNoData = 6,
-    StationGeoidNoData = 7,
-    SampleCountOverflow = 8,
-    CoincidentSample = 9,
-    NonFiniteSample = 10,
-    Unknown = 255,
+fn horizon_operation_boundary<T>(op: &str, panic_value: T, body: impl FnOnce() -> T) -> T {
+    crate::terrain::reset_terrain_lookup_error();
+    engine_error_operation_boundary(op, panic_value, body)
 }
 
-thread_local! {
-    static LAST_HORIZON_ERROR: std::cell::Cell<SidereonHorizonMaskErrorKind> =
-        const { std::cell::Cell::new(SidereonHorizonMaskErrorKind::None) };
+fn horizon_mask_error_value(error: &HorizonMaskError) -> Value {
+    match error {
+        HorizonMaskError::InvalidInput { field, reason } => json!({
+            "kind": "invalid_input",
+            "fields": {"field": field, "reason": reason},
+        }),
+        HorizonMaskError::UndefinedLocalFrame => json!({
+            "kind": "undefined_local_frame",
+            "fields": {},
+        }),
+        HorizonMaskError::MissingTile {
+            lat_index,
+            lon_index,
+            azimuth_deg,
+            horizontal_range_m,
+        } => json!({
+            "kind": "missing_tile",
+            "fields": {
+                "lat_index": lat_index,
+                "lon_index": lon_index,
+                "azimuth_deg": engine_f64(*azimuth_deg),
+                "horizontal_range_m": engine_f64(*horizontal_range_m),
+            },
+        }),
+        HorizonMaskError::Terrain(nested) => json!({
+            "kind": "terrain",
+            "fields": {"cause": core_error_value(nested)},
+        }),
+        HorizonMaskError::StationElevationUnavailable(nested) => json!({
+            "kind": "station_elevation_unavailable",
+            "fields": {"cause": core_error_value(nested)},
+        }),
+        HorizonMaskError::GeoidNoData {
+            lat_deg,
+            lon_deg,
+            azimuth_deg,
+            horizontal_range_m,
+        } => json!({
+            "kind": "geoid_no_data",
+            "fields": {
+                "lat_deg": engine_f64(*lat_deg),
+                "lon_deg": engine_f64(*lon_deg),
+                "azimuth_deg": engine_f64(*azimuth_deg),
+                "horizontal_range_m": engine_f64(*horizontal_range_m),
+            },
+        }),
+        HorizonMaskError::StationGeoidNoData { lat_deg, lon_deg } => json!({
+            "kind": "station_geoid_no_data",
+            "fields": {
+                "lat_deg": engine_f64(*lat_deg),
+                "lon_deg": engine_f64(*lon_deg),
+            },
+        }),
+        HorizonMaskError::SampleCountOverflow {
+            sector_count,
+            range_count,
+        } => json!({
+            "kind": "sample_count_overflow",
+            "fields": {
+                "sector_count": sector_count,
+                "range_count": range_count,
+            },
+        }),
+        HorizonMaskError::CoincidentSample {
+            azimuth_deg,
+            horizontal_range_m,
+        } => json!({
+            "kind": "coincident_sample",
+            "fields": {
+                "azimuth_deg": engine_f64(*azimuth_deg),
+                "horizontal_range_m": engine_f64(*horizontal_range_m),
+            },
+        }),
+        HorizonMaskError::NonFiniteSample {
+            azimuth_deg,
+            horizontal_range_m,
+            reason,
+        } => json!({
+            "kind": "non_finite_sample",
+            "fields": {
+                "azimuth_deg": engine_f64(*azimuth_deg),
+                "horizontal_range_m": engine_f64(*horizontal_range_m),
+                "reason": reason,
+            },
+        }),
+        other => json!({
+            "kind": "unknown",
+            "fields": {"message": other.to_string()},
+        }),
+    }
 }
 
 fn horizon_error(op: &str, error: HorizonMaskError) -> SidereonStatus {
-    use SidereonHorizonMaskErrorKind as Kind;
-    let kind = match &error {
-        HorizonMaskError::InvalidInput { .. } => Kind::InvalidInput,
-        HorizonMaskError::UndefinedLocalFrame => Kind::UndefinedLocalFrame,
-        HorizonMaskError::MissingTile { .. } => Kind::MissingTile,
+    match &error {
         HorizonMaskError::Terrain(nested)
         | HorizonMaskError::StationElevationUnavailable(nested) => {
             crate::terrain::record_terrain_lookup_error(op, nested);
-            match error {
-                HorizonMaskError::Terrain(_) => Kind::Terrain,
-                _ => Kind::StationElevationUnavailable,
-            }
         }
-        HorizonMaskError::GeoidNoData { .. } => Kind::GeoidNoData,
-        HorizonMaskError::StationGeoidNoData { .. } => Kind::StationGeoidNoData,
-        HorizonMaskError::SampleCountOverflow { .. } => Kind::SampleCountOverflow,
-        HorizonMaskError::CoincidentSample { .. } => Kind::CoincidentSample,
-        HorizonMaskError::NonFiniteSample { .. } => Kind::NonFiniteSample,
-        _ => Kind::Unknown,
-    };
-    LAST_HORIZON_ERROR.set(kind);
+        _ => {}
+    }
+    record_engine_error(
+        SidereonEngineErrorFamily::HorizonMask,
+        op,
+        horizon_mask_error_value(&error),
+    );
     set_last_error(format!("{op}: {error}"));
     SidereonStatus::InvalidArgument
 }
 
-/// Return the last engine horizon error on this thread. The main error
-/// message carries the coordinates and sample details. Terrain errors also
-/// populate sidereon_last_terrain_lookup_error.
-#[no_mangle]
-pub extern "C" fn sidereon_last_horizon_mask_error_kind() -> SidereonHorizonMaskErrorKind {
-    LAST_HORIZON_ERROR.get()
-}
-
 fn invalid_horizon_argument(op: &str, arg: &str) -> SidereonStatus {
-    LAST_HORIZON_ERROR.set(SidereonHorizonMaskErrorKind::InvalidInput);
     set_last_error(format!("{op}: invalid {arg}"));
     SidereonStatus::InvalidArgument
 }
@@ -297,8 +358,7 @@ pub unsafe extern "C" fn sidereon_terrain_horizon_from_dted(
     out: *mut *mut SidereonHorizonMask,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_terrain_horizon_from_dted";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
-        LAST_HORIZON_ERROR.set(SidereonHorizonMaskErrorKind::None);
+    horizon_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = ptr::null_mut();
         let terrain = c_try!(require_mut(terrain, OP, "terrain"));
@@ -315,8 +375,7 @@ pub unsafe extern "C" fn sidereon_terrain_horizon_from_mmap(
     out: *mut *mut SidereonHorizonMask,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_terrain_horizon_from_mmap";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
-        LAST_HORIZON_ERROR.set(SidereonHorizonMaskErrorKind::None);
+    horizon_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = ptr::null_mut();
         let terrain = c_try!(require_ref(terrain, OP, "terrain"));
@@ -334,7 +393,8 @@ pub unsafe extern "C" fn sidereon_horizon_mask_sectors(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_horizon_mask_sectors";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    horizon_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let mask = c_try!(require_ref(mask, OP, "mask"));
         let values: Vec<_> = mask
             .inner
@@ -364,8 +424,7 @@ pub unsafe extern "C" fn sidereon_horizon_mask_sector_at_azimuth(
     out: *mut SidereonHorizonSector,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_horizon_mask_sector_at_azimuth";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
-        LAST_HORIZON_ERROR.set(SidereonHorizonMaskErrorKind::None);
+    horizon_operation_boundary(OP, SidereonStatus::Panic, || {
         let mask = c_try!(require_ref(mask, OP, "mask"));
         let out = c_try!(require_out(out, OP, "out"));
         let result = match degrees {
@@ -388,8 +447,7 @@ pub unsafe extern "C" fn sidereon_horizon_mask_verdict(
     out: *mut SidereonHorizonVerdict,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_horizon_mask_verdict";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
-        LAST_HORIZON_ERROR.set(SidereonHorizonMaskErrorKind::None);
+    horizon_operation_boundary(OP, SidereonStatus::Panic, || {
         let mask = c_try!(require_ref(mask, OP, "mask"));
         let out = c_try!(require_out(out, OP, "out"));
         let result = match degrees {
@@ -412,8 +470,7 @@ pub unsafe extern "C" fn sidereon_horizon_mask_verdict_for_target(
     out: *mut SidereonHorizonVerdict,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_horizon_mask_verdict_for_target";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
-        LAST_HORIZON_ERROR.set(SidereonHorizonMaskErrorKind::None);
+    horizon_operation_boundary(OP, SidereonStatus::Panic, || {
         let mask = c_try!(require_ref(mask, OP, "mask"));
         let out = c_try!(require_out(out, OP, "out"));
         let target = c_try!(ItrfPositionM::new(x_m, y_m, z_m)
@@ -538,16 +595,21 @@ fn terrain_horizon_geoid_gaps_preserve_policy() {
             sidereon_terrain_horizon_from_dted(&mut terrain, station, &options, &mut mask),
             SidereonStatus::InvalidArgument
         );
-        assert_eq!(
-            sidereon_last_horizon_mask_error_kind(),
-            SidereonHorizonMaskErrorKind::GeoidNoData
-        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::HorizonMask);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "geoid_no_data");
+        assert!(detail["error"]["fields"]["lat_deg"].is_object());
+        assert!(detail["error"]["fields"]["lon_deg"].is_object());
+        assert!(detail["error"]["fields"]["azimuth_deg"].is_object());
+        assert!(detail["error"]["fields"]["horizontal_range_m"].is_object());
         assert!(mask.is_null());
         options.coverage = SidereonHorizonCoveragePolicy::AllowPartial as u32;
         assert_eq!(
             sidereon_terrain_horizon_from_dted(&mut terrain, station, &options, &mut mask),
             SidereonStatus::Ok
         );
+        assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
         let mut sector = std::mem::MaybeUninit::uninit();
         assert_eq!(
             sidereon_horizon_mask_sector_at_azimuth(mask, 0.0, 1, sector.as_mut_ptr()),
@@ -558,5 +620,105 @@ fn terrain_horizon_geoid_gaps_preserve_policy() {
             SidereonHorizonSectorStatus::GeoidNoData
         );
         sidereon_horizon_mask_free(mask);
+    }
+}
+
+#[test]
+fn terrain_horizon_errors_record_engine_family_and_clear_stale_state() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dted/tiles");
+    let mut terrain = SidereonDtedTerrain {
+        inner: DtedTerrain::new(&root),
+    };
+    let mut options = sidereon_horizon_mask_options_v1_default();
+    options.azimuth_step_deg = 90.0;
+    options.max_range_m = 500.0;
+
+    // 1. Station on a missing tile populates HorizonMask AND LAST_TERRAIN_LOOKUP_ERROR.
+    let off_tile_station = SidereonHorizonStation {
+        kind: SidereonHorizonStationKind::TerrainSurfaceDeg as u32,
+        coordinates: [10.5, 10.5, 0.0],
+    };
+    let mut mask = ptr::null_mut();
+    unsafe {
+        assert_eq!(
+            sidereon_terrain_horizon_from_dted(&mut terrain, off_tile_station, &options, &mut mask),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::HorizonMask);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "station_elevation_unavailable");
+        assert!(detail["error"]["fields"]["cause"].is_object());
+        let mut lookup_err = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            crate::terrain::sidereon_last_terrain_lookup_error(lookup_err.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            lookup_err.assume_init().kind,
+            SidereonTerrainLookupErrorKind::MissingTile
+        );
+
+        // 2. Early failure (null terrain) clears BOTH LAST_ENGINE_ERROR and LAST_TERRAIN_LOOKUP_ERROR.
+        assert_eq!(
+            sidereon_terrain_horizon_from_dted(
+                ptr::null_mut(),
+                off_tile_station,
+                &options,
+                &mut mask
+            ),
+            SidereonStatus::NullPointer
+        );
+        assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
+        assert_eq!(
+            crate::terrain::sidereon_last_terrain_lookup_error(lookup_err.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            lookup_err.assume_init().kind,
+            SidereonTerrainLookupErrorKind::None
+        );
+
+        // 3. MissingTile ray sample records structured tile/ray fields and clears lookup error.
+        let edge_station = SidereonHorizonStation {
+            kind: SidereonHorizonStationKind::Geodetic as u32,
+            coordinates: [36.999_f64.to_radians(), -105.5_f64.to_radians(), 4000.0],
+        };
+        options.max_range_m = 5_000.0;
+        assert_eq!(
+            sidereon_terrain_horizon_from_dted(&mut terrain, edge_station, &options, &mut mask),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::HorizonMask);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "missing_tile");
+        assert_eq!(detail["error"]["fields"]["lat_index"], 37);
+        assert_eq!(detail["error"]["fields"]["lon_index"], -106);
+        assert!(detail["error"]["fields"]["azimuth_deg"].is_object());
+        assert!(detail["error"]["fields"]["horizontal_range_m"].is_object());
+        assert_eq!(
+            crate::terrain::sidereon_last_terrain_lookup_error(lookup_err.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            lookup_err.assume_init().kind,
+            SidereonTerrainLookupErrorKind::None
+        );
+
+        // 4. Null mask on sidereon_horizon_mask_sectors clears engine error and zeroes counts.
+        let (mut written, mut required) = (9, 9);
+        assert_eq!(
+            sidereon_horizon_mask_sectors(
+                ptr::null(),
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::NullPointer
+        );
+        assert_eq!((written, required), (0, 0));
+        assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
     }
 }

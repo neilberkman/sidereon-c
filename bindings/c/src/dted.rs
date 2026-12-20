@@ -1014,6 +1014,12 @@ pub(crate) fn dted_tile_error_to_c(
     (out, texts)
 }
 
+/// Clear the last typed DTED tile failure and its texts on this thread.
+pub(crate) fn reset_dted_tile_error() {
+    LAST_DTED_TILE_ERROR.with(|slot| *slot.borrow_mut() = None);
+    record_terrain_error_texts(SidereonTerrainErrorFamily::DtedTile, Vec::new());
+}
+
 /// Record a DTED tile failure for sidereon_last_dted_tile_error and its texts
 /// in the DTED-tile family.
 pub(crate) fn record_dted_tile_error(err: &sidereon_core::terrain::DtedTileError) {

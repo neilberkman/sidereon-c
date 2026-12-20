@@ -3028,7 +3028,7 @@ pub unsafe extern "C" fn sidereon_sbas_iono_grid_set_variance_model(
     model: u32,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sbas_iono_grid_set_variance_model";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let grid = c_try!(require_mut(grid, OP, "grid"));
         grid.inner
             .set_variance_model(c_try!(sbas_variance_model(OP, model)));
@@ -3051,7 +3051,7 @@ pub unsafe extern "C" fn sidereon_sbas_iono_grid_slant_variance_m2_with_model(
     has_value: *mut u8,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sbas_iono_grid_slant_variance_m2_with_model";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let grid = c_try!(require_ref(grid, OP, "grid"));
         let receiver = c_try!(geodetic_to_wgs84(OP, "receiver", receiver));
         let model = c_try!(sbas_variance_model(OP, model));

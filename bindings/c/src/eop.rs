@@ -1,4 +1,7 @@
 use super::*;
+use crate::engine_error::{
+    engine_error_operation_boundary, record_engine_error, SidereonEngineErrorFamily,
+};
 use serde_json::{json, Value};
 use sidereon_core::astro::time::eop::{
     parse_eop_14_c04, parse_eop_20_c04, parse_finals2000a, parse_finals_iau1980,
@@ -21,68 +24,66 @@ pub enum SidereonEopFileFormat {
     TaiUtcDat = 6,
 }
 
-#[repr(u32)]
-#[non_exhaustive]
-#[derive(Clone, Copy)]
-pub enum SidereonEopFileErrorKind {
-    None = 0,
-    NotUtf8 = 1,
-    Empty = 2,
-    MalformedLine = 3,
-    NonFinite = 4,
-    MissingChecksum = 5,
-    ChecksumMismatch = 6,
-    NonMonotonicEpoch = 7,
-    Conversion = 8,
-    Unknown = 255,
-}
-
-#[repr(C)]
-#[non_exhaustive]
-#[derive(Clone, Copy)]
-pub struct SidereonEopFileError {
-    pub kind: SidereonEopFileErrorKind,
-    /// One-based line number, or 0 when inapplicable.
-    pub line: u64,
-}
-
-const NO_EOP_ERROR: SidereonEopFileError = SidereonEopFileError {
-    kind: SidereonEopFileErrorKind::None,
-    line: 0,
-};
-
-thread_local! {
-    static LAST_EOP_ERROR: std::cell::Cell<SidereonEopFileError> =
-        const { std::cell::Cell::new(NO_EOP_ERROR) };
-}
-
-#[no_mangle]
-pub extern "C" fn sidereon_last_eop_file_error() -> SidereonEopFileError {
-    LAST_EOP_ERROR.get()
-}
-
 fn eop_invalid(op: &str, reason: impl std::fmt::Display) -> SidereonStatus {
     set_last_error(format!("{op}: {reason}"));
     SidereonStatus::InvalidArgument
 }
 
+fn eop_file_error_value(error: &EopFileError) -> Value {
+    match error {
+        EopFileError::NotUtf8 => json!({
+            "kind": "not_utf8",
+            "fields": {},
+        }),
+        EopFileError::Empty => json!({
+            "kind": "empty",
+            "fields": {},
+        }),
+        EopFileError::MalformedLine { line, reason } => json!({
+            "kind": "malformed_line",
+            "fields": {"line": line, "reason": reason},
+        }),
+        EopFileError::NonFinite { line, field } => json!({
+            "kind": "non_finite",
+            "fields": {"line": line, "field": field},
+        }),
+        EopFileError::MissingChecksum => json!({
+            "kind": "missing_checksum",
+            "fields": {},
+        }),
+        EopFileError::ChecksumMismatch {
+            line,
+            expected,
+            computed,
+        } => json!({
+            "kind": "checksum_mismatch",
+            "fields": {
+                "line": line,
+                "expected": expected,
+                "computed": computed,
+            },
+        }),
+        EopFileError::NonMonotonicEpoch { line, reason } => json!({
+            "kind": "non_monotonic_epoch",
+            "fields": {"line": line, "reason": reason},
+        }),
+        EopFileError::Conversion { reason } => json!({
+            "kind": "conversion",
+            "fields": {"reason": reason},
+        }),
+        other => json!({
+            "kind": "unknown",
+            "fields": {"message": other.to_string()},
+        }),
+    }
+}
+
 fn eop_error(op: &str, error: EopFileError) -> SidereonStatus {
-    use SidereonEopFileErrorKind as Kind;
-    let (kind, line) = match &error {
-        EopFileError::NotUtf8 => (Kind::NotUtf8, 0),
-        EopFileError::Empty => (Kind::Empty, 0),
-        EopFileError::MalformedLine { line, .. } => (Kind::MalformedLine, *line),
-        EopFileError::NonFinite { line, .. } => (Kind::NonFinite, *line),
-        EopFileError::MissingChecksum => (Kind::MissingChecksum, 0),
-        EopFileError::ChecksumMismatch { line, .. } => (Kind::ChecksumMismatch, *line),
-        EopFileError::NonMonotonicEpoch { line, .. } => (Kind::NonMonotonicEpoch, *line),
-        EopFileError::Conversion { .. } => (Kind::Conversion, 0),
-        _ => (Kind::Unknown, 0),
-    };
-    LAST_EOP_ERROR.set(SidereonEopFileError {
-        kind,
-        line: line as u64,
-    });
+    record_engine_error(
+        SidereonEngineErrorFamily::EopFile,
+        op,
+        eop_file_error_value(&error),
+    );
     eop_invalid(op, error)
 }
 
@@ -105,8 +106,7 @@ pub unsafe extern "C" fn sidereon_eop_file_parse(
     out: *mut *mut SidereonEopFile,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_eop_file_parse";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
-        LAST_EOP_ERROR.set(NO_EOP_ERROR);
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = ptr::null_mut();
         let bytes = c_try!(require_slice(data, len, OP, "data"));
@@ -227,7 +227,8 @@ pub unsafe extern "C" fn sidereon_eop_file_info_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_eop_file_info_json";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let file = c_try!(require_ref(file, OP, "file"));
         let value = match &file.inner {
             EopRows::Finals(table) => json!({
@@ -269,7 +270,8 @@ pub unsafe extern "C" fn sidereon_eop_file_row_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_eop_file_row_json";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let file = c_try!(require_ref(file, OP, "file"));
         let Some(value) = eop_row_json(&file.inner, index) else {
             return eop_invalid(OP, "row index out of bounds");
@@ -297,7 +299,7 @@ pub unsafe extern "C" fn sidereon_eop_tai_minus_utc_at_mjd(
     has_value: *mut u8,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_eop_tai_minus_utc_at_mjd";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let file = c_try!(require_ref(file, OP, "file"));
         let out = c_try!(require_out(out, OP, "out"));
         let has_value = c_try!(require_out(has_value, OP, "has_value"));
@@ -407,8 +409,7 @@ pub unsafe extern "C" fn sidereon_eop_to_iers2010_provider(
     out: *mut *mut SidereonIers2010EarthOrientationProvider,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_eop_to_iers2010_provider";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
-        LAST_EOP_ERROR.set(NO_EOP_ERROR);
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = ptr::null_mut();
         let file = c_try!(require_ref(file, OP, "file"));
@@ -443,8 +444,7 @@ pub unsafe extern "C" fn sidereon_timescales_from_scale_with_eop(
     out: *mut SidereonTimeScales,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_timescales_from_scale_with_eop";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
-        LAST_EOP_ERROR.set(NO_EOP_ERROR);
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let file = c_try!(require_ref(file, OP, "file"));
         let out = c_try!(require_out(out, OP, "out"));
         let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
@@ -455,7 +455,9 @@ pub unsafe extern "C" fn sidereon_timescales_from_scale_with_eop(
             _ => return eop_invalid(OP, "expected an Earth orientation file"),
         };
         let leaps = c_try!(eop_leap_steps(OP, leap_file.as_ref()));
-        let tables = c_try!(TimeTables::new(&leaps, &ut1).map_err(|e| eop_invalid(OP, e)));
+        let tables = c_try!(
+            TimeTables::new(&leaps, &ut1).map_err(|e| crate::time::map_time_coverage_error(OP, e))
+        );
         let result = c_try!(CoreTimeScales::from_scale_with_tables(
             scale,
             civil.year,
@@ -466,7 +468,7 @@ pub unsafe extern "C" fn sidereon_timescales_from_scale_with_eop(
             civil.second,
             tables,
         )
-        .map_err(|e| eop_invalid(OP, e)));
+        .map_err(|e| crate::time::map_time_coverage_error(OP, e)));
         *out = SidereonTimeScales::from_core(&result);
         SidereonStatus::Ok
     })
@@ -546,8 +548,7 @@ pub unsafe extern "C" fn sidereon_eop_to_polar_motion_provider(
     out: *mut *mut SidereonEopPolarMotionProvider,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_eop_to_polar_motion_provider";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
-        LAST_EOP_ERROR.set(NO_EOP_ERROR);
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = ptr::null_mut();
         let file = c_try!(require_ref(file, OP, "file"));
@@ -589,4 +590,104 @@ pub unsafe extern "C" fn sidereon_eop_polar_motion_provider_free(
     provider: *mut SidereonEopPolarMotionProvider,
 ) {
     free_boxed(provider);
+}
+
+#[test]
+fn eop_errors_record_engine_families_and_clear_stale_state() {
+    unsafe {
+        // 1. Malformed finals line records EopFile with line and reason.
+        let bad_finals = b"not a valid finals record\n";
+        let mut handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_eop_file_parse(bad_finals.as_ptr(), bad_finals.len(), 0, &mut handle),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::EopFile);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "malformed_line");
+        assert_eq!(detail["error"]["fields"]["line"], 1);
+        assert!(detail["error"]["fields"]["reason"].is_string());
+
+        // 2. Leap-seconds list checksum mismatch records expected and computed digests.
+        let bad_checksum = b"#$ 3900000000\n#@ 4100000000\n2272060800 10\n#h 00000000 00000000 00000000 00000000 00000000\n";
+        assert_eq!(
+            sidereon_eop_file_parse(
+                bad_checksum.as_ptr(),
+                bad_checksum.len(),
+                SidereonEopFileFormat::LeapSecondsList as u32,
+                &mut handle
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::EopFile);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "checksum_mismatch");
+        assert_eq!(detail["error"]["fields"]["line"], 4);
+        assert!(detail["error"]["fields"]["expected"].is_string());
+        assert!(detail["error"]["fields"]["computed"].is_string());
+
+        // 3. Early null failure on info_json clears stale engine error and zeroes counts.
+        let (mut written, mut required) = (5, 5);
+        assert_eq!(
+            sidereon_eop_file_info_json(
+                ptr::null(),
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::NullPointer
+        );
+        assert_eq!((written, required), (0, 0));
+        assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
+
+        // 4. Out-of-coverage epoch in sidereon_timescales_from_scale_with_eop records TimeCoverage.
+        let bytes = include_bytes!("../tests/fixtures/eop/finals2000A_daily_excerpt.txt");
+        assert_eq!(
+            sidereon_eop_file_parse(bytes.as_ptr(), bytes.len(), 0, &mut handle),
+            SidereonStatus::Ok
+        );
+        let far_past = SidereonClockCivilEpoch {
+            year: 1990,
+            month: 1,
+            day: 1,
+            hour: 0,
+            minute: 0,
+            second: 0.0,
+        };
+        let mut ts = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_timescales_from_scale_with_eop(
+                SidereonTimeScale::Utc as u32,
+                far_past,
+                handle,
+                ptr::null(),
+                ptr::null(),
+                ts.as_mut_ptr()
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::TimeCoverage);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "outside_coverage");
+        assert_eq!(detail["error"]["fields"]["reason"], "before_coverage");
+
+        // 5. Out-of-bounds row_json clears stale TimeCoverage error.
+        assert_eq!(
+            sidereon_eop_file_row_json(
+                handle,
+                999_999,
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
+        sidereon_eop_file_free(handle);
+    }
 }

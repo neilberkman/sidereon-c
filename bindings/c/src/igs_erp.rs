@@ -1,7 +1,12 @@
 use super::*;
-use serde_json::json;
+use crate::engine_error::{
+    engine_error_operation_boundary, engine_f64, field_error_value, record_engine_error,
+    SidereonEngineErrorFamily,
+};
+use serde_json::{json, Value};
 use sidereon_core::igs_erp::{
-    ErpEvalOptions, ErpNutationOffset, ErpOutOfRangePolicy, ErpZonalTidePolicy, IgsErpFile,
+    ErpError, ErpEvalOptions, ErpNutationOffset, ErpOutOfRangePolicy, ErpZonalTidePolicy,
+    IgsErpFile,
 };
 
 /// Parsed IGS Earth Rotation Parameters. Release with sidereon_igs_erp_free.
@@ -42,6 +47,79 @@ fn erp_error(op: &str, error: impl std::fmt::Display) -> SidereonStatus {
     SidereonStatus::InvalidArgument
 }
 
+fn igs_erp_error_value(error: &ErpError) -> Value {
+    match error {
+        ErpError::EmptyInput => json!({
+            "kind": "empty_input",
+            "fields": {},
+        }),
+        ErpError::InvalidUtf8 => json!({
+            "kind": "invalid_utf8",
+            "fields": {},
+        }),
+        ErpError::UnsupportedVersion { line, reason } => json!({
+            "kind": "unsupported_version",
+            "fields": {"line": line, "reason": reason},
+        }),
+        ErpError::InvalidHeader { line, reason } => json!({
+            "kind": "invalid_header",
+            "fields": {"line": line, "reason": reason},
+        }),
+        ErpError::MixedConventions { line } => json!({
+            "kind": "mixed_conventions",
+            "fields": {"line": line},
+        }),
+        ErpError::MalformedLine { line, reason } => json!({
+            "kind": "malformed_line",
+            "fields": {"line": line, "reason": reason},
+        }),
+        ErpError::MalformedField { line, error } => json!({
+            "kind": "malformed_field",
+            "fields": {"line": line, "cause": field_error_value(error)},
+        }),
+        ErpError::ZonalTidesRemoved { ut1, lod } => json!({
+            "kind": "zonal_tides_removed",
+            "fields": {
+                "ut1": format!("{ut1:?}"),
+                "lod": format!("{lod:?}"),
+            },
+        }),
+        ErpError::OutOfCoverage {
+            requested_mjd,
+            first_mjd,
+            last_mjd,
+        } => json!({
+            "kind": "out_of_coverage",
+            "fields": {
+                "requested_mjd": engine_f64(*requested_mjd),
+                "first_mjd": engine_f64(*first_mjd),
+                "last_mjd": engine_f64(*last_mjd),
+            },
+        }),
+        ErpError::InvalidInput { field, reason } => json!({
+            "kind": "invalid_input",
+            "fields": {"field": field, "reason": reason},
+        }),
+        ErpError::ProviderError(nested) => json!({
+            "kind": "provider_error",
+            "fields": {"cause": crate::orbit_fit::frame_transform_error_value(nested)},
+        }),
+        other => json!({
+            "kind": "unknown",
+            "fields": {"message": other.to_string()},
+        }),
+    }
+}
+
+fn map_igs_erp_error(op: &str, error: &ErpError) -> SidereonStatus {
+    record_engine_error(
+        SidereonEngineErrorFamily::IgsErp,
+        op,
+        igs_erp_error_value(error),
+    );
+    erp_error(op, error)
+}
+
 fn erp_tide_policy(op: &str, restore: u8) -> Result<ErpZonalTidePolicy, SidereonStatus> {
     match restore {
         0 => Ok(ErpZonalTidePolicy::RefuseRegularized),
@@ -57,11 +135,11 @@ pub unsafe extern "C" fn sidereon_igs_erp_parse(
     out: *mut *mut SidereonIgsErp,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_igs_erp_parse";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = ptr::null_mut();
         let bytes = c_try!(require_slice(data, len, OP, "data"));
-        let inner = c_try!(IgsErpFile::parse_bytes(bytes).map_err(|e| erp_error(OP, e)));
+        let inner = c_try!(IgsErpFile::parse_bytes(bytes).map_err(|e| map_igs_erp_error(OP, &e)));
         write_boxed_handle(out, SidereonIgsErp { inner });
         SidereonStatus::Ok
     })
@@ -76,7 +154,7 @@ pub unsafe extern "C" fn sidereon_igs_erp_evaluate_at_utc_mjd(
     out: *mut SidereonIgsErpValue,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_igs_erp_evaluate_at_utc_mjd";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let erp = c_try!(require_ref(erp, OP, "erp"));
         let out = c_try!(require_out(out, OP, "out"));
         let mut core = ErpEvalOptions::new();
@@ -91,7 +169,7 @@ pub unsafe extern "C" fn sidereon_igs_erp_evaluate_at_utc_mjd(
         let value = c_try!(erp
             .inner
             .evaluate_at_utc_mjd(mjd_utc, core)
-            .map_err(|e| erp_error(OP, e)));
+            .map_err(|e| map_igs_erp_error(OP, &e)));
         *out = SidereonIgsErpValue {
             mjd_utc: value.mjd_utc,
             xp_rad: value.xp_rad,
@@ -121,7 +199,8 @@ pub unsafe extern "C" fn sidereon_igs_erp_records_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_igs_erp_records_json";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let erp = c_try!(require_ref(erp, OP, "erp"));
         let header = &erp.inner.header;
         let records: Vec<_> = erp.inner.records.iter().map(|r| {
@@ -169,7 +248,7 @@ pub unsafe extern "C" fn sidereon_igs_erp_to_iers2010_provider(
     out: *mut *mut SidereonIers2010EarthOrientationProvider,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_igs_erp_to_iers2010_provider";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = ptr::null_mut();
         let erp = c_try!(require_ref(erp, OP, "erp"));
@@ -177,7 +256,7 @@ pub unsafe extern "C" fn sidereon_igs_erp_to_iers2010_provider(
         let inner = c_try!(erp
             .inner
             .to_iers2010_provider(policy)
-            .map_err(|e| erp_error(OP, e)));
+            .map_err(|e| map_igs_erp_error(OP, &e)));
         write_boxed_handle(
             out,
             SidereonIers2010EarthOrientationProvider {
@@ -219,6 +298,59 @@ fn igs_erp_interpolation_matches_engine() {
         assert_eq!(value.xp_rad.to_bits(), expected.xp_rad.to_bits());
         assert_eq!(value.yp_rad.to_bits(), expected.yp_rad.to_bits());
         assert_eq!(value.lod_s_d.to_bits(), expected.lod_s_d.to_bits());
+        sidereon_igs_erp_free(handle);
+    }
+}
+
+#[test]
+fn igs_erp_errors_record_engine_family_and_clear_stale_state() {
+    unsafe {
+        let mut handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_igs_erp_parse(b"".as_ptr(), 0, &mut handle),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::IgsErp);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "empty_input");
+
+        let bytes =
+            include_bytes!("../tests/fixtures/igs_erp/IGS0OPSFIN_20240350000_07D_01D_ERP.ERP");
+        assert_eq!(
+            sidereon_igs_erp_parse(bytes.as_ptr(), bytes.len(), &mut handle),
+            SidereonStatus::Ok
+        );
+        assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
+
+        // Strict out-of-coverage query records OutOfCoverage with exact MJD bounds.
+        let mut value = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_igs_erp_evaluate_at_utc_mjd(handle, 50000.0, ptr::null(), value.as_mut_ptr()),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::IgsErp);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "out_of_coverage");
+        assert!(detail["error"]["fields"]["requested_mjd"].is_object());
+        assert!(detail["error"]["fields"]["first_mjd"].is_object());
+        assert!(detail["error"]["fields"]["last_mjd"].is_object());
+
+        // Early null failure clears stale engine error and zeroes counts.
+        let (mut written, mut required) = (3, 3);
+        assert_eq!(
+            sidereon_igs_erp_records_json(
+                ptr::null(),
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::NullPointer
+        );
+        assert_eq!((written, required), (0, 0));
+        assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
         sidereon_igs_erp_free(handle);
     }
 }

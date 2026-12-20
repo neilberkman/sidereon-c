@@ -4073,6 +4073,7 @@ pub unsafe extern "C" fn sidereon_almanac_seasons_jd(
 ) -> SidereonStatus {
     const OP: &str = "sidereon_almanac_seasons_jd";
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let source = c_try!(almanac_source_from_c(OP, spk));
         let w = *c_try!(require_ref(window, OP, "window"));
         let scale = c_try!(almanac_scale(OP, w.scale));
@@ -4125,6 +4126,7 @@ pub unsafe extern "C" fn sidereon_almanac_moon_phases_jd(
 ) -> SidereonStatus {
     const OP: &str = "sidereon_almanac_moon_phases_jd";
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let source = c_try!(almanac_source_from_c(OP, spk));
         let w = *c_try!(require_ref(window, OP, "window"));
         let scale = c_try!(almanac_scale(OP, w.scale));
@@ -4181,6 +4183,7 @@ pub unsafe extern "C" fn sidereon_almanac_lunar_solar_eclipses_jd(
 ) -> SidereonStatus {
     const OP: &str = "sidereon_almanac_lunar_solar_eclipses_jd";
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let source = c_try!(almanac_source_from_c(OP, spk));
         let w = *c_try!(require_ref(window, OP, "window"));
         let scale = c_try!(almanac_scale(OP, w.scale));

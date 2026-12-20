@@ -1816,6 +1816,10 @@ mod tests {
     }
 }
 
+use crate::engine_error::{
+    engine_error_operation_boundary, record_engine_error, SidereonEngineErrorFamily,
+};
+use serde_json::{json, Value};
 use sidereon_core::geoid::{
     GeoidGridSpec, GeoidInterpolation, GeoidLengthUnit, GeoidLookupError, GeoidReference,
     GeoidReferenceFrame, GridRegistration, GridRowOrder, VerticalDatum,
@@ -1955,13 +1959,78 @@ pub struct SidereonGeoidGridSpecV1 {
     pub reference: *const SidereonGeoidReferenceV1,
 }
 
+fn geoid_operation_boundary<T>(op: &str, panic_value: T, body: impl FnOnce() -> T) -> T {
+    reset_geoid_error();
+    engine_error_operation_boundary(op, panic_value, body)
+}
+
+fn geoid_lookup_error_value(error: &GeoidLookupError) -> Value {
+    match error {
+        GeoidLookupError::NonFiniteCoordinate { field } => json!({
+            "kind": "non_finite_coordinate",
+            "fields": {"field": field},
+        }),
+        GeoidLookupError::CoordinateOutsideGrid { field } => json!({
+            "kind": "coordinate_outside_grid",
+            "fields": {"field": field},
+        }),
+        GeoidLookupError::NoData => json!({
+            "kind": "no_data",
+            "fields": {},
+        }),
+        GeoidLookupError::InsufficientGridSize {
+            min_rows,
+            min_cols,
+            rows,
+            cols,
+        } => json!({
+            "kind": "insufficient_grid_size",
+            "fields": {
+                "min_rows": min_rows,
+                "min_cols": min_cols,
+                "rows": rows,
+                "cols": cols,
+            },
+        }),
+        GeoidLookupError::ReferenceFrameMismatch {
+            grid_frame,
+            coordinate_frame,
+        } => json!({
+            "kind": "reference_frame_mismatch",
+            "fields": {
+                "grid_frame": grid_frame.to_string(),
+                "coordinate_frame": coordinate_frame.to_string(),
+            },
+        }),
+        GeoidLookupError::UnspecifiedGridFrame { coordinate_frame } => json!({
+            "kind": "unspecified_grid_frame",
+            "fields": {
+                "coordinate_frame": coordinate_frame.to_string(),
+            },
+        }),
+        other => json!({
+            "kind": "unknown",
+            "fields": {"message": other.to_string()},
+        }),
+    }
+}
+
+fn map_geoid_lookup_error(op: &str, error: &GeoidLookupError) -> SidereonStatus {
+    record_engine_error(
+        SidereonEngineErrorFamily::GeoidLookup,
+        op,
+        geoid_lookup_error_value(error),
+    );
+    set_last_error(format!("{op}: {error}"));
+    SidereonStatus::InvalidArgument
+}
+
 unsafe fn geoid_construct(
     op: &str,
     out: *mut *mut SidereonGeoidGrid,
     build: impl FnOnce() -> Result<Result<GeoidGrid, GeoidError>, SidereonStatus>,
 ) -> SidereonStatus {
-    ffi_boundary(op, SidereonStatus::Panic, || {
-        reset_geoid_error();
+    geoid_operation_boundary(op, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, op, "out"));
         *out = ptr::null_mut();
         let inner = c_try!(c_try!(build()).map_err(|e| map_geoid_error(op, e)));
@@ -2067,6 +2136,45 @@ pub unsafe extern "C" fn sidereon_geoid_grid_from_samples(
     })
 }
 
+/// Attach or replace datum and reference-frame metadata on an existing grid.
+/// Passing NULL resets the grid metadata to unspecified. Requires exclusive
+/// access to the grid handle for the duration of the call.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geoid_grid_set_reference(
+    grid: *mut SidereonGeoidGrid,
+    reference: *const SidereonGeoidReferenceV1,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geoid_grid_set_reference";
+    geoid_operation_boundary(OP, SidereonStatus::Panic, || {
+        let grid = c_try!(require_mut(grid, OP, "grid"));
+        let next = match reference.as_ref() {
+            Some(reference) => c_try!(geoid_reference(OP, reference)),
+            None => GeoidReference::unspecified(),
+        };
+        grid.inner.set_reference(next);
+        SidereonStatus::Ok
+    })
+}
+
+/// Check whether a coordinate reference frame label is compatible with the
+/// grid's recorded reference frame. NULL selects an unspecified frame.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geoid_grid_check_frame_compatibility(
+    grid: *const SidereonGeoidGrid,
+    coordinate_frame: *const c_char,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geoid_grid_check_frame_compatibility";
+    geoid_operation_boundary(OP, SidereonStatus::Panic, || {
+        let grid = &c_try!(require_ref(grid, OP, "grid")).inner;
+        let label = c_try!(geoid_label(OP, coordinate_frame)).unwrap_or_default();
+        let frame = GeoidReferenceFrame::parse_label(&label);
+        c_try!(grid
+            .check_frame_compatibility(&frame)
+            .map_err(|error| map_geoid_lookup_error(OP, &error)));
+        SidereonStatus::Ok
+    })
+}
+
 /// Copy a reference metadata field as UTF-8 bytes. Missing metadata has
 /// length zero. Use the variable-length output contract.
 #[no_mangle]
@@ -2079,7 +2187,8 @@ pub unsafe extern "C" fn sidereon_geoid_grid_reference_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geoid_grid_reference_text";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    geoid_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let reference = c_try!(require_ref(grid, OP, "grid")).inner.reference();
         let label = match field {
             0 if reference.reference_frame != GeoidReferenceFrame::Unspecified => {
@@ -2116,7 +2225,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_prescribed_interpolation(
     out: *mut i32,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geoid_grid_prescribed_interpolation";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    geoid_operation_boundary(OP, SidereonStatus::Panic, || {
         let reference = c_try!(require_ref(grid, OP, "grid")).inner.reference();
         let out = c_try!(require_out(out, OP, "out"));
         *out = match reference.prescribed_interpolation {
@@ -2147,7 +2256,8 @@ pub enum SidereonGeoidQueryKind {
 
 /// Options for checked interpolation or height conversion. Coordinates are
 /// radians when degrees is 0 and degrees when it is 1. A null coordinate
-/// frame means unspecified. Frame matching applies to height conversions.
+/// frame means unspecified. Frame matching applies to height conversions;
+/// coordinate_frame must be NULL for Undulation queries.
 #[repr(C)]
 #[non_exhaustive]
 #[derive(Clone, Copy)]
@@ -2181,7 +2291,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_query(
     out: *mut SidereonGeoidQueryResult,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geoid_grid_query";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    geoid_operation_boundary(OP, SidereonStatus::Panic, || {
         let grid = &c_try!(require_ref(grid, OP, "grid")).inner;
         let query = *c_try!(require_ref(query, OP, "query"));
         let out = c_try!(require_out(out, OP, "out"));
@@ -2189,16 +2299,31 @@ pub unsafe extern "C" fn sidereon_geoid_grid_query(
             return geoid_invalid(OP, "query flag");
         }
         let method = c_try!(geoid_interpolation(OP, query.method));
-        let label = c_try!(geoid_label(OP, query.coordinate_frame)).unwrap_or_default();
-        let frame = GeoidReferenceFrame::parse_label(&label);
         let (lat, lon, height) = (query.latitude, query.longitude, query.height_m);
-        let result = match (query.kind, query.degrees) {
-            (0, 0) => grid.undulation_checked_rad(lat, lon, method),
-            (0, _) => grid.undulation_checked_deg(lat, lon, method),
-            (1, 0) => grid.orthometric_height_checked_rad(height, lat, lon, &frame, method),
-            (1, _) => grid.orthometric_height_checked_deg(height, lat, lon, &frame, method),
-            (2, 0) => grid.ellipsoidal_height_checked_rad(height, lat, lon, &frame, method),
-            (2, _) => grid.ellipsoidal_height_checked_deg(height, lat, lon, &frame, method),
+        let result = match query.kind {
+            0 => {
+                if !query.coordinate_frame.is_null() {
+                    return geoid_invalid(
+                        OP,
+                        "coordinate_frame (must be NULL for undulation queries)",
+                    );
+                }
+                if query.degrees == 0 {
+                    grid.undulation_checked_rad(lat, lon, method)
+                } else {
+                    grid.undulation_checked_deg(lat, lon, method)
+                }
+            }
+            1 | 2 => {
+                let label = c_try!(geoid_label(OP, query.coordinate_frame)).unwrap_or_default();
+                let frame = GeoidReferenceFrame::parse_label(&label);
+                match (query.kind, query.degrees) {
+                    (1, 0) => grid.orthometric_height_checked_rad(height, lat, lon, &frame, method),
+                    (1, _) => grid.orthometric_height_checked_deg(height, lat, lon, &frame, method),
+                    (2, 0) => grid.ellipsoidal_height_checked_rad(height, lat, lon, &frame, method),
+                    _ => grid.ellipsoidal_height_checked_deg(height, lat, lon, &frame, method),
+                }
+            }
             _ => return geoid_invalid(OP, "query kind"),
         };
         *out = match result {
@@ -2210,10 +2335,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_query(
                 has_value: 0,
                 value_m: 0.0,
             },
-            Err(error) => {
-                set_last_error(format!("{OP}: {error}"));
-                return SidereonStatus::InvalidArgument;
-            }
+            Err(error) => return map_geoid_lookup_error(OP, &error),
         };
         SidereonStatus::Ok
     })
@@ -2342,6 +2464,229 @@ fn regional_geoid_frame_checked_height_matches_engine() {
             sidereon_geoid_grid_query(handle, &query, actual.as_mut_ptr()),
             SidereonStatus::InvalidArgument
         );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::GeoidLookup);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "reference_frame_mismatch");
+        assert_eq!(detail["error"]["fields"]["grid_frame"], "NAD 83(2011)");
+        assert_eq!(detail["error"]["fields"]["coordinate_frame"], "WGS 84");
+        sidereon_geoid_grid_free(handle);
+    }
+}
+
+#[test]
+fn geoid_gtx_set_reference_and_frame_compatibility_match_engine() {
+    let bytes = include_bytes!("../tests/fixtures/geoid/geoid18_prvi_window.gtx");
+    let reference = SidereonGeoidReferenceV1 {
+        reference_frame: c"NAD 83(2011)".as_ptr(),
+        vertical_datum: c"PRVD02".as_ptr(),
+        model_name: c"GEOID18".as_ptr(),
+        model_year: c"2018".as_ptr(),
+        reference_ellipsoid: c"GRS 80".as_ptr(),
+        tide_system: c"tide-free".as_ptr(),
+        epsg_code: c"EPSG:6641".as_ptr(),
+        prescribed_interpolation: SidereonGeoidInterpolation::NgsIntgSpline as i32,
+    };
+    let mut handle = ptr::null_mut();
+    unsafe {
+        assert_eq!(
+            sidereon_geoid_grid_from_proj_gtx(bytes.as_ptr(), bytes.len(), 0, &mut handle),
+            SidereonStatus::Ok
+        );
+        // Before attaching metadata, frame-checked compatibility fails with UnspecifiedGridFrame.
+        assert_eq!(
+            sidereon_geoid_grid_check_frame_compatibility(handle, c"NAD 83(2011)".as_ptr()),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::GeoidLookup);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "unspecified_grid_frame");
+        assert_eq!(
+            detail["error"]["fields"]["coordinate_frame"],
+            "NAD 83(2011)"
+        );
+
+        // Attach datum metadata via sidereon_geoid_grid_set_reference.
+        assert_eq!(
+            sidereon_geoid_grid_set_reference(handle, &reference),
+            SidereonStatus::Ok
+        );
+        assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
+        assert_eq!(
+            sidereon_geoid_grid_check_frame_compatibility(handle, c"NAD 83(2011)".as_ptr()),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_geoid_grid_check_frame_compatibility(handle, c"WGS 84".as_ptr()),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::GeoidLookup);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "reference_frame_mismatch");
+        assert_eq!(detail["error"]["fields"]["grid_frame"], "NAD 83(2011)");
+        assert_eq!(detail["error"]["fields"]["coordinate_frame"], "WGS 84");
+
+        // Compare orthometric and ellipsoidal heights against the engine bit for bit.
+        let core = GeoidGrid::from_proj_gtx(bytes)
+            .unwrap()
+            .with_reference(GeoidReference::geoid18_prvi());
+        let lat = core.lat_min_deg() + core.dlat_deg() * 3.4;
+        let lon = core.lon_min_deg() + core.dlon_deg() * 3.7;
+        let query_ortho = SidereonGeoidQueryV1 {
+            kind: SidereonGeoidQueryKind::OrthometricHeight as u32,
+            method: SidereonGeoidInterpolation::Bilinear as u32,
+            latitude: lat,
+            longitude: lon,
+            height_m: 125.5,
+            coordinate_frame: c"NAD 83(2011)".as_ptr(),
+            degrees: 1,
+            allow_gap: 0,
+        };
+        let mut out = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_geoid_grid_query(handle, &query_ortho, out.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            out.assume_init().value_m.to_bits(),
+            core.orthometric_height_checked_deg(
+                125.5,
+                lat,
+                lon,
+                &GeoidReferenceFrame::Nad83_2011,
+                GeoidInterpolation::Bilinear,
+            )
+            .unwrap()
+            .to_bits()
+        );
+        let query_ellip = SidereonGeoidQueryV1 {
+            kind: SidereonGeoidQueryKind::EllipsoidalHeight as u32,
+            ..query_ortho
+        };
+        assert_eq!(
+            sidereon_geoid_grid_query(handle, &query_ellip, out.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            out.assume_init().value_m.to_bits(),
+            core.ellipsoidal_height_checked_deg(
+                125.5,
+                lat,
+                lon,
+                &GeoidReferenceFrame::Nad83_2011,
+                GeoidInterpolation::Bilinear,
+            )
+            .unwrap()
+            .to_bits()
+        );
+
+        // Passing NULL to set_reference clears the metadata back to unspecified.
+        assert_eq!(
+            sidereon_geoid_grid_set_reference(handle, ptr::null()),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_geoid_grid_check_frame_compatibility(handle, c"NAD 83(2011)".as_ptr()),
+            SidereonStatus::InvalidArgument
+        );
+        sidereon_geoid_grid_free(handle);
+    }
+}
+
+#[test]
+fn geoid_query_undulation_rejects_frame_and_clears_stale_errors() {
+    let bytes = include_bytes!("../tests/fixtures/geoid/geoid18_prvi_window_le.bin");
+    let reference = SidereonGeoidReferenceV1 {
+        reference_frame: c"NAD 83(2011)".as_ptr(),
+        vertical_datum: c"PRVD02".as_ptr(),
+        model_name: ptr::null(),
+        model_year: ptr::null(),
+        reference_ellipsoid: ptr::null(),
+        tide_system: ptr::null(),
+        epsg_code: ptr::null(),
+        prescribed_interpolation: -1,
+    };
+    let mut handle = ptr::null_mut();
+    unsafe {
+        assert_eq!(
+            sidereon_geoid_grid_from_ngs_bin(bytes.as_ptr(), bytes.len(), &reference, &mut handle),
+            SidereonStatus::Ok
+        );
+        let core =
+            GeoidGrid::from_ngs_bin_with_reference(bytes, GeoidReference::geoid18_prvi()).unwrap();
+        let lat = core.lat_min_deg() + core.dlat_deg() * 2.5;
+        let lon = core.lon_min_deg() + core.dlon_deg() * 2.5;
+
+        // Seed LAST_GEOID_ERROR with a parse failure.
+        let mut bad_handle = ptr::null_mut();
+        assert_eq!(
+            sidereon_geoid_grid_from_proj_gtx(b"short".as_ptr(), 5, 0, &mut bad_handle),
+            SidereonStatus::InvalidArgument
+        );
+        let mut last_geoid = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_last_geoid_error(last_geoid.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            last_geoid.assume_init().kind,
+            SidereonGeoidErrorKind::Parse as u32
+        );
+
+        // Undulation with a non-null coordinate_frame must be refused (never silently ignored),
+        // and must clear stale LAST_GEOID_ERROR.
+        let bad_undulation = SidereonGeoidQueryV1 {
+            kind: SidereonGeoidQueryKind::Undulation as u32,
+            method: SidereonGeoidInterpolation::Bilinear as u32,
+            latitude: lat,
+            longitude: lon,
+            height_m: 0.0,
+            coordinate_frame: c"WGS 84".as_ptr(),
+            degrees: 1,
+            allow_gap: 0,
+        };
+        let mut out = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_geoid_grid_query(handle, &bad_undulation, out.as_mut_ptr()),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(crate::engine_error::snapshot_engine_error_for_test().is_none());
+        assert_eq!(
+            sidereon_last_geoid_error(last_geoid.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            last_geoid.assume_init().kind,
+            SidereonGeoidErrorKind::None as u32
+        );
+
+        // Non-finite and out-of-bounds lookups record typed GeoidLookup errors.
+        let mut oob = bad_undulation;
+        oob.coordinate_frame = ptr::null();
+        oob.latitude = 85.0;
+        assert_eq!(
+            sidereon_geoid_grid_query(handle, &oob, out.as_mut_ptr()),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::GeoidLookup);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "coordinate_outside_grid");
+        assert_eq!(detail["error"]["fields"]["field"], "latitude");
+
+        oob.latitude = f64::NAN;
+        assert_eq!(
+            sidereon_geoid_grid_query(handle, &oob, out.as_mut_ptr()),
+            SidereonStatus::InvalidArgument
+        );
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::GeoidLookup);
+        let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(detail["error"]["kind"], "non_finite_coordinate");
+        assert_eq!(detail["error"]["fields"]["field"], "latitude");
+
         sidereon_geoid_grid_free(handle);
     }
 }

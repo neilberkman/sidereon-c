@@ -7084,6 +7084,7 @@ pub unsafe extern "C" fn sidereon_data_earth_orientation_product_json(
 ) -> SidereonStatus {
     const OP: &str = "sidereon_data_earth_orientation_product_json";
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
         let code = c_try!(parse_bounded_c_string(OP, "code", code, 64));
         let Some(product) = core_data::EarthOrientationProduct::from_code(&code) else {
             set_last_error(format!("{OP}: unknown Earth orientation product {code}"));
