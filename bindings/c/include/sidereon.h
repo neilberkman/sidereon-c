@@ -11472,6 +11472,115 @@ typedef struct SidereonIlsResult {
 } SidereonIlsResult;
 
 /**
+ * All optional group-delay fields carried by one broadcast navigation record.
+ * A `has_*` flag distinguishes an absent header/record field from a zero
+ * delay. This is the lossless value form used by the raw NAV list routes.
+ */
+typedef struct SidereonBroadcastGroupDelays {
+    /**
+     * Whether `gps_tgd_s` is present.
+     */
+    bool has_gps_tgd_s;
+    /**
+     * GPS LNAV TGD, seconds.
+     */
+    double gps_tgd_s;
+    /**
+     * Whether `galileo_bgd_e5a_e1_s` is present.
+     */
+    bool has_galileo_bgd_e5a_e1_s;
+    /**
+     * Galileo BGD E5a/E1, seconds.
+     */
+    double galileo_bgd_e5a_e1_s;
+    /**
+     * Whether `galileo_bgd_e5b_e1_s` is present.
+     */
+    bool has_galileo_bgd_e5b_e1_s;
+    /**
+     * Galileo BGD E5b/E1, seconds.
+     */
+    double galileo_bgd_e5b_e1_s;
+    /**
+     * Whether `beidou_tgd1_s` is present.
+     */
+    bool has_beidou_tgd1_s;
+    /**
+     * BeiDou TGD1, seconds.
+     */
+    double beidou_tgd1_s;
+    /**
+     * Whether `beidou_tgd2_s` is present.
+     */
+    bool has_beidou_tgd2_s;
+    /**
+     * BeiDou TGD2, seconds.
+     */
+    double beidou_tgd2_s;
+    /**
+     * Whether `cnav_isc_l1ca_s` is present.
+     */
+    bool has_cnav_isc_l1ca_s;
+    /**
+     * GPS/QZSS CNAV ISC for L1 C/A, seconds.
+     */
+    double cnav_isc_l1ca_s;
+    /**
+     * Whether `cnav_isc_l2c_s` is present.
+     */
+    bool has_cnav_isc_l2c_s;
+    /**
+     * GPS/QZSS CNAV ISC for L2C, seconds.
+     */
+    double cnav_isc_l2c_s;
+    /**
+     * Whether `cnav_isc_l5i5_s` is present.
+     */
+    bool has_cnav_isc_l5i5_s;
+    /**
+     * GPS/QZSS CNAV ISC for L5 I5, seconds.
+     */
+    double cnav_isc_l5i5_s;
+    /**
+     * Whether `cnav_isc_l5q5_s` is present.
+     */
+    bool has_cnav_isc_l5q5_s;
+    /**
+     * GPS/QZSS CNAV ISC for L5 Q5, seconds.
+     */
+    double cnav_isc_l5q5_s;
+    /**
+     * Whether `cnav_isc_l1cd_s` is present.
+     */
+    bool has_cnav_isc_l1cd_s;
+    /**
+     * GPS/QZSS CNAV-2 ISC for L1C data, seconds.
+     */
+    double cnav_isc_l1cd_s;
+    /**
+     * Whether `cnav_isc_l1cp_s` is present.
+     */
+    bool has_cnav_isc_l1cp_s;
+    /**
+     * GPS/QZSS CNAV-2 ISC for L1C pilot, seconds.
+     */
+    double cnav_isc_l1cp_s;
+} SidereonBroadcastGroupDelays;
+
+/**
+ * One delay for a selected BeiDou code, and the combined delay for a
+ * two-carrier ionosphere-free pseudorange.
+ */
+typedef struct SidereonBeidouGroupDelay {
+    double first_delay_m;
+    double second_delay_m;
+    double first_frequency_hz;
+    double second_frequency_hz;
+    uint8_t has_ionosphere_free_delay;
+    double ionosphere_free_delay_m;
+} SidereonBeidouGroupDelay;
+
+/**
  * One comparison epoch, mirroring
  * sidereon_core::broadcast_comparison::EpochInputs. The precise/plus/minus
  * fields are split Julian dates (whole + fraction) at which the precise SP3 is
@@ -12036,102 +12145,6 @@ typedef struct SidereonClockPolynomial {
 } SidereonClockPolynomial;
 
 /**
- * All optional group-delay fields carried by one broadcast navigation record.
- * A `has_*` flag distinguishes an absent header/record field from a zero
- * delay. This is the lossless value form used by the raw NAV list routes.
- */
-typedef struct SidereonBroadcastGroupDelays {
-    /**
-     * Whether `gps_tgd_s` is present.
-     */
-    bool has_gps_tgd_s;
-    /**
-     * GPS LNAV TGD, seconds.
-     */
-    double gps_tgd_s;
-    /**
-     * Whether `galileo_bgd_e5a_e1_s` is present.
-     */
-    bool has_galileo_bgd_e5a_e1_s;
-    /**
-     * Galileo BGD E5a/E1, seconds.
-     */
-    double galileo_bgd_e5a_e1_s;
-    /**
-     * Whether `galileo_bgd_e5b_e1_s` is present.
-     */
-    bool has_galileo_bgd_e5b_e1_s;
-    /**
-     * Galileo BGD E5b/E1, seconds.
-     */
-    double galileo_bgd_e5b_e1_s;
-    /**
-     * Whether `beidou_tgd1_s` is present.
-     */
-    bool has_beidou_tgd1_s;
-    /**
-     * BeiDou TGD1, seconds.
-     */
-    double beidou_tgd1_s;
-    /**
-     * Whether `beidou_tgd2_s` is present.
-     */
-    bool has_beidou_tgd2_s;
-    /**
-     * BeiDou TGD2, seconds.
-     */
-    double beidou_tgd2_s;
-    /**
-     * Whether `cnav_isc_l1ca_s` is present.
-     */
-    bool has_cnav_isc_l1ca_s;
-    /**
-     * GPS/QZSS CNAV ISC for L1 C/A, seconds.
-     */
-    double cnav_isc_l1ca_s;
-    /**
-     * Whether `cnav_isc_l2c_s` is present.
-     */
-    bool has_cnav_isc_l2c_s;
-    /**
-     * GPS/QZSS CNAV ISC for L2C, seconds.
-     */
-    double cnav_isc_l2c_s;
-    /**
-     * Whether `cnav_isc_l5i5_s` is present.
-     */
-    bool has_cnav_isc_l5i5_s;
-    /**
-     * GPS/QZSS CNAV ISC for L5 I5, seconds.
-     */
-    double cnav_isc_l5i5_s;
-    /**
-     * Whether `cnav_isc_l5q5_s` is present.
-     */
-    bool has_cnav_isc_l5q5_s;
-    /**
-     * GPS/QZSS CNAV ISC for L5 Q5, seconds.
-     */
-    double cnav_isc_l5q5_s;
-    /**
-     * Whether `cnav_isc_l1cd_s` is present.
-     */
-    bool has_cnav_isc_l1cd_s;
-    /**
-     * GPS/QZSS CNAV-2 ISC for L1C data, seconds.
-     */
-    double cnav_isc_l1cd_s;
-    /**
-     * Whether `cnav_isc_l1cp_s` is present.
-     */
-    bool has_cnav_isc_l1cp_s;
-    /**
-     * GPS/QZSS CNAV-2 ISC for L1C pilot, seconds.
-     */
-    double cnav_isc_l1cp_s;
-} SidereonBroadcastGroupDelays;
-
-/**
  * Complete CNAV/CNAV-2 extension carried by a broadcast record.
  */
 typedef struct SidereonBroadcastCnavParameters {
@@ -12340,6 +12353,34 @@ typedef struct SidereonEphemerisSampleRow {
     bool has_clock_s;
     double clock_s;
 } SidereonEphemerisSampleRow;
+
+typedef struct SidereonBroadcastOptionsV1 {
+    /**
+     * SidereonBroadcastSelectionPolicy code.
+     */
+    uint32_t selection_policy;
+    /**
+     * SidereonBeidouSppSignal codes for the dual-frequency combination.
+     */
+    uint32_t beidou_first;
+    uint32_t beidou_second;
+} SidereonBroadcastOptionsV1;
+
+/**
+ * A broadcast transmission time has independent stated and usable values.
+ */
+typedef struct SidereonBroadcastTransmissionTime {
+    struct SidereonSatelliteToken satellite;
+    /**
+     * 0 is Keplerian broadcast, 1 GLONASS, and 2 SBAS.
+     */
+    uint32_t record_kind;
+    uint64_t record_index;
+    uint8_t has_stated;
+    uint8_t has_known;
+    double stated_s;
+    double known_s;
+} SidereonBroadcastTransmissionTime;
 
 /**
  * Satellite selector passed inside event detector options (`SatelliteSelection`).
@@ -31901,6 +31942,13 @@ typedef struct SidereonSppDopplerObservation {
     double sat_clock_drift_s_s;
 } SidereonSppDopplerObservation;
 
+typedef struct SidereonDopplerVelocityOptionsV1 {
+    /**
+     * SidereonDopplerEarthRotation code.
+     */
+    uint32_t earth_rotation;
+} SidereonDopplerVelocityOptionsV1;
+
 typedef struct SidereonKeplerSolution {
     double anomaly_rad;
     size_t iterations;
@@ -32364,6 +32412,21 @@ typedef struct SidereonSppBatchInputV2 {
     struct SidereonSppInputsV2 inputs;
     struct SidereonSppModelOptions models;
 } SidereonSppBatchInputV2;
+
+typedef struct SidereonSppPlacementPseudorange {
+    const char *satellite;
+    double pseudorange_m;
+} SidereonSppPlacementPseudorange;
+
+typedef struct SidereonSppPlacementOptionsV1 {
+    const struct SidereonSppPlacementPseudorange *pseudoranges;
+    size_t count;
+    /**
+     * Set to 1 when fitted BeiDou ionosphere-free codes already account for
+     * broadcast code biases.
+     */
+    uint8_t beidou_if_bias_corrected;
+} SidereonSppPlacementOptionsV1;
 
 /**
  * One static-position epoch, expressed with the existing SPP V2 input bundle.
@@ -37476,6 +37539,23 @@ enum SidereonStatus sidereon_bounded_ils_search(const double *float_cycles,
                                                 int64_t *out_fixed,
                                                 struct SidereonIlsResult *out_result);
 
+enum SidereonStatus sidereon_broadcast_beidou_group_delays(const struct SidereonBroadcastGroupDelays *delays,
+                                                           uint32_t first,
+                                                           uint32_t second,
+                                                           struct SidereonBeidouGroupDelay *out);
+
+/**
+ * Form the bias-corrected BeiDou ionosphere-free code using the navigation
+ * record selected at a split GPST epoch in seconds since J2000.
+ */
+enum SidereonStatus sidereon_broadcast_beidou_ionosphere_free_code_at(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                      const char *satellite,
+                                                                      int64_t receive_whole_j2000_s,
+                                                                      double receive_fraction_s,
+                                                                      double first_m,
+                                                                      double second_m,
+                                                                      double *out);
+
 enum SidereonStatus sidereon_broadcast_clock_relativity_at_epoch_query(const struct SidereonBroadcastEphemeris *broadcast,
                                                                        const char *sat_id,
                                                                        const struct SidereonExactEpochQuery *epoch,
@@ -37760,6 +37840,23 @@ enum SidereonStatus sidereon_broadcast_ephemeris_select_by_issue(const struct Si
 enum SidereonStatus sidereon_broadcast_ephemeris_set_nav_message_preference(struct SidereonBroadcastEphemeris *broadcast,
                                                                             uint32_t preference);
 
+/**
+ * Apply a selection policy and BeiDou carrier pair. Existing source handles
+ * sharing the underlying navigation store retain their original configuration.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_set_options_v1(struct SidereonBroadcastEphemeris *broadcast,
+                                                                const struct SidereonBroadcastOptionsV1 *options);
+
+/**
+ * Copy transmission times in store order within each record kind. Unknown
+ * sentinel values are retained in stated_s but have has_known set to zero.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_transmission_times(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                    struct SidereonBroadcastTransmissionTime *out,
+                                                                    size_t len,
+                                                                    size_t *out_written,
+                                                                    size_t *out_required);
+
 enum SidereonStatus sidereon_broadcast_ephemeris_variance_at_epoch_queries(const struct SidereonBroadcastEphemeris *broadcast,
                                                                            const char *sat_id,
                                                                            const struct SidereonExactEpochQuery *state_epoch,
@@ -37904,6 +38001,8 @@ enum SidereonStatus sidereon_broadcast_observables_batch(const struct SidereonBr
                                                          const struct SidereonObservablesOptions *options,
                                                          struct SidereonPredictedObservables *out,
                                                          bool *out_ok);
+
+struct SidereonBroadcastOptionsV1 sidereon_broadcast_options_v1_default(void);
 
 /**
  * Build a broadcast orbit scored from the supplied prediction origin.
@@ -62116,6 +62215,13 @@ enum SidereonStatus sidereon_sbas_iono_grid_iodi(const struct SidereonSbasIonoGr
                                                  uint8_t *out_iodi);
 
 /**
+ * Select the variance model used when this grid is supplied to SPP. Requires
+ * exclusive access for the duration of the call.
+ */
+enum SidereonStatus sidereon_sbas_iono_grid_set_variance_model(struct SidereonSbasIonoGrid *grid,
+                                                               uint32_t model);
+
+/**
  * Evaluate the SBAS slant ionospheric delay in metres from an owned
  * `SidereonSbasIonoGrid`.
  */
@@ -62126,6 +62232,20 @@ enum SidereonStatus sidereon_sbas_iono_grid_slant_delay_m(const struct SidereonS
                                                           double frequency_hz,
                                                           bool *out_present,
                                                           double *out_delay_m);
+
+/**
+ * Evaluate slant delay variance using a SidereonSbasIonoVarianceModel.
+ * has_value is 0 when the grid did not supply a variance.
+ */
+enum SidereonStatus sidereon_sbas_iono_grid_slant_variance_m2_with_model(const struct SidereonSbasIonoGrid *grid,
+                                                                         struct SidereonGeodetic receiver,
+                                                                         double elevation_rad,
+                                                                         double azimuth_rad,
+                                                                         double frequency_hz,
+                                                                         double t_j2000_s,
+                                                                         uint32_t model,
+                                                                         double *out,
+                                                                         uint8_t *has_value);
 
 /**
  * Initialize the en-route through non-precision-approach SBAS K multipliers.
@@ -63975,6 +64095,17 @@ enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity(const struct 
                                                                    size_t doppler_count,
                                                                    struct SidereonSppDopplerSolution **out_solution);
 
+/**
+ * Solve SPP and Doppler velocity with an explicit Earth rotation convention.
+ * NULL options select RTKLIB resdop.
+ */
+enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity_v2(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                      const struct SidereonSppInputsV2 *inputs,
+                                                                      const struct SidereonSppDopplerObservation *doppler_observations,
+                                                                      size_t doppler_count,
+                                                                      const struct SidereonDopplerVelocityOptionsV1 *options,
+                                                                      struct SidereonSppDopplerSolution **out_solution);
+
 enum SidereonStatus sidereon_solve_broadcast_with_models(const struct SidereonBroadcastEphemeris *broadcast,
                                                          const struct SidereonSppInputsV2 *inputs,
                                                          const struct SidereonSppModelOptions *models,
@@ -64434,6 +64565,26 @@ enum SidereonStatus sidereon_solve_spp_with_doppler_velocity(const struct Sidere
                                                              const struct SidereonSppDopplerObservation *doppler_observations,
                                                              size_t doppler_count,
                                                              struct SidereonSppDopplerSolution **out_solution);
+
+/**
+ * Solve SPP and Doppler velocity with an explicit Earth rotation convention.
+ * NULL options select RTKLIB resdop.
+ */
+enum SidereonStatus sidereon_solve_spp_with_doppler_velocity_v2(const struct SidereonSp3 *sp3,
+                                                                const struct SidereonSppInputsV2 *inputs,
+                                                                const struct SidereonSppDopplerObservation *doppler_observations,
+                                                                size_t doppler_count,
+                                                                const struct SidereonDopplerVelocityOptionsV1 *options,
+                                                                struct SidereonSppDopplerSolution **out_solution);
+
+/**
+ * Solve SPP with raw code for satellite placement and the observations in
+ * inputs for fitting. The first supplied raw code per satellite is used.
+ */
+enum SidereonStatus sidereon_solve_spp_with_placement_pseudoranges(const struct SidereonEphemerisSourceRef *source,
+                                                                   const struct SidereonSppInputsV3 *inputs,
+                                                                   const struct SidereonSppPlacementOptionsV1 *placement,
+                                                                   struct SidereonSppSolution **out);
 
 /**
  * Solve a static multi-epoch pseudorange position from broadcast ephemeris.
