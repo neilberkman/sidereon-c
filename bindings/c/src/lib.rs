@@ -832,6 +832,7 @@ mod relpos;
 mod rf;
 mod rinex;
 mod rinex_clock;
+mod rinex_nav_modern;
 mod rtcm;
 mod rtk;
 mod sat_metadata;
@@ -950,6 +951,7 @@ pub use relpos::*;
 pub use rf::*;
 pub use rinex::*;
 pub use rinex_clock::*;
+pub use rinex_nav_modern::*;
 pub use rtcm::*;
 pub use rtk::*;
 pub use sat_metadata::*;
@@ -3799,7 +3801,12 @@ fn map_observables_error(fn_name: &str, err: ObservablesError) -> SidereonStatus
     );
     set_last_error(format!("{fn_name}: {err}"));
     match err {
-        ObservablesError::InvalidInput { .. } | ObservablesError::Media(_) => {
+        ObservablesError::Ephemeris(CoreError::Ut1OutsideCoverage(_)) => {
+            SidereonStatus::Ut1OutsideCoverage
+        }
+        ObservablesError::InvalidInput { .. }
+        | ObservablesError::Media(_)
+        | ObservablesError::Ephemeris(CoreError::MissingBroadcastGroupDelay(_)) => {
             SidereonStatus::InvalidArgument
         }
         ObservablesError::NoEphemeris | ObservablesError::Ephemeris(_) => SidereonStatus::Solve,

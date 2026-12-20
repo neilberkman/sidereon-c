@@ -598,7 +598,8 @@ fn observable_error_status(error: &ObservablesError) -> SidereonStatus {
         }
         ObservablesError::InvalidInput { .. }
         | ObservablesError::Media(_)
-        | ObservablesError::Ephemeris(CoreError::InvalidInput(_)) => {
+        | ObservablesError::Ephemeris(CoreError::InvalidInput(_))
+        | ObservablesError::Ephemeris(CoreError::MissingBroadcastGroupDelay(_)) => {
             SidereonStatus::InvalidArgument
         }
         ObservablesError::NoEphemeris | ObservablesError::Ephemeris(_) => SidereonStatus::Solve,

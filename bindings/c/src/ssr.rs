@@ -2631,6 +2631,14 @@ fn map_ssr_error(fn_name: &str, err: CoreError) -> SidereonStatus {
         | CoreError::RtcmEncode(_)
         | CoreError::RtcmConversion(_)
         | CoreError::SbasEncode(_) => SidereonStatus::InvalidArgument,
+        CoreError::MissingBroadcastGroupDelay(_) => {
+            crate::engine_error::record_engine_error(
+                crate::engine_error::SidereonEngineErrorFamily::RinexNav,
+                fn_name,
+                crate::engine_error::core_error_value(&err),
+            );
+            SidereonStatus::InvalidArgument
+        }
         CoreError::Ut1OutsideCoverage(_) => SidereonStatus::Ut1OutsideCoverage,
         // `sidereon_core::Error` is non-exhaustive: a failure a later engine
         // adds keeps its variant name in the message.

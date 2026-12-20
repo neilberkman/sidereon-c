@@ -534,7 +534,7 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_position_optional_clock_selec
     out: *mut SidereonEphemerisPositionOptionalClock,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ephemeris_source_position_optional_clock_selected_at_j2000_s";
-    ffi_boundary(OP, SidereonStatus::Panic, || {
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_ptr = out;
         if let Ok(out_ref) = require_out(out_ptr, OP, "out") {
             *out_ref = SidereonEphemerisPositionOptionalClock::default();
