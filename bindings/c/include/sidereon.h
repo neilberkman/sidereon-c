@@ -64833,7 +64833,9 @@ enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity(const struct 
 
 /**
  * Solve SPP and Doppler velocity with an explicit Earth rotation convention.
- * NULL options select RTKLIB resdop.
+ * NULL options select RTKLIB resdop. The solver uses the engine's built-in
+ * solve policy and refuses non-default `inputs.policy` settings with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  */
 enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity_v2(const struct SidereonBroadcastEphemeris *broadcast,
                                                                       const struct SidereonSppInputsV2 *inputs,
@@ -65326,7 +65328,9 @@ enum SidereonStatus sidereon_solve_spp_with_doppler_velocity(const struct Sidere
 
 /**
  * Solve SPP and Doppler velocity with an explicit Earth rotation convention.
- * NULL options select RTKLIB resdop.
+ * NULL options select RTKLIB resdop. The solver uses the engine's built-in
+ * solve policy and refuses non-default `inputs.policy` settings with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  */
 enum SidereonStatus sidereon_solve_spp_with_doppler_velocity_v2(const struct SidereonSp3 *sp3,
                                                                 const struct SidereonSppInputsV2 *inputs,
