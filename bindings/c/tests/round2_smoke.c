@@ -402,7 +402,7 @@ static int exercise_iod_gauss(void) {
     double vel[3];
     SidereonStatus st = sidereon_iod_gauss_angles(decl, rtasc, jd, jdf, rseci, pos, vel);
     if (st != SIDEREON_STATUS_OK) {
-        return fail("iod_gauss_angles Vallado solve", 1);
+        return fail("iod_gauss_angles solve", 1);
     }
     if (!same_bits(pos, W4_R2_IOD_POSITION_BITS, 3) ||
         !same_bits(vel, W4_R2_IOD_VELOCITY_BITS, 3)) {

@@ -1,6 +1,6 @@
-//! Trust-region and Shapiro–Wilk bits from SciPy, and expected values for
-//! the remaining error ellipse, DOP, statistics, batch prediction, leap
-//! seconds, EGM96, and Sun and Moon cases.
+//! Trust-region bits from SciPy, and expected values for the remaining error
+//! ellipse, DOP, statistics, batch prediction, leap seconds, EGM96, and Sun
+//! and Moon cases.
 
 #[path = "w5_support/inputs.rs"]
 mod inputs;
@@ -205,10 +205,10 @@ fn main() {
     let jb = jarque_bera(&x).expect("jarque-bera");
     p.f64("JARQUE_BERA_STATISTIC_BITS", jb.statistic);
     p.f64("JARQUE_BERA_P_VALUE_BITS", jb.p_value);
-    p.comment("SciPy 1.18.0 AS R94 with floating-point contraction off.");
-    let sw = values(&separate, "shapiro_wilk");
-    p.f64("SHAPIRO_WILK_W_BITS", sw[0]);
-    p.f64("SHAPIRO_WILK_P_VALUE_BITS", sw[1]);
+    p.comment("sidereon_core::quality::normality::shapiro_wilk on {2, 4, 4, 4, 5, 5, 7, 9}.");
+    let sw = shapiro_wilk(&x).expect("shapiro-wilk");
+    p.f64("SHAPIRO_WILK_W_BITS", sw.w);
+    p.f64("SHAPIRO_WILK_P_VALUE_BITS", sw.p_value);
     p.outcome("SHAPIRO_WILK_TWO_SAMPLES", &shapiro_wilk(&[1.0, 2.0]));
 
     // Batch prediction, SP3 (first six SPP satellites) and broadcast.

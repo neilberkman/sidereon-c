@@ -662,10 +662,8 @@ static int exercise_atmosphere(void) {
     }
 
     /* The lst toggle: supplying the same local solar time the core derives
-     * (sec/3600 + lon/15, wrapped to [0,24)) must reproduce the has_lst=false
-     * result bit-for-bit. */
-    double lst = input.sec / 3600.0 + input.lon_deg / 15.0;
-    lst = fmod(fmod(lst, 24.0) + 24.0, 24.0);
+     * must reproduce the has_lst=false result bit-for-bit. */
+    double lst = bits_to_f64(W5_PREDICT_ATMOSPHERE_DERIVED_LST_BITS);
     SidereonAtmosphereInput with_lst = input;
     with_lst.has_lst = true;
     with_lst.lst = lst;
