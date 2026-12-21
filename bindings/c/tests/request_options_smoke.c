@@ -148,6 +148,41 @@ static void test_ionex_single_query_v2(const char *ionex_path) {
               eval.delay_m == d3k,
           "ionex with_coverage_policy_v2");
 
+    /* Verify with_coverage_policy_v2 records its own exact operation name on both
+       Atmosphere engine errors and pre-engine refusals. */
+    CHECK(sidereon_ionex_slant_delay_with_coverage_policy_v2(
+              ionex, 0.0, 0.0, 3000.0, 0.0, 10.0, epochs[0] + 864000, 1575.42e6,
+              SIDEREON_IONEX_COVERAGE_POLICY_STRICT, &eval, &serr) == SIDEREON_STATUS_SOLVE,
+          "ionex with_coverage_policy_v2 out of coverage");
+    SidereonEngineErrorInfo einfo;
+    CHECK(sidereon_last_engine_error_info(&einfo) == SIDEREON_STATUS_OK &&
+              einfo.family == SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE && einfo.payload_len > 0,
+          "ionex with_coverage_policy_v2 engine error family");
+    char *payload = (char *)malloc(einfo.payload_len + 1);
+    CHECK(payload != NULL, "malloc payload");
+    size_t p_written = 0, p_required = 0;
+    CHECK(sidereon_last_engine_error_payload((uint8_t *)payload, einfo.payload_len, &p_written,
+                                             &p_required) == SIDEREON_STATUS_OK,
+          "ionex with_coverage_policy_v2 payload");
+    payload[p_written] = '\0';
+    CHECK(strstr(payload, "\"operation\":\"sidereon_ionex_slant_delay_with_coverage_policy_v2\"") !=
+              NULL,
+          "ionex with_coverage_policy_v2 envelope operation name");
+    free(payload);
+
+    CHECK(sidereon_ionex_slant_delay_with_coverage_policy_v2(
+              ionex, 0.0, 0.0, 3000.0, 0.0, 10.0, epochs[0], 1575.42e6, 99, &eval, &serr) ==
+              SIDEREON_STATUS_INVALID_ARGUMENT,
+          "ionex with_coverage_policy_v2 rejects invalid policy");
+    char err_msg[256] = {0};
+    sidereon_last_error_message(err_msg, sizeof(err_msg));
+    CHECK(strncmp(err_msg, "sidereon_ionex_slant_delay_with_coverage_policy_v2:",
+                  strlen("sidereon_ionex_slant_delay_with_coverage_policy_v2:")) == 0,
+          "ionex with_coverage_policy_v2 pre-engine error prefix");
+    CHECK(sidereon_last_engine_error_info(&einfo) == SIDEREON_STATUS_OK &&
+              einfo.family == SIDEREON_ENGINE_ERROR_FAMILY_NONE,
+          "ionex with_coverage_policy_v2 clears engine error on pre-engine refusal");
+
     SidereonIonexEpochError eerr;
     CHECK(sidereon_ionex_slant_delay_v2(ionex, 0.0, 0.0, NAN, 0.0, 10.0, epochs[0], 1575.42e6,
                                         &d0) == SIDEREON_STATUS_INVALID_ARGUMENT,
@@ -343,6 +378,36 @@ static void test_emission_media_and_positioning_v3(const char *sp3_path, const c
           "batch parallel v3");
     sidereon_spp_batch_free(batch);
 
+    /* Non-default inputs.base.policy is refused across all five V3 entry points. */
+    SidereonSppInputsV3 bad_policy_v3 = v3;
+    bad_policy_v3.base.policy.coarse_search_enabled = true;
+    batch = NULL;
+    CHECK(sidereon_solve_spp_batch_serial_v3(sp3, &bad_policy_v3, 1, false, &v3.base.policy,
+                                             &batch) == SIDEREON_STATUS_INVALID_ARGUMENT &&
+              batch == NULL,
+          "batch serial v3 refuses non-default per-epoch policy");
+    CHECK(sidereon_solve_spp_batch_parallel_v3(sp3, &bad_policy_v3, 1, false, &v3.base.policy,
+                                               &batch) == SIDEREON_STATUS_INVALID_ARGUMENT &&
+              batch == NULL,
+          "batch parallel v3 refuses non-default per-epoch policy");
+    SidereonDgnssSolution *dsol = NULL;
+    CHECK(sidereon_dgnss_position_solve_v3(sp3, rx, NULL, 0, NULL, 0, &bad_policy_v3, &dsol) ==
+              SIDEREON_STATUS_INVALID_ARGUMENT &&
+              dsol == NULL,
+          "dgnss v3 refuses non-default inputs policy");
+    SidereonStaticPositionEpochV3 bad_sep = sep;
+    bad_sep.inputs.base.policy.use_validation_options = true;
+    bad_sep.inputs.base.policy.validation.max_pdop_enabled = true;
+    bad_sep.inputs.base.policy.validation.max_pdop = 6.0;
+    CHECK(sidereon_solve_static_position_sp3_v3(sp3, &bad_sep, 1, NULL, &serr, &ssol) ==
+              SIDEREON_STATUS_INVALID_ARGUMENT &&
+              ssol == NULL,
+          "static sp3 v3 refuses non-default per-epoch policy");
+    CHECK(sidereon_solve_static_position_broadcast_v3(nav, &bad_sep, 1, NULL, &serr, &ssol) ==
+              SIDEREON_STATUS_INVALID_ARGUMENT &&
+              ssol == NULL,
+          "static broadcast v3 refuses non-default per-epoch policy");
+
     sidereon_rinex_obs_free(obs);
     free(obs_data);
     sidereon_broadcast_ephemeris_free(nav);
@@ -399,6 +464,152 @@ static void test_tca_v2(void) {
           "tca propagated covariance v2 with process noise");
 }
 
+static void test_orbit_fit_v3_and_space_weather_policy(const char *sp3_path) {
+    size_t sp3_len = 0;
+    char *sp3_data = read_file_all(sp3_path, &sp3_len);
+    SidereonSp3 *sp3 = NULL;
+    CHECK(sidereon_sp3_load((const uint8_t *)sp3_data, sp3_len, &sp3) == SIDEREON_STATUS_OK,
+          "load sp3 for orbit fit v3");
+
+    SidereonOrbitFitOptionsV3 v3;
+    CHECK(sidereon_orbit_fit_options_v3_init(&v3) == SIDEREON_STATUS_OK &&
+              v3.abi_version == SIDEREON_ORBIT_FIT_OPTIONS_V3_ABI,
+          "orbit fit options v3 init");
+    SidereonOrbitFitOptionsV3 v3_tr;
+    CHECK(sidereon_orbit_fit_options_v3_trust_region(
+              SIDEREON_TRUST_REGION_SOLVE_OWNED_GAUSSIAN_FIRST_TIE, &v3_tr) == SIDEREON_STATUS_OK,
+          "orbit fit options v3 trust region");
+
+    v3.base.base.force_model = SIDEREON_PROPAGATION_FORCE_MODEL_TWO_BODY;
+    SidereonOrbitFitReport *report = NULL;
+    CHECK(sidereon_fit_sp3_precise_orbit_v3(sp3, "G01", &v3, NULL, &report) == SIDEREON_STATUS_OK &&
+              report != NULL,
+          "orbit fit sp3 v3 baseline");
+    SidereonOrbitFitSolution sol;
+    size_t written = 0, required = 0;
+    CHECK(sidereon_orbit_fit_report_fits(report, &sol, 1, &written, &required) ==
+              SIDEREON_STATUS_OK &&
+              written == 1,
+          "orbit fit v3 read baseline solution");
+    sidereon_orbit_fit_report_free(report);
+
+    /* Loose thresholds classify Nominal; tight cond_cutoff flips to Weak. */
+    v3.geometry_thresholds.cond_cutoff = sol.geometry_quality.condition_number * 10.0 + 1.0;
+    v3.geometry_thresholds.gdop_cutoff = sol.geometry_quality.gdop * 10.0 + 1.0;
+    report = NULL;
+    CHECK(sidereon_fit_sp3_precise_orbit_v3(sp3, "G01", &v3, NULL, &report) == SIDEREON_STATUS_OK,
+          "orbit fit v3 loose");
+    SidereonOrbitFitSolution sol_loose;
+    CHECK(sidereon_orbit_fit_report_fits(report, &sol_loose, 1, &written, &required) ==
+              SIDEREON_STATUS_OK &&
+              sol_loose.geometry_quality.tier == SIDEREON_OBSERVABILITY_TIER_NOMINAL,
+          "orbit fit v3 loose tier Nominal");
+    sidereon_orbit_fit_report_free(report);
+
+    v3.geometry_thresholds.cond_cutoff = sol.geometry_quality.condition_number * 0.5;
+    report = NULL;
+    CHECK(sidereon_fit_sp3_precise_orbit_v3(sp3, "G01", &v3, NULL, &report) == SIDEREON_STATUS_OK,
+          "orbit fit v3 tight");
+    SidereonOrbitFitSolution sol_tight;
+    CHECK(sidereon_orbit_fit_report_fits(report, &sol_tight, 1, &written, &required) ==
+              SIDEREON_STATUS_OK &&
+              sol_tight.geometry_quality.tier == SIDEREON_OBSERVABILITY_TIER_WEAK,
+          "orbit fit v3 tight tier Weak");
+    sidereon_orbit_fit_report_free(report);
+
+    /* Invalid threshold cutoff refused cleanly. */
+    v3.geometry_thresholds.cond_cutoff = 0.0;
+    report = NULL;
+    CHECK(sidereon_fit_sp3_precise_orbit_v3(sp3, "G01", &v3, NULL, &report) ==
+              SIDEREON_STATUS_INVALID_ARGUMENT &&
+              report == NULL,
+          "orbit fit v3 rejects non-positive cond_cutoff");
+
+    sidereon_sp3_free(sp3);
+    free(sp3_data);
+
+    /* SpaceWeatherSource::TableWithPolicy on monthly-predicted rows (blank AP_AVG). */
+    const char *monthly_csv =
+        "DATE,BSRN,ND,KP1,KP2,KP3,KP4,KP5,KP6,KP7,KP8,KP_SUM,AP1,AP2,AP3,AP4,AP5,AP6,AP7,AP8,"
+        "AP_AVG,CP,C9,ISN,F10.7_OBS,F10.7_ADJ,F10.7_DATA_TYPE,F10.7_OBS_CENTER81,"
+        "F10.7_OBS_LAST81,F10.7_ADJ_CENTER81,F10.7_ADJ_LAST81\n"
+        "2024-05-09,2556,1,23,27,30,33,40,50,47,37,287,9,12,15,18,27,48,39,22,24,1.2,5,120,165.1,"
+        "162.0,OBS,150.1,149.8,147.0,146.6\n"
+        "2024-05-10,2556,2,40,50,60,70,67,57,47,37,428,27,48,80,132,111,67,39,22,66,1.8,7,121,"
+        "190.2,187.1,OBS,151.2,150.9,148.0,147.6\n"
+        "2024-05-11,2556,3,33,30,27,23,20,17,13,10,173,18,15,12,9,7,6,5,4,10,0.8,3,119,176.3,"
+        "173.0,OBS,152.3,151.1,149.0,148.2\n"
+        "2024-06-01,2557,24,,,,,,,,,,,,,,,,,,,,,118,171.0,168.0,PRM,153.0,152.0,150.0,149.0\n";
+    SidereonSpaceWeatherTable *strict_table = NULL;
+    CHECK(sidereon_space_weather_table_parse_csv((const uint8_t *)monthly_csv, strlen(monthly_csv),
+                                                 &strict_table) == SIDEREON_STATUS_OK,
+          "parse monthly space weather csv");
+    SidereonSpaceWeatherPolicy lenient_policy;
+    CHECK(sidereon_space_weather_policy_lenient(&lenient_policy) == SIDEREON_STATUS_OK,
+          "lenient space weather policy");
+    SidereonSpaceWeatherTable *lenient_table = NULL;
+    CHECK(sidereon_space_weather_table_with_policy(strict_table, &lenient_policy, &lenient_table) ==
+              SIDEREON_STATUS_OK,
+          "space weather table with policy");
+    SidereonSpaceWeatherPolicy queried_policy;
+    CHECK(sidereon_space_weather_table_policy(lenient_table, &queried_policy) ==
+              SIDEREON_STATUS_OK &&
+              !queried_policy.require_geomagnetic && queried_policy.allow_not_observed,
+          "space weather table policy query");
+
+    double monthly_epoch = 0.0;
+    CHECK(sidereon_civil_to_j2000_seconds(2024, 6, 15, 12, 0, 0.0, &monthly_epoch) ==
+              SIDEREON_STATUS_OK,
+          "civil to j2000 seconds");
+    SidereonSpaceWeatherSample sw_sample;
+    CHECK(sidereon_space_weather_table_sample_at(strict_table, monthly_epoch, &sw_sample) ==
+              SIDEREON_STATUS_INVALID_ARGUMENT,
+          "strict table refuses monthly predicted epoch");
+    CHECK(sidereon_space_weather_table_sample_at(lenient_table, monthly_epoch, &sw_sample) ==
+              SIDEREON_STATUS_OK &&
+              sw_sample.ap_defaulted,
+          "lenient table accepts monthly predicted epoch");
+
+    SidereonForceModel *drag_force = NULL;
+    CHECK(sidereon_sourced_drag_force_new_with_policy(0.02, 100.0, strict_table, &lenient_policy,
+                                                      &drag_force) == SIDEREON_STATUS_OK,
+          "sourced drag force new with policy");
+    SidereonCartesianState leo = {monthly_epoch, {6778.137, 0.0, 0.0}, {0.0, 7.6686, 0.0}};
+    SidereonVector3 accel = {{0.0, 0.0, 0.0}};
+    CHECK(sidereon_force_model_acceleration(drag_force, leo, NULL, &accel) == SIDEREON_STATUS_OK &&
+              accel.xyz[1] < 0.0,
+          "sourced drag force with policy acceleration");
+    sidereon_force_model_free(drag_force);
+
+    SidereonDecayConfig dcfg;
+    CHECK(sidereon_decay_config_init(&dcfg) == SIDEREON_STATUS_OK, "decay config init");
+    SidereonSpaceWeather quiet_sw;
+    CHECK(sidereon_space_weather_default(&quiet_sw) == SIDEREON_STATUS_OK, "default space weather");
+    CHECK(sidereon_drag_parameters_from_bc_factor(0.5, quiet_sw, 100.0, &dcfg.drag) ==
+              SIDEREON_STATUS_OK,
+          "decay drag parameters");
+    dcfg.scan_step_s = 30.0;
+    dcfg.max_duration_s = 86400.0;
+    SidereonCartesianState decay_state = {monthly_epoch, {6500.0, 0.0, 0.0}, {0.0, 7.6, 0.0}};
+    SidereonDecayEstimate dest;
+    CHECK(sidereon_estimate_decay_with_space_weather_table(&decay_state, &dcfg, strict_table,
+                                                           &dest) == SIDEREON_STATUS_SOLVE,
+          "strict decay refuses monthly predicted epoch");
+    CHECK(sidereon_estimate_decay_with_space_weather_table_and_policy(
+              &decay_state, &dcfg, strict_table, &lenient_policy, &dest) == SIDEREON_STATUS_OK &&
+              dest.time_to_decay_s > 0.0,
+          "lenient decay succeeds on monthly predicted epoch");
+    SidereonDecayEstimate dest2;
+    CHECK(sidereon_estimate_decay_with_source_policy_and_context(
+              &decay_state, &dcfg, strict_table, &lenient_policy, NULL, &dest2) ==
+              SIDEREON_STATUS_OK &&
+              dest2.time_to_decay_s == dest.time_to_decay_s,
+          "lenient decay with source policy and context matches");
+
+    sidereon_space_weather_table_free(lenient_table);
+    sidereon_space_weather_table_free(strict_table);
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 6, "expected 5 fixture paths");
     test_modern_rinex_nav_nonpositive_sqrt_a(argv[1]);
@@ -406,6 +617,7 @@ int main(int argc, char **argv) {
     test_tropo_zwd_and_vmf1();
     test_emission_media_and_positioning_v3(argv[3], argv[4], argv[5]);
     test_tca_v2();
+    test_orbit_fit_v3_and_space_weather_policy(argv[3]);
     printf("request_options_smoke: ok\n");
     return 0;
 }

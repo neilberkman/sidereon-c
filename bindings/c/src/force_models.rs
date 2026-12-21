@@ -3014,8 +3014,8 @@ pub unsafe extern "C" fn sidereon_empirical_harmonic_all(
 mod space_weather_policy_tests {
     use super::*;
     use crate::ephemeris::{
-        sidereon_ephemeris_free, sidereon_ephemeris_states, sidereon_propagate_state_with_force_model,
-        sidereon_state_propagation_config_init,
+        sidereon_ephemeris_free, sidereon_ephemeris_states,
+        sidereon_propagate_state_with_force_model, sidereon_state_propagation_config_init,
     };
     use crate::space_weather::{
         sidereon_space_weather_policy_lenient, sidereon_space_weather_table_free,
@@ -3216,7 +3216,10 @@ mod space_weather_policy_tests {
             );
             assert_eq!(written, core_states.len());
             for (actual, expected) in states.iter().zip(core_states.iter()) {
-                assert_eq!(actual.epoch_s.to_bits(), expected.epoch_tdb_seconds.to_bits());
+                assert_eq!(
+                    actual.epoch_s.to_bits(),
+                    expected.epoch_tdb_seconds.to_bits()
+                );
                 for idx in 0..3 {
                     assert_eq!(
                         actual.position_km[idx].to_bits(),

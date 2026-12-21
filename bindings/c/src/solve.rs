@@ -5424,7 +5424,14 @@ fn spp_batch_v3_serial_and_parallel_match_engine_with_models_and_defaults() {
             for bad_policy_row in [bad_pdop_row, bad_coarse_row, bad_radius_row] {
                 let mut rejected = ptr::null_mut();
                 assert_eq!(
-                    call_fn(&sp3_handle, &bad_policy_row, 1, false, &policy, &mut rejected),
+                    call_fn(
+                        &sp3_handle,
+                        &bad_policy_row,
+                        1,
+                        false,
+                        &policy,
+                        &mut rejected
+                    ),
                     SidereonStatus::InvalidArgument
                 );
                 assert!(rejected.is_null());
@@ -5435,9 +5442,8 @@ fn spp_batch_v3_serial_and_parallel_match_engine_with_models_and_defaults() {
                     msg.starts_with(&format!("{label}:")),
                     "expected {label}: prefix, got {msg}"
                 );
-                let mut info = std::mem::MaybeUninit::<
-                    crate::engine_error::SidereonEngineErrorInfo,
-                >::uninit();
+                let mut info =
+                    std::mem::MaybeUninit::<crate::engine_error::SidereonEngineErrorInfo>::uninit();
                 assert_eq!(
                     crate::engine_error::sidereon_last_engine_error_info(info.as_mut_ptr()),
                     SidereonStatus::Ok

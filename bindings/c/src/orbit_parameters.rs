@@ -9,7 +9,6 @@ use crate::force_models::{
 use crate::orbit_fit::{orbit_fit_error_value, orbit_residual_stats_to_c};
 use crate::rinex_clock::clock_epoch_from_c;
 use serde_json::json;
-use sidereon_core::astro::forces::SpaceWeatherSource;
 use sidereon_core::astro::time::ValidityMode;
 use sidereon_core::orbit_determination::{
     self as od, OrbitParameterCovariance, OrbitParameterFit, OrbitParameterFitError,
@@ -2123,6 +2122,7 @@ mod error_tests {
             sidereon_space_weather_policy_lenient, sidereon_space_weather_table_free,
             sidereon_space_weather_table_parse_csv, sidereon_space_weather_table_with_policy,
         };
+        use sidereon_core::astro::forces::SpaceWeatherSource;
         use sidereon_core::astro::space_weather::{parse_csv, SpaceWeatherPolicy};
         use sidereon_core::astro::time::TimeScale;
 
@@ -2203,8 +2203,13 @@ mod error_tests {
         let core_samples: Vec<od::InertialPositionSample> = truth_states
             .iter()
             .map(|st| od::InertialPositionSample {
-                epoch: instant_from_j2000_seconds("test", "epoch", TimeScale::Tdb, st.epoch_tdb_seconds)
-                    .expect("valid TDB instant"),
+                epoch: instant_from_j2000_seconds(
+                    "test",
+                    "epoch",
+                    TimeScale::Tdb,
+                    st.epoch_tdb_seconds,
+                )
+                .expect("valid TDB instant"),
                 position_gcrf_m: [
                     st.position_km.x * 1000.0,
                     st.position_km.y * 1000.0,
@@ -2235,13 +2240,9 @@ mod error_tests {
             SpaceWeatherPolicy::lenient(),
         ));
         core_opts.integrator_options.max_steps = 50_000;
-        let expected = od::fit_inertial_orbit_parameters(
-            &core_samples,
-            sat,
-            Some(seed_state),
-            &core_opts,
-        )
-        .expect("core lenient orbit parameter fit");
+        let expected =
+            od::fit_inertial_orbit_parameters(&core_samples, sat, Some(seed_state), &core_opts)
+                .expect("core lenient orbit parameter fit");
 
         unsafe {
             let mut strict_table: *mut SidereonSpaceWeatherTable = ptr::null_mut();

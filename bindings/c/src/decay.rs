@@ -874,10 +874,8 @@ mod tests {
             .with_force_model(sidereon_core::astro::propagator::PropagationForceModel::TwoBodyJ2)
             .with_scan_step_s(30.0)
             .with_max_duration_s(86_400.0);
-        let core_source = SpaceWeatherSource::TableWithPolicy(
-            core_table,
-            SpaceWeatherPolicy::lenient(),
-        );
+        let core_source =
+            SpaceWeatherSource::TableWithPolicy(core_table, SpaceWeatherPolicy::lenient());
         let expected = sidereon_core::astro::propagator::estimate_decay_with_source(
             cartesian_state_from_c(&initial),
             &core_cfg,
@@ -931,7 +929,10 @@ mod tests {
                 family: SidereonEngineErrorFamily::None,
                 payload_len: 0,
             };
-            assert_eq!(sidereon_last_engine_error_info(&mut info), SidereonStatus::Ok);
+            assert_eq!(
+                sidereon_last_engine_error_info(&mut info),
+                SidereonStatus::Ok
+            );
             assert_eq!(info.family, SidereonEngineErrorFamily::Decay);
 
             // All four lenient pathways match sidereon-core bit for bit.
@@ -968,7 +969,10 @@ mod tests {
                     ),
                 };
                 assert_eq!(status, SidereonStatus::Ok);
-                assert_eq!(est.time_to_decay_s.to_bits(), expected.time_to_decay_s.to_bits());
+                assert_eq!(
+                    est.time_to_decay_s.to_bits(),
+                    expected.time_to_decay_s.to_bits()
+                );
                 assert_eq!(
                     est.reentry_altitude_km.to_bits(),
                     expected.reentry_altitude_km.to_bits()
