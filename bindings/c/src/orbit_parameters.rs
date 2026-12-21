@@ -148,7 +148,7 @@ unsafe fn options_v2_from_c(
     options.space_weather = input
         .space_weather
         .as_ref()
-        .map(|table| SpaceWeatherSource::Table(table.inner.clone()));
+        .map(SidereonSpaceWeatherTable::to_space_weather_source);
     options.additional_forces = additional_forces_from_c(
         operation,
         input.additional_forces,
@@ -2114,6 +2114,274 @@ mod error_tests {
                 parameter_fit_error_value(&error),
                 json!({"kind":kind,"fields":fields})
             );
+        }
+    }
+
+    #[test]
+    fn orbit_parameter_fit_v2_defaults_and_table_with_policy_match_core_bitwise() {
+        use crate::space_weather::{
+            sidereon_space_weather_policy_lenient, sidereon_space_weather_table_free,
+            sidereon_space_weather_table_parse_csv, sidereon_space_weather_table_with_policy,
+        };
+        use sidereon_core::astro::space_weather::{parse_csv, SpaceWeatherPolicy};
+        use sidereon_core::astro::time::TimeScale;
+
+        const MONTHLY_CSV: &str = "DATE,BSRN,ND,KP1,KP2,KP3,KP4,KP5,KP6,KP7,KP8,KP_SUM,AP1,AP2,AP3,AP4,AP5,AP6,AP7,AP8,AP_AVG,CP,C9,ISN,F10.7_OBS,F10.7_ADJ,F10.7_DATA_TYPE,F10.7_OBS_CENTER81,F10.7_OBS_LAST81,F10.7_ADJ_CENTER81,F10.7_ADJ_LAST81\n\
+            2024-05-09,2556,1,23,27,30,33,40,50,47,37,287,9,12,15,18,27,48,39,22,24,1.2,5,120,165.1,162.0,OBS,150.1,149.8,147.0,146.6\n\
+            2024-05-10,2556,2,40,50,60,70,67,57,47,37,428,27,48,80,132,111,67,39,22,66,1.8,7,121,190.2,187.1,OBS,151.2,150.9,148.0,147.6\n\
+            2024-05-11,2556,3,33,30,27,23,20,17,13,10,173,18,15,12,9,7,6,5,4,10,0.8,3,119,176.3,173.0,OBS,152.3,151.1,149.0,148.2\n\
+            2024-06-01,2557,24,,,,,,,,,,,,,,,,,,,,,118,171.0,168.0,PRM,153.0,152.0,150.0,149.0\n";
+
+        // Verify V2 default struct matches OrbitParameterFitOptions::default() across fields,
+        // including Orekit step bounds (min_step = 1e-3, max_step = 300.0, method = None).
+        let core_defaults = OrbitParameterFitOptions::default();
+        let c_defaults = sidereon_orbit_parameter_fit_options_v2_default();
+        assert_eq!(
+            c_defaults.integrator_options.min_step_s.to_bits(),
+            core_defaults.integrator_options.min_step.to_bits()
+        );
+        assert_eq!(
+            c_defaults.integrator_options.max_step_s.to_bits(),
+            core_defaults.integrator_options.max_step.to_bits()
+        );
+        assert_eq!(
+            c_defaults.integrator_options.abs_tol.to_bits(),
+            core_defaults.integrator_options.abs_tol.to_bits()
+        );
+        assert!(!c_defaults.integrator_options.has_method);
+        assert_eq!(c_defaults.max_iterations, core_defaults.max_iterations);
+        assert_eq!(
+            c_defaults.observation_sigma_m.to_bits(),
+            core_defaults.observation_sigma_m.to_bits()
+        );
+        assert_eq!(
+            c_defaults.convergence_threshold.to_bits(),
+            core_defaults.convergence_threshold.to_bits()
+        );
+        assert_eq!(
+            c_defaults.max_condition_number.to_bits(),
+            core_defaults.max_condition_number.to_bits()
+        );
+        assert_eq!(
+            c_defaults.min_ledger_samples,
+            core_defaults.min_ledger_samples
+        );
+        assert_eq!(
+            c_defaults.estimator.kind,
+            SidereonOrbitParameterEstimatorKind::NormalizedQr as u32
+        );
+
+        let core_table = Arc::new(parse_csv(MONTHLY_CSV).expect("valid CSV").value);
+        let t0 = sidereon_core::astro::time::civil::j2000_seconds(2024, 6, 15, 12, 0, 0.0);
+        let sat = GnssSatelliteId::from_str("G01").expect("G01");
+        let drag = DragParameters::from_bc_factor_m2_kg(
+            0.025,
+            SpaceWeather::default(),
+            DragForce::DEFAULT_REENTRY_ALTITUDE_KM,
+        )
+        .expect("valid drag");
+        let true_state = CartesianState {
+            epoch_tdb_seconds: t0,
+            position_km: [6678.137, 0.0, 0.0].into(),
+            velocity_km_s: [0.0, 7.7258, 0.0].into(),
+        };
+        let prop = StatePropagator {
+            initial: true_state,
+            force_model: ForceModelKind::TwoBody {
+                mu_km3_s2: MU_EARTH,
+            },
+            integrator: IntegratorKind::Dp54,
+            options: IntegratorOptions::default(),
+            drag: Some(drag),
+            space_weather: Some(SpaceWeatherSource::TableWithPolicy(
+                core_table.clone(),
+                SpaceWeatherPolicy::lenient(),
+            )),
+        };
+        let epochs: Vec<f64> = (0..=15).map(|i| t0 + (i as f64) * 120.0).collect();
+        let truth_states = prop.ephemeris(&epochs).expect("truth LEO arc");
+        let core_samples: Vec<od::InertialPositionSample> = truth_states
+            .iter()
+            .map(|st| od::InertialPositionSample {
+                epoch: instant_from_j2000_seconds("test", "epoch", TimeScale::Tdb, st.epoch_tdb_seconds)
+                    .expect("valid TDB instant"),
+                position_gcrf_m: [
+                    st.position_km.x * 1000.0,
+                    st.position_km.y * 1000.0,
+                    st.position_km.z * 1000.0,
+                ],
+            })
+            .collect();
+        let c_samples: Vec<SidereonInertialPositionSample> = core_samples
+            .iter()
+            .map(|s| SidereonInertialPositionSample {
+                epoch: crate::rinex_clock::instant_to_clock_epoch(&s.epoch),
+                position_gcrf_m: s.position_gcrf_m,
+            })
+            .collect();
+
+        let seed_state = CartesianState {
+            epoch_tdb_seconds: t0,
+            position_km: [6678.147, -0.005, 0.003].into(),
+            velocity_km_s: [0.0001, 7.72575, -0.0001].into(),
+        };
+        let mut core_opts = OrbitParameterFitOptions::default();
+        core_opts.force_model = ForceModelKind::TwoBody {
+            mu_km3_s2: MU_EARTH,
+        };
+        core_opts.drag = Some(drag);
+        core_opts.space_weather = Some(SpaceWeatherSource::TableWithPolicy(
+            core_table,
+            SpaceWeatherPolicy::lenient(),
+        ));
+        core_opts.integrator_options.max_steps = 50_000;
+        let expected = od::fit_inertial_orbit_parameters(
+            &core_samples,
+            sat,
+            Some(seed_state),
+            &core_opts,
+        )
+        .expect("core lenient orbit parameter fit");
+
+        unsafe {
+            let mut strict_table: *mut SidereonSpaceWeatherTable = ptr::null_mut();
+            assert_eq!(
+                sidereon_space_weather_table_parse_csv(
+                    MONTHLY_CSV.as_ptr(),
+                    MONTHLY_CSV.len(),
+                    &mut strict_table,
+                ),
+                SidereonStatus::Ok
+            );
+            let mut lenient_policy: SidereonSpaceWeatherPolicy = std::mem::zeroed();
+            assert_eq!(
+                sidereon_space_weather_policy_lenient(&mut lenient_policy),
+                SidereonStatus::Ok
+            );
+            let mut lenient_table: *mut SidereonSpaceWeatherTable = ptr::null_mut();
+            assert_eq!(
+                sidereon_space_weather_table_with_policy(
+                    strict_table,
+                    &lenient_policy,
+                    &mut lenient_table,
+                ),
+                SidereonStatus::Ok
+            );
+
+            let c_drag = drag_parameters_to_c(drag);
+            let c_seed = SidereonCartesianState {
+                epoch_s: seed_state.epoch_tdb_seconds,
+                position_km: seed_state.position_km.into(),
+                velocity_km_s: seed_state.velocity_km_s.into(),
+            };
+
+            let mut opts = sidereon_orbit_parameter_fit_options_v2_default();
+            opts.force_model = SidereonPropagationForceModel::TwoBody as u32;
+            opts.drag = &c_drag;
+            opts.integrator_options.max_steps = 50_000;
+            // Mutating max_steps preserves OrbitParameterFitOptions's step bounds.
+            assert_eq!(
+                opts.integrator_options.min_step_s.to_bits(),
+                core_defaults.integrator_options.min_step.to_bits()
+            );
+            assert_eq!(
+                opts.integrator_options.max_step_s.to_bits(),
+                core_defaults.integrator_options.max_step.to_bits()
+            );
+
+            // Strict table fails on monthly-predicted epoch.
+            opts.space_weather = strict_table;
+            let mut fit: *mut SidereonOrbitParameterFit = ptr::null_mut();
+            assert_eq!(
+                sidereon_fit_inertial_orbit_parameters_v2(
+                    c_samples.as_ptr(),
+                    c_samples.len(),
+                    c"G01".as_ptr(),
+                    &c_seed,
+                    &opts,
+                    &mut fit,
+                ),
+                SidereonStatus::Solve
+            );
+            assert!(fit.is_null());
+
+            // Lenient policy-attached table succeeds and matches sidereon-core bit for bit.
+            opts.space_weather = lenient_table;
+            assert_eq!(
+                sidereon_fit_inertial_orbit_parameters_v2(
+                    c_samples.as_ptr(),
+                    c_samples.len(),
+                    c"G01".as_ptr(),
+                    &c_seed,
+                    &opts,
+                    &mut fit,
+                ),
+                SidereonStatus::Ok
+            );
+            assert!(!fit.is_null());
+            let mut summary: SidereonOrbitParameterFitSummary = std::mem::zeroed();
+            assert_eq!(
+                sidereon_orbit_parameter_fit_summary(fit, &mut summary),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                summary.initial_state.epoch_s.to_bits(),
+                expected.initial_state.epoch_tdb_seconds.to_bits()
+            );
+            for idx in 0..3 {
+                assert_eq!(
+                    summary.initial_state.position_km[idx].to_bits(),
+                    expected.initial_state.position_km[idx].to_bits()
+                );
+                assert_eq!(
+                    summary.initial_state.velocity_km_s[idx].to_bits(),
+                    expected.initial_state.velocity_km_s[idx].to_bits()
+                );
+            }
+            assert_eq!(
+                summary.residual_stats.rms_3d_m.to_bits(),
+                expected.residual_stats.rms_3d_m.to_bits()
+            );
+            assert_eq!(
+                summary.seed_rms_3d_m.to_bits(),
+                expected.seed_rms_3d_m.to_bits()
+            );
+            assert_eq!(summary.iterations, expected.iterations);
+            assert_eq!(
+                summary.condition_number.to_bits(),
+                expected.condition_number.to_bits()
+            );
+            let mut cov = [0.0_f64; 36];
+            let mut written = 0usize;
+            let mut required = 0usize;
+            assert_eq!(
+                sidereon_orbit_parameter_fit_covariance_matrix(
+                    fit,
+                    false,
+                    cov.as_mut_ptr(),
+                    cov.len(),
+                    &mut written,
+                    &mut required,
+                ),
+                SidereonStatus::Ok
+            );
+            let OrbitParameterCovariance::Estimated { matrix, .. } = &expected.covariance else {
+                panic!("expected estimated covariance");
+            };
+            let cols = matrix.ncols();
+            assert_eq!(written, matrix.len());
+            for row in 0..matrix.nrows() {
+                for col in 0..cols {
+                    assert_eq!(
+                        cov[row * cols + col].to_bits(),
+                        matrix[(row, col)].to_bits()
+                    );
+                }
+            }
+
+            sidereon_orbit_parameter_fit_free(fit);
+            sidereon_space_weather_table_free(lenient_table);
+            sidereon_space_weather_table_free(strict_table);
         }
     }
 }

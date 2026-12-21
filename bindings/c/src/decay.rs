@@ -131,7 +131,81 @@ pub unsafe extern "C" fn sidereon_estimate_decay_with_space_weather_table(
         let config = c_try!(require_ref(config, FN, "config"));
         let config = c_try!(decay_config_from_c(FN, config));
         let table = c_try!(require_ref(table, FN, "table"));
-        let source = SpaceWeatherSource::Table(table.inner.clone());
+        let source = table.to_space_weather_source();
+        match sidereon_core::astro::propagator::estimate_decay_with_source(
+            cartesian_state_from_c(initial),
+            &config,
+            &source,
+        ) {
+            Ok(value) => {
+                *out = decay_estimate_to_c(value);
+                SidereonStatus::Ok
+            }
+            Err(err) => map_decay_error(FN, err),
+        }
+    })
+}
+
+/// Estimate the time to reentry using a parsed space-weather table under an
+/// explicit `SidereonSpaceWeatherPolicy` (`SpaceWeatherSource::TableWithPolicy`).
+/// Passing NULL for `policy` selects `SpaceWeatherPolicy::default()`.
+///
+/// Safety: `initial`, `config`, and `table` are live/readable; `policy` may be
+/// NULL or readable; `out_estimate` points to disjoint writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_estimate_decay_with_space_weather_table_and_policy(
+    initial: *const SidereonCartesianState,
+    config: *const SidereonDecayConfig,
+    table: *const SidereonSpaceWeatherTable,
+    policy: *const SidereonSpaceWeatherPolicy,
+    out_estimate: *mut SidereonDecayEstimate,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_estimate_decay_with_space_weather_table_and_policy";
+    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_estimate, FN, "out_estimate"));
+        c_try!(reject_output_overlaps_handle(
+            FN,
+            out,
+            "out_estimate",
+            initial,
+            "initial",
+        ));
+        c_try!(reject_output_overlaps_handle(
+            FN,
+            out,
+            "out_estimate",
+            config,
+            "config",
+        ));
+        c_try!(reject_output_overlaps_handle(
+            FN,
+            out,
+            "out_estimate",
+            table,
+            "table",
+        ));
+        c_try!(reject_output_overlaps_handle(
+            FN,
+            out,
+            "out_estimate",
+            policy,
+            "policy",
+        ));
+        *out = SidereonDecayEstimate {
+            time_to_decay_s: 0.0,
+            reentry_state: SidereonCartesianState {
+                epoch_s: 0.0,
+                position_km: [0.0; 3],
+                velocity_km_s: [0.0; 3],
+            },
+            reentry_altitude_km: 0.0,
+        };
+        let initial = c_try!(require_ref(initial, FN, "initial"));
+        let config = c_try!(require_ref(config, FN, "config"));
+        let config = c_try!(decay_config_from_c(FN, config));
+        let table = c_try!(require_ref(table, FN, "table"));
+        let policy = crate::space_weather::space_weather_policy_from_c(policy);
+        let source = SpaceWeatherSource::TableWithPolicy(table.inner.clone(), policy);
         match sidereon_core::astro::propagator::estimate_decay_with_source(
             cartesian_state_from_c(initial),
             &config,
@@ -318,7 +392,73 @@ pub unsafe extern "C" fn sidereon_estimate_decay_with_source_and_context(
             c_try!(require_ref(config, OP, "config"))
         ));
         let table = c_try!(require_ref(table, OP, "table"));
-        let source = SpaceWeatherSource::Table(table.inner.clone());
+        let source = table.to_space_weather_source();
+        let context =
+            crate::force_models::force_context_from_c(context, PropagationContext::default());
+        let value = c_try!(
+            sidereon_core::astro::propagator::estimate_decay_with_source_and_context(
+                cartesian_state_from_c(initial),
+                &config,
+                &source,
+                &context,
+            )
+            .map_err(|err| map_decay_error(OP, err))
+        );
+        out.write(decay_estimate_to_c(value));
+        SidereonStatus::Ok
+    })
+}
+
+/// Estimate the time to reentry with an explicit space-weather policy
+/// (`SpaceWeatherSource::TableWithPolicy`), Earth orientation, and body
+/// ephemeris. Passing NULL for `policy` selects `SpaceWeatherPolicy::default()`.
+///
+/// Safety: `initial`, `config`, and `table` are live/readable; `policy` and
+/// `context` may be NULL or readable; `out` is disjoint writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_estimate_decay_with_source_policy_and_context(
+    initial: *const SidereonCartesianState,
+    config: *const SidereonDecayConfig,
+    table: *const SidereonSpaceWeatherTable,
+    policy: *const SidereonSpaceWeatherPolicy,
+    context: *const SidereonPropagationContext,
+    out: *mut SidereonDecayEstimate,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_estimate_decay_with_source_policy_and_context";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", initial, "initial",
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", config, "config",
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", table, "table",
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", policy, "policy",
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP, out, "out", context, "context",
+        ));
+        *out = SidereonDecayEstimate {
+            time_to_decay_s: 0.0,
+            reentry_state: SidereonCartesianState {
+                epoch_s: 0.0,
+                position_km: [0.0; 3],
+                velocity_km_s: [0.0; 3],
+            },
+            reentry_altitude_km: 0.0,
+        };
+        let initial = c_try!(require_ref(initial, OP, "initial"));
+        let config = c_try!(decay_config_from_c(
+            OP,
+            c_try!(require_ref(config, OP, "config"))
+        ));
+        let table = c_try!(require_ref(table, OP, "table"));
+        let policy = crate::space_weather::space_weather_policy_from_c(policy);
+        let source = SpaceWeatherSource::TableWithPolicy(table.inner.clone(), policy);
         let context =
             crate::force_models::force_context_from_c(context, PropagationContext::default());
         let value = c_try!(
@@ -703,5 +843,154 @@ mod tests {
         assert_eq!(info.payload_len, 0);
 
         clear_engine_error();
+    }
+
+    #[test]
+    fn decay_table_with_policy_matches_engine_bitwise() {
+        use crate::space_weather::{
+            sidereon_space_weather_policy_lenient, sidereon_space_weather_table_free,
+            sidereon_space_weather_table_parse_csv, sidereon_space_weather_table_with_policy,
+        };
+        use sidereon_core::astro::space_weather::{parse_csv, SpaceWeatherPolicy};
+        use sidereon_core::astro::time::civil::j2000_seconds;
+
+        const MONTHLY_CSV: &str = "DATE,BSRN,ND,KP1,KP2,KP3,KP4,KP5,KP6,KP7,KP8,KP_SUM,AP1,AP2,AP3,AP4,AP5,AP6,AP7,AP8,AP_AVG,CP,C9,ISN,F10.7_OBS,F10.7_ADJ,F10.7_DATA_TYPE,F10.7_OBS_CENTER81,F10.7_OBS_LAST81,F10.7_ADJ_CENTER81,F10.7_ADJ_LAST81\n\
+            2024-05-09,2556,1,23,27,30,33,40,50,47,37,287,9,12,15,18,27,48,39,22,24,1.2,5,120,165.1,162.0,OBS,150.1,149.8,147.0,146.6\n\
+            2024-05-10,2556,2,40,50,60,70,67,57,47,37,428,27,48,80,132,111,67,39,22,66,1.8,7,121,190.2,187.1,OBS,151.2,150.9,148.0,147.6\n\
+            2024-05-11,2556,3,33,30,27,23,20,17,13,10,173,18,15,12,9,7,6,5,4,10,0.8,3,119,176.3,173.0,OBS,152.3,151.1,149.0,148.2\n\
+            2024-06-01,2557,24,,,,,,,,,,,,,,,,,,,,,118,171.0,168.0,PRM,153.0,152.0,150.0,149.0\n";
+
+        let core_table = Arc::new(parse_csv(MONTHLY_CSV).expect("valid CSV").value);
+        let epoch_s = j2000_seconds(2024, 6, 15, 12, 0, 0.0);
+        // Low perigee / very high drag area-to-mass so decay finishes within minutes.
+        let initial = SidereonCartesianState {
+            epoch_s,
+            position_km: [6500.0, 0.0, 0.0],
+            velocity_km_s: [0.0, 7.6, 0.0],
+        };
+        let drag = DragParameters::from_bc_factor_m2_kg(0.5, SpaceWeather::default(), 100.0)
+            .expect("valid drag");
+        let core_cfg = DecayConfig::new(drag)
+            .with_force_model(sidereon_core::astro::propagator::PropagationForceModel::TwoBodyJ2)
+            .with_scan_step_s(30.0)
+            .with_max_duration_s(86_400.0);
+        let core_source = SpaceWeatherSource::TableWithPolicy(
+            core_table,
+            SpaceWeatherPolicy::lenient(),
+        );
+        let expected = sidereon_core::astro::propagator::estimate_decay_with_source(
+            cartesian_state_from_c(&initial),
+            &core_cfg,
+            &core_source,
+        )
+        .expect("core lenient decay");
+
+        unsafe {
+            let mut strict_table: *mut SidereonSpaceWeatherTable = ptr::null_mut();
+            assert_eq!(
+                sidereon_space_weather_table_parse_csv(
+                    MONTHLY_CSV.as_ptr(),
+                    MONTHLY_CSV.len(),
+                    &mut strict_table,
+                ),
+                SidereonStatus::Ok
+            );
+            let mut lenient_policy: SidereonSpaceWeatherPolicy = std::mem::zeroed();
+            assert_eq!(
+                sidereon_space_weather_policy_lenient(&mut lenient_policy),
+                SidereonStatus::Ok
+            );
+            let mut lenient_table: *mut SidereonSpaceWeatherTable = ptr::null_mut();
+            assert_eq!(
+                sidereon_space_weather_table_with_policy(
+                    strict_table,
+                    &lenient_policy,
+                    &mut lenient_table,
+                ),
+                SidereonStatus::Ok
+            );
+
+            let mut cfg: SidereonDecayConfig = std::mem::zeroed();
+            assert_eq!(sidereon_decay_config_init(&mut cfg), SidereonStatus::Ok);
+            cfg.drag = drag_parameters_to_c(drag);
+            cfg.scan_step_s = 30.0;
+            cfg.max_duration_s = 86_400.0;
+
+            // Strict table refuses monthly-predicted epoch.
+            let mut est: SidereonDecayEstimate = std::mem::zeroed();
+            assert_eq!(
+                sidereon_estimate_decay_with_space_weather_table(
+                    &initial,
+                    &cfg,
+                    strict_table,
+                    &mut est,
+                ),
+                SidereonStatus::Solve
+            );
+            let mut info = SidereonEngineErrorInfo {
+                family: SidereonEngineErrorFamily::None,
+                payload_len: 0,
+            };
+            assert_eq!(sidereon_last_engine_error_info(&mut info), SidereonStatus::Ok);
+            assert_eq!(info.family, SidereonEngineErrorFamily::Decay);
+
+            // All four lenient pathways match sidereon-core bit for bit.
+            for mode in 0..4 {
+                est = std::mem::zeroed();
+                let status = match mode {
+                    0 => sidereon_estimate_decay_with_space_weather_table(
+                        &initial,
+                        &cfg,
+                        lenient_table,
+                        &mut est,
+                    ),
+                    1 => sidereon_estimate_decay_with_space_weather_table_and_policy(
+                        &initial,
+                        &cfg,
+                        strict_table,
+                        &lenient_policy,
+                        &mut est,
+                    ),
+                    2 => sidereon_estimate_decay_with_source_and_context(
+                        &initial,
+                        &cfg,
+                        lenient_table,
+                        ptr::null(),
+                        &mut est,
+                    ),
+                    _ => sidereon_estimate_decay_with_source_policy_and_context(
+                        &initial,
+                        &cfg,
+                        strict_table,
+                        &lenient_policy,
+                        ptr::null(),
+                        &mut est,
+                    ),
+                };
+                assert_eq!(status, SidereonStatus::Ok);
+                assert_eq!(est.time_to_decay_s.to_bits(), expected.time_to_decay_s.to_bits());
+                assert_eq!(
+                    est.reentry_altitude_km.to_bits(),
+                    expected.reentry_altitude_km.to_bits()
+                );
+                assert_eq!(
+                    est.reentry_state.epoch_s.to_bits(),
+                    expected.reentry_state.epoch_tdb_seconds.to_bits()
+                );
+                for idx in 0..3 {
+                    assert_eq!(
+                        est.reentry_state.position_km[idx].to_bits(),
+                        expected.reentry_state.position_km[idx].to_bits()
+                    );
+                    assert_eq!(
+                        est.reentry_state.velocity_km_s[idx].to_bits(),
+                        expected.reentry_state.velocity_km_s[idx].to_bits()
+                    );
+                }
+            }
+
+            sidereon_space_weather_table_free(lenient_table);
+            sidereon_space_weather_table_free(strict_table);
+        }
     }
 }
