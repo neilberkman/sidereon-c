@@ -582,6 +582,17 @@ static void test_orbit_fit_v3_and_space_weather_policy(const char *sp3_path) {
               SIDEREON_STATUS_INVALID_ARGUMENT &&
               ev_rep == NULL,
           "sp3 orbit events v2 rejects non-positive cond_cutoff");
+    /* Fit options no samples can be fitted with end the call, gap or not. */
+    ev_v2 = sidereon_sp3_orbit_event_options_v2_default();
+    ev_v2.gap_fit.use_custom_fit = true;
+    ev_v2.gap_fit.fit.base.base.max_steps = 0;
+    SidereonEngineErrorInfo ev_error;
+    CHECK(sidereon_sp3_orbit_events_v2(sp3_arr, 1, &ev_v2, &ev_rep) ==
+              SIDEREON_STATUS_INVALID_ARGUMENT &&
+              ev_rep == NULL &&
+              sidereon_last_engine_error_info(&ev_error) == SIDEREON_STATUS_OK &&
+              ev_error.family == SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS,
+          "sp3 orbit events v2 returns refused gap-fit options");
     ev_v2 = sidereon_sp3_orbit_event_options_v2_default();
     ev_v2.struct_size = 0;
     CHECK(sidereon_sp3_orbit_events_v2(sp3_arr, 1, &ev_v2, &ev_rep) ==

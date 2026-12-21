@@ -227,6 +227,59 @@ pub(crate) fn orbit_fit_error_value(error: &sidereon_core::ephemeris::OrbitFitEr
     }
 }
 
+/// The payload of refused orbit-fit options: the node [`orbit_fit_error_value`]
+/// gives the same refusal, without a satellite.
+pub(crate) fn orbit_fit_options_error_value(
+    error: &sidereon_core::ephemeris::OrbitFitOptionsError,
+) -> Value {
+    use sidereon_core::ephemeris::OrbitFitOptionsError as E;
+    match error {
+        E::InvalidOption { field, reason } => orbit_fit_node(
+            "invalid_option",
+            json!({
+                "field": field,
+                "reason": reason,
+            }),
+        ),
+        E::Ut1ValidityMismatch {
+            fit,
+            provider,
+            provider_mode,
+        } => orbit_fit_node(
+            "ut1_validity_mismatch",
+            json!({
+                "fit": validity_mode_name(*fit),
+                "provider": ut1_provider_role_name(*provider),
+                "provider_mode": validity_mode_name(*provider_mode),
+            }),
+        ),
+        E::Propagation(source) => orbit_fit_node(
+            "propagation",
+            json!({
+                "cause": propagation_error_value(source),
+            }),
+        ),
+        E::LeastSquares(source) => orbit_fit_node(
+            "least_squares",
+            json!({
+                "cause": solve_error_value(source),
+            }),
+        ),
+        E::DidNotConverge { iterations } => orbit_fit_node(
+            "did_not_converge",
+            json!({
+                "iterations": iterations,
+            }),
+        ),
+        other => orbit_fit_node(
+            "unknown",
+            json!({
+                "message": other.to_string(),
+            }),
+        ),
+    }
+}
+
 /// Covariance state for a fitted orbit.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -458,7 +511,10 @@ pub struct SidereonOrbitFitOptions {
     pub force_components: SidereonForceModelComponents,
     /// Whether mu_km3_s2 overrides the engine default in legacy and composite paths.
     pub mu_km3_s2_enabled: bool,
-    /// Gravitational parameter in km^3/s^2 when enabled.
+    /// Gravitational parameter in km^3/s^2 when enabled. `EarthPhaseA` and `EarthPhaseB`
+    /// have their own gravitational parameter; a value given here is ignored with
+    /// them. In a `Composite` it applies to two-body and zonal gravity; the other
+    /// components keep their own values.
     pub mu_km3_s2: f64,
     /// Integrator selector, as SidereonPropagationIntegrator.
     pub integrator: u32,
@@ -4031,6 +4087,69 @@ mod tests {
                 report,
             );
             crate::sp3::sidereon_sp3_free(sp3);
+        }
+    }
+
+    #[test]
+    fn refused_options_have_the_payload_of_the_fit_without_a_satellite() {
+        use sidereon_core::ephemeris::OrbitFitOptionsError as Refused;
+
+        let satellite = GnssSatelliteId::from_str("G01").expect("valid satellite token");
+        let mismatch = (
+            ValidityMode::Permissive,
+            Ut1ProviderRole::Propagation,
+            ValidityMode::Strict,
+        );
+        let cases = [
+            (
+                Refused::InvalidOption {
+                    field: "min_ledger_samples",
+                    reason: "not positive",
+                },
+                OFE::InvalidOption {
+                    field: "min_ledger_samples",
+                    reason: "not positive",
+                },
+            ),
+            (
+                Refused::Ut1ValidityMismatch {
+                    fit: mismatch.0,
+                    provider: mismatch.1,
+                    provider_mode: mismatch.2,
+                },
+                OFE::Ut1ValidityMismatch {
+                    fit: mismatch.0,
+                    provider: mismatch.1,
+                    provider_mode: mismatch.2,
+                },
+            ),
+            (
+                Refused::Propagation(PropagationError::MaxStepsExceeded),
+                OFE::Propagation {
+                    satellite,
+                    source: PropagationError::MaxStepsExceeded,
+                },
+            ),
+            (
+                Refused::LeastSquares(SolveError::SingularJacobian),
+                OFE::LeastSquares {
+                    satellite,
+                    source: SolveError::SingularJacobian,
+                },
+            ),
+            (
+                Refused::DidNotConverge { iterations: 1 },
+                OFE::DidNotConverge {
+                    satellite,
+                    iterations: 1,
+                },
+            ),
+        ];
+        for (refused, fit) in cases {
+            let mut expected = orbit_fit_error_value(&fit);
+            let fields = expected["fields"].as_object_mut().expect("fields object");
+            fields.remove("satellite");
+            assert_eq!(orbit_fit_options_error_value(&refused), expected);
         }
     }
 

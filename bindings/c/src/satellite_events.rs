@@ -102,7 +102,8 @@ pub enum SidereonUntestedReason {
     TooFewSamples = 0,
     /// Data gap exceeds `GapFitOptions::max_gap_s`.
     GapTooLong = 1,
-    /// Orbit fit across the gap failed to produce a result.
+    /// Orbit fit across the gap failed on its samples. Refused fit options are
+    /// an error of the call instead.
     FitFailed = 2,
     /// Clock interval exceeds the series sampling spacing times `gap_factor`.
     ClockGap = 3,
@@ -188,11 +189,19 @@ pub struct SidereonGapFitOptions {
     /// and optional `environment`.
     pub use_custom_fit: bool,
     /// Custom orbit-fit options used when `use_custom_fit` is true.
+    ///
+    /// Options that no samples can be fitted with (such as a space-weather
+    /// table without drag, or a tide without an Earth-orientation provider of
+    /// the same UT1 policy) are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`
+    /// and `gap_fit_options` in `SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS`,
+    /// also when the series has no gap.
     pub fit: SidereonOrbitFitOptionsV2,
     /// Optional propagation environment used when `use_custom_fit` is true; may be NULL.
     pub environment: *const SidereonStatePropagationEnvironment,
     /// UT1 validity policy: true selects `ValidityMode::Permissive` (default),
-    /// false selects `ValidityMode::Strict`.
+    /// false selects `ValidityMode::Strict`. The Earth-orientation provider of
+    /// the fit must have the same policy. The built-in provider, used by force
+    /// models that need one when `environment` gives none, is strict.
     pub permissive_ut1: bool,
 }
 
@@ -219,11 +228,19 @@ pub struct SidereonGapFitOptionsV2 {
     pub use_custom_fit: bool,
     /// Custom V3 orbit-fit options (including `geometry_thresholds`) used when
     /// `use_custom_fit` is true.
+    ///
+    /// Options that no samples can be fitted with (such as a space-weather
+    /// table without drag, or a tide without an Earth-orientation provider of
+    /// the same UT1 policy) are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`
+    /// and `gap_fit_options` in `SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS`,
+    /// also when the series has no gap.
     pub fit: SidereonOrbitFitOptionsV3,
     /// Optional propagation environment used when `use_custom_fit` is true; may be NULL.
     pub environment: *const SidereonStatePropagationEnvironment,
     /// UT1 validity policy: true selects `ValidityMode::Permissive` (default),
-    /// false selects `ValidityMode::Strict`.
+    /// false selects `ValidityMode::Strict`. The Earth-orientation provider of
+    /// the fit must have the same policy. The built-in provider, used by force
+    /// models that need one when `environment` gives none, is strict.
     pub permissive_ut1: bool,
 }
 
@@ -808,6 +825,12 @@ fn satellite_event_error_value(err: &SatelliteEventError) -> serde_json::Value {
                 "cause": continuity_options_error_value(cause),
             },
         }),
+        E::GapFitOptions(cause) => serde_json::json!({
+            "kind": "gap_fit_options",
+            "fields": {
+                "cause": crate::orbit_fit::orbit_fit_options_error_value(cause),
+            },
+        }),
         E::EventNotEnded { satellite } => serde_json::json!({
             "kind": "event_not_ended",
             "fields": {
@@ -891,6 +914,7 @@ fn map_satellite_event_error(fn_name: &str, err: &SatelliteEventError) -> Sidere
         | SatelliteEventError::InvalidOption { .. }
         | SatelliteEventError::InvalidSample { .. }
         | SatelliteEventError::Continuity(_)
+        | SatelliteEventError::GapFitOptions(_)
         | SatelliteEventError::EventNotEnded { .. }
         | SatelliteEventError::SeedEpochOutsideEphemeris { .. }
         | SatelliteEventError::UnsupportedSystem(_)
@@ -1250,6 +1274,14 @@ pub extern "C" fn sidereon_broadcast_event_options_default() -> SidereonBroadcas
 /// embeds V2 orbit-fit options). Use `sidereon_sp3_orbit_events_v2` with
 /// `SidereonSp3OrbitEventOptionsV2` to configure `OrbitFitOptions::geometry_thresholds`.
 ///
+/// Gap-fit options that no samples can be fitted with return
+/// `SIDEREON_STATUS_INVALID_ARGUMENT` with
+/// `SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS` (`gap_fit_options`, whose
+/// `cause` is the refusal of the orbit fit), with or without a gap in the
+/// series. Fixed space weather that is negative or not finite is refused the
+/// same way when the fit of a gap reads it. A fit that fails on the samples of
+/// one gap leaves that gap untested (`SIDEREON_UNTESTED_REASON_FIT_FAILED`).
+///
 /// Safety: `products` points to `product_count` live `SidereonSp3*` handles (or
 /// is NULL when `product_count == 0`); `options` is readable or NULL; `out_report`
 /// points to writable handle storage.
@@ -1354,6 +1386,14 @@ unsafe fn reject_sp3_orbit_events_v2_output_overlaps(
 /// `SidereonSp3OrbitEventOptionsV2`, which carries `SidereonGapFitOptionsV2`
 /// and `SidereonOrbitFitOptionsV3` (including `geometry_thresholds`). Release
 /// the report with `sidereon_satellite_event_report_free`.
+///
+/// Gap-fit options that no samples can be fitted with return
+/// `SIDEREON_STATUS_INVALID_ARGUMENT` with
+/// `SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS` (`gap_fit_options`, whose
+/// `cause` is the refusal of the orbit fit), with or without a gap in the
+/// series. Fixed space weather that is negative or not finite is refused the
+/// same way when the fit of a gap reads it. A fit that fails on the samples of
+/// one gap leaves that gap untested (`SIDEREON_UNTESTED_REASON_FIT_FAILED`).
 ///
 /// Safety: `products` points to `product_count` live `SidereonSp3*` handles (or
 /// is NULL when `product_count == 0`); `options` is readable or NULL; `out_report`
@@ -2268,7 +2308,9 @@ mod tests {
         sidereon_last_engine_error_info, sidereon_last_engine_error_payload,
     };
     use sidereon_core::astro::time::model::TimeScale;
-    use sidereon_core::ephemeris::{ContinuityOptionRejection, ContinuityOptionsError};
+    use sidereon_core::ephemeris::{
+        ContinuityOptionRejection, ContinuityOptionsError, OrbitFitOptionsError,
+    };
     use std::path::PathBuf;
 
     fn read_last_engine_error() -> (SidereonEngineErrorFamily, serde_json::Value) {
@@ -3232,6 +3274,13 @@ mod tests {
                 "continuity",
             ),
             (
+                SatelliteEventError::GapFitOptions(OrbitFitOptionsError::DidNotConverge {
+                    iterations: 0,
+                }),
+                SidereonStatus::InvalidArgument,
+                "gap_fit_options",
+            ),
+            (
                 SatelliteEventError::EventNotEnded { satellite: g03 },
                 SidereonStatus::InvalidArgument,
                 "event_not_ended",
@@ -3443,6 +3492,128 @@ mod tests {
             );
         }
         handles
+    }
+
+    /// Call V1 and V2 with the same gap fit and expect the engine's refusal of
+    /// `sp3_orbit_events` from both. Returns the payload's `cause`.
+    unsafe fn assert_gap_fit_refused(
+        products: &[*const SidereonSp3],
+        permissive_ut1: bool,
+        environment: *const SidereonStatePropagationEnvironment,
+        configure: impl Fn(&mut crate::orbit_fit::SidereonOrbitFitOptions),
+    ) -> serde_json::Value {
+        let mut v1 = sidereon_sp3_orbit_event_options_default();
+        v1.gap_fit.use_custom_fit = true;
+        v1.gap_fit.permissive_ut1 = permissive_ut1;
+        v1.gap_fit.environment = environment;
+        configure(&mut v1.gap_fit.fit.base);
+        let mut v2 = sidereon_sp3_orbit_event_options_v2_default();
+        v2.gap_fit.use_custom_fit = true;
+        v2.gap_fit.permissive_ut1 = permissive_ut1;
+        v2.gap_fit.environment = environment;
+        configure(&mut v2.gap_fit.fit.base.base);
+
+        let core_products =
+            read_sp3_products("test", products.as_ptr(), products.len()).expect("live SP3 handles");
+        let core_options =
+            sp3_orbit_event_options_v2_from_c("test", &v2).expect("options reach the engine");
+        let expected = core_sp3_orbit_events(&core_products, &core_options)
+            .expect_err("the engine refuses the gap fit");
+        assert!(matches!(expected, SatelliteEventError::GapFitOptions(_)));
+
+        let mut cause = serde_json::Value::Null;
+        for operation in ["sidereon_sp3_orbit_events", "sidereon_sp3_orbit_events_v2"] {
+            let mut report: *mut SidereonSatelliteEventReport = ptr::dangling_mut();
+            let (data, len) = (products.as_ptr(), products.len());
+            let status = if operation.ends_with("_v2") {
+                sidereon_sp3_orbit_events_v2(data, len, &v2, &mut report)
+            } else {
+                sidereon_sp3_orbit_events(data, len, &v1, &mut report)
+            };
+            assert_eq!(status, SidereonStatus::InvalidArgument, "{operation}");
+            assert!(report.is_null(), "{operation}");
+            assert_eq!(read_last_error_text(), format!("{operation}: {expected}"));
+            let (family, json) = read_last_engine_error();
+            assert_eq!(family, SidereonEngineErrorFamily::SatelliteEvents);
+            assert_eq!(json["operation"], operation);
+            assert_eq!(json["error"], satellite_event_error_value(&expected));
+            assert_eq!(json["error"]["kind"], "gap_fit_options");
+            cause = json["error"]["fields"]["cause"].clone();
+        }
+        cause
+    }
+
+    #[test]
+    fn sp3_orbit_events_return_refused_gap_fit_options() {
+        const SW_CSV: &str = "DATE,BSRN,ND,KP1,KP2,KP3,KP4,KP5,KP6,KP7,KP8,KP_SUM,AP1,AP2,AP3,AP4,AP5,AP6,AP7,AP8,AP_AVG,CP,C9,ISN,F10.7_OBS,F10.7_ADJ,F10.7_DATA_TYPE,F10.7_OBS_CENTER81,F10.7_OBS_LAST81,F10.7_ADJ_CENTER81,F10.7_ADJ_LAST81\n\
+            2024-01-01,2551,1,,,,,,,,,,,,,,,,,,,,,118,171.0,168.0,PRM,153.0,152.0,150.0,149.0\n";
+        let handles = load_g03_g04_g05_sp3_handles();
+        unsafe {
+            let products = handles.map(|handle| handle.cast_const());
+            let mut table: *mut crate::space_weather::SidereonSpaceWeatherTable = ptr::null_mut();
+            assert_eq!(
+                crate::space_weather::sidereon_space_weather_table_parse_csv(
+                    SW_CSV.as_ptr(),
+                    SW_CSV.len(),
+                    &mut table,
+                ),
+                SidereonStatus::Ok
+            );
+            let environment = SidereonStatePropagationEnvironment {
+                gravity_tide_system: SidereonGravityTideSystem::TideFree as u32,
+                solar_shadow: ptr::null(),
+                earth_radiation_pressure: ptr::null(),
+                context: ptr::null(),
+                space_weather: table,
+            };
+            let earth_tide = |fit: &mut crate::orbit_fit::SidereonOrbitFitOptions| {
+                fit.force_model = SidereonPropagationForceModel::Composite as u32;
+                fit.force_components.has_two_body = true;
+                fit.force_components.has_solid_earth_tide = true;
+            };
+
+            // The whole series has gaps; its first day alone has none.
+            for series in [&products[..], &products[..1]] {
+                // A space-weather table without drag.
+                let cause = assert_gap_fit_refused(series, true, &environment, |_| {});
+                assert_eq!(cause["kind"], "propagation");
+                assert!(cause["fields"].get("satellite").is_none());
+
+                let cause = assert_gap_fit_refused(series, true, ptr::null(), |fit| {
+                    fit.max_steps = 0;
+                });
+                assert_eq!(cause["kind"], "propagation");
+
+                let cause = assert_gap_fit_refused(series, true, ptr::null(), |fit| {
+                    fit.min_ledger_samples = 0;
+                });
+                assert_eq!(cause["kind"], "invalid_option");
+                assert_eq!(cause["fields"]["field"], "min_ledger_samples");
+
+                // The built-in Earth-orientation provider is strict.
+                let cause = assert_gap_fit_refused(series, true, ptr::null(), earth_tide);
+                assert_eq!(cause["kind"], "ut1_validity_mismatch");
+                assert_eq!(cause["fields"]["fit"], "permissive");
+                assert_eq!(cause["fields"]["provider_mode"], "strict");
+            }
+
+            // With the strict policy the same force model is accepted.
+            let mut strict = sidereon_sp3_orbit_event_options_v2_default();
+            strict.gap_fit.use_custom_fit = true;
+            strict.gap_fit.permissive_ut1 = false;
+            earth_tide(&mut strict.gap_fit.fit.base.base);
+            let mut report: *mut SidereonSatelliteEventReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(products.as_ptr(), 1, &strict, &mut report),
+                SidereonStatus::Ok
+            );
+            sidereon_satellite_event_report_free(report);
+
+            crate::space_weather::sidereon_space_weather_table_free(table);
+            for handle in handles {
+                sidereon_sp3_free(handle);
+            }
+        }
     }
 
     #[test]
@@ -4221,6 +4392,8 @@ mod tests {
             };
             opts.gap_fit.use_custom_fit = true;
             opts.gap_fit.fit.base.base.force_model = SidereonPropagationForceModel::TwoBody as u32;
+            opts.gap_fit.fit.base.base.has_drag = true;
+            opts.gap_fit.permissive_ut1 = false;
             opts.gap_fit.environment = env_ptr.cast_const();
             let opts_ptr = ptr::addr_of_mut!(opts);
 
