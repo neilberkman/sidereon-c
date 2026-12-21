@@ -9,7 +9,8 @@ mod pins;
 
 use pins::Pins;
 use sidereon_core::astro::atmosphere::{
-    local_solar_time, nrlmsise00_with_lst, NrlmsiseInput, DEFAULT_AP, DEFAULT_F107, DEFAULT_F107A,
+    gtd7d, local_solar_time, nrlmsise00_with_lst, Flags, NrlmsiseInput, DEFAULT_AP, DEFAULT_F107,
+    DEFAULT_F107A,
 };
 use sidereon_core::astro::time::TimeScale;
 use sidereon_core::ephemeris::{BroadcastEphemeris, Sp3};
@@ -308,11 +309,14 @@ fn main() {
     };
     let nominal = nrlmsise00_with_lst(&input, None).expect("nominal");
     let mut aph = input;
+    aph.lst = local_solar_time(input.sec, input.g_long);
     aph.ap_array = Some([100.0; 7]);
-    let history = nrlmsise00_with_lst(&aph, None).expect("ap history");
+    let mut ap_switches = [1; 24];
+    ap_switches[9] = -1;
+    let history = gtd7d(&aph, &Flags::new(ap_switches)).expect("ap history");
     let mut bad = input;
     bad.alt = 5000.0;
-    p.comment("nrlmsise00_with_lst at 400 km, 55 N, 12 E, 2020 DOY 175 12 h, default\nf107/f107a/ap, then with an Ap history of 100 and at 5000 km.");
+    p.comment("gtd7d at 400 km, 55 N, 12 E, 2020 DOY 175 12 h, default\nf107/f107a/ap, then with an Ap history of 100 (switches[9] = -1) and at 5000 km.");
     p.f64(
         "ATMOSPHERE_DERIVED_LST_BITS",
         local_solar_time(input.sec, input.g_long),

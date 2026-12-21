@@ -65,8 +65,8 @@ use sidereon_core::araim::{
     ConstellationIsm, IntegrityAllocation, Ism, SatelliteIsm, SatelliteIsmModel,
 };
 use sidereon_core::astro::atmosphere::{
-    nrlmsise00_with_lst, ApArray, AtmosphereError, NrlmsiseInput, DEFAULT_AP, DEFAULT_F107,
-    DEFAULT_F107A,
+    gtd7d, local_solar_time, ApArray, AtmosphereError, Flags, NrlmsiseInput, DEFAULT_AP,
+    DEFAULT_F107, DEFAULT_F107A,
 };
 use sidereon_core::astro::constants::units::MICROSECONDS_PER_SECOND;
 use sidereon_core::astro::constants::MU_EARTH;
