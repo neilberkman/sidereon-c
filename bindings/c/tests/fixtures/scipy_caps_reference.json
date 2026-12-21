@@ -24,23 +24,11 @@
     "portable_math_shim": {
       "crate": "geometry-oracle-math",
       "libm_version": "0.2.16",
-      "source_sha256": "7bdb716915dc84dee6f0bb8d5714ac330caee18c29bd864cb5ef4d920886cf46"
+      "source_sha256": "f4e67452149846d0beab815f538a19b013063246505b69d686bfe46fd57ffb73"
     },
     "scipy": "1.18.0",
-    "shapiro_wilk": {
-      "algorithm": "AS R94",
-      "artifact_sha256": "bf0a6ffd113a332cced9cb7c30f97d4dba862b9ab041b8ec51028caa778b6f45",
-      "contraction": false,
-      "routine": "swilk",
-      "source_sha256": "09cebe2adbe24ad0871401ce2343d440cdd8d34304a97ba74e5692f1451dbbf6",
-      "source_version": "1.18.0"
-    },
     "solver": "SciPy least_squares, trf, 2-point, ftol=xtol=1e-8, gtol=1e-10"
   },
-  "shapiro_wilk": [
-    "3fed55107898e93b",
-    "3fd9cd3406114a25"
-  ],
   "trls_cost": [
     "0x39b4800000000000"
   ],
