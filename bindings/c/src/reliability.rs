@@ -200,6 +200,14 @@ pub unsafe extern "C" fn sidereon_reliability_design(
 
 /// Compute reliability for ARAIM geometry and an integrity support message.
 ///
+/// Input limits: each geometry row must have finite positive `elevation_rad`,
+/// and the resolved effective integrity and accuracy one-sigma range errors
+/// (overridden via `effective_sigma_int_m` and `effective_sigma_acc_m`, or
+/// derived from `sigma_ura_m`, `sigma_ure_m`, and elevation) must lie in
+/// `[1e-30, 1e30]` m with `sigma_acc_m <= sigma_int_m`. Inputs outside these
+/// limits return `SIDEREON_STATUS_INVALID_ARGUMENT` with
+/// `SIDEREON_ENGINE_ERROR_FAMILY_ARAIM` (`kind = "invalid_ism"`).
+///
 /// On success, *out_report receives a newly owned handle. Release it with
 /// sidereon_reliability_report_free.
 ///
@@ -776,6 +784,230 @@ mod tests {
             );
             assert_eq!(info.family, SidereonEngineErrorFamily::None);
             assert_eq!(info.payload_len, 0);
+        }
+    }
+
+    #[test]
+    fn reliability_araim_refuses_effective_range_sigmas_outside_bounds() {
+        clear_engine_error();
+
+        let clock_systems = [SidereonGnssSystem::Gps as u32];
+        let rows = [
+            SidereonAraimRow {
+                sat_id: c"G01".as_ptr(),
+                line_of_sight: SidereonLineOfSight {
+                    e_x: INV_SQRT_3,
+                    e_y: INV_SQRT_3,
+                    e_z: INV_SQRT_3,
+                },
+                system: SidereonGnssSystem::Gps as u32,
+                elevation_rad: std::f64::consts::FRAC_PI_2,
+            },
+            SidereonAraimRow {
+                sat_id: c"G02".as_ptr(),
+                line_of_sight: SidereonLineOfSight {
+                    e_x: INV_SQRT_3,
+                    e_y: -INV_SQRT_3,
+                    e_z: -INV_SQRT_3,
+                },
+                system: SidereonGnssSystem::Gps as u32,
+                elevation_rad: std::f64::consts::FRAC_PI_2,
+            },
+            SidereonAraimRow {
+                sat_id: c"G03".as_ptr(),
+                line_of_sight: SidereonLineOfSight {
+                    e_x: -INV_SQRT_3,
+                    e_y: INV_SQRT_3,
+                    e_z: -INV_SQRT_3,
+                },
+                system: SidereonGnssSystem::Gps as u32,
+                elevation_rad: std::f64::consts::FRAC_PI_2,
+            },
+            SidereonAraimRow {
+                sat_id: c"G04".as_ptr(),
+                line_of_sight: SidereonLineOfSight {
+                    e_x: -INV_SQRT_3,
+                    e_y: -INV_SQRT_3,
+                    e_z: INV_SQRT_3,
+                },
+                system: SidereonGnssSystem::Gps as u32,
+                elevation_rad: std::f64::consts::FRAC_PI_2,
+            },
+            SidereonAraimRow {
+                sat_id: c"G05".as_ptr(),
+                line_of_sight: SidereonLineOfSight {
+                    e_x: 0.2,
+                    e_y: 0.6,
+                    e_z: 0.774_596_669_241_483_4,
+                },
+                system: SidereonGnssSystem::Gps as u32,
+                elevation_rad: std::f64::consts::FRAC_PI_2,
+            },
+        ];
+        let geometry = SidereonAraimGeometry {
+            rows: rows.as_ptr(),
+            row_count: rows.len(),
+            receiver: SidereonGeodetic {
+                lat_rad: 0.0,
+                lon_rad: 0.0,
+                height_m: 0.0,
+            },
+            clock_systems: clock_systems.as_ptr(),
+            clock_system_count: clock_systems.len(),
+        };
+
+        let mut options = SidereonReliabilityOptions {
+            alpha: 0.001,
+            beta: 0.20,
+            has_lambda0_override: false,
+            lambda0_override: 0.0,
+            min_redundancy: 1.0e-9,
+        };
+        unsafe {
+            assert_eq!(
+                sidereon_reliability_options_init(&mut options),
+                SidereonStatus::Ok
+            );
+        }
+
+        let make_constellation =
+            |model: SidereonAraimSatelliteIsmModel| SidereonAraimConstellationIsm {
+                system: SidereonGnssSystem::Gps as u32,
+                p_const: 0.0,
+                default_sat: model,
+            };
+
+        let assert_invalid_ism = || unsafe {
+            let mut info = SidereonEngineErrorInfo {
+                family: SidereonEngineErrorFamily::None,
+                payload_len: 0,
+            };
+            assert_eq!(
+                sidereon_last_engine_error_info(&mut info),
+                SidereonStatus::Ok
+            );
+            assert_eq!(info.family, SidereonEngineErrorFamily::Araim);
+            let mut buf = vec![0u8; info.payload_len];
+            let (mut written, mut required) = (0, 0);
+            assert_eq!(
+                sidereon_last_engine_error_payload(
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut written,
+                    &mut required,
+                ),
+                SidereonStatus::Ok
+            );
+            let parsed: Value = serde_json::from_slice(&buf).expect("valid JSON");
+            assert_eq!(parsed["schema_version"], 1);
+            assert_eq!(parsed["family"], "araim");
+            assert_eq!(parsed["operation"], "sidereon_reliability_araim");
+            assert_eq!(parsed["error"]["kind"], "invalid_ism");
+            assert_eq!(parsed["error"]["fields"], serde_json::json!({}));
+        };
+
+        let rejected_models = [
+            // Effective integrity and accuracy sigmas below 1e-30 m.
+            SidereonAraimSatelliteIsmModel {
+                sigma_ura_m: 2.0,
+                sigma_ure_m: 1.0,
+                has_effective_sigma_int_m: true,
+                effective_sigma_int_m: 1.0e-31,
+                has_effective_sigma_acc_m: true,
+                effective_sigma_acc_m: 1.0e-31,
+                b_nom_m: 0.25,
+                p_sat: 0.0,
+            },
+            // Effective accuracy sigma alone below 1e-30 m.
+            SidereonAraimSatelliteIsmModel {
+                sigma_ura_m: 2.0,
+                sigma_ure_m: 1.0,
+                has_effective_sigma_int_m: true,
+                effective_sigma_int_m: 1.0,
+                has_effective_sigma_acc_m: true,
+                effective_sigma_acc_m: 1.0e-31,
+                b_nom_m: 0.25,
+                p_sat: 0.0,
+            },
+            // Effective integrity and accuracy sigmas above 1e30 m.
+            SidereonAraimSatelliteIsmModel {
+                sigma_ura_m: 2.0,
+                sigma_ure_m: 1.0,
+                has_effective_sigma_int_m: true,
+                effective_sigma_int_m: 1.0e31,
+                has_effective_sigma_acc_m: true,
+                effective_sigma_acc_m: 1.0e31,
+                b_nom_m: 0.25,
+                p_sat: 0.0,
+            },
+            // Effective integrity sigma alone above 1e30 m.
+            SidereonAraimSatelliteIsmModel {
+                sigma_ura_m: 2.0,
+                sigma_ure_m: 1.0,
+                has_effective_sigma_int_m: true,
+                effective_sigma_int_m: 1.0e31,
+                has_effective_sigma_acc_m: true,
+                effective_sigma_acc_m: 1.0,
+                b_nom_m: 0.25,
+                p_sat: 0.0,
+            },
+            // Derived integrity sigma above 1e30 m.
+            SidereonAraimSatelliteIsmModel {
+                sigma_ura_m: 1.0e31,
+                sigma_ure_m: 1.0,
+                has_effective_sigma_int_m: false,
+                effective_sigma_int_m: 0.0,
+                has_effective_sigma_acc_m: false,
+                effective_sigma_acc_m: 0.0,
+                b_nom_m: 0.25,
+                p_sat: 0.0,
+            },
+        ];
+
+        unsafe {
+            for model in rejected_models {
+                let c = make_constellation(model);
+                let ism = SidereonAraimIsm {
+                    constellations: &c,
+                    constellation_count: 1,
+                    satellites: ptr::null(),
+                    satellite_count: 0,
+                };
+                let mut out_handle: *mut SidereonReliabilityReport = ptr::null_mut();
+                assert_eq!(
+                    sidereon_reliability_araim(&geometry, &ism, &options, &mut out_handle),
+                    SidereonStatus::InvalidArgument
+                );
+                assert!(out_handle.is_null());
+                assert_invalid_ism();
+            }
+
+            // Inclusive [1e-30, 1e30] m effective range-sigma endpoints succeed.
+            for boundary_sigma in [1.0e-30, 1.0e30] {
+                let c = make_constellation(SidereonAraimSatelliteIsmModel {
+                    sigma_ura_m: 2.0,
+                    sigma_ure_m: 1.0,
+                    has_effective_sigma_int_m: true,
+                    effective_sigma_int_m: boundary_sigma,
+                    has_effective_sigma_acc_m: true,
+                    effective_sigma_acc_m: boundary_sigma,
+                    b_nom_m: 0.25,
+                    p_sat: 0.0,
+                });
+                let ism = SidereonAraimIsm {
+                    constellations: &c,
+                    constellation_count: 1,
+                    satellites: ptr::null(),
+                    satellite_count: 0,
+                };
+                let mut out_handle: *mut SidereonReliabilityReport = ptr::null_mut();
+                assert_eq!(
+                    sidereon_reliability_araim(&geometry, &ism, &options, &mut out_handle),
+                    SidereonStatus::Ok
+                );
+                assert!(!out_handle.is_null());
+                sidereon_reliability_report_free(out_handle);
+            }
         }
     }
 }
