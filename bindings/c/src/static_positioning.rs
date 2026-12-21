@@ -8,6 +8,10 @@ pub struct SidereonStaticPositionSolution {
 }
 
 /// One static-position epoch, expressed with the existing SPP V2 input bundle.
+/// To pass Galileo NeQuick-G coefficients or an SBAS ionospheric grid per
+/// epoch, use `SidereonStaticPositionEpochV3` with
+/// `sidereon_solve_static_position_sp3_v3` or
+/// `sidereon_solve_static_position_broadcast_v3`.
 #[repr(C)]
 pub struct SidereonStaticPositionEpoch {
     /// Single-epoch SPP fields for this receive epoch.

@@ -36,6 +36,13 @@ pub struct SidereonInertialPositionSample {
 }
 
 /// Configuration for initial state and force-parameter estimation.
+///
+/// This V1 struct holds `SidereonIntegratorOptions` and uses the default
+/// estimator (`NormalizedQr`). To select an explicit integration method
+/// (`SidereonIntegratorOptionsV2`) or configure the estimator
+/// (`SidereonOrbitParameterEstimator`), use `SidereonOrbitParameterFitOptionsV2`
+/// with the `sidereon_fit_*_orbit_parameters*_v2` and
+/// `*_with_formal_covariance*` entry points.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonOrbitParameterFitOptions {
