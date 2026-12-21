@@ -843,7 +843,9 @@ position and velocity evaluation.
   per-satellite residual ledger.
 - **GNSS positioning.** Single-point positioning (SPP) with V3 input bundles
   across batch SPP (`sidereon_solve_spp_batch_serial_v3`,
-  `sidereon_solve_spp_batch_parallel_v3`), exact-epoch SPP
+  `sidereon_solve_spp_batch_parallel_v3`, `SidereonSppBatchInputV3`,
+  `sidereon_spp_batch_input_v3_init`, `sidereon_solve_spp_batch_v3_serial`),
+  exact-epoch SPP
   (`sidereon_solve_spp_v3_at_exact_epoch`), DGNSS
   (`sidereon_dgnss_position_solve_v3`), Doppler velocity
   (`sidereon_solve_spp_with_doppler_velocity_v3`,
@@ -857,6 +859,7 @@ position and velocity evaluation.
   `sidereon_solve_spp_from_rinex_obs_v3`,
   `sidereon_spp_inputs_from_rinex_obs_with_source_v3`,
   `sidereon_solve_spp_from_rinex_obs_with_source_v3`,
+  `sidereon_rinex_spp_inputs_epoch_inputs_v3`,
   `sidereon_spp_inputs_from_rtcm_msm_v2`), RTK float and fixed
   (static, kinematic, and moving baseline), PPP float and fixed, static PPP
   temporal-correlation covariance with calibrated day-length bounds, optional
@@ -926,7 +929,10 @@ position and velocity evaluation.
   GNSS yaw-turn seasons (`sidereon_eclipse_seasons*`,
   `sidereon_eclipse_season_*`), satellite maneuver, clock-jump, and broadcast
   outage detection with event-free arcs and post-event broadcast seeding
-  (`sidereon_sp3_orbit_events`, `sidereon_sp3_clock_events`,
+  (`sidereon_sp3_orbit_events`, `SidereonGapFitOptionsV2`,
+  `SidereonSp3OrbitEventOptionsV2`, `sidereon_gap_fit_options_v2_default`,
+  `sidereon_sp3_orbit_event_options_v2_default`, `sidereon_sp3_orbit_events_v2`,
+  `sidereon_sp3_clock_events`,
   `sidereon_clock_series_jumps`, `sidereon_broadcast_events`,
   `sidereon_satellite_event_report_*`, `sidereon_satellite_timeline_*`,
   `sidereon_post_event_broadcast_seed`), conjunction screening with collision
