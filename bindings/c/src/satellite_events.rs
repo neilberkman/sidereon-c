@@ -1282,6 +1282,73 @@ pub unsafe extern "C" fn sidereon_sp3_orbit_events(
     })
 }
 
+unsafe fn reject_sp3_orbit_events_v2_output_overlaps(
+    fn_name: &str,
+    products: *const *const SidereonSp3,
+    product_count: usize,
+    options: *const SidereonSp3OrbitEventOptionsV2,
+    out_report: *mut *mut SidereonSatelliteEventReport,
+) -> Result<(), SidereonStatus> {
+    let out_range = checked_output_range(fn_name, out_report, 1, "out_report")?;
+    reject_output_overlaps_handle(fn_name, out_report, "out_report", options, "options")?;
+    if !products.is_null() && product_count > 0 {
+        let products_range =
+            checked_output_range(fn_name, products.cast_mut(), product_count, "products")?;
+        reject_overlapping_outputs(fn_name, out_range, products_range, "out_report", "products")?;
+        let raw_ptrs = require_slice(products, product_count, fn_name, "products")?;
+        for (idx, &sp3_ptr) in raw_ptrs.iter().enumerate() {
+            let handle_name = format!("products[{idx}]");
+            reject_output_overlaps_handle(
+                fn_name,
+                out_report,
+                "out_report",
+                sp3_ptr,
+                &handle_name,
+            )?;
+        }
+    }
+    if let Some(opts) = options.as_ref() {
+        let outer_size = std::mem::size_of::<SidereonSp3OrbitEventOptionsV2>();
+        if opts.struct_size as usize == outer_size
+            && opts.abi_version == SIDEREON_SP3_ORBIT_EVENT_OPTIONS_V2_ABI_VERSION
+        {
+            if opts.satellites.kind == SidereonSatelliteSelectionKind::Satellites as u32
+                && !opts.satellites.satellites.is_null()
+                && opts.satellites.satellite_count > 0
+            {
+                let sat_range = checked_output_range(
+                    fn_name,
+                    opts.satellites.satellites.cast_mut(),
+                    opts.satellites.satellite_count,
+                    "satellites.satellites",
+                )?;
+                reject_overlapping_outputs(
+                    fn_name,
+                    out_range,
+                    sat_range,
+                    "out_report",
+                    "satellites.satellites",
+                )?;
+            }
+            if opts.enable_gap_fit {
+                let gap_size = std::mem::size_of::<SidereonGapFitOptionsV2>();
+                if opts.gap_fit.struct_size as usize == gap_size
+                    && opts.gap_fit.abi_version == SIDEREON_GAP_FIT_OPTIONS_V2_ABI_VERSION
+                    && opts.gap_fit.use_custom_fit
+                {
+                    crate::force_models::reject_output_overlaps_propagation_environment(
+                        fn_name,
+                        out_report,
+                        "out_report",
+                        opts.gap_fit.environment,
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Detect orbit maneuvers and discontinuities over a series of SP3 products
 /// (`sidereon::satellite_events::sp3_orbit_events`) using
 /// `SidereonSp3OrbitEventOptionsV2`, which carries `SidereonGapFitOptionsV2`
@@ -1301,8 +1368,14 @@ pub unsafe extern "C" fn sidereon_sp3_orbit_events_v2(
     const OP: &str = "sidereon_sp3_orbit_events_v2";
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_report = c_try!(require_out(out_report, OP, "out_report"));
+        c_try!(reject_sp3_orbit_events_v2_output_overlaps(
+            OP,
+            products,
+            product_count,
+            options,
+            out_report,
+        ));
         let result = (|| -> Result<CoreSatelliteEventReport, SidereonStatus> {
-            reject_output_overlaps_handle(OP, out_report, "out_report", options, "options")?;
             let core_products = read_sp3_products(OP, products, product_count)?;
             let core_opts = sp3_orbit_event_options_v2_from_c(OP, options)?;
             core_sp3_orbit_events(&core_products, &core_opts)
@@ -4055,6 +4128,273 @@ mod tests {
             );
             sidereon_satellite_event_report_free(rep);
 
+            for h in handles {
+                sidereon_sp3_free(h);
+            }
+        }
+    }
+
+    #[test]
+    fn sp3_orbit_events_v2_rejects_overlapping_output_without_clobbering_inputs() {
+        let handles = load_g03_g04_g05_sp3_handles();
+        const SW_CSV: &str = "DATE,BSRN,ND,KP1,KP2,KP3,KP4,KP5,KP6,KP7,KP8,KP_SUM,AP1,AP2,AP3,AP4,AP5,AP6,AP7,AP8,AP_AVG,CP,C9,ISN,F10.7_OBS,F10.7_ADJ,F10.7_DATA_TYPE,F10.7_OBS_CENTER81,F10.7_OBS_LAST81,F10.7_ADJ_CENTER81,F10.7_ADJ_LAST81\n\
+            2024-01-01,2551,1,,,,,,,,,,,,,,,,,,,,,118,171.0,168.0,PRM,153.0,152.0,150.0,149.0\n";
+        unsafe {
+            let mut sp3_ptrs: [*const SidereonSp3; 3] = [handles[0], handles[1], handles[2]];
+            let sp3_ptrs_ptr = sp3_ptrs.as_mut_ptr();
+            let mut sw_tbl: *mut crate::space_weather::SidereonSpaceWeatherTable = ptr::null_mut();
+            assert_eq!(
+                crate::space_weather::sidereon_space_weather_table_parse_csv(
+                    SW_CSV.as_ptr(),
+                    SW_CSV.len(),
+                    &mut sw_tbl,
+                ),
+                SidereonStatus::Ok
+            );
+            let mut baseline_sw_summary = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                crate::space_weather::sidereon_space_weather_table_summary(
+                    sw_tbl,
+                    baseline_sw_summary.as_mut_ptr(),
+                ),
+                SidereonStatus::Ok
+            );
+            let baseline_sw_summary = baseline_sw_summary.assume_init();
+            assert!(baseline_sw_summary.day_count + baseline_sw_summary.monthly_count >= 1);
+            let eop_samples = [
+                crate::iers2010::SidereonIers2010EopSample {
+                    mjd_utc: 60312,
+                    xp_arcsec: 0.1,
+                    yp_arcsec: 0.2,
+                    ut1_minus_utc_s: -0.05,
+                    lod_s: 0.001,
+                    dx_arcsec: 0.0,
+                    dy_arcsec: 0.0,
+                    has_pole_rates: false,
+                    pole_rates_rad_s: [0.0; 2],
+                },
+                crate::iers2010::SidereonIers2010EopSample {
+                    mjd_utc: 60316,
+                    xp_arcsec: 0.1,
+                    yp_arcsec: 0.2,
+                    ut1_minus_utc_s: -0.05,
+                    lod_s: 0.001,
+                    dx_arcsec: 0.0,
+                    dy_arcsec: 0.0,
+                    has_pole_rates: false,
+                    pole_rates_rad_s: [0.0; 2],
+                },
+            ];
+            let mut eop_provider: *mut crate::iers2010::SidereonIers2010EarthOrientationProvider =
+                ptr::null_mut();
+            assert_eq!(
+                crate::iers2010::sidereon_iers2010_earth_orientation_provider_new(
+                    eop_samples.as_ptr(),
+                    eop_samples.len(),
+                    &mut eop_provider,
+                ),
+                SidereonStatus::Ok
+            );
+            let mut ctx = crate::force_models::SidereonPropagationContext {
+                de_ephemeris: ptr::null(),
+                earth_orientation: eop_provider.cast_const(),
+            };
+            let ctx_ptr = ptr::addr_of_mut!(ctx);
+            let mut env = SidereonStatePropagationEnvironment {
+                gravity_tide_system: SidereonGravityTideSystem::ZeroTide as u32,
+                solar_shadow: ptr::null(),
+                earth_radiation_pressure: ptr::null(),
+                context: ctx_ptr.cast_const(),
+                space_weather: sw_tbl.cast_const(),
+            };
+            let env_ptr = ptr::addr_of_mut!(env);
+            let g03 = GnssSatelliteId::new(GnssSystem::Gps, 3).expect("G03");
+            let mut sat_tokens = [satellite_token(g03)];
+            let sat_tokens_ptr = sat_tokens.as_mut_ptr();
+
+            let mut opts = sidereon_sp3_orbit_event_options_v2_default();
+            opts.satellites = SidereonSatelliteSelection {
+                kind: SidereonSatelliteSelectionKind::Satellites as u32,
+                system: SidereonGnssSystem::Gps as u32,
+                satellites: sat_tokens_ptr.cast_const(),
+                satellite_count: sat_tokens.len(),
+            };
+            opts.gap_fit.use_custom_fit = true;
+            opts.gap_fit.fit.base.base.force_model = SidereonPropagationForceModel::TwoBody as u32;
+            opts.gap_fit.environment = env_ptr.cast_const();
+            let opts_ptr = ptr::addr_of_mut!(opts);
+
+            // Capture baseline report before aliasing calls.
+            let core_sp3s: [&Sp3; 3] = [
+                &(*handles[0]).inner,
+                &(*handles[1]).inner,
+                &(*handles[2]).inner,
+            ];
+            let baseline_core_opts =
+                sp3_orbit_event_options_v2_from_c("test_baseline", opts_ptr.cast_const())
+                    .expect("decode opts");
+            let baseline_core =
+                core_sp3_orbit_events(&core_sp3s, &baseline_core_opts).expect("core baseline");
+
+            // Seed a prior engine error to verify overlap rejection clears it.
+            let mut seed_rep: *mut SidereonSatelliteEventReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_sp3_orbit_events(ptr::null(), 0, ptr::null(), &mut seed_rep),
+                SidereonStatus::InvalidArgument
+            );
+
+            // 1. out_report overlapping options must fail without zeroing options.
+            let orig_struct_size = (*opts_ptr).struct_size;
+            let orig_abi_version = (*opts_ptr).abi_version;
+            let opts_alias = opts_ptr.cast::<*mut SidereonSatelliteEventReport>();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs_ptr.cast_const(),
+                    sp3_ptrs.len(),
+                    opts_ptr.cast_const(),
+                    opts_alias,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(read_last_error_text().contains("overlaps"));
+            assert_eq!((*opts_ptr).struct_size, orig_struct_size);
+            assert_eq!((*opts_ptr).abi_version, orig_abi_version);
+            let mut info = SidereonEngineErrorInfo {
+                family: SidereonEngineErrorFamily::SatelliteEvents,
+                payload_len: 99,
+            };
+            assert_eq!(
+                sidereon_last_engine_error_info(&mut info),
+                SidereonStatus::Ok
+            );
+            assert_eq!(info.family, SidereonEngineErrorFamily::None);
+
+            // 2. out_report overlapping products[0] handle must fail without corrupting it.
+            let sp3_alias = handles[0].cast::<*mut SidereonSatelliteEventReport>();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs_ptr.cast_const(),
+                    sp3_ptrs.len(),
+                    opts_ptr.cast_const(),
+                    sp3_alias,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(read_last_error_text().contains("overlaps"));
+
+            // 3. out_report overlapping products pointer array must fail without modifying it.
+            let products_alias = sp3_ptrs_ptr.cast::<*mut SidereonSatelliteEventReport>();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs_ptr.cast_const(),
+                    sp3_ptrs.len(),
+                    opts_ptr.cast_const(),
+                    products_alias,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(read_last_error_text().contains("overlaps"));
+            assert_eq!(*sp3_ptrs_ptr, handles[0].cast_const());
+
+            // 4. out_report overlapping satellites token slice must fail without modifying it.
+            let orig_tok_bytes = (*sat_tokens_ptr).bytes;
+            let sat_alias = sat_tokens_ptr.cast::<*mut SidereonSatelliteEventReport>();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs_ptr.cast_const(),
+                    sp3_ptrs.len(),
+                    opts_ptr.cast_const(),
+                    sat_alias,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(read_last_error_text().contains("overlaps"));
+            assert_eq!((*sat_tokens_ptr).bytes, orig_tok_bytes);
+
+            // 5. out_report overlapping environment, nested context, earth_orientation, and
+            //    space_weather handles must each fail without modifying any of them.
+            let orig_tide = (*env_ptr).gravity_tide_system;
+            let env_alias = env_ptr.cast::<*mut SidereonSatelliteEventReport>();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs_ptr.cast_const(),
+                    sp3_ptrs.len(),
+                    opts_ptr.cast_const(),
+                    env_alias,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(read_last_error_text().contains("overlaps"));
+            assert_eq!((*env_ptr).gravity_tide_system, orig_tide);
+            assert_eq!((*env_ptr).space_weather, sw_tbl.cast_const());
+
+            let ctx_alias = ptr::addr_of_mut!((*ctx_ptr).earth_orientation)
+                .cast::<*mut SidereonSatelliteEventReport>();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs_ptr.cast_const(),
+                    sp3_ptrs.len(),
+                    opts_ptr.cast_const(),
+                    ctx_alias,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(read_last_error_text().contains("overlaps"));
+            assert_eq!((*ctx_ptr).earth_orientation, eop_provider.cast_const());
+
+            let eop_alias = eop_provider.cast::<*mut SidereonSatelliteEventReport>();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs_ptr.cast_const(),
+                    sp3_ptrs.len(),
+                    opts_ptr.cast_const(),
+                    eop_alias,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(read_last_error_text().contains("overlaps"));
+
+            let sw_alias = sw_tbl.cast::<*mut SidereonSatelliteEventReport>();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs_ptr.cast_const(),
+                    sp3_ptrs.len(),
+                    opts_ptr.cast_const(),
+                    sw_alias,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(read_last_error_text().contains("overlaps"));
+            let mut sw_summary = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                crate::space_weather::sidereon_space_weather_table_summary(
+                    sw_tbl,
+                    sw_summary.as_mut_ptr(),
+                ),
+                SidereonStatus::Ok
+            );
+            let sw_summary = sw_summary.assume_init();
+            assert_eq!(sw_summary.day_count, baseline_sw_summary.day_count);
+            assert_eq!(sw_summary.monthly_count, baseline_sw_summary.monthly_count);
+            assert_eq!(sw_summary.skip_count, baseline_sw_summary.skip_count);
+            assert_eq!(sw_summary.warning_count, baseline_sw_summary.warning_count);
+
+            // 6. All inputs and handles remain intact and produce the exact baseline report.
+            let mut rep: *mut SidereonSatelliteEventReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs_ptr.cast_const(),
+                    sp3_ptrs.len(),
+                    opts_ptr.cast_const(),
+                    &mut rep,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_report_matches_core(rep, &baseline_core);
+
+            sidereon_satellite_event_report_free(rep);
+            crate::iers2010::sidereon_iers2010_earth_orientation_provider_free(eop_provider);
+            crate::space_weather::sidereon_space_weather_table_free(sw_tbl);
             for h in handles {
                 sidereon_sp3_free(h);
             }

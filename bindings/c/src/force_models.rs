@@ -1221,6 +1221,56 @@ pub(crate) unsafe fn state_propagator_with_environment(
     ))
 }
 
+pub(crate) unsafe fn reject_output_overlaps_propagation_environment<T>(
+    operation: &str,
+    out: *mut T,
+    out_name: &str,
+    environment: *const SidereonStatePropagationEnvironment,
+) -> Result<(), SidereonStatus> {
+    reject_output_overlaps_handle(operation, out, out_name, environment, "environment")?;
+    if let Some(environment) = environment.as_ref() {
+        reject_output_overlaps_handle(
+            operation,
+            out,
+            out_name,
+            environment.space_weather,
+            "space_weather",
+        )?;
+        reject_output_overlaps_handle(
+            operation,
+            out,
+            out_name,
+            environment.solar_shadow,
+            "solar_shadow",
+        )?;
+        reject_output_overlaps_handle(
+            operation,
+            out,
+            out_name,
+            environment.earth_radiation_pressure,
+            "earth_radiation_pressure",
+        )?;
+        reject_output_overlaps_handle(operation, out, out_name, environment.context, "context")?;
+        if let Some(context) = environment.context.as_ref() {
+            reject_output_overlaps_handle(
+                operation,
+                out,
+                out_name,
+                context.de_ephemeris,
+                "de_ephemeris",
+            )?;
+            reject_output_overlaps_handle(
+                operation,
+                out,
+                out_name,
+                context.earth_orientation,
+                "earth_orientation",
+            )?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) unsafe fn reject_output_overlaps_forces<T>(
     operation: &str,
     out: *mut T,
