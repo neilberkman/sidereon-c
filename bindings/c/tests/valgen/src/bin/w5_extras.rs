@@ -336,7 +336,7 @@ fn main() {
     p.f64s("MOON_ECEF_BATCH_M_BITS", &ecef_moon);
 
     // IOD, Lambert, conjunction.
-    p.comment("Gibbs, Herrick-Gibbs, Battin and the conjunction functions on the\nVallado-style inputs test_iod_lambert_conjunction passes.");
+    p.comment("Gibbs, Herrick-Gibbs, Battin and the conjunction functions on the\npublished two-body test inputs test_iod_lambert_conjunction passes.");
     let (v2, ..) = iod::gibbs(
         &[0.0, 0.0, 6378.1363],
         &[0.0, -4464.696, -5102.509],

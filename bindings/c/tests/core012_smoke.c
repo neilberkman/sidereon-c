@@ -839,10 +839,12 @@ static void test_araim(void) {
     check_bits(summary.emt_m, W4_C012_ARAIM_EMT_BITS, "ARAIM EMT");
     check_bits(summary.sigma_acc_v_m, W4_C012_ARAIM_SIGMA_ACC_V_BITS, "ARAIM vertical sigma");
     /* The WG-C ARAIM TSG report, Appendix D, publishes this case to one
-     * decimal (two for sigma); the engine's values agree to that printing.
-     * These are an external reference, not engine output. */
+     * decimal (two for sigma); ADD v3.0 Appendix D prints HPL rounded to 0.1 m
+     * from a 0.05 m per-axis upper-endpoint search (up to sqrt(2)*0.05 + 0.05
+     * ≈ 0.12 m above the exact root). These are an external reference, not
+     * engine output (exact bits are pinned above). */
     check_close(summary.vpl_m, 19.2, 0.05, "ARAIM VPL published reference");
-    check_close(summary.hpl_m, 14.5, 0.05, "ARAIM HPL published reference");
+    check_close(summary.hpl_m, 14.5, 0.10, "ARAIM HPL published reference");
     check_close(summary.emt_m, 7.8, 0.05, "ARAIM EMT published reference");
     check_close(summary.sigma_acc_v_m, 1.47, 0.02, "ARAIM vertical sigma published reference");
 
