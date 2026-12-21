@@ -232,6 +232,11 @@
 #define SIDEREON_GAP_FIT_OPTIONS_ABI_VERSION 1
 
 /**
+ * ABI version for `SidereonGapFitOptionsV2`.
+ */
+#define SIDEREON_GAP_FIT_OPTIONS_V2_ABI_VERSION 1
+
+/**
  * Semi-major axis reference for GPS CNAV `Delta_A` in metres (IS-GPS-200 Table 30-I).
  */
 #define SIDEREON_GPS_CNAV_A_REF_M 26559710.0
@@ -499,10 +504,20 @@
 #define SIDEREON_SP3_ORBIT_EVENT_OPTIONS_ABI_VERSION 1
 
 /**
+ * ABI version for `SidereonSp3OrbitEventOptionsV2`.
+ */
+#define SIDEREON_SP3_ORBIT_EVENT_OPTIONS_V2_ABI_VERSION 1
+
+/**
  * Bytes of the SP3 time-system label field of SidereonSp3WriteError: the
  * three-character label and its terminator.
  */
 #define SIDEREON_SP3_TIME_SYSTEM_C_BYTES 4
+
+/**
+ * ABI version for `SidereonSppBatchInputV3`.
+ */
+#define SIDEREON_SPP_BATCH_INPUT_V3_ABI_VERSION 1
 
 /**
  * ABI version for `SidereonSppInputsV3`.
@@ -11004,9 +11019,10 @@ typedef struct SidereonSatelliteEvent SidereonSatelliteEvent;
 
 /**
  * Owned multi-satellite event report (`SatelliteEventReport`).
- * Create with `sidereon_sp3_orbit_events`, `sidereon_sp3_clock_events`,
- * `sidereon_broadcast_events`, or `sidereon_satellite_event_report_combine`;
- * release with `sidereon_satellite_event_report_free`.
+ * Create with `sidereon_sp3_orbit_events`, `sidereon_sp3_orbit_events_v2`,
+ * `sidereon_sp3_clock_events`, `sidereon_broadcast_events`, or
+ * `sidereon_satellite_event_report_combine`; release with
+ * `sidereon_satellite_event_report_free`.
  */
 typedef struct SidereonSatelliteEventReport SidereonSatelliteEventReport;
 
@@ -19364,7 +19380,9 @@ typedef struct SidereonTcaForceOptions {
 } SidereonTcaForceOptions;
 
 /**
- * Options controlling a precise-orbit fit.
+ * Options controlling a precise-orbit fit. For estimator, linear-solve,
+ * explicit integration method, and `geometry_thresholds` controls, use
+ * `SidereonOrbitFitOptionsV3` with the `sidereon_fit_*_v3` entry points.
  */
 typedef struct SidereonOrbitFitOptions {
     /**
@@ -19444,6 +19462,8 @@ typedef struct SidereonOrbitFitOptions {
 /**
  * Extended options controlling a precise-orbit fit, exposing estimator
  * selection, trust-region subproblem solver, and explicit integration method.
+ * To configure `OrbitFitOptions::geometry_thresholds`, use
+ * `SidereonOrbitFitOptionsV3` with the `sidereon_fit_*_v3` entry points.
  */
 typedef struct SidereonOrbitFitOptionsV2 {
     /**
@@ -19643,6 +19663,13 @@ typedef struct SidereonIntegratorOptions {
 
 /**
  * Configuration for initial state and force-parameter estimation.
+ *
+ * This V1 struct holds `SidereonIntegratorOptions` and uses the default
+ * estimator (`NormalizedQr`). To select an explicit integration method
+ * (`SidereonIntegratorOptionsV2`) or configure the estimator
+ * (`SidereonOrbitParameterEstimator`), use `SidereonOrbitParameterFitOptionsV2`
+ * with the `sidereon_fit_*_orbit_parameters*_v2` and
+ * `*_with_formal_covariance*` entry points.
  */
 typedef struct SidereonOrbitParameterFitOptions {
     /**
@@ -21304,6 +21331,11 @@ typedef struct SidereonFusionVelocityMatchedTrajectory {
 /**
  * Arc-fit test configuration across SP3 position gaps (`GapFitOptions`).
  * Initialize with `sidereon_gap_fit_options_default`.
+ *
+ * This V1 struct holds `SidereonOrbitFitOptionsV2` and uses the default
+ * `OrbitFitOptions::geometry_thresholds`. To configure `geometry_thresholds`,
+ * use `SidereonGapFitOptionsV2` inside `SidereonSp3OrbitEventOptionsV2` with
+ * `sidereon_sp3_orbit_events_v2`.
  */
 typedef struct SidereonGapFitOptions {
     /**
@@ -21345,6 +21377,57 @@ typedef struct SidereonGapFitOptions {
      */
     bool permissive_ut1;
 } SidereonGapFitOptions;
+
+/**
+ * Extended arc-fit test configuration across SP3 position gaps (`GapFitOptions`),
+ * carrying `SidereonOrbitFitOptionsV3` (including `geometry_thresholds`).
+ * Initialize with `sidereon_gap_fit_options_v2_default`.
+ */
+typedef struct SidereonGapFitOptionsV2 {
+    /**
+     * Must equal `sizeof(SidereonGapFitOptionsV2)`.
+     */
+    uint32_t struct_size;
+    /**
+     * Must equal `SIDEREON_GAP_FIT_OPTIONS_V2_ABI_VERSION`.
+     */
+    uint32_t abi_version;
+    /**
+     * Span of samples taken on each side of a gap, seconds.
+     */
+    double side_s;
+    /**
+     * Fewest samples required on each side of a gap.
+     */
+    size_t min_side_samples;
+    /**
+     * Longest gap tested, seconds.
+     */
+    double max_gap_s;
+    /**
+     * Bound on the three-dimensional RMS residual of the fit, metres.
+     */
+    double bound_m;
+    /**
+     * When false, uses `OrbitFitOptions::default()`; when true, reads `fit`
+     * and optional `environment`.
+     */
+    bool use_custom_fit;
+    /**
+     * Custom V3 orbit-fit options (including `geometry_thresholds`) used when
+     * `use_custom_fit` is true.
+     */
+    struct SidereonOrbitFitOptionsV3 fit;
+    /**
+     * Optional propagation environment used when `use_custom_fit` is true; may be NULL.
+     */
+    const struct SidereonStatePropagationEnvironment *environment;
+    /**
+     * UT1 validity policy: true selects `ValidityMode::Permissive` (default),
+     * false selects `ValidityMode::Strict`.
+     */
+    bool permissive_ut1;
+} SidereonGapFitOptionsV2;
 
 /**
  * Geodesic direct solution on WGS84.
@@ -35477,10 +35560,40 @@ typedef struct SidereonRtklibSppInputs {
     uint32_t pseudorange_code;
 } SidereonRtklibSppInputs;
 
+/**
+ * Per-epoch input bundle for `sidereon_solve_spp_batch_v2_serial`.
+ *
+ * This V2 struct holds `SidereonSppInputsV2` and does not carry Galileo
+ * NeQuick-G coefficients or an SBAS ionospheric grid. Use
+ * `SidereonSppBatchInputV3` with `sidereon_solve_spp_batch_v3_serial` to pass
+ * all `SolveInputs` fields per epoch.
+ */
 typedef struct SidereonSppBatchInputV2 {
     struct SidereonSppInputsV2 inputs;
     struct SidereonSppModelOptions models;
 } SidereonSppBatchInputV2;
+
+/**
+ * Per-epoch input bundle for `sidereon_solve_spp_batch_v3_serial`, holding the
+ * complete `SidereonSppInputsV3` struct (including Galileo NeQuick-G
+ * coefficients, optional SBAS ionospheric grid, QZSS clock and troposphere
+ * model selectors, per-epoch `with_geodetic`, and per-epoch `policy`).
+ * Initialize with `sidereon_spp_batch_input_v3_init`.
+ */
+typedef struct SidereonSppBatchInputV3 {
+    /**
+     * Must equal `sizeof(SidereonSppBatchInputV3)`.
+     */
+    uint32_t struct_size;
+    /**
+     * Must equal `SIDEREON_SPP_BATCH_INPUT_V3_ABI_VERSION`.
+     */
+    uint32_t abi_version;
+    /**
+     * Complete V3 per-epoch SPP inputs.
+     */
+    struct SidereonSppInputsV3 inputs;
+} SidereonSppBatchInputV3;
 
 typedef struct SidereonSppPlacementPseudorange {
     const char *satellite;
@@ -35499,6 +35612,10 @@ typedef struct SidereonSppPlacementOptionsV1 {
 
 /**
  * One static-position epoch, expressed with the existing SPP V2 input bundle.
+ * To pass Galileo NeQuick-G coefficients or an SBAS ionospheric grid per
+ * epoch, use `SidereonStaticPositionEpochV3` with
+ * `sidereon_solve_static_position_sp3_v3` or
+ * `sidereon_solve_static_position_broadcast_v3`.
  */
 typedef struct SidereonStaticPositionEpoch {
     /**
@@ -36931,6 +37048,10 @@ typedef struct SidereonSp3PrecedenceTransition {
 /**
  * Options for `sidereon_sp3_orbit_events` (`Sp3OrbitEventOptions`).
  * Initialize with `sidereon_sp3_orbit_event_options_default`.
+ *
+ * This V1 struct holds `SidereonGapFitOptions` (which embeds V2 orbit-fit
+ * options). Use `SidereonSp3OrbitEventOptionsV2` with
+ * `sidereon_sp3_orbit_events_v2` to configure `OrbitFitOptions::geometry_thresholds`.
  */
 typedef struct SidereonSp3OrbitEventOptions {
     /**
@@ -36966,6 +37087,50 @@ typedef struct SidereonSp3OrbitEventOptions {
      */
     struct SidereonGapFitOptions gap_fit;
 } SidereonSp3OrbitEventOptions;
+
+/**
+ * Extended options for `sidereon_sp3_orbit_events_v2` (`Sp3OrbitEventOptions`),
+ * carrying `SidereonGapFitOptionsV2` with V3 orbit-fit options (including
+ * `geometry_thresholds`). Initialize with `sidereon_sp3_orbit_event_options_v2_default`.
+ */
+typedef struct SidereonSp3OrbitEventOptionsV2 {
+    /**
+     * Must equal `sizeof(SidereonSp3OrbitEventOptionsV2)`.
+     */
+    uint32_t struct_size;
+    /**
+     * Must equal `SIDEREON_SP3_ORBIT_EVENT_OPTIONS_V2_ABI_VERSION`.
+     */
+    uint32_t abi_version;
+    /**
+     * Satellites examined.
+     */
+    struct SidereonSatelliteSelection satellites;
+    /**
+     * Whether inter-product disagreement comparison is enabled.
+     */
+    bool has_product_disagreement_bound_m;
+    /**
+     * Bound on the separation of two products at a shared epoch, metres.
+     */
+    double product_disagreement_bound_m;
+    /**
+     * Whether hold-out interpolation residual checking is enabled.
+     */
+    bool has_hold_out_tolerance_m;
+    /**
+     * Hold-out interpolation residual tolerance, metres.
+     */
+    double hold_out_tolerance_m;
+    /**
+     * Whether the arc-fit test across data gaps is enabled.
+     */
+    bool enable_gap_fit;
+    /**
+     * V2 gap-fit options used when `enable_gap_fit` is true.
+     */
+    struct SidereonGapFitOptionsV2 gap_fit;
+} SidereonSp3OrbitEventOptionsV2;
 
 /**
  * Product-wide SP3 observed/predicted boundary metadata.
@@ -50233,8 +50398,16 @@ enum SidereonStatus sidereon_galileo_nequick_g_native(double ai0,
 
 /**
  * Return default `SidereonGapFitOptions` matching `GapFitOptions::default()`.
+ * Use `sidereon_gap_fit_options_v2_default` for V3 orbit-fit options
+ * (including `geometry_thresholds`).
  */
 struct SidereonGapFitOptions sidereon_gap_fit_options_default(void);
+
+/**
+ * Return default `SidereonGapFitOptionsV2` matching `GapFitOptions::default()`,
+ * including `struct_size`, `abi_version`, and V3 orbit-fit defaults.
+ */
+struct SidereonGapFitOptionsV2 sidereon_gap_fit_options_v2_default(void);
 
 /**
  * Solve the WGS84 Karney direct geodesic from a point, azimuth, and distance.
@@ -64343,12 +64516,30 @@ enum SidereonStatus sidereon_rinex_spp_inputs_epoch(const struct SidereonRinexSp
  * SidereonSppInputsV2 borrow storage owned by `inputs` and remain valid until
  * sidereon_rinex_spp_inputs_free is called.
  *
+ * This V2 view omits Galileo NeQuick-G coefficients and QZSS/troposphere
+ * model selectors. Use `sidereon_rinex_spp_inputs_epoch_inputs_v3` to read
+ * the complete `SidereonSppInputsV3` bundle.
+ *
  * Safety: inputs is a live handle; out_inputs points to SidereonSppInputsV2
  * storage.
  */
 enum SidereonStatus sidereon_rinex_spp_inputs_epoch_inputs(const struct SidereonRinexSppInputs *inputs,
                                                            size_t index,
                                                            struct SidereonSppInputsV2 *out_inputs);
+
+/**
+ * Copy assembled V3 SPP inputs for epoch `index`, preserving Galileo
+ * NeQuick-G coefficients and QZSS/troposphere model selectors alongside all
+ * V2 fields. Pointer fields in the copied `SidereonSppInputsV3` borrow storage
+ * owned by `inputs` and remain valid until `sidereon_rinex_spp_inputs_free` is
+ * called.
+ *
+ * Safety: `inputs` is a live handle; `out_inputs` points to writable
+ * `SidereonSppInputsV3` storage disjoint from `inputs`.
+ */
+enum SidereonStatus sidereon_rinex_spp_inputs_epoch_inputs_v3(const struct SidereonRinexSppInputs *inputs,
+                                                              size_t index,
+                                                              struct SidereonSppInputsV3 *out_inputs);
 
 /**
  * Release RINEX-SPP assembled inputs. Passing NULL is a no-op.
@@ -70784,8 +70975,30 @@ enum SidereonStatus sidereon_solve_spp_batch_serial_v3(const struct SidereonSp3 
                                                        const struct SidereonSppSolvePolicy *policy,
                                                        struct SidereonSppBatch **out_batch);
 
+/**
+ * Solve a batch of independent SPP epochs serially with per-epoch models,
+ * geodetic flags, and solve policies (`SidereonSppBatchInputV2`). Use
+ * `sidereon_solve_spp_batch_v3_serial` with `SidereonSppBatchInputV3` to pass
+ * Galileo NeQuick-G coefficients and SBAS ionospheric grids per epoch.
+ */
 enum SidereonStatus sidereon_solve_spp_batch_v2_serial(const struct SidereonSp3 *sp3,
                                                        const struct SidereonSppBatchInputV2 *epochs,
+                                                       size_t epoch_count,
+                                                       struct SidereonSppBatch **out_batch);
+
+/**
+ * Solve a batch of independent SPP epochs serially using
+ * `SidereonSppBatchInputV3`, honoring per-epoch Galileo NeQuick-G
+ * coefficients, optional SBAS ionospheric grid, QZSS clock and troposphere
+ * model selectors, `with_geodetic`, and `policy`. On success writes a newly
+ * owned batch handle to `*out_batch`; release with `sidereon_spp_batch_free`.
+ *
+ * Safety: `sp3` is a live handle; `epochs` points to `epoch_count` readable
+ * `SidereonSppBatchInputV3` rows (or NULL when `epoch_count == 0`);
+ * `out_batch` points to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_solve_spp_batch_v3_serial(const struct SidereonSp3 *sp3,
+                                                       const struct SidereonSppBatchInputV3 *epochs,
                                                        size_t epoch_count,
                                                        struct SidereonSppBatch **out_batch);
 
@@ -72721,13 +72934,26 @@ enum SidereonStatus sidereon_sp3_observables_batch_with_media(const struct Sider
 
 /**
  * Return default `SidereonSp3OrbitEventOptions` matching `Sp3OrbitEventOptions::default()`.
+ * Use `sidereon_sp3_orbit_event_options_v2_default` with
+ * `sidereon_sp3_orbit_events_v2` to configure `OrbitFitOptions::geometry_thresholds`.
  */
 struct SidereonSp3OrbitEventOptions sidereon_sp3_orbit_event_options_default(void);
+
+/**
+ * Return default `SidereonSp3OrbitEventOptionsV2` matching
+ * `Sp3OrbitEventOptions::default()`, including `struct_size`, `abi_version`,
+ * and `SidereonGapFitOptionsV2`.
+ */
+struct SidereonSp3OrbitEventOptionsV2 sidereon_sp3_orbit_event_options_v2_default(void);
 
 /**
  * Detect orbit maneuvers and discontinuities over a series of SP3 products
  * (`sidereon::satellite_events::sp3_orbit_events`). Release the report with
  * `sidereon_satellite_event_report_free`.
+ *
+ * This V1 entry point takes `SidereonSp3OrbitEventOptions` (whose `gap_fit`
+ * embeds V2 orbit-fit options). Use `sidereon_sp3_orbit_events_v2` with
+ * `SidereonSp3OrbitEventOptionsV2` to configure `OrbitFitOptions::geometry_thresholds`.
  *
  * Safety: `products` points to `product_count` live `SidereonSp3*` handles (or
  * is NULL when `product_count == 0`); `options` is readable or NULL; `out_report`
@@ -72737,6 +72963,22 @@ enum SidereonStatus sidereon_sp3_orbit_events(const struct SidereonSp3 *const *p
                                               size_t product_count,
                                               const struct SidereonSp3OrbitEventOptions *options,
                                               struct SidereonSatelliteEventReport **out_report);
+
+/**
+ * Detect orbit maneuvers and discontinuities over a series of SP3 products
+ * (`sidereon::satellite_events::sp3_orbit_events`) using
+ * `SidereonSp3OrbitEventOptionsV2`, which carries `SidereonGapFitOptionsV2`
+ * and `SidereonOrbitFitOptionsV3` (including `geometry_thresholds`). Release
+ * the report with `sidereon_satellite_event_report_free`.
+ *
+ * Safety: `products` points to `product_count` live `SidereonSp3*` handles (or
+ * is NULL when `product_count == 0`); `options` is readable or NULL; `out_report`
+ * points to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_sp3_orbit_events_v2(const struct SidereonSp3 *const *products,
+                                                 size_t product_count,
+                                                 const struct SidereonSp3OrbitEventOptionsV2 *options,
+                                                 struct SidereonSatelliteEventReport **out_report);
 
 /**
  * Evaluate a GPS-time SP3 product using RTKLIB's 11-point Neville interpolant
@@ -73559,6 +73801,14 @@ enum SidereonStatus sidereon_spp_batch_error_payload(const struct SidereonSppBat
  * Safety: batch must be a handle from a sidereon_solve_spp_batch_* call or NULL.
  */
 void sidereon_spp_batch_free(struct SidereonSppBatch *batch);
+
+/**
+ * Initialize a `SidereonSppBatchInputV3` struct with engine defaults,
+ * `struct_size`, and `abi_version`.
+ *
+ * Safety: `out_input` must point to writable `SidereonSppBatchInputV3` storage.
+ */
+enum SidereonStatus sidereon_spp_batch_input_v3_init(struct SidereonSppBatchInputV3 *out_input);
 
 /**
  * Copy epoch `index`'s solution into a newly owned SidereonSppSolution handle,
