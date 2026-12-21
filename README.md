@@ -765,8 +765,17 @@ position and velocity evaluation.
   CCSDS 301.0-B-4 CDS and CUC binary time codecs (`sidereon_ccsds_cds_*`,
   `sidereon_ccsds_cuc_*`, `sidereon_instant_*_ccsds_*`), and split-TT time scales
   (`sidereon_timescales_from_tt_split`, `sidereon_timescales_from_tt_split_validated`).
-  Broadcast records expose transmission-time availability, record selection and
-  BeiDou signal settings. Batch observable predictions support media corrections
+  Broadcast records expose transmission-time availability, record selection,
+  BeiDou signal settings (including B1C data/pilot, B2a data/pilot, and B2b I
+  with typed missing-delay errors), and RINEX 4 BeiDou CNAV-1/2/3 and NavIC L1
+  ephemeris reading, construction, writing, evaluation, and store selection
+  (`sidereon_parse_rinex_nav_modern_records`,
+  `sidereon_modern_broadcast_record_*`, `sidereon_encode_rinex_nav_v4_modern`,
+  `sidereon_broadcast_ephemeris_from_modern_records`,
+  `sidereon_broadcast_ephemeris_extend_modern_records`,
+  `sidereon_broadcast_ephemeris_select_modern_record_at`,
+  `sidereon_broadcast_ephemeris_select_modern_by_issue_at`,
+  `sidereon_broadcast_group_delays_try_beidou_code_delay_m`). Batch observable predictions support media corrections
   across SP3, broadcast, and `SidereonEphemerisSourceRef` sources
   (`sidereon_sp3_observables_batch_with_media`,
   `sidereon_broadcast_observables_batch_with_media`,
@@ -784,6 +793,21 @@ position and velocity evaluation.
   for close approaches, split-Julian-date TT and TDB almanac events, bounded and
   nonnegative linear fits, dense quadratic programs, and configurable
   trust-region solves.
+- **Planetary and lunar body-fixed frames.** IAU WGCCRE 2015 rotational models
+  for 61 bodies (`sidereon_iau_body_*`, `sidereon_iau_orientation*`), NAIF
+  binary PCK (`DAF/PCK` Types 2, 3, and 20 in little- and big-endian byte
+  orders with multi-kernel precedence via `sidereon_binary_pck_*`), JPL DE421
+  and DE440 lunar PA/ME frames (`sidereon_moon_*`), frame-tagged positions and
+  states (`SidereonBodyFixedFrame`, `SidereonBodyFixedPositionKm`,
+  `SidereonBodyFixedStateKm`, `SidereonBodyOrientation`), spherical and triaxial
+  ellipsoids (`sidereon_body_ellipsoid_*`), planetocentric and planetographic
+  coordinates with East/West longitude sense (`sidereon_planetocentric_*`,
+  `sidereon_planetographic_*`), sub-observer points
+  (`sidereon_sub_observer_point_on_body`), surface illumination angles
+  (`sidereon_surface_illumination_angles`), and body-surface observers with
+  light time, gravitational deflection, stellar aberration, and speed limit
+  enforcement (`sidereon_body_surface_observer_*`,
+  `sidereon_observe_from_body_surface_*`).
 
 - **Orbit propagation.** SGP4 from TLE/OMM, numerical state propagation with a
   composable force model (spherical-harmonic geopotential to selectable degree
@@ -842,7 +866,8 @@ position and velocity evaluation.
 - **Ephemeris and time.** Broadcast ephemeris with fallback selection, GPS LNAV
   and CNAV broadcast ephemeris fitting and quantization
   (`sidereon_fit_broadcast_ephemeris`, `sidereon_quantize_broadcast_record`),
-  SP3 precise products, JPL SPK (DAF/.bsp) sampling, one polymorphic
+  SP3 precise products, JPL SPK (DAF/.bsp) sampling (Types 1, 2, 3, 5, 8, 9,
+  12–15, 17–19, and 21 in both little- and big-endian byte orders), one polymorphic
   `SidereonEphemerisSourceRef` sampling and optional-clock contract across
   broadcast, precise, SBAS-corrected, and SSR-corrected sources, prediction
   quality and continuity over receiver grids (`sidereon_prediction_quality_*`),
