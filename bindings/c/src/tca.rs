@@ -416,6 +416,38 @@ pub struct SidereonTcaPcOptions {
     pub secondary_covariance_km2: [[f64; 3]; 3],
 }
 
+/// ABI version for `SidereonTcaPcOptionsV2`.
+pub const SIDEREON_TCA_PC_OPTIONS_V2_ABI: u32 = 1;
+
+/// Collision-probability options for a TCA candidate with independent per-side
+/// default-covariance flags, mirroring `sidereon_core::astro::tca::TcaPcOptions`.
+/// Initialize with `sidereon_tca_pc_options_v2_init`.
+///
+/// When `use_default_primary_covariance` is true, `primary_covariance_km2` is
+/// not read and the engine's `DEFAULT_TCA_POSITION_COVARIANCE_KM2` (`I_3` km^2)
+/// is used for the primary object. Likewise for `use_default_secondary_covariance`.
+/// Caller-supplied covariances must be expressed in **GCRS** (km^2).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonTcaPcOptionsV2 {
+    /// ABI version; must be `SIDEREON_TCA_PC_OPTIONS_V2_ABI` (1).
+    pub abi_version: u32,
+    /// Hard-body radius, km.
+    pub hard_body_radius_km: f64,
+    /// One of `SidereonPcMethod` as `uint32_t`.
+    pub method: u32,
+    /// Use the engine default covariance (`I_3` km^2) for the primary object.
+    pub use_default_primary_covariance: bool,
+    /// Primary 3x3 position covariance in **GCRS**, km^2, row-major (read only
+    /// when `use_default_primary_covariance` is false).
+    pub primary_covariance_km2: [[f64; 3]; 3],
+    /// Use the engine default covariance (`I_3` km^2) for the secondary object.
+    pub use_default_secondary_covariance: bool,
+    /// Secondary 3x3 position covariance in **GCRS**, km^2, row-major (read only
+    /// when `use_default_secondary_covariance` is false).
+    pub secondary_covariance_km2: [[f64; 3]; 3],
+}
+
 /// A TCA candidate paired with its collision probability, mirroring
 /// sidereon_core::astro::tca::TcaConjunction.
 #[repr(C)]
@@ -485,6 +517,25 @@ pub struct SidereonTcaPropagatedCovariancePcOptions {
     pub mu_km3_s2: f64,
 }
 
+/// ABI version for `SidereonTcaPropagatedCovariancePcOptionsV2`.
+pub const SIDEREON_TCA_PROPAGATED_COVARIANCE_PC_OPTIONS_V2_ABI: u32 = 1;
+
+/// Propagated-covariance Pc options with additive RTN acceleration process
+/// noise, mirroring every field of
+/// `sidereon_core::astro::tca::TcaPropagatedCovariancePcOptions`. Initialize
+/// with `sidereon_tca_propagated_covariance_pc_options_v2_init`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonTcaPropagatedCovariancePcOptionsV2 {
+    /// ABI version; must be `SIDEREON_TCA_PROPAGATED_COVARIANCE_PC_OPTIONS_V2_ABI` (1).
+    pub abi_version: u32,
+    /// Base propagated-covariance options (hard-body radius, Pc method, initial
+    /// 6x6 covariances, force model, integrator, and tolerances).
+    pub base: SidereonTcaPropagatedCovariancePcOptions,
+    /// Additive RTN acceleration process noise applied during covariance transport.
+    pub process_noise: SidereonProcessNoise,
+}
+
 /// Additional built-in force options for TCA covariance transport.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -533,6 +584,72 @@ pub unsafe extern "C" fn sidereon_tca_finder_options_init(
             SidereonStatus::Ok
         },
     )
+}
+
+/// Fill `*out_options` with the engine defaults for `SidereonTcaPcOptionsV2`
+/// (`FosterEqualArea`, both default covariance flags enabled).
+///
+/// Safety: `out_options` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tca_pc_options_v2_init(
+    out_options: *mut SidereonTcaPcOptionsV2,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tca_pc_options_v2_init";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_options = c_try!(require_out(out_options, OP, "out_options"));
+        *out_options = SidereonTcaPcOptionsV2 {
+            abi_version: SIDEREON_TCA_PC_OPTIONS_V2_ABI,
+            hard_body_radius_km: 0.0,
+            method: SidereonPcMethod::FosterEqualArea as u32,
+            use_default_primary_covariance: true,
+            primary_covariance_km2: core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2,
+            use_default_secondary_covariance: true,
+            secondary_covariance_km2: core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Fill `*out_options` with the engine defaults for
+/// `SidereonTcaPropagatedCovariancePcOptionsV2` (`TwoBodyJ2`, `Automatic`
+/// Dormand-Prince integrator, default tolerances, `ProcessNoise::None`).
+///
+/// Safety: `out_options` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tca_propagated_covariance_pc_options_v2_init(
+    out_options: *mut SidereonTcaPropagatedCovariancePcOptionsV2,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tca_propagated_covariance_pc_options_v2_init";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_options = c_try!(require_out(out_options, OP, "out_options"));
+        let int_defaults = IntegratorOptions::default();
+        *out_options = SidereonTcaPropagatedCovariancePcOptionsV2 {
+            abi_version: SIDEREON_TCA_PROPAGATED_COVARIANCE_PC_OPTIONS_V2_ABI,
+            base: SidereonTcaPropagatedCovariancePcOptions {
+                hard_body_radius_km: 0.0,
+                method: SidereonPcMethod::FosterEqualArea as u32,
+                primary_covariance0: [[0.0; 6]; 6],
+                secondary_covariance0: [[0.0; 6]; 6],
+                force_model: SidereonPropagationForceModel::TwoBodyJ2 as u32,
+                integrator: SidereonPropagationIntegrator::Automatic as u32,
+                abs_tol: int_defaults.abs_tol,
+                rel_tol: int_defaults.rel_tol,
+                initial_step_s: int_defaults.initial_step,
+                min_step_s: int_defaults.min_step,
+                max_step_s: int_defaults.max_step,
+                max_steps: int_defaults.max_steps,
+                mu_km3_s2_enabled: false,
+                mu_km3_s2: MU_EARTH,
+            },
+            process_noise: SidereonProcessNoise {
+                kind: SidereonProcessNoiseKind::None as u32,
+                q_radial_km2_s3: 0.0,
+                q_transverse_km2_s3: 0.0,
+                q_normal_km2_s3: 0.0,
+            },
+        };
+        SidereonStatus::Ok
+    })
 }
 
 /// Find local TCA candidates between two satellites given by TLE strings, over a
@@ -730,6 +847,44 @@ pub unsafe extern "C" fn sidereon_tca_collision_probability(
     )
 }
 
+/// Evaluate collision probability in GCRS for a TCA candidate using
+/// `SidereonTcaPcOptionsV2` (independent per-side default-covariance flags).
+/// Delegates to `sidereon_core::astro::tca::tca_collision_probability`.
+///
+/// Safety: `candidate` points to a `SidereonTcaCandidate`; `options` points to
+/// a `SidereonTcaPcOptionsV2`; `out` points to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tca_collision_probability_v2(
+    candidate: *const SidereonTcaCandidate,
+    options: *const SidereonTcaPcOptionsV2,
+    out: *mut SidereonTcaConjunction,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tca_collision_probability_v2";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonTcaConjunction {
+            candidate: SidereonTcaCandidate::ZERO,
+            collision_probability: SidereonCollisionPc {
+                pc: 0.0,
+                miss_km: 0.0,
+                relative_speed_km_s: 0.0,
+                sigma_x_km: 0.0,
+                sigma_z_km: 0.0,
+            },
+        };
+        let candidate = c_try!(require_ref(candidate, OP, "candidate")).to_core();
+        let options = c_try!(require_ref(options, OP, "options"));
+        let pc_options = c_try!(tca_pc_options_v2_from_c(OP, options));
+        match core_tca::tca_collision_probability(candidate, pc_options) {
+            Ok(c) => {
+                *out = SidereonTcaConjunction::from_core(&c);
+                SidereonStatus::Ok
+            }
+            Err(err) => map_tca_error(OP, err),
+        }
+    })
+}
+
 /// Find TCA candidates between two TLE strings and compute Pc in GCRS at each
 /// TCA (`pc_options` covariances are read in GCRS, km^2, not TEME).
 /// Variable-length output contract. Delegates to
@@ -829,6 +984,71 @@ pub unsafe extern "C" fn sidereon_find_tca_conjunctions_from_tles(
     )
 }
 
+/// Find TCA candidates between two TLE strings and compute Pc in GCRS using
+/// `SidereonTcaPcOptionsV2` (independent per-side default-covariance flags).
+/// Variable-length output contract. Delegates to
+/// `sidereon_core::astro::tca::find_tca_conjunctions_from_tles`.
+///
+/// Safety: the four line pointers are null-terminated TLE lines; `tca_options`
+/// points to a `SidereonTcaFinderOptions`; `pc_options` points to a
+/// `SidereonTcaPcOptionsV2`; `out` points to `len` entries or NULL when 0;
+/// `out_written` and `out_required` point to `size_t`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_find_tca_conjunctions_from_tles_v2(
+    primary_line1: *const c_char,
+    primary_line2: *const c_char,
+    secondary_line1: *const c_char,
+    secondary_line2: *const c_char,
+    window_start_jd_whole: f64,
+    window_start_jd_fraction: f64,
+    window_end_jd_whole: f64,
+    window_end_jd_fraction: f64,
+    tca_options: *const SidereonTcaFinderOptions,
+    pc_options: *const SidereonTcaPcOptionsV2,
+    out: *mut SidereonTcaConjunction,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_find_tca_conjunctions_from_tles_v2";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let p1 = c_try!(tle_line_from_c(OP, "primary_line1", primary_line1));
+        let p2 = c_try!(tle_line_from_c(OP, "primary_line2", primary_line2));
+        let s1 = c_try!(tle_line_from_c(OP, "secondary_line1", secondary_line1));
+        let s2 = c_try!(tle_line_from_c(OP, "secondary_line2", secondary_line2));
+        let tca_options = c_try!(require_ref(tca_options, OP, "tca_options"));
+        let pc_options = c_try!(require_ref(pc_options, OP, "pc_options"));
+        let pc = c_try!(tca_pc_options_v2_from_c(OP, pc_options));
+        let conjunctions = match core_tca::find_tca_conjunctions_from_tles(
+            core_tca::TcaTle::new(&p1, &p2),
+            core_tca::TcaTle::new(&s1, &s2),
+            TcaJulianDate(window_start_jd_whole, window_start_jd_fraction),
+            TcaJulianDate(window_end_jd_whole, window_end_jd_fraction),
+            tca_finder_options_from_c(tca_options),
+            pc,
+        ) {
+            Ok(c) => c,
+            Err(err) => return map_tca_error(OP, err),
+        };
+        let mapped: Vec<SidereonTcaConjunction> = conjunctions
+            .iter()
+            .map(SidereonTcaConjunction::from_core)
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &mapped,
+            out,
+            len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
 /// Find TCA candidates between two TLE strings and compute Pc after propagating
 /// each object's initial state covariance to the candidate TCA. Variable-length
 /// output contract. Delegates to
@@ -870,6 +1090,7 @@ pub unsafe extern "C" fn sidereon_find_tca_conjunctions_with_propagated_covarian
         tca_options,
         pc_options,
         ptr::null(),
+        None,
         out,
         len,
         out_written,
@@ -912,11 +1133,78 @@ pub unsafe extern "C" fn sidereon_find_tca_conjunctions_with_propagated_covarian
         tca_options,
         pc_options,
         force_options,
+        None,
         out,
         len,
         out_written,
         out_required,
     )
+}
+
+/// Find TCA conjunctions between two TLE strings and compute Pc after
+/// propagating each object's initial 6x6 state covariance to the candidate TCA
+/// using `SidereonTcaPropagatedCovariancePcOptionsV2` (supporting additive RTN
+/// acceleration process noise and optional built-in force options).
+///
+/// Safety: TLE lines are NUL-terminated; `tca_options` and `pc_options` are
+/// readable; `force_options` is NULL or readable; outputs are writable and
+/// disjoint.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_v2(
+    primary_line1: *const c_char,
+    primary_line2: *const c_char,
+    secondary_line1: *const c_char,
+    secondary_line2: *const c_char,
+    window_start_jd_whole: f64,
+    window_start_jd_fraction: f64,
+    window_end_jd_whole: f64,
+    window_end_jd_fraction: f64,
+    tca_options: *const SidereonTcaFinderOptions,
+    pc_options: *const SidereonTcaPropagatedCovariancePcOptionsV2,
+    force_options: *const SidereonTcaForceOptions,
+    out: *mut SidereonTcaConjunction,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_v2";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let pc_v2 = c_try!(require_ref(pc_options, OP, "pc_options"));
+        if pc_v2.abi_version != SIDEREON_TCA_PROPAGATED_COVARIANCE_PC_OPTIONS_V2_ABI {
+            return extra_invalid_arg(
+                OP,
+                format!(
+                    "unsupported SidereonTcaPropagatedCovariancePcOptionsV2 abi_version {}",
+                    pc_v2.abi_version
+                ),
+            );
+        }
+        let process_noise = c_try!(crate::covariance::process_noise_from_c(
+            OP,
+            pc_v2.process_noise
+        ));
+        sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_impl(
+            OP,
+            primary_line1,
+            primary_line2,
+            secondary_line1,
+            secondary_line2,
+            window_start_jd_whole,
+            window_start_jd_fraction,
+            window_end_jd_whole,
+            window_end_jd_fraction,
+            tca_options,
+            &pc_v2.base,
+            force_options,
+            Some(process_noise),
+            out,
+            len,
+            out_written,
+            out_required,
+        )
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -933,6 +1221,7 @@ unsafe fn sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_im
     tca_options: *const SidereonTcaFinderOptions,
     pc_options: *const SidereonTcaPropagatedCovariancePcOptions,
     force_options: *const SidereonTcaForceOptions,
+    process_noise: Option<sidereon_core::astro::propagator::ProcessNoise>,
     out: *mut SidereonTcaConjunction,
     len: usize,
     out_written: *mut usize,
@@ -1016,7 +1305,8 @@ unsafe fn sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_im
         prop_options.force_model = force_model;
         prop_options.integrator = integrator;
         prop_options.integrator_options = integrator_options;
-        prop_options.process_noise = sidereon_core::astro::propagator::ProcessNoise::None;
+        prop_options.process_noise =
+            process_noise.unwrap_or(sidereon_core::astro::propagator::ProcessNoise::None);
         let conjunctions =
             match core_tca::find_tca_conjunctions_with_propagated_covariance_from_tles(
                 core_tca::TcaTle::new(&p1, &p2),
@@ -1213,6 +1503,88 @@ pub unsafe extern "C" fn sidereon_screen_tca_conjunctions_from_tle_catalog(
     )
 }
 
+/// Serially screen a primary TLE against a secondary TLE catalog and compute
+/// Pc in GCRS for each threshold breach using `SidereonTcaPcOptionsV2`
+/// (independent per-side default-covariance flags). Variable-length output
+/// contract. Delegates to
+/// `sidereon_core::astro::tca::screen_tca_conjunctions_from_tle_catalog_serial`.
+///
+/// Safety: the two primary line pointers are null-terminated TLE lines;
+/// `secondaries` points to `secondary_count` entries; `tca_options` points to
+/// a `SidereonTcaFinderOptions`; `pc_options` points to a
+/// `SidereonTcaPcOptionsV2`; `out` points to `len` entries or NULL when 0;
+/// `out_written` and `out_required` point to `size_t`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_screen_tca_conjunctions_from_tle_catalog_v2(
+    primary_line1: *const c_char,
+    primary_line2: *const c_char,
+    secondaries: *const SidereonTcaTlePair,
+    secondary_count: usize,
+    window_start_jd_whole: f64,
+    window_start_jd_fraction: f64,
+    window_end_jd_whole: f64,
+    window_end_jd_fraction: f64,
+    miss_distance_threshold_km: f64,
+    tca_options: *const SidereonTcaFinderOptions,
+    pc_options: *const SidereonTcaPcOptionsV2,
+    out: *mut SidereonTcaScreeningConjunctionHit,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_screen_tca_conjunctions_from_tle_catalog_v2";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let p1 = c_try!(tle_line_from_c(OP, "primary_line1", primary_line1));
+        let p2 = c_try!(tle_line_from_c(OP, "primary_line2", primary_line2));
+        let tca_options = c_try!(require_ref(tca_options, OP, "tca_options"));
+        let pc_options = c_try!(require_ref(pc_options, OP, "pc_options"));
+        let pc = c_try!(tca_pc_options_v2_from_c(OP, pc_options));
+        let secondary_lines = c_try!(tca_secondary_lines_from_c(
+            OP,
+            secondaries,
+            secondary_count
+        ));
+        let secondary_tles: Vec<core_tca::TcaTle> = secondary_lines
+            .iter()
+            .map(|(l1, l2)| core_tca::TcaTle::new(l1.as_str(), l2.as_str()))
+            .collect();
+        let window = core_tca::TcaWindow::new(
+            TcaJulianDate(window_start_jd_whole, window_start_jd_fraction),
+            TcaJulianDate(window_end_jd_whole, window_end_jd_fraction),
+        );
+        let hits = match core_tca::screen_tca_conjunctions_from_tle_catalog_serial(
+            core_tca::TcaTle::new(&p1, &p2),
+            &secondary_tles,
+            window,
+            miss_distance_threshold_km,
+            tca_finder_options_from_c(tca_options),
+            pc,
+        ) {
+            Ok(h) => h,
+            Err(err) => return map_tca_error(OP, err),
+        };
+        let mapped: Vec<SidereonTcaScreeningConjunctionHit> = hits
+            .iter()
+            .map(|h| SidereonTcaScreeningConjunctionHit {
+                secondary_index: h.secondary_index,
+                conjunction: SidereonTcaConjunction::from_core(&h.conjunction),
+            })
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &mapped,
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
 /// Compose the concrete [`ForceModelKind`] for the non-propagator paths (the TCA
 /// propagated-covariance API) that take the same force-model selector and
 /// gravitational-parameter override but feed a [`ForceModelKind`] directly rather
@@ -1310,6 +1682,36 @@ fn tca_pc_options_from_c(
             o.secondary_covariance_km2,
         )
     })
+}
+
+fn tca_pc_options_v2_from_c(
+    fn_name: &str,
+    o: &SidereonTcaPcOptionsV2,
+) -> Result<core_tca::TcaPcOptions, SidereonStatus> {
+    if o.abi_version != SIDEREON_TCA_PC_OPTIONS_V2_ABI {
+        set_last_error(format!(
+            "{fn_name}: unsupported SidereonTcaPcOptionsV2 abi_version {}",
+            o.abi_version
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    let method = pc_method_from_c(fn_name, o.method)?;
+    let primary = if o.use_default_primary_covariance {
+        core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2
+    } else {
+        o.primary_covariance_km2
+    };
+    let secondary = if o.use_default_secondary_covariance {
+        core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2
+    } else {
+        o.secondary_covariance_km2
+    };
+    Ok(core_tca::TcaPcOptions::with_covariances(
+        o.hard_body_radius_km,
+        method,
+        primary,
+        secondary,
+    ))
 }
 
 unsafe fn tca_secondary_lines_from_c(
@@ -2451,5 +2853,477 @@ fn tca_teme_to_gcrs_position_covariance_matches_engine_bitwise_and_errors() {
     assert_eq!(
         unsafe { info.assume_init() }.family,
         SidereonEngineErrorFamily::None
+    );
+}
+
+#[test]
+fn tca_propagated_covariance_v2_process_noise_matches_engine_bitwise() {
+    let line1 = c"1 25544U 98067A   18184.80969102  .00001614  00000-0  31745-4 0  9993";
+    let line2 = c"2 25544  51.6414 295.8524 0003435 262.6267 204.2868 15.54005638121106";
+    let chaser = c"2 25544  51.6414 295.8524 0003435 262.6267 202.7868 15.64005638121100";
+    let sat = Satellite::from_tle(line1.to_str().unwrap(), line2.to_str().unwrap()).unwrap();
+    let window =
+        core_tca::TcaWindow::from_start_and_duration_seconds(sat.epoch_jd(), 12_000.0).unwrap();
+
+    let mut cov0 = [[0.0_f64; 6]; 6];
+    cov0[0][0] = 0.01;
+    cov0[1][1] = 0.02;
+    cov0[2][2] = 0.01;
+    cov0[3][3] = 1.0e-7;
+    cov0[4][4] = 1.0e-7;
+    cov0[5][5] = 1.0e-7;
+
+    let mut tca_opts = std::mem::MaybeUninit::<SidereonTcaFinderOptions>::uninit();
+    assert_eq!(
+        unsafe { sidereon_tca_finder_options_init(tca_opts.as_mut_ptr()) },
+        SidereonStatus::Ok
+    );
+    let tca_opts = unsafe { tca_opts.assume_init() };
+
+    let mut pc_v2 = std::mem::MaybeUninit::<SidereonTcaPropagatedCovariancePcOptionsV2>::uninit();
+    assert_eq!(
+        unsafe { sidereon_tca_propagated_covariance_pc_options_v2_init(pc_v2.as_mut_ptr()) },
+        SidereonStatus::Ok
+    );
+    let mut pc_v2 = unsafe { pc_v2.assume_init() };
+    pc_v2.base.hard_body_radius_km = 0.02;
+    pc_v2.base.method = SidereonPcMethod::FosterEqualArea as u32;
+    pc_v2.base.primary_covariance0 = cov0;
+    pc_v2.base.secondary_covariance0 = cov0;
+    pc_v2.process_noise = SidereonProcessNoise {
+        kind: SidereonProcessNoiseKind::RtnAccelerationPsd as u32,
+        q_radial_km2_s3: 1.0e-10,
+        q_transverse_km2_s3: 1.0e-9,
+        q_normal_km2_s3: 1.0e-10,
+    };
+
+    let core_cov0 = Covariance6::try_from_matrix(cov0).unwrap();
+    let mut core_opts_q = core_tca::TcaPropagatedCovariancePcOptions::new(
+        0.02,
+        PcMethod::FosterEqualArea,
+        core_cov0,
+        core_cov0,
+    );
+    core_opts_q.process_noise = sidereon_core::astro::propagator::ProcessNoise::RtnAccelerationPsd {
+        q_radial_km2_s3: 1.0e-10,
+        q_transverse_km2_s3: 1.0e-9,
+        q_normal_km2_s3: 1.0e-10,
+    };
+    let core_opts_none = core_tca::TcaPropagatedCovariancePcOptions::new(
+        0.02,
+        PcMethod::FosterEqualArea,
+        core_cov0,
+        core_cov0,
+    );
+    let expected_q = core_tca::find_tca_conjunctions_with_propagated_covariance_from_tles(
+        core_tca::TcaTle::new(line1.to_str().unwrap(), line2.to_str().unwrap()),
+        core_tca::TcaTle::new(line1.to_str().unwrap(), chaser.to_str().unwrap()),
+        window.start,
+        window.end,
+        core_tca::TcaFinderOptions::default(),
+        core_opts_q,
+    )
+    .unwrap();
+    let expected_none = core_tca::find_tca_conjunctions_with_propagated_covariance_from_tles(
+        core_tca::TcaTle::new(line1.to_str().unwrap(), line2.to_str().unwrap()),
+        core_tca::TcaTle::new(line1.to_str().unwrap(), chaser.to_str().unwrap()),
+        window.start,
+        window.end,
+        core_tca::TcaFinderOptions::default(),
+        core_opts_none,
+    )
+    .unwrap();
+    assert!(!expected_q.is_empty());
+    assert_ne!(
+        expected_q[0].collision_probability.sigma_x_km.to_bits(),
+        expected_none[0].collision_probability.sigma_x_km.to_bits()
+    );
+
+    let (mut written, mut required) = (0usize, 0usize);
+    assert_eq!(
+        unsafe {
+            sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_v2(
+                line1.as_ptr(),
+                line2.as_ptr(),
+                line1.as_ptr(),
+                chaser.as_ptr(),
+                window.start.0,
+                window.start.1,
+                window.end.0,
+                window.end.1,
+                &tca_opts,
+                &pc_v2,
+                ptr::null(),
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut required,
+            )
+        },
+        SidereonStatus::Ok
+    );
+    assert_eq!(required, expected_q.len());
+    let mut out = vec![
+        SidereonTcaConjunction {
+            candidate: SidereonTcaCandidate::ZERO,
+            collision_probability: SidereonCollisionPc {
+                pc: 0.0,
+                miss_km: 0.0,
+                relative_speed_km_s: 0.0,
+                sigma_x_km: 0.0,
+                sigma_z_km: 0.0,
+            },
+        };
+        required
+    ];
+    assert_eq!(
+        unsafe {
+            sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_v2(
+                line1.as_ptr(),
+                line2.as_ptr(),
+                line1.as_ptr(),
+                chaser.as_ptr(),
+                window.start.0,
+                window.start.1,
+                window.end.0,
+                window.end.1,
+                &tca_opts,
+                &pc_v2,
+                ptr::null(),
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+                &mut required,
+            )
+        },
+        SidereonStatus::Ok
+    );
+    for (got, exp) in out.iter().zip(&expected_q) {
+        assert_eq!(
+            got.collision_probability.pc.to_bits(),
+            exp.collision_probability.pc.to_bits()
+        );
+        assert_eq!(
+            got.collision_probability.sigma_x_km.to_bits(),
+            exp.collision_probability.sigma_x_km.to_bits()
+        );
+        assert_eq!(
+            got.collision_probability.sigma_z_km.to_bits(),
+            exp.collision_probability.sigma_z_km.to_bits()
+        );
+    }
+
+    // Negative process-noise PSD fails with Tca engine error; bad ABI clears stale error.
+    let mut bad_q = pc_v2;
+    bad_q.process_noise.q_radial_km2_s3 = -1.0;
+    assert_eq!(
+        unsafe {
+            sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_v2(
+                line1.as_ptr(),
+                line2.as_ptr(),
+                line1.as_ptr(),
+                chaser.as_ptr(),
+                window.start.0,
+                window.start.1,
+                window.end.0,
+                window.end.1,
+                &tca_opts,
+                &bad_q,
+                ptr::null(),
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut required,
+            )
+        },
+        SidereonStatus::InvalidArgument
+    );
+    let mut info = std::mem::MaybeUninit::<SidereonEngineErrorInfo>::uninit();
+    assert_eq!(
+        unsafe { sidereon_last_engine_error_info(info.as_mut_ptr()) },
+        SidereonStatus::Ok
+    );
+    assert_eq!(
+        unsafe { info.assume_init() }.family,
+        SidereonEngineErrorFamily::Tca
+    );
+
+    let mut bad_abi = pc_v2;
+    bad_abi.abi_version = 99;
+    assert_eq!(
+        unsafe {
+            sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_v2(
+                line1.as_ptr(),
+                line2.as_ptr(),
+                line1.as_ptr(),
+                chaser.as_ptr(),
+                window.start.0,
+                window.start.1,
+                window.end.0,
+                window.end.1,
+                &tca_opts,
+                &bad_abi,
+                ptr::null(),
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut required,
+            )
+        },
+        SidereonStatus::InvalidArgument
+    );
+    assert_eq!(
+        unsafe { sidereon_last_engine_error_info(info.as_mut_ptr()) },
+        SidereonStatus::Ok
+    );
+    assert_eq!(
+        unsafe { info.assume_init() }.family,
+        SidereonEngineErrorFamily::None
+    );
+
+    let mut bad_kind = pc_v2;
+    bad_kind.process_noise.kind = 77;
+    assert_eq!(
+        unsafe {
+            sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_v2(
+                line1.as_ptr(),
+                line2.as_ptr(),
+                line1.as_ptr(),
+                chaser.as_ptr(),
+                window.start.0,
+                window.start.1,
+                window.end.0,
+                window.end.1,
+                &tca_opts,
+                &bad_kind,
+                ptr::null(),
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut required,
+            )
+        },
+        SidereonStatus::InvalidArgument
+    );
+}
+
+#[test]
+fn tca_pc_options_v2_independent_default_covariances_match_engine_bitwise() {
+    let candidate = SidereonTcaCandidate {
+        tca_time_jd_whole: 2_458_303.0,
+        tca_time_jd_fraction: 0.309_691_02,
+        tca_seconds_since_window_start: 0.0,
+        miss_distance_km: 0.050,
+        relative_position_km: [0.050, 0.0, 0.0],
+        relative_velocity_km_s: [0.0, 7.5, 0.0],
+    };
+    let diag = |s: f64| [[s, 0.0, 0.0], [0.0, s, 0.0], [0.0, 0.0, s]];
+    let nan_mat = [[f64::NAN; 3]; 3];
+
+    let mut base_v2 = std::mem::MaybeUninit::<SidereonTcaPcOptionsV2>::uninit();
+    assert_eq!(
+        unsafe { sidereon_tca_pc_options_v2_init(base_v2.as_mut_ptr()) },
+        SidereonStatus::Ok
+    );
+    let base_v2 = unsafe { base_v2.assume_init() };
+
+    let cases = [
+        (false, diag(0.01), true, nan_mat, diag(0.01), core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2),
+        (false, diag(100.0), true, nan_mat, diag(100.0), core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2),
+        (true, nan_mat, false, diag(0.01), core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2, diag(0.01)),
+    ];
+    let both_default = core_tca::tca_collision_probability(
+        candidate.to_core(),
+        core_tca::TcaPcOptions::with_default_covariance(0.010, PcMethod::FosterEqualArea),
+    )
+    .unwrap();
+    for (def_p, mat_p, def_s, mat_s, exp_p, exp_s) in cases {
+        let mut opts = base_v2;
+        opts.hard_body_radius_km = 0.010;
+        opts.method = SidereonPcMethod::FosterEqualArea as u32;
+        opts.use_default_primary_covariance = def_p;
+        opts.primary_covariance_km2 = mat_p;
+        opts.use_default_secondary_covariance = def_s;
+        opts.secondary_covariance_km2 = mat_s;
+
+        let expected = core_tca::tca_collision_probability(
+            candidate.to_core(),
+            core_tca::TcaPcOptions::with_covariances(0.010, PcMethod::FosterEqualArea, exp_p, exp_s),
+        )
+        .unwrap();
+        assert_ne!(
+            expected.collision_probability.pc.to_bits(),
+            both_default.collision_probability.pc.to_bits()
+        );
+
+        let mut conj = std::mem::MaybeUninit::<SidereonTcaConjunction>::uninit();
+        assert_eq!(
+            unsafe { sidereon_tca_collision_probability_v2(&candidate, &opts, conj.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let conj = unsafe { conj.assume_init() };
+        assert_eq!(
+            conj.collision_probability.pc.to_bits(),
+            expected.collision_probability.pc.to_bits()
+        );
+        assert_eq!(
+            conj.collision_probability.sigma_x_km.to_bits(),
+            expected.collision_probability.sigma_x_km.to_bits()
+        );
+        assert_eq!(
+            conj.collision_probability.sigma_z_km.to_bits(),
+            expected.collision_probability.sigma_z_km.to_bits()
+        );
+    }
+
+    let line1 = c"1 25544U 98067A   18184.80969102  .00001614  00000-0  31745-4 0  9993";
+    let line2 = c"2 25544  51.6414 295.8524 0003435 262.6267 204.2868 15.54005638121106";
+    let chaser = c"2 25544  51.6414 295.8524 0003435 262.6267 202.7868 15.64005638121100";
+    let sat = Satellite::from_tle(line1.to_str().unwrap(), line2.to_str().unwrap()).unwrap();
+    let window =
+        core_tca::TcaWindow::from_start_and_duration_seconds(sat.epoch_jd(), 12_000.0).unwrap();
+    let mut tca_opts = std::mem::MaybeUninit::<SidereonTcaFinderOptions>::uninit();
+    assert_eq!(
+        unsafe { sidereon_tca_finder_options_init(tca_opts.as_mut_ptr()) },
+        SidereonStatus::Ok
+    );
+    let tca_opts = unsafe { tca_opts.assume_init() };
+
+    let mut pc_opts = base_v2;
+    pc_opts.hard_body_radius_km = 0.02;
+    pc_opts.method = SidereonPcMethod::FosterEqualArea as u32;
+    pc_opts.use_default_primary_covariance = false;
+    pc_opts.primary_covariance_km2 = diag(0.05);
+    pc_opts.use_default_secondary_covariance = true;
+    pc_opts.secondary_covariance_km2 = nan_mat;
+
+    let core_pc = core_tca::TcaPcOptions::with_covariances(
+        0.02,
+        PcMethod::FosterEqualArea,
+        diag(0.05),
+        core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2,
+    );
+    let exp_conj = core_tca::find_tca_conjunctions_from_tles(
+        core_tca::TcaTle::new(line1.to_str().unwrap(), line2.to_str().unwrap()),
+        core_tca::TcaTle::new(line1.to_str().unwrap(), chaser.to_str().unwrap()),
+        window.start,
+        window.end,
+        core_tca::TcaFinderOptions::default(),
+        core_pc,
+    )
+    .unwrap();
+    let (mut written, mut required) = (0usize, 0usize);
+    let mut out = vec![
+        SidereonTcaConjunction {
+            candidate: SidereonTcaCandidate::ZERO,
+            collision_probability: SidereonCollisionPc {
+                pc: 0.0,
+                miss_km: 0.0,
+                relative_speed_km_s: 0.0,
+                sigma_x_km: 0.0,
+                sigma_z_km: 0.0,
+            },
+        };
+        exp_conj.len().max(1)
+    ];
+    assert_eq!(
+        unsafe {
+            sidereon_find_tca_conjunctions_from_tles_v2(
+                line1.as_ptr(),
+                line2.as_ptr(),
+                line1.as_ptr(),
+                chaser.as_ptr(),
+                window.start.0,
+                window.start.1,
+                window.end.0,
+                window.end.1,
+                &tca_opts,
+                &pc_opts,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+                &mut required,
+            )
+        },
+        SidereonStatus::Ok
+    );
+    assert_eq!(written, exp_conj.len());
+    for (got, exp) in out[..written].iter().zip(&exp_conj) {
+        assert_eq!(
+            got.collision_probability.pc.to_bits(),
+            exp.collision_probability.pc.to_bits()
+        );
+    }
+
+    let sec_pair = [SidereonTcaTlePair {
+        line1: line1.as_ptr(),
+        line2: chaser.as_ptr(),
+    }];
+    let exp_hits = core_tca::screen_tca_conjunctions_from_tle_catalog_serial(
+        core_tca::TcaTle::new(line1.to_str().unwrap(), line2.to_str().unwrap()),
+        &[core_tca::TcaTle::new(
+            line1.to_str().unwrap(),
+            chaser.to_str().unwrap(),
+        )],
+        window,
+        30.0,
+        core_tca::TcaFinderOptions::default(),
+        core_pc,
+    )
+    .unwrap();
+    let mut hits = vec![
+        SidereonTcaScreeningConjunctionHit {
+            secondary_index: 0,
+            conjunction: SidereonTcaConjunction {
+                candidate: SidereonTcaCandidate::ZERO,
+                collision_probability: SidereonCollisionPc {
+                    pc: 0.0,
+                    miss_km: 0.0,
+                    relative_speed_km_s: 0.0,
+                    sigma_x_km: 0.0,
+                    sigma_z_km: 0.0,
+                },
+            },
+        };
+        exp_hits.len().max(1)
+    ];
+    assert_eq!(
+        unsafe {
+            sidereon_screen_tca_conjunctions_from_tle_catalog_v2(
+                line1.as_ptr(),
+                line2.as_ptr(),
+                sec_pair.as_ptr(),
+                sec_pair.len(),
+                window.start.0,
+                window.start.1,
+                window.end.0,
+                window.end.1,
+                30.0,
+                &tca_opts,
+                &pc_opts,
+                hits.as_mut_ptr(),
+                hits.len(),
+                &mut written,
+                &mut required,
+            )
+        },
+        SidereonStatus::Ok
+    );
+    assert_eq!(written, exp_hits.len());
+    for (got, exp) in hits[..written].iter().zip(&exp_hits) {
+        assert_eq!(got.secondary_index, exp.secondary_index);
+        assert_eq!(
+            got.conjunction.collision_probability.pc.to_bits(),
+            exp.conjunction.collision_probability.pc.to_bits()
+        );
+    }
+
+    // Invalid ABI version rejected cleanly.
+    let mut bad_abi = pc_opts;
+    bad_abi.abi_version = 99;
+    let mut conj = std::mem::MaybeUninit::<SidereonTcaConjunction>::uninit();
+    assert_eq!(
+        unsafe { sidereon_tca_collision_probability_v2(&candidate, &bad_abi, conj.as_mut_ptr()) },
+        SidereonStatus::InvalidArgument
     );
 }

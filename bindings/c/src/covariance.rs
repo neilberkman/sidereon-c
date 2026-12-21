@@ -808,7 +808,7 @@ fn covariance_frame_from_c(
     }
 }
 
-fn process_noise_from_c(
+pub(crate) fn process_noise_from_c(
     fn_name: &str,
     value: SidereonProcessNoise,
 ) -> Result<sidereon_core::astro::propagator::ProcessNoise, SidereonStatus> {
