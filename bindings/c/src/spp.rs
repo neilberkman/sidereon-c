@@ -3418,7 +3418,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_v3_serial(
     const FN: &str = "sidereon_solve_spp_batch_v3_serial";
     engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
         let out_batch = c_try!(require_out(out_batch, FN, "out_batch"));
-        *out_batch = ptr::null_mut();
+        let out_range = c_try!(checked_output_range(FN, out_batch, 1, "out_batch"));
         c_try!(reject_output_overlaps_handle(
             FN,
             out_batch,
@@ -3426,39 +3426,118 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_v3_serial(
             sp3,
             "sp3",
         ));
-        let sp3 = c_try!(require_ref(sp3, FN, "sp3"));
-        let epochs = c_try!(require_slice(epochs, epoch_count, FN, "epochs"));
-        let expected_size = std::mem::size_of::<SidereonSppBatchInputV3>();
-        let mut results = Vec::with_capacity(epochs.len());
-        for (index, epoch) in epochs.iter().enumerate() {
+        if !epochs.is_null() && epoch_count > 0 {
+            let epochs_range = c_try!(checked_output_range(
+                FN,
+                epochs.cast_mut(),
+                epoch_count,
+                "epochs",
+            ));
+            c_try!(reject_overlapping_outputs(
+                FN,
+                out_range,
+                epochs_range,
+                "out_batch",
+                "epochs",
+            ));
+            let epoch_slice = c_try!(require_slice(epochs, epoch_count, FN, "epochs"));
+            let expected_size = std::mem::size_of::<SidereonSppBatchInputV3>();
+            for (index, epoch) in epoch_slice.iter().enumerate() {
+                let row_fn = format!("{FN} epoch {index}");
+                c_try!(reject_output_overlaps_handle(
+                    &row_fn,
+                    out_batch,
+                    "out_batch",
+                    epoch.inputs.sbas_iono,
+                    "sbas_iono",
+                ));
+                if epoch.struct_size as usize == expected_size
+                    && epoch.abi_version == SIDEREON_SPP_BATCH_INPUT_V3_ABI_VERSION
+                {
+                    if !epoch.inputs.base.base.observations.is_null()
+                        && epoch.inputs.base.base.observation_count > 0
+                    {
+                        let obs_range = c_try!(checked_output_range(
+                            &row_fn,
+                            epoch.inputs.base.base.observations.cast_mut(),
+                            epoch.inputs.base.base.observation_count,
+                            "observations",
+                        ));
+                        c_try!(reject_overlapping_outputs(
+                            &row_fn,
+                            out_range,
+                            obs_range,
+                            "out_batch",
+                            "observations",
+                        ));
+                    }
+                    if !epoch.inputs.base.glonass_channels.is_null()
+                        && epoch.inputs.base.glonass_channel_count > 0
+                    {
+                        let chan_range = c_try!(checked_output_range(
+                            &row_fn,
+                            epoch.inputs.base.glonass_channels.cast_mut(),
+                            epoch.inputs.base.glonass_channel_count,
+                            "glonass_channels",
+                        ));
+                        c_try!(reject_overlapping_outputs(
+                            &row_fn,
+                            out_range,
+                            chan_range,
+                            "out_batch",
+                            "glonass_channels",
+                        ));
+                    }
+                }
+            }
+        }
+        struct PreparedSppBatchEpoch {
+            solve_inputs: SolveInputs,
+            with_geodetic: bool,
+            policy: SolvePolicy,
+        }
+        let prepared =
+            (|| -> Result<(&SidereonSp3, Vec<PreparedSppBatchEpoch>), SidereonStatus> {
+                let sp3 = require_ref(sp3, FN, "sp3")?;
+                let epochs = require_slice(epochs, epoch_count, FN, "epochs")?;
+                let expected_size = std::mem::size_of::<SidereonSppBatchInputV3>();
+                let mut decoded = Vec::with_capacity(epochs.len());
+                for (index, epoch) in epochs.iter().enumerate() {
+                    let row_fn = format!("{FN} epoch {index}");
+                    if epoch.struct_size as usize != expected_size {
+                        set_last_error(format!(
+                            "{row_fn}: SidereonSppBatchInputV3 struct_size must be {expected_size}"
+                        ));
+                        return Err(SidereonStatus::InvalidArgument);
+                    }
+                    if epoch.abi_version != SIDEREON_SPP_BATCH_INPUT_V3_ABI_VERSION {
+                        set_last_error(format!(
+                            "{row_fn}: unsupported SidereonSppBatchInputV3 abi_version {}",
+                            epoch.abi_version
+                        ));
+                        return Err(SidereonStatus::InvalidArgument);
+                    }
+                    let solve_inputs = build_spp_solve_inputs_v3(&row_fn, &epoch.inputs)?;
+                    let policy =
+                        crate::solve::solve_policy_from_c(&row_fn, &epoch.inputs.base.policy)?;
+                    decoded.push(PreparedSppBatchEpoch {
+                        solve_inputs,
+                        with_geodetic: epoch.inputs.base.base.with_geodetic,
+                        policy,
+                    });
+                }
+                Ok((sp3, decoded))
+            })();
+        *out_batch = ptr::null_mut();
+        let (sp3, prepared) = c_try!(prepared);
+        let mut results = Vec::with_capacity(prepared.len());
+        for (index, epoch) in prepared.into_iter().enumerate() {
             let row_fn = format!("{FN} epoch {index}");
-            if epoch.struct_size as usize != expected_size {
-                set_last_error(format!(
-                    "{row_fn}: SidereonSppBatchInputV3 struct_size must be {expected_size}"
-                ));
-                return SidereonStatus::InvalidArgument;
-            }
-            if epoch.abi_version != SIDEREON_SPP_BATCH_INPUT_V3_ABI_VERSION {
-                set_last_error(format!(
-                    "{row_fn}: unsupported SidereonSppBatchInputV3 abi_version {}",
-                    epoch.abi_version
-                ));
-                return SidereonStatus::InvalidArgument;
-            }
-            let solve_inputs = match build_spp_solve_inputs_v3(&row_fn, &epoch.inputs) {
-                Ok(inputs) => inputs,
-                Err(status) => return status,
-            };
-            let policy = match crate::solve::solve_policy_from_c(&row_fn, &epoch.inputs.base.policy)
-            {
-                Ok(policy) => policy,
-                Err(status) => return status,
-            };
             let result = sidereon::solve_spp(
                 &sp3.inner,
-                &solve_inputs,
-                epoch.inputs.base.base.with_geodetic,
-                policy,
+                &epoch.solve_inputs,
+                epoch.with_geodetic,
+                epoch.policy,
             )
             .map_err(|error| spp_batch_row_error_from_facade(&row_fn, error));
             results.push(result);
@@ -10308,6 +10387,275 @@ fn spp_batch_v3_serial_galileo_nequick_sbas_iono_validation_and_defaults() {
         assert!(out_err.is_null());
 
         sidereon_sbas_iono_grid_free(sbas_grid);
+    }
+}
+
+#[test]
+fn spp_batch_v3_serial_rejects_overlapping_output_without_corrupting_inputs() {
+    use crate::engine_error::sidereon_last_engine_error_info;
+    use crate::sbas::{
+        sidereon_sbas_iono_grid_free, sidereon_sbas_iono_grid_from_igps,
+        sidereon_sbas_iono_grid_iodi, SidereonSbasIgp, SidereonSbasIgpV2, SidereonSbasIonoGrid,
+    };
+    use crate::sp3::{sidereon_sp3_free, sidereon_sp3_load};
+
+    let sp3_bytes = include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+    let t_rx = 646_272_000.0 + 43_200.0;
+    let rx_true = [3_582_105.0_f64, 532_590.0, 5_232_754.0];
+    let guess = [rx_true[0] + 50.0, rx_true[1] - 30.0, rx_true[2] + 20.0, 0.0];
+
+    unsafe {
+        let mut sp3_ptr: *mut SidereonSp3 = ptr::null_mut();
+        assert_eq!(
+            sidereon_sp3_load(sp3_bytes.as_ptr(), sp3_bytes.len(), &mut sp3_ptr),
+            SidereonStatus::Ok
+        );
+
+        let mut gps_obs = Vec::new();
+        for prn in 1..=36 {
+            let Ok(sat) = GnssSatelliteId::new(GnssSystem::Gps, prn) else {
+                continue;
+            };
+            if let Ok(pred) = observables_predict(
+                &(*sp3_ptr).inner,
+                sat,
+                rx_true,
+                t_rx,
+                PredictOptions::default(),
+            ) {
+                if pred.elevation_deg > 10.0 {
+                    let pr = pred.geometric_range_m
+                        - pred.sat_clock_s.unwrap_or(0.0) * sidereon_core::constants::C_M_S
+                        + 15.0;
+                    gps_obs.push(Observation {
+                        satellite_id: sat,
+                        pseudorange_m: pr,
+                    });
+                }
+            }
+        }
+        assert!(gps_obs.len() >= 5, "need >=5 visible GPS satellites");
+        let gps_names: Vec<std::ffi::CString> = gps_obs
+            .iter()
+            .map(|o| std::ffi::CString::new(o.satellite_id.to_string()).unwrap())
+            .collect();
+        let mut gps_c_obs: Vec<SidereonObservation> = gps_obs
+            .iter()
+            .zip(&gps_names)
+            .map(|(o, s)| SidereonObservation {
+                sat_id: s.as_ptr(),
+                pseudorange_m: o.pseudorange_m,
+            })
+            .collect();
+
+        let mut c_igps = Vec::new();
+        for lat in (-10..=80).step_by(5) {
+            for lon in (-30..=50).step_by(5) {
+                c_igps.push(SidereonSbasIgpV2 {
+                    base: SidereonSbasIgp {
+                        lat_deg: lat as f64,
+                        lon_deg: lon as f64,
+                        vertical_delay_m: 3.25,
+                        has_give_variance_m2: true,
+                        give_variance_m2: 0.25,
+                    },
+                    t0_j2000_s: t_rx - 60.0,
+                });
+            }
+        }
+        let mut sbas_grid: *mut SidereonSbasIonoGrid = ptr::null_mut();
+        assert_eq!(
+            sidereon_sbas_iono_grid_from_igps(2, c_igps.as_ptr(), c_igps.len(), &mut sbas_grid),
+            SidereonStatus::Ok
+        );
+
+        let mut row = std::mem::MaybeUninit::<SidereonSppBatchInputV3>::uninit();
+        assert_eq!(
+            sidereon_spp_batch_input_v3_init(row.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let mut row = row.assume_init();
+        let obs_ptr = gps_c_obs.as_mut_ptr();
+        row.inputs.base.base.observations = obs_ptr.cast_const();
+        row.inputs.base.base.observation_count = gps_c_obs.len();
+        row.inputs.base.base.t_rx_j2000_s = t_rx;
+        row.inputs.base.base.t_rx_second_of_day_s = 43_200.0;
+        row.inputs.base.base.day_of_year = 176.0;
+        row.inputs.base.base.initial_guess = guess;
+        row.inputs.base.base.ionosphere = true;
+        row.inputs.base.base.troposphere = true;
+        row.inputs.sbas_iono = sbas_grid;
+
+        // Capture baseline solve before aliasing calls.
+        let read_last_error_text = || -> String {
+            let mut buf = [0u8; 512];
+            let written = sidereon_last_error_message(buf.as_mut_ptr().cast(), buf.len());
+            String::from_utf8(buf[..written].to_vec()).expect("UTF-8 last error message")
+        };
+        let row_ptr = ptr::addr_of_mut!(row);
+        let mut baseline_batch = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_batch_v3_serial(
+                sp3_ptr.cast_const(),
+                row_ptr.cast_const(),
+                1,
+                &mut baseline_batch,
+            ),
+            SidereonStatus::Ok
+        );
+        let mut base_pos = [0.0_f64; 3];
+        let mut base_clk = 0.0_f64;
+        let mut base_sol = ptr::null_mut();
+        assert_eq!(
+            sidereon_spp_batch_solution(baseline_batch, 0, &mut base_sol),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_spp_solution_position(base_sol, base_pos.as_mut_ptr(), 3),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_spp_solution_rx_clock_s(base_sol, &mut base_clk),
+            SidereonStatus::Ok
+        );
+        sidereon_spp_solution_free(base_sol);
+        sidereon_spp_batch_free(baseline_batch);
+
+        // Seed a prior engine error to verify overlap rejection clears it.
+        let mut seed_rep: *mut crate::satellite_events::SidereonSatelliteEventReport =
+            ptr::null_mut();
+        assert_eq!(
+            crate::satellite_events::sidereon_sp3_orbit_events(
+                ptr::null(),
+                0,
+                ptr::null(),
+                &mut seed_rep,
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        let mut seeded_info = SidereonEngineErrorInfo {
+            family: SidereonEngineErrorFamily::None,
+            payload_len: 0,
+        };
+        assert_eq!(
+            sidereon_last_engine_error_info(&mut seeded_info),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            seeded_info.family,
+            SidereonEngineErrorFamily::SatelliteEvents
+        );
+
+        // 1. out_batch overlapping live sp3 handle must be refused without corrupting sp3.
+        let sp3_alias = sp3_ptr.cast::<*mut SidereonSppBatch>();
+        assert_eq!(
+            sidereon_solve_spp_batch_v3_serial(
+                sp3_ptr.cast_const(),
+                row_ptr.cast_const(),
+                1,
+                sp3_alias,
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(read_last_error_text().contains("overlaps"));
+        let mut info = SidereonEngineErrorInfo {
+            family: SidereonEngineErrorFamily::Spp,
+            payload_len: 99,
+        };
+        assert_eq!(
+            sidereon_last_engine_error_info(&mut info),
+            SidereonStatus::Ok
+        );
+        assert_eq!(info.family, SidereonEngineErrorFamily::None);
+
+        // 2. out_batch overlapping epochs slice must be refused without modifying row header.
+        let orig_size = (*row_ptr).struct_size;
+        let orig_ver = (*row_ptr).abi_version;
+        let epochs_alias = row_ptr.cast::<*mut SidereonSppBatch>();
+        assert_eq!(
+            sidereon_solve_spp_batch_v3_serial(
+                sp3_ptr.cast_const(),
+                row_ptr.cast_const(),
+                1,
+                epochs_alias,
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(read_last_error_text().contains("overlaps"));
+        assert_eq!((*row_ptr).struct_size, orig_size);
+        assert_eq!((*row_ptr).abi_version, orig_ver);
+
+        // 3. out_batch overlapping live sbas_iono handle must be refused without corrupting it.
+        let sbas_alias = sbas_grid.cast::<*mut SidereonSppBatch>();
+        assert_eq!(
+            sidereon_solve_spp_batch_v3_serial(
+                sp3_ptr.cast_const(),
+                row_ptr.cast_const(),
+                1,
+                sbas_alias,
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(read_last_error_text().contains("overlaps"));
+        let mut iodi = 0u8;
+        assert_eq!(
+            sidereon_sbas_iono_grid_iodi(sbas_grid, &mut iodi),
+            SidereonStatus::Ok
+        );
+        assert_eq!(iodi, 2);
+
+        // 4. out_batch overlapping observations array must be refused without modifying observations.
+        let orig_sat_ptr = (*obs_ptr).sat_id;
+        let orig_pr_bits = (*obs_ptr).pseudorange_m.to_bits();
+        let obs_alias = obs_ptr.cast::<*mut SidereonSppBatch>();
+        assert_eq!(
+            sidereon_solve_spp_batch_v3_serial(
+                sp3_ptr.cast_const(),
+                row_ptr.cast_const(),
+                1,
+                obs_alias,
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(read_last_error_text().contains("overlaps"));
+        assert_eq!((*obs_ptr).sat_id, orig_sat_ptr);
+        assert_eq!((*obs_ptr).pseudorange_m.to_bits(), orig_pr_bits);
+
+        // 5. All handles and inputs remain completely intact and reproduce the baseline by bits.
+        let mut after_batch = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_batch_v3_serial(
+                sp3_ptr.cast_const(),
+                row_ptr.cast_const(),
+                1,
+                &mut after_batch,
+            ),
+            SidereonStatus::Ok
+        );
+        let mut after_pos = [0.0_f64; 3];
+        let mut after_clk = 0.0_f64;
+        let mut after_sol = ptr::null_mut();
+        assert_eq!(
+            sidereon_spp_batch_solution(after_batch, 0, &mut after_sol),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_spp_solution_position(after_sol, after_pos.as_mut_ptr(), 3),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_spp_solution_rx_clock_s(after_sol, &mut after_clk),
+            SidereonStatus::Ok
+        );
+        for i in 0..3 {
+            assert_eq!(after_pos[i].to_bits(), base_pos[i].to_bits());
+        }
+        assert_eq!(after_clk.to_bits(), base_clk.to_bits());
+
+        sidereon_spp_solution_free(after_sol);
+        sidereon_spp_batch_free(after_batch);
+        sidereon_sbas_iono_grid_free(sbas_grid);
+        sidereon_sp3_free(sp3_ptr);
     }
 }
 
