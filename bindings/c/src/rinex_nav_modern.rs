@@ -604,6 +604,55 @@ fn modern_record_to_c(record: &ModernBroadcastRecord) -> SidereonModernBroadcast
     }
 }
 
+fn seed_modern_broadcast_record() -> ModernBroadcastRecord {
+    let satellite_id =
+        GnssSatelliteId::new(GnssSystem::BeiDou, 19).expect("C19 is a valid satellite ID");
+    let toc = GnssWeekTow::new(TimeScale::Bdt, 0, 0.0).expect("BDT week 0 tow 0 is valid");
+    let clock_epoch = NavEpoch {
+        year: 2026,
+        month: 1,
+        day: 1,
+        hour: 0,
+        minute: 0,
+        second: 0.0,
+    };
+    let elements = sidereon_core::ephemeris::KeplerianElements {
+        sqrt_a: 1.0,
+        e: 0.0,
+        m0: 0.0,
+        delta_n: 0.0,
+        omega0: 0.0,
+        i0: 0.0,
+        omega: 0.0,
+        omega_dot: 0.0,
+        idot: 0.0,
+        cuc: 0.0,
+        cus: 0.0,
+        crc: 0.0,
+        crs: 0.0,
+        cic: 0.0,
+        cis: 0.0,
+        toe_sow: 0.0,
+    };
+    let clock = sidereon_core::ephemeris::ClockPolynomial {
+        af0: 0.0,
+        af1: 0.0,
+        af2: 0.0,
+        toc_sow: 0.0,
+    };
+    ModernBroadcastRecord::new(
+        satellite_id,
+        ModernNavMessage::BeidouCnav1,
+        clock_epoch,
+        toc,
+        toc,
+        elements,
+        clock,
+        ModernNavParameters::Beidou(BeidouCnavFields::new()),
+    )
+    .expect("static modern broadcast seed is valid")
+}
+
 fn modern_record_from_c_raw(
     op: &str,
     c: &SidereonModernBroadcastRecord,
@@ -661,21 +710,19 @@ fn modern_record_from_c_raw(
     )?
     .then_some(c.stated_transmission_time_sow);
 
-    let mut record = ModernBroadcastRecord::new(
-        satellite_id,
-        message,
-        clock_epoch,
-        toc,
-        toe,
-        c.elements.to_core(),
-        c.clock.to_core(),
-        parameters,
-    )
-    .map_err(|err| record_rinex_nav_core_error(op, err))?;
+    let mut record = seed_modern_broadcast_record();
+    record.satellite_id = satellite_id;
+    record.message = message;
+    record.clock_epoch = clock_epoch;
+    record.toc = toc;
+    record.toe = toe;
+    record.elements = c.elements.to_core();
+    record.clock = c.clock.to_core();
     record.adot_m_s = adot_m_s;
     record.delta_n_dot_rad_s2 = delta_n_dot_rad_s2;
     record.health = health;
     record.stated_transmission_time_sow = stated_transmission_time_sow;
+    record.parameters = parameters;
     Ok(record)
 }
 
@@ -1070,7 +1117,7 @@ pub unsafe extern "C" fn sidereon_modern_broadcast_record_beidou_code_delay_s(
         *out_delay_s = 0.0;
         let record = c_try!(require_ref(record, OP, "record"));
         let signal = c_try!(crate::broadcast::beidou_signal(OP, signal));
-        let core_record = c_try!(modern_record_from_c_validated(OP, record));
+        let core_record = c_try!(modern_record_from_c_raw(OP, record));
         *out_delay_s = c_try!(core_record
             .beidou_code_delay_s(signal)
             .map_err(|err| record_rinex_nav_core_error(OP, err)));
@@ -1097,7 +1144,7 @@ pub unsafe extern "C" fn sidereon_modern_broadcast_record_beidou_ionosphere_free
         let record = c_try!(require_ref(record, OP, "record"));
         let first = c_try!(crate::broadcast::beidou_signal(OP, first));
         let second = c_try!(crate::broadcast::beidou_signal(OP, second));
-        let core_record = c_try!(modern_record_from_c_validated(OP, record));
+        let core_record = c_try!(modern_record_from_c_raw(OP, record));
         *out_delay_s = c_try!(core_record
             .beidou_ionosphere_free_delay_s(first, second)
             .map_err(|err| record_rinex_nav_core_error(OP, err)));
@@ -1121,7 +1168,7 @@ pub unsafe extern "C" fn sidereon_modern_broadcast_record_navic_l1_code_delay_s(
         let out_delay_s = c_try!(require_out(out_delay_s, OP, "out_delay_s"));
         *out_delay_s = 0.0;
         let record = c_try!(require_ref(record, OP, "record"));
-        let core_record = c_try!(modern_record_from_c_validated(OP, record));
+        let core_record = c_try!(modern_record_from_c_raw(OP, record));
         *out_delay_s = c_try!(core_record
             .navic_l1_code_delay_s(data)
             .map_err(|err| record_rinex_nav_core_error(OP, err)));
@@ -1144,7 +1191,7 @@ pub unsafe extern "C" fn sidereon_modern_broadcast_record_navic_l5_code_delay_s(
         let out_delay_s = c_try!(require_out(out_delay_s, OP, "out_delay_s"));
         *out_delay_s = 0.0;
         let record = c_try!(require_ref(record, OP, "record"));
-        let core_record = c_try!(modern_record_from_c_validated(OP, record));
+        let core_record = c_try!(modern_record_from_c_raw(OP, record));
         *out_delay_s = c_try!(core_record
             .navic_l5_code_delay_s()
             .map_err(|err| record_rinex_nav_core_error(OP, err)));
@@ -1183,7 +1230,7 @@ pub unsafe extern "C" fn sidereon_modern_broadcast_record_issue(
         *out_present = false;
         *out_issue = 0;
         let record = c_try!(require_ref(record, OP, "record"));
-        let core_record = c_try!(modern_record_from_c_validated(OP, record));
+        let core_record = c_try!(modern_record_from_c_raw(OP, record));
         if let Some(issue) = core_record.issue() {
             *out_present = true;
             *out_issue = issue;
@@ -1223,7 +1270,7 @@ pub unsafe extern "C" fn sidereon_modern_broadcast_record_validity_limit_s(
         *out_present = false;
         *out_limit_s = 0.0;
         let record = c_try!(require_ref(record, OP, "record"));
-        let core_record = c_try!(modern_record_from_c_validated(OP, record));
+        let core_record = c_try!(modern_record_from_c_raw(OP, record));
         if let Some(limit) = core_record.validity_limit_s() {
             *out_present = true;
             *out_limit_s = limit;
@@ -1283,7 +1330,7 @@ pub unsafe extern "C" fn sidereon_modern_broadcast_record_delta_a_m(
         *out_present = false;
         *out_delta_a_m = 0.0;
         let record = c_try!(require_ref(record, OP, "record"));
-        let core_record = c_try!(modern_record_from_c_validated(OP, record));
+        let core_record = c_try!(modern_record_from_c_raw(OP, record));
         if let Some(delta_a) = core_record.delta_a_m() {
             *out_present = true;
             *out_delta_a_m = delta_a;
@@ -1323,7 +1370,7 @@ pub unsafe extern "C" fn sidereon_modern_broadcast_record_transmission_time_sow(
         *out_present = false;
         *out_sow = 0.0;
         let record = c_try!(require_ref(record, OP, "record"));
-        let core_record = c_try!(modern_record_from_c_validated(OP, record));
+        let core_record = c_try!(modern_record_from_c_raw(OP, record));
         if let Some(sow) = core_record.transmission_time_sow() {
             *out_present = true;
             *out_sow = sow;
@@ -3165,6 +3212,361 @@ mod tests {
             assert_eq!(v["error"]["fields"]["cause"]["fields"]["kind"], "missing");
 
             sidereon_broadcast_ephemeris_free(handle);
+        }
+    }
+
+    #[test]
+    fn parsed_records_with_nonpositive_sqrt_a_and_out_of_range_e_match_engine() {
+        let bds_base = parse_nav_file(BEIDOU_RNX)
+            .unwrap()
+            .modern_ephemerides()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .into_iter()
+            .find(|r| r.message == ModernNavMessage::BeidouCnav1)
+            .unwrap();
+        let navic_base = parse_nav_file(NAVIC_RNX)
+            .unwrap()
+            .modern_ephemerides()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
+
+        let mut bds_zero_sqrt_a = bds_base.clone();
+        bds_zero_sqrt_a.elements.sqrt_a = 0.0;
+        let frame_zero_sqrt_a = bds_zero_sqrt_a.to_rinex().unwrap();
+
+        let mut bds_high_e = bds_base.clone();
+        bds_high_e.elements.e = 1.05;
+        let frame_high_e = bds_high_e.to_rinex().unwrap();
+
+        let mut bds_neg_e = bds_base.clone();
+        bds_neg_e.elements.e = -0.01;
+        let frame_neg_e = bds_neg_e.to_rinex().unwrap();
+
+        let mut navic_zero_sqrt_a = navic_base.clone();
+        navic_zero_sqrt_a.elements.sqrt_a = 0.0;
+        let frame_navic_zero = navic_zero_sqrt_a.to_rinex().unwrap();
+
+        let frames = [
+            frame_zero_sqrt_a,
+            frame_high_e,
+            frame_neg_e,
+            frame_navic_zero,
+        ];
+
+        for frame in &frames {
+            let core = ModernBroadcastRecord::from_rinex(frame).unwrap();
+            assert!(!core.is_usable());
+
+            unsafe {
+                let mut c_rec = empty_modern_broadcast_record();
+                assert_eq!(
+                    sidereon_modern_broadcast_record_from_rinex(
+                        frame.as_ptr(),
+                        frame.len(),
+                        &mut c_rec
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_modern_record_matches_core(&c_rec, &core);
+
+                // Also verify full-file parsing preserves the exact same record.
+                let mut file = NavFile::new(NavHeader::new(NavVersion::new(4, 2)));
+                file.entries
+                    .push(NavEntry::from_modern_ephemeris(&core).unwrap());
+                let file_text = encode_nav_file(&file).unwrap();
+                let mut parsed_list: *mut SidereonRinexNavModernRecords = ptr::null_mut();
+                assert_eq!(
+                    sidereon_parse_rinex_nav_modern_records(
+                        file_text.as_ptr(),
+                        file_text.len(),
+                        &mut parsed_list
+                    ),
+                    SidereonStatus::Ok
+                );
+                let mut from_list = empty_modern_broadcast_record();
+                assert_eq!(
+                    sidereon_rinex_nav_modern_records_item(parsed_list, 0, &mut from_list),
+                    SidereonStatus::Ok
+                );
+                assert_modern_record_matches_core(&from_list, &core);
+                sidereon_rinex_nav_modern_records_free(parsed_list);
+
+                // Accessors and writers succeed and match core bit-for-bit.
+                let mut usable = true;
+                assert_eq!(
+                    sidereon_modern_broadcast_record_is_usable(&c_rec, &mut usable),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(usable, core.is_usable());
+
+                let expected_frame = core.to_rinex().unwrap();
+                let (mut written, mut required) = (0, 0);
+                assert_eq!(
+                    sidereon_modern_broadcast_record_to_rinex(
+                        &c_rec,
+                        ptr::null_mut(),
+                        0,
+                        &mut written,
+                        &mut required
+                    ),
+                    SidereonStatus::Ok
+                );
+                let mut frame_buf = vec![0_u8; required];
+                assert_eq!(
+                    sidereon_modern_broadcast_record_to_rinex(
+                        &c_rec,
+                        frame_buf.as_mut_ptr(),
+                        frame_buf.len(),
+                        &mut written,
+                        &mut required
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(frame_buf.as_slice(), expected_frame.as_bytes());
+
+                let (mut v4_written, mut v4_required) = (0, 0);
+                assert_eq!(
+                    sidereon_encode_rinex_nav_v4_modern(
+                        &c_rec,
+                        1,
+                        ptr::null_mut(),
+                        0,
+                        &mut v4_written,
+                        &mut v4_required
+                    ),
+                    SidereonStatus::Ok
+                );
+                let mut v4_buf = vec![0_u8; v4_required];
+                assert_eq!(
+                    sidereon_encode_rinex_nav_v4_modern(
+                        &c_rec,
+                        1,
+                        v4_buf.as_mut_ptr(),
+                        v4_buf.len(),
+                        &mut v4_written,
+                        &mut v4_required
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(v4_buf.as_slice(), file_text.as_bytes());
+
+                let mut has_da = true;
+                let mut da = 99.0_f64;
+                assert_eq!(
+                    sidereon_modern_broadcast_record_delta_a_m(&c_rec, &mut has_da, &mut da),
+                    SidereonStatus::Ok
+                );
+                assert_opt_f64_bits(u8::from(has_da), da, core.delta_a_m());
+
+                let mut has_issue = false;
+                let mut issue = 0_u8;
+                assert_eq!(
+                    sidereon_modern_broadcast_record_issue(&c_rec, &mut has_issue, &mut issue),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(has_issue, core.issue().is_some());
+                assert_eq!(issue, core.issue().unwrap_or(0));
+
+                let mut has_limit = false;
+                let mut limit = 0.0_f64;
+                assert_eq!(
+                    sidereon_modern_broadcast_record_validity_limit_s(
+                        &c_rec,
+                        &mut has_limit,
+                        &mut limit
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_opt_f64_bits(u8::from(has_limit), limit, core.validity_limit_s());
+
+                let mut has_tx = false;
+                let mut tx = 0.0_f64;
+                assert_eq!(
+                    sidereon_modern_broadcast_record_transmission_time_sow(
+                        &c_rec,
+                        &mut has_tx,
+                        &mut tx
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_opt_f64_bits(u8::from(has_tx), tx, core.transmission_time_sow());
+
+                for sig_code in 0..=8_u32 {
+                    let sig = crate::broadcast::beidou_signal("test", sig_code).unwrap();
+                    let mut delay_s = 0.0_f64;
+                    let st = sidereon_modern_broadcast_record_beidou_code_delay_s(
+                        &c_rec,
+                        sig_code,
+                        &mut delay_s,
+                    );
+                    match core.beidou_code_delay_s(sig) {
+                        Ok(exp) => {
+                            assert_eq!(st, SidereonStatus::Ok);
+                            assert_eq!(delay_s.to_bits(), exp.to_bits());
+                        }
+                        Err(_) => {
+                            assert_eq!(st, SidereonStatus::InvalidArgument);
+                            let (info, payload) = snapshot_engine_error_for_test().unwrap();
+                            assert_eq!(info.family, SidereonEngineErrorFamily::RinexNav);
+                            let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                            assert_eq!(v["error"]["kind"], "missing_broadcast_group_delay");
+                        }
+                    }
+                }
+
+                let mut if_delay = 0.0_f64;
+                let if_st = sidereon_modern_broadcast_record_beidou_ionosphere_free_delay_s(
+                    &c_rec,
+                    SidereonBeidouSppSignal::B1cPilot as u32,
+                    SidereonBeidouSppSignal::B2aPilot as u32,
+                    &mut if_delay,
+                );
+                match core.beidou_ionosphere_free_delay_s(
+                    BeidouSppSignal::B1cPilot,
+                    BeidouSppSignal::B2aPilot,
+                ) {
+                    Ok(exp) => {
+                        assert_eq!(if_st, SidereonStatus::Ok);
+                        assert_eq!(if_delay.to_bits(), exp.to_bits());
+                    }
+                    Err(_) => {
+                        assert_eq!(if_st, SidereonStatus::InvalidArgument);
+                        let (info, _) = snapshot_engine_error_for_test().unwrap();
+                        assert_eq!(info.family, SidereonEngineErrorFamily::RinexNav);
+                    }
+                }
+
+                for data_flag in [false, true] {
+                    let mut l1_delay = 0.0_f64;
+                    let st = sidereon_modern_broadcast_record_navic_l1_code_delay_s(
+                        &c_rec,
+                        data_flag,
+                        &mut l1_delay,
+                    );
+                    match core.navic_l1_code_delay_s(data_flag) {
+                        Ok(exp) => {
+                            assert_eq!(st, SidereonStatus::Ok);
+                            assert_eq!(l1_delay.to_bits(), exp.to_bits());
+                        }
+                        Err(_) => {
+                            assert_eq!(st, SidereonStatus::InvalidArgument);
+                            let (info, payload) = snapshot_engine_error_for_test().unwrap();
+                            assert_eq!(info.family, SidereonEngineErrorFamily::RinexNav);
+                            let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                            assert_eq!(v["error"]["kind"], "missing_broadcast_group_delay");
+                        }
+                    }
+                }
+
+                let mut l5_delay = 0.0_f64;
+                let l5_st =
+                    sidereon_modern_broadcast_record_navic_l5_code_delay_s(&c_rec, &mut l5_delay);
+                match core.navic_l5_code_delay_s() {
+                    Ok(exp) => {
+                        assert_eq!(l5_st, SidereonStatus::Ok);
+                        assert_eq!(l5_delay.to_bits(), exp.to_bits());
+                    }
+                    Err(_) => {
+                        assert_eq!(l5_st, SidereonStatus::InvalidArgument);
+                        let (info, payload) = snapshot_engine_error_for_test().unwrap();
+                        assert_eq!(info.family, SidereonEngineErrorFamily::RinexNav);
+                        let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                        assert_eq!(v["error"]["kind"], "missing_broadcast_group_delay");
+                    }
+                }
+
+                // Validation, evaluation, and broadcast-store insertion keep full element checks.
+                assert_eq!(
+                    sidereon_modern_broadcast_record_validate(&c_rec),
+                    SidereonStatus::InvalidArgument
+                );
+                let (info, payload) = snapshot_engine_error_for_test().unwrap();
+                assert_eq!(info.family, SidereonEngineErrorFamily::RinexNav);
+                let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                assert_eq!(v["error"]["kind"], "invalid_input");
+
+                let mut eval = empty_modern_broadcast_evaluation();
+                assert_eq!(
+                    sidereon_modern_broadcast_record_evaluate(&c_rec, 0.0, 0.0, &mut eval),
+                    SidereonStatus::InvalidArgument
+                );
+                let (info, payload) = snapshot_engine_error_for_test().unwrap();
+                assert_eq!(info.family, SidereonEngineErrorFamily::RinexNav);
+                let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                assert_eq!(v["error"]["kind"], "invalid_input");
+
+                let mut store_handle: *mut SidereonBroadcastEphemeris = ptr::null_mut();
+                assert_eq!(
+                    sidereon_broadcast_ephemeris_from_modern_records(
+                        &c_rec,
+                        1,
+                        &mut store_handle
+                    ),
+                    SidereonStatus::InvalidArgument
+                );
+                assert!(store_handle.is_null());
+                let (info, payload) = snapshot_engine_error_for_test().unwrap();
+                assert_eq!(info.family, SidereonEngineErrorFamily::RinexNav);
+                let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                assert_eq!(v["error"]["kind"], "invalid_input");
+
+                let mut empty_store: *mut SidereonBroadcastEphemeris = ptr::null_mut();
+                assert_eq!(
+                    sidereon_broadcast_ephemeris_from_modern_records(
+                        ptr::null(),
+                        0,
+                        &mut empty_store
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(
+                    sidereon_broadcast_ephemeris_extend_modern_records(empty_store, &c_rec, 1),
+                    SidereonStatus::InvalidArgument
+                );
+                let (info, payload) = snapshot_engine_error_for_test().unwrap();
+                assert_eq!(info.family, SidereonEngineErrorFamily::RinexNav);
+                let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                assert_eq!(v["error"]["kind"], "invalid_input");
+                sidereon_broadcast_ephemeris_free(empty_store);
+            }
+        }
+
+        // Out-of-D19.12 orbit/clock values report NavWriteError::NotRepresentable on writers.
+        let mut unrepresentable = modern_record_to_c(&bds_base);
+        unrepresentable.elements.crs = 1.0e150;
+        let mut unrepresentable_clock = modern_record_to_c(&bds_base);
+        unrepresentable_clock.clock.af0 = f64::NAN;
+        for bad in [&unrepresentable, &unrepresentable_clock] {
+            unsafe {
+                let (mut w, mut r) = (0, 0);
+                assert_eq!(
+                    sidereon_modern_broadcast_record_to_rinex(
+                        bad,
+                        ptr::null_mut(),
+                        0,
+                        &mut w,
+                        &mut r
+                    ),
+                    SidereonStatus::InvalidArgument
+                );
+                let (info, payload) = snapshot_engine_error_for_test().unwrap();
+                assert_eq!(info.family, SidereonEngineErrorFamily::RinexNav);
+                let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                assert_eq!(v["error"]["kind"], "not_representable");
+
+                assert_eq!(
+                    sidereon_encode_rinex_nav_v4_modern(bad, 1, ptr::null_mut(), 0, &mut w, &mut r),
+                    SidereonStatus::InvalidArgument
+                );
+                let (info, payload) = snapshot_engine_error_for_test().unwrap();
+                assert_eq!(info.family, SidereonEngineErrorFamily::RinexNav);
+                let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                assert_eq!(v["error"]["kind"], "not_representable");
+            }
         }
     }
 }
