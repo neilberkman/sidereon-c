@@ -506,6 +506,25 @@ pub struct SidereonOrbitFitOptionsV2 {
     pub explicit_method: u32,
 }
 
+/// ABI version for `SidereonOrbitFitOptionsV3`.
+pub const SIDEREON_ORBIT_FIT_OPTIONS_V3_ABI: u32 = 1;
+
+/// Extended options controlling a precise-orbit fit, adding configurable
+/// geometry-quality classification thresholds (`OrbitFitOptions::geometry_thresholds`)
+/// on top of `SidereonOrbitFitOptionsV2`.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub struct SidereonOrbitFitOptionsV3 {
+    /// ABI version; must be `SIDEREON_ORBIT_FIT_OPTIONS_V3_ABI` (1).
+    pub abi_version: u32,
+    /// V2 orbit-fit options (base options, estimator, linear solve, explicit method).
+    pub base: SidereonOrbitFitOptionsV2,
+    /// Geometry-quality classification thresholds (`cond_cutoff`, `gdop_cutoff`)
+    /// applied to the final design matrix. Both cutoffs must be finite and positive.
+    pub geometry_thresholds: SidereonGeometryQualityThresholds,
+}
+
 /// Precise-orbit fit report. Opaque to C. Create with
 /// sidereon_fit_sp3_precise_orbit or sidereon_fit_precise_ephemeris_sample_orbit
 /// and release with sidereon_orbit_fit_report_free.
@@ -613,6 +632,56 @@ pub unsafe extern "C" fn sidereon_orbit_fit_options_v2_trust_region(
         let linear_solve = c_try!(trust_region_solve_from_c(OP, linear_solve));
         let defaults = sidereon_core::ephemeris::OrbitFitOptions::trust_region(linear_solve);
         *out = orbit_fit_options_v2_from_core(&defaults);
+        SidereonStatus::Ok
+    })
+}
+
+fn orbit_fit_options_v3_from_core(
+    defaults: &sidereon_core::ephemeris::OrbitFitOptions,
+) -> SidereonOrbitFitOptionsV3 {
+    SidereonOrbitFitOptionsV3 {
+        abi_version: SIDEREON_ORBIT_FIT_OPTIONS_V3_ABI,
+        base: orbit_fit_options_v2_from_core(defaults),
+        geometry_thresholds: SidereonGeometryQualityThresholds {
+            cond_cutoff: defaults.geometry_thresholds.cond_cutoff,
+            gdop_cutoff: defaults.geometry_thresholds.gdop_cutoff,
+        },
+    }
+}
+
+/// Initialize V3 orbit-fit options with core defaults (`Auto` estimator and
+/// default `GeometryQualityThresholds`).
+///
+/// Safety: `out_options` must point to writable `SidereonOrbitFitOptionsV3` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_orbit_fit_options_v3_init(
+    out_options: *mut SidereonOrbitFitOptionsV3,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_orbit_fit_options_v3_init";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_options, OP, "out_options"));
+        let defaults = sidereon_core::ephemeris::OrbitFitOptions::default();
+        *out = orbit_fit_options_v3_from_core(&defaults);
+        SidereonStatus::Ok
+    })
+}
+
+/// Initialize V3 orbit-fit options for the damped finite-difference
+/// trust-region estimator, its default integration settings, and default
+/// `GeometryQualityThresholds`.
+///
+/// Safety: `out_options` must point to writable `SidereonOrbitFitOptionsV3` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_orbit_fit_options_v3_trust_region(
+    linear_solve: u32,
+    out_options: *mut SidereonOrbitFitOptionsV3,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_orbit_fit_options_v3_trust_region";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_options, OP, "out_options"));
+        let linear_solve = c_try!(trust_region_solve_from_c(OP, linear_solve));
+        let defaults = sidereon_core::ephemeris::OrbitFitOptions::trust_region(linear_solve);
+        *out = orbit_fit_options_v3_from_core(&defaults);
         SidereonStatus::Ok
     })
 }
@@ -2345,6 +2414,1184 @@ pub(crate) unsafe fn orbit_fit_options_v2_from_c(
     Ok(core)
 }
 
+unsafe fn orbit_fit_options_v3_from_c(
+    fn_name: &str,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+) -> Result<sidereon_core::ephemeris::OrbitFitOptions, SidereonStatus> {
+    if options.is_null() {
+        return orbit_fit_options_from_c(fn_name, ptr::null(), Some(environment));
+    }
+    let options = require_ref(options, fn_name, "options")?;
+    if options.abi_version != SIDEREON_ORBIT_FIT_OPTIONS_V3_ABI {
+        set_last_error(format!(
+            "{fn_name}: unsupported SidereonOrbitFitOptionsV3 abi_version {}",
+            options.abi_version
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    let thresholds = options.geometry_thresholds;
+    if !thresholds.cond_cutoff.is_finite() || thresholds.cond_cutoff <= 0.0 {
+        set_last_error(format!(
+            "{fn_name}: geometry_thresholds.cond_cutoff must be finite and positive"
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    if !thresholds.gdop_cutoff.is_finite() || thresholds.gdop_cutoff <= 0.0 {
+        set_last_error(format!(
+            "{fn_name}: geometry_thresholds.gdop_cutoff must be finite and positive"
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    let mut core = orbit_fit_options_v2_from_c(fn_name, &options.base, environment)?;
+    core.geometry_thresholds = sidereon_core::geometry_quality::GeometryQualityThresholds {
+        cond_cutoff: thresholds.cond_cutoff,
+        gdop_cutoff: thresholds.gdop_cutoff,
+    };
+    Ok(core)
+}
+
+unsafe fn prepare_v3_report_outputs(
+    fn_name: &str,
+    out_report: *mut *mut SidereonOrbitFitReport,
+    out_degraded: Option<*mut bool>,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+) -> Result<*mut *mut SidereonOrbitFitReport, SidereonStatus> {
+    let report_range = if out_report.is_null() {
+        None
+    } else {
+        Some((
+            checked_output_range(fn_name, out_report, 1, "out_report")?,
+            "out_report",
+        ))
+    };
+    let degraded_range = match out_degraded {
+        Some(ptr) if !ptr.is_null() => Some((
+            checked_output_range(fn_name, ptr, 1, "out_degraded")?,
+            "out_degraded",
+        )),
+        _ => None,
+    };
+    reject_overlapping_optional_outputs(fn_name, &[report_range, degraded_range])?;
+    let out = require_out(out_report, fn_name, "out_report")?;
+    reject_output_overlaps_handle(fn_name, out, "out_report", options, "options")?;
+    reject_output_overlaps_handle(fn_name, out, "out_report", environment, "environment")?;
+    *out = ptr::null_mut();
+    if let Some(degraded) = out_degraded {
+        if !degraded.is_null() {
+            *degraded = false;
+        }
+        record_degrade_reason(None);
+    }
+    Ok(out)
+}
+
+/// Fit one satellite from a parsed SP3 product using V3 orbit-fit options
+/// (including `geometry_thresholds`) and an optional propagation environment.
+///
+/// Safety: `sp3` must be live; `sat_id` must be a NUL-terminated satellite token;
+/// `options` and `environment` may be NULL for defaults; `out_report` must point
+/// to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_v3(
+    sp3: *const SidereonSp3,
+    sat_id: *const c_char,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_precise_orbit_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            None,
+            options,
+            environment
+        ));
+        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        match sidereon_core::ephemeris::fit_sp3_precise_orbit(&sp3.inner, sat, &options) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
+}
+
+/// Fit one satellite from a parsed SP3 product using V3 orbit-fit options under
+/// an explicit UT1 validity mode.
+///
+/// Safety: `sp3` must be live; `sat_id` must be a NUL-terminated satellite token;
+/// `options`, `environment`, and `out_degraded` may be NULL; `out_report` must
+/// point to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_validity_v3(
+    sp3: *const SidereonSp3,
+    sat_id: *const c_char,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    permissive_ut1: bool,
+    out_report: *mut *mut SidereonOrbitFitReport,
+    out_degraded: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_precise_orbit_with_validity_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            Some(out_degraded),
+            options,
+            environment,
+        ));
+        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let mode = orbit_fit_validity_mode(permissive_ut1);
+        write_validated_orbit_fit_report(
+            OP,
+            out,
+            out_degraded,
+            sidereon::orbit_determination::fit_sp3_precise_orbit_with_validity(
+                &sp3.inner, sat, &options, mode,
+            ),
+        )
+    })
+}
+
+/// Fit one satellite from a parsed SP3 product with an explicit arc-start
+/// initial-state seed using V3 orbit-fit options.
+///
+/// Safety: `sp3` must be live; `sat_id` must be a NUL-terminated satellite token;
+/// `initial_state` must be readable; `options` and `environment` may be NULL;
+/// `out_report` must point to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_initial_state_v3(
+    sp3: *const SidereonSp3,
+    sat_id: *const c_char,
+    initial_state: *const SidereonCartesianState,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_precise_orbit_with_initial_state_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            None,
+            options,
+            environment
+        ));
+        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            initial_state,
+            "initial_state",
+        ));
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let seed = c_try!(cartesian_state_from_c(OP, initial_state));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        match sidereon::orbit_determination::fit_sp3_precise_orbit_with_initial_state(
+            &sp3.inner, sat, seed, &options,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
+}
+
+/// Fit one satellite from a parsed SP3 product with an explicit initial-state
+/// seed and UT1 validity mode using V3 orbit-fit options.
+///
+/// Safety: `sp3` must be live; `sat_id` must be a NUL-terminated satellite token;
+/// `initial_state` must be readable; `options`, `environment`, and `out_degraded`
+/// may be NULL; `out_report` must point to disjoint writable handle storage.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_initial_state_with_validity_v3(
+    sp3: *const SidereonSp3,
+    sat_id: *const c_char,
+    initial_state: *const SidereonCartesianState,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    permissive_ut1: bool,
+    out_report: *mut *mut SidereonOrbitFitReport,
+    out_degraded: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_precise_orbit_with_initial_state_with_validity_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            Some(out_degraded),
+            options,
+            environment,
+        ));
+        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            initial_state,
+            "initial_state",
+        ));
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let seed = c_try!(cartesian_state_from_c(OP, initial_state));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let mode = orbit_fit_validity_mode(permissive_ut1);
+        write_validated_orbit_fit_report(
+            OP,
+            out,
+            out_degraded,
+            sidereon::orbit_determination::fit_sp3_precise_orbit_with_initial_state_with_validity(
+                &sp3.inner, sat, seed, &options, mode,
+            ),
+        )
+    })
+}
+
+/// Fit selected satellites from a parsed SP3 product using V3 orbit-fit options.
+///
+/// Safety: `sp3` must be live; `satellites` points to `satellite_count` tokens;
+/// `options` and `environment` may be NULL; `out_report` must point to disjoint
+/// writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbits_v3(
+    sp3: *const SidereonSp3,
+    satellites: *const SidereonSatelliteToken,
+    satellite_count: usize,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_precise_orbits_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            None,
+            options,
+            environment
+        ));
+        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        match sidereon::orbit_determination::fit_sp3_precise_orbits(
+            &sp3.inner,
+            &satellites,
+            &options,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
+}
+
+/// Fit selected satellites from a parsed SP3 product using V3 orbit-fit options
+/// under an explicit UT1 validity mode.
+///
+/// Safety: `sp3` must be live; `satellites` points to `satellite_count` tokens;
+/// `options`, `environment`, and `out_degraded` may be NULL; `out_report` must
+/// point to disjoint writable handle storage.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbits_with_validity_v3(
+    sp3: *const SidereonSp3,
+    satellites: *const SidereonSatelliteToken,
+    satellite_count: usize,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    permissive_ut1: bool,
+    out_report: *mut *mut SidereonOrbitFitReport,
+    out_degraded: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_precise_orbits_with_validity_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            Some(out_degraded),
+            options,
+            environment,
+        ));
+        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let mode = orbit_fit_validity_mode(permissive_ut1);
+        write_validated_orbit_fit_report(
+            OP,
+            out,
+            out_degraded,
+            sidereon::orbit_determination::fit_sp3_precise_orbits_with_validity(
+                &sp3.inner,
+                &satellites,
+                &options,
+                mode,
+            ),
+        )
+    })
+}
+
+/// Fit every satellite declared in a parsed SP3 product using V3 orbit-fit options.
+///
+/// Safety: `sp3` must be live; `options` and `environment` may be NULL;
+/// `out_report` must point to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_all_sp3_precise_orbits_v3(
+    sp3: *const SidereonSp3,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_all_sp3_precise_orbits_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            None,
+            options,
+            environment
+        ));
+        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        match sidereon::orbit_determination::fit_all_sp3_precise_orbits(&sp3.inner, &options) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
+}
+
+/// Fit every satellite declared in a parsed SP3 product using V3 orbit-fit
+/// options under an explicit UT1 validity mode.
+///
+/// Safety: `sp3` must be live; `options`, `environment`, and `out_degraded` may
+/// be NULL; `out_report` must point to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_all_sp3_precise_orbits_with_validity_v3(
+    sp3: *const SidereonSp3,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    permissive_ut1: bool,
+    out_report: *mut *mut SidereonOrbitFitReport,
+    out_degraded: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_all_sp3_precise_orbits_with_validity_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            Some(out_degraded),
+            options,
+            environment,
+        ));
+        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let mode = orbit_fit_validity_mode(permissive_ut1);
+        write_validated_orbit_fit_report(
+            OP,
+            out,
+            out_degraded,
+            sidereon::orbit_determination::fit_all_sp3_precise_orbits_with_validity(
+                &sp3.inner, &options, mode,
+            ),
+        )
+    })
+}
+
+/// Fit one satellite from a parsed ECEF SP3 product using V3 orbit-fit options
+/// and an optional propagation environment.
+///
+/// Safety: `sp3` must be live; `sat_id` must be a NUL-terminated satellite token;
+/// `options` and `environment` may be NULL; `out_report` must point to disjoint
+/// writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbit_v3(
+    sp3: *const SidereonSp3,
+    sat_id: *const c_char,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_ecef_precise_orbit_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            None,
+            options,
+            environment
+        ));
+        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let orientation = TdbEarthOrientationProvider::new();
+        match sidereon_core::ephemeris::fit_sp3_ecef_precise_orbit(
+            &sp3.inner,
+            sat,
+            &orientation,
+            &options,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
+}
+
+/// Fit one satellite from an ECEF SP3 product using V3 orbit-fit options under
+/// an explicit UT1 validity mode. Pass NULL for `orientation_provider` to use
+/// the embedded TDB provider with `permissive_ut1`.
+///
+/// Safety: `sp3` must be live; `sat_id` must be a NUL-terminated satellite token;
+/// `orientation_provider`, `options`, `environment`, and `out_degraded` may be
+/// NULL; `out_report` must point to disjoint writable handle storage.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbit_with_validity_v3(
+    sp3: *const SidereonSp3,
+    sat_id: *const c_char,
+    orientation_provider: *const SidereonIers2010EarthOrientationProvider,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    permissive_ut1: bool,
+    out_report: *mut *mut SidereonOrbitFitReport,
+    out_degraded: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_ecef_precise_orbit_with_validity_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            Some(out_degraded),
+            options,
+            environment,
+        ));
+        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            orientation_provider,
+            "orientation_provider",
+        ));
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let mode = orbit_fit_validity_mode(permissive_ut1);
+        let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
+        let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider =
+            if orientation_provider.is_null() {
+                &embedded
+            } else {
+                (*orientation_provider).inner.as_ref()
+            };
+        write_validated_orbit_fit_report(
+            OP,
+            out,
+            out_degraded,
+            sidereon::orbit_determination::fit_sp3_ecef_precise_orbit_with_validity(
+                &sp3.inner,
+                sat,
+                orientation,
+                &options,
+                mode,
+            ),
+        )
+    })
+}
+
+/// Fit selected satellites from a parsed ECEF SP3 product using V3 orbit-fit
+/// options and an optional propagation environment.
+///
+/// Safety: `sp3` must be live; `satellites` points to `satellite_count` tokens;
+/// `options` and `environment` may be NULL; `out_report` must point to disjoint
+/// writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbits_v3(
+    sp3: *const SidereonSp3,
+    satellites: *const SidereonSatelliteToken,
+    satellite_count: usize,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_ecef_precise_orbits_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            None,
+            options,
+            environment
+        ));
+        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let orientation = TdbEarthOrientationProvider::new();
+        match sidereon_core::ephemeris::fit_sp3_ecef_precise_orbits(
+            &sp3.inner,
+            &satellites,
+            &orientation,
+            &options,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
+}
+
+/// Fit selected satellites from an ECEF SP3 product using V3 orbit-fit options
+/// under an explicit UT1 validity mode.
+///
+/// Safety: `sp3` must be live; `satellites` points to `satellite_count` tokens;
+/// `orientation_provider`, `options`, `environment`, and `out_degraded` may be
+/// NULL; `out_report` must point to disjoint writable handle storage.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbits_with_validity_v3(
+    sp3: *const SidereonSp3,
+    satellites: *const SidereonSatelliteToken,
+    satellite_count: usize,
+    orientation_provider: *const SidereonIers2010EarthOrientationProvider,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    permissive_ut1: bool,
+    out_report: *mut *mut SidereonOrbitFitReport,
+    out_degraded: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_sp3_ecef_precise_orbits_with_validity_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            Some(out_degraded),
+            options,
+            environment,
+        ));
+        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            orientation_provider,
+            "orientation_provider",
+        ));
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let mode = orbit_fit_validity_mode(permissive_ut1);
+        let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
+        let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider =
+            if orientation_provider.is_null() {
+                &embedded
+            } else {
+                (*orientation_provider).inner.as_ref()
+            };
+        write_validated_orbit_fit_report(
+            OP,
+            out,
+            out_degraded,
+            sidereon::orbit_determination::fit_sp3_ecef_precise_orbits_with_validity(
+                &sp3.inner,
+                &satellites,
+                orientation,
+                &options,
+                mode,
+            ),
+        )
+    })
+}
+
+/// Fit every satellite from a parsed ECEF SP3 product using V3 orbit-fit
+/// options and an optional propagation environment.
+///
+/// Safety: `sp3` must be live; `options` and `environment` may be NULL;
+/// `out_report` must point to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_all_sp3_ecef_precise_orbits_v3(
+    sp3: *const SidereonSp3,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_all_sp3_ecef_precise_orbits_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            None,
+            options,
+            environment
+        ));
+        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let orientation = TdbEarthOrientationProvider::new();
+        match sidereon_core::ephemeris::fit_all_sp3_ecef_precise_orbits(
+            &sp3.inner,
+            &orientation,
+            &options,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
+}
+
+/// Fit every satellite from an ECEF SP3 product using V3 orbit-fit options
+/// under an explicit UT1 validity mode.
+///
+/// Safety: `sp3` must be live; `orientation_provider`, `options`, `environment`,
+/// and `out_degraded` may be NULL; `out_report` must point to disjoint writable
+/// handle storage.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_all_sp3_ecef_precise_orbits_with_validity_v3(
+    sp3: *const SidereonSp3,
+    orientation_provider: *const SidereonIers2010EarthOrientationProvider,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    permissive_ut1: bool,
+    out_report: *mut *mut SidereonOrbitFitReport,
+    out_degraded: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_all_sp3_ecef_precise_orbits_with_validity_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            Some(out_degraded),
+            options,
+            environment,
+        ));
+        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            orientation_provider,
+            "orientation_provider",
+        ));
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let mode = orbit_fit_validity_mode(permissive_ut1);
+        let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
+        let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider =
+            if orientation_provider.is_null() {
+                &embedded
+            } else {
+                (*orientation_provider).inner.as_ref()
+            };
+        write_validated_orbit_fit_report(
+            OP,
+            out,
+            out_degraded,
+            sidereon::orbit_determination::fit_all_sp3_ecef_precise_orbits_with_validity(
+                &sp3.inner,
+                orientation,
+                &options,
+                mode,
+            ),
+        )
+    })
+}
+
+/// Fit one satellite from canonical precise-ephemeris samples using V3
+/// orbit-fit options and an optional propagation environment.
+///
+/// Safety: `samples` points to `count` sample structs; `sat_id` must be a
+/// NUL-terminated satellite token; `options` and `environment` may be NULL;
+/// `out_report` must point to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_v3(
+    samples: *const SidereonPreciseEphemerisSample,
+    count: usize,
+    sat_id: *const c_char,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_precise_ephemeris_sample_orbit_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            None,
+            options,
+            environment
+        ));
+        let raw = c_try!(require_slice(samples, count, OP, "samples"));
+        let mut parsed = Vec::with_capacity(raw.len());
+        for sample in raw {
+            parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
+        }
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        match sidereon_core::ephemeris::fit_precise_ephemeris_sample_orbit(&parsed, sat, &options) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
+}
+
+/// Fit one satellite from precise-ephemeris samples using V3 orbit-fit options
+/// under an explicit UT1 validity mode.
+///
+/// Safety: `samples` points to `count` sample structs; `sat_id` must be a
+/// NUL-terminated satellite token; `options`, `environment`, and `out_degraded`
+/// may be NULL; `out_report` must point to disjoint writable handle storage.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_validity_v3(
+    samples: *const SidereonPreciseEphemerisSample,
+    count: usize,
+    sat_id: *const c_char,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    permissive_ut1: bool,
+    out_report: *mut *mut SidereonOrbitFitReport,
+    out_degraded: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_precise_ephemeris_sample_orbit_with_validity_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            Some(out_degraded),
+            options,
+            environment,
+        ));
+        let raw = c_try!(require_slice(samples, count, OP, "samples"));
+        let mut parsed = Vec::with_capacity(raw.len());
+        for sample in raw {
+            parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
+        }
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let mode = orbit_fit_validity_mode(permissive_ut1);
+        write_validated_orbit_fit_report(
+            OP,
+            out,
+            out_degraded,
+            sidereon::orbit_determination::fit_precise_ephemeris_sample_orbit_with_validity(
+                &parsed, sat, &options, mode,
+            ),
+        )
+    })
+}
+
+/// Fit one satellite from precise-ephemeris samples with a caller-supplied
+/// initial state using V3 orbit-fit options.
+///
+/// Safety: `samples` points to `count` sample structs; `sat_id` must be a
+/// NUL-terminated satellite token; `initial_state` must be readable; `options`
+/// and `environment` may be NULL; `out_report` must point to disjoint writable
+/// handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_initial_state_v3(
+    samples: *const SidereonPreciseEphemerisSample,
+    count: usize,
+    sat_id: *const c_char,
+    initial_state: *const SidereonCartesianState,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_precise_ephemeris_sample_orbit_with_initial_state_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            None,
+            options,
+            environment
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            initial_state,
+            "initial_state",
+        ));
+        let raw = c_try!(require_slice(samples, count, OP, "samples"));
+        let mut parsed = Vec::with_capacity(raw.len());
+        for sample in raw {
+            parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
+        }
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let seed = c_try!(cartesian_state_from_c(OP, initial_state));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        match sidereon::orbit_determination::fit_precise_ephemeris_sample_orbit_with_initial_state(
+            &parsed, sat, seed, &options,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
+}
+
+/// Fit one satellite from precise-ephemeris samples with an initial state and
+/// explicit UT1 validity mode using V3 orbit-fit options.
+///
+/// Safety: `samples` points to `count` sample structs; `sat_id` must be a
+/// NUL-terminated satellite token; `initial_state` must be readable; `options`,
+/// `environment`, and `out_degraded` may be NULL; `out_report` must point to
+/// disjoint writable handle storage.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity_v3(
+    samples: *const SidereonPreciseEphemerisSample,
+    count: usize,
+    sat_id: *const c_char,
+    initial_state: *const SidereonCartesianState,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    permissive_ut1: bool,
+    out_report: *mut *mut SidereonOrbitFitReport,
+    out_degraded: *mut bool,
+) -> SidereonStatus {
+    const OP: &str =
+        "sidereon_fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            Some(out_degraded),
+            options,
+            environment,
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            initial_state,
+            "initial_state",
+        ));
+        let raw = c_try!(require_slice(samples, count, OP, "samples"));
+        let mut parsed = Vec::with_capacity(raw.len());
+        for sample in raw {
+            parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
+        }
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let seed = c_try!(cartesian_state_from_c(OP, initial_state));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let mode = orbit_fit_validity_mode(permissive_ut1);
+        write_validated_orbit_fit_report(
+            OP,
+            out,
+            out_degraded,
+            sidereon::orbit_determination::fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity(
+                &parsed, sat, seed, &options, mode,
+            ),
+        )
+    })
+}
+
+/// Fit selected satellites from precise-ephemeris samples using V3 orbit-fit
+/// options.
+///
+/// Safety: `samples` points to `count` sample structs; `satellites` points to
+/// `satellite_count` tokens; `options` and `environment` may be NULL;
+/// `out_report` must point to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbits_v3(
+    samples: *const SidereonPreciseEphemerisSample,
+    count: usize,
+    satellites: *const SidereonSatelliteToken,
+    satellite_count: usize,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_precise_ephemeris_sample_orbits_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            None,
+            options,
+            environment
+        ));
+        let raw = c_try!(require_slice(samples, count, OP, "samples"));
+        let mut parsed = Vec::with_capacity(raw.len());
+        for sample in raw {
+            parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
+        }
+        let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        match sidereon::orbit_determination::fit_precise_ephemeris_sample_orbits(
+            &parsed,
+            &satellites,
+            &options,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
+}
+
+/// Fit selected satellites from precise-ephemeris samples using V3 orbit-fit
+/// options under an explicit UT1 validity mode.
+///
+/// Safety: `samples` points to `count` sample structs; `satellites` points to
+/// `satellite_count` tokens; `options`, `environment`, and `out_degraded` may
+/// be NULL; `out_report` must point to disjoint writable handle storage.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbits_with_validity_v3(
+    samples: *const SidereonPreciseEphemerisSample,
+    count: usize,
+    satellites: *const SidereonSatelliteToken,
+    satellite_count: usize,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    permissive_ut1: bool,
+    out_report: *mut *mut SidereonOrbitFitReport,
+    out_degraded: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_precise_ephemeris_sample_orbits_with_validity_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            Some(out_degraded),
+            options,
+            environment,
+        ));
+        let raw = c_try!(require_slice(samples, count, OP, "samples"));
+        let mut parsed = Vec::with_capacity(raw.len());
+        for sample in raw {
+            parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
+        }
+        let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let mode = orbit_fit_validity_mode(permissive_ut1);
+        write_validated_orbit_fit_report(
+            OP,
+            out,
+            out_degraded,
+            sidereon::orbit_determination::fit_precise_ephemeris_sample_orbits_with_validity(
+                &parsed,
+                &satellites,
+                &options,
+                mode,
+            ),
+        )
+    })
+}
+
+/// Fit one satellite from oriented ECEF SP3 state samples using V3 orbit-fit
+/// options.
+///
+/// Safety: `samples` points to `count` sample structs; `sat_id` must be a
+/// NUL-terminated satellite token; `options` and `environment` may be NULL;
+/// `out_report` must point to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbit_v3(
+    samples: *const SidereonOrientedPreciseEphemerisStateSample,
+    count: usize,
+    sat_id: *const c_char,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_precise_ephemeris_state_sample_orbit_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            None,
+            options,
+            environment
+        ));
+        let parsed = c_try!(oriented_state_samples_from_c(OP, samples, count));
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        match sidereon::orbit_determination::fit_precise_ephemeris_state_sample_orbit(
+            &parsed, sat, &options,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
+}
+
+/// Fit one satellite from oriented ECEF SP3 state samples using V3 orbit-fit
+/// options under an explicit UT1 validity mode.
+///
+/// Safety: `samples` points to `count` sample structs; `sat_id` must be a
+/// NUL-terminated satellite token; `options`, `environment`, and `out_degraded`
+/// may be NULL; `out_report` must point to disjoint writable handle storage.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbit_with_validity_v3(
+    samples: *const SidereonOrientedPreciseEphemerisStateSample,
+    count: usize,
+    sat_id: *const c_char,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    permissive_ut1: bool,
+    out_report: *mut *mut SidereonOrbitFitReport,
+    out_degraded: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_precise_ephemeris_state_sample_orbit_with_validity_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            Some(out_degraded),
+            options,
+            environment,
+        ));
+        let parsed = c_try!(oriented_state_samples_from_c(OP, samples, count));
+        let sat = c_try!(parse_satellite_token(OP, sat_id));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let mode = orbit_fit_validity_mode(permissive_ut1);
+        write_validated_orbit_fit_report(
+            OP,
+            out,
+            out_degraded,
+            sidereon::orbit_determination::fit_precise_ephemeris_state_sample_orbit_with_validity(
+                &parsed, sat, &options, mode,
+            ),
+        )
+    })
+}
+
+/// Fit selected satellites from oriented ECEF SP3 state samples using V3
+/// orbit-fit options.
+///
+/// Safety: `samples` points to `count` sample structs; `satellites` points to
+/// `satellite_count` tokens; `options` and `environment` may be NULL;
+/// `out_report` must point to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbits_v3(
+    samples: *const SidereonOrientedPreciseEphemerisStateSample,
+    count: usize,
+    satellites: *const SidereonSatelliteToken,
+    satellite_count: usize,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    out_report: *mut *mut SidereonOrbitFitReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_precise_ephemeris_state_sample_orbits_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            None,
+            options,
+            environment
+        ));
+        let parsed = c_try!(oriented_state_samples_from_c(OP, samples, count));
+        let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        match sidereon::orbit_determination::fit_precise_ephemeris_state_sample_orbits(
+            &parsed,
+            &satellites,
+            &options,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonOrbitFitReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_orbit_fit_error(OP, err),
+        }
+    })
+}
+
+/// Fit selected satellites from oriented ECEF SP3 state samples using V3
+/// orbit-fit options under an explicit UT1 validity mode.
+///
+/// Safety: `samples` points to `count` sample structs; `satellites` points to
+/// `satellite_count` tokens; `options`, `environment`, and `out_degraded` may
+/// be NULL; `out_report` must point to disjoint writable handle storage.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbits_with_validity_v3(
+    samples: *const SidereonOrientedPreciseEphemerisStateSample,
+    count: usize,
+    satellites: *const SidereonSatelliteToken,
+    satellite_count: usize,
+    options: *const SidereonOrbitFitOptionsV3,
+    environment: *const SidereonStatePropagationEnvironment,
+    permissive_ut1: bool,
+    out_report: *mut *mut SidereonOrbitFitReport,
+    out_degraded: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_fit_precise_ephemeris_state_sample_orbits_with_validity_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(prepare_v3_report_outputs(
+            OP,
+            out_report,
+            Some(out_degraded),
+            options,
+            environment,
+        ));
+        let parsed = c_try!(oriented_state_samples_from_c(OP, samples, count));
+        let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let mode = orbit_fit_validity_mode(permissive_ut1);
+        write_validated_orbit_fit_report(
+            OP,
+            out,
+            out_degraded,
+            sidereon::orbit_determination::fit_precise_ephemeris_state_sample_orbits_with_validity(
+                &parsed,
+                &satellites,
+                &options,
+                mode,
+            ),
+        )
+    })
+}
+
 unsafe fn orbit_fit_options_from_c(
     fn_name: &str,
     options: *const SidereonOrbitFitOptions,
@@ -3386,6 +4633,26 @@ mod tests {
                     core_fit.fit_rms_3d_m.to_bits()
                 );
                 assert_eq!(actual.iterations, core_fit.iterations);
+                let expected_geom = geometry_quality_to_c(&core_fit.geometry_quality);
+                assert_eq!(actual.geometry_quality.tier, expected_geom.tier);
+                assert_eq!(actual.geometry_quality.redundancy, expected_geom.redundancy);
+                assert_eq!(actual.geometry_quality.rank, expected_geom.rank);
+                assert_eq!(
+                    actual.geometry_quality.condition_number.to_bits(),
+                    expected_geom.condition_number.to_bits()
+                );
+                assert_eq!(
+                    actual.geometry_quality.gdop.to_bits(),
+                    expected_geom.gdop.to_bits()
+                );
+                assert_eq!(
+                    actual.geometry_quality.raim_checkable,
+                    expected_geom.raim_checkable
+                );
+                assert_eq!(
+                    actual.geometry_quality.covariance_validated,
+                    expected_geom.covariance_validated
+                );
                 match &core_fit.covariance {
                     sidereon_core::ephemeris::OrbitFitCovariance::Estimated { matrix } => {
                         assert_eq!(
@@ -4035,6 +5302,336 @@ mod tests {
             assert_eq!(degraded, expected_ecef_valid.degraded.is_some());
             assert_fit_report_matches_core(report, &expected_ecef_valid.value);
             sidereon_orbit_fit_report_free(report);
+
+            crate::sp3::sidereon_sp3_free(sp3);
+        }
+    }
+
+    #[test]
+    fn orbit_fit_v3_geometry_thresholds_match_core_and_validate() {
+        use sidereon_core::geometry_quality::{GeometryQualityThresholds, ObservabilityTier};
+
+        let core_sp3 = Sp3::parse(IGS_SP3_BYTES).expect("valid SP3");
+        let sat = GnssSatelliteId::from_str("G01").expect("G01");
+
+        unsafe {
+            let mut sp3: *mut SidereonSp3 = ptr::null_mut();
+            assert_eq!(
+                crate::sp3::sidereon_sp3_load(
+                    IGS_SP3_BYTES.as_ptr(),
+                    IGS_SP3_BYTES.len(),
+                    &mut sp3,
+                ),
+                SidereonStatus::Ok
+            );
+
+            // Verify V3 initializers match core defaults.
+            let mut opts_default = std::mem::MaybeUninit::<SidereonOrbitFitOptionsV3>::uninit();
+            assert_eq!(
+                sidereon_orbit_fit_options_v3_init(opts_default.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut opts = opts_default.assume_init();
+            let core_default_thresh = GeometryQualityThresholds::default();
+            assert_eq!(opts.abi_version, SIDEREON_ORBIT_FIT_OPTIONS_V3_ABI);
+            assert_eq!(
+                opts.geometry_thresholds.cond_cutoff.to_bits(),
+                core_default_thresh.cond_cutoff.to_bits()
+            );
+            assert_eq!(
+                opts.geometry_thresholds.gdop_cutoff.to_bits(),
+                core_default_thresh.gdop_cutoff.to_bits()
+            );
+
+            let mut opts_tr = std::mem::MaybeUninit::<SidereonOrbitFitOptionsV3>::uninit();
+            assert_eq!(
+                sidereon_orbit_fit_options_v3_trust_region(
+                    SidereonTrustRegionSolve::OwnedGaussianFirstTie as u32,
+                    opts_tr.as_mut_ptr(),
+                ),
+                SidereonStatus::Ok
+            );
+            let opts_tr = opts_tr.assume_init();
+            assert_eq!(opts_tr.abi_version, SIDEREON_ORBIT_FIT_OPTIONS_V3_ABI);
+            assert_eq!(
+                opts_tr.base.estimator,
+                SidereonOrbitFitEstimator::TrustRegion as u32
+            );
+            assert_eq!(
+                opts_tr.base.linear_solve,
+                SidereonTrustRegionSolve::OwnedGaussianFirstTie as u32
+            );
+            assert_eq!(
+                opts_tr.geometry_thresholds.cond_cutoff.to_bits(),
+                core_default_thresh.cond_cutoff.to_bits()
+            );
+            assert_eq!(
+                opts_tr.geometry_thresholds.gdop_cutoff.to_bits(),
+                core_default_thresh.gdop_cutoff.to_bits()
+            );
+
+            // Baseline fit with TwoBody and default thresholds to inspect actual cond/gdop.
+            opts.base.base.force_model = SidereonPropagationForceModel::TwoBody as u32;
+            let mut core_opts = sidereon::orbit_determination::OrbitFitOptions::default();
+            core_opts.force_model = ForceModelKind::TwoBody {
+                mu_km3_s2: MU_EARTH,
+            };
+            let baseline = sidereon::orbit_determination::fit_sp3_precise_orbit(
+                &core_sp3,
+                sat,
+                &core_opts,
+            )
+            .expect("baseline core fit");
+            let base_geom = baseline.fits[&sat].geometry_quality;
+            assert!(base_geom.condition_number.is_finite() && base_geom.condition_number > 0.0);
+            assert!(base_geom.gdop.is_finite() && base_geom.gdop > 0.0);
+
+            // Choose loose thresholds so the tier is guaranteed Nominal, and tight thresholds
+            // (both via cond_cutoff and via gdop_cutoff) so the tier flips to Weak.
+            let loose = GeometryQualityThresholds {
+                cond_cutoff: base_geom.condition_number * 10.0 + 1.0,
+                gdop_cutoff: base_geom.gdop * 10.0 + 1.0,
+            };
+            let tight_cond = GeometryQualityThresholds {
+                cond_cutoff: base_geom.condition_number * 0.5,
+                gdop_cutoff: loose.gdop_cutoff,
+            };
+            let tight_gdop = GeometryQualityThresholds {
+                cond_cutoff: loose.cond_cutoff,
+                gdop_cutoff: base_geom.gdop * 0.5,
+            };
+
+            let mut core_loose = core_opts.clone();
+            core_loose.geometry_thresholds = loose;
+            let exp_loose = sidereon::orbit_determination::fit_sp3_precise_orbit(
+                &core_sp3,
+                sat,
+                &core_loose,
+            )
+            .expect("core loose fit");
+            assert_eq!(exp_loose.fits[&sat].geometry_quality.tier, ObservabilityTier::Nominal);
+
+            let mut core_tight_cond = core_opts.clone();
+            core_tight_cond.geometry_thresholds = tight_cond;
+            let exp_tight_cond = sidereon::orbit_determination::fit_sp3_precise_orbit(
+                &core_sp3,
+                sat,
+                &core_tight_cond,
+            )
+            .expect("core tight cond fit");
+            assert_eq!(
+                exp_tight_cond.fits[&sat].geometry_quality.tier,
+                ObservabilityTier::Weak
+            );
+
+            let mut core_tight_gdop = core_opts.clone();
+            core_tight_gdop.geometry_thresholds = tight_gdop;
+            let exp_tight_gdop = sidereon::orbit_determination::fit_sp3_precise_orbit(
+                &core_sp3,
+                sat,
+                &core_tight_gdop,
+            )
+            .expect("core tight gdop fit");
+            assert_eq!(
+                exp_tight_gdop.fits[&sat].geometry_quality.tier,
+                ObservabilityTier::Weak
+            );
+
+            for (thresholds, expected) in [
+                (loose, &exp_loose),
+                (tight_cond, &exp_tight_cond),
+                (tight_gdop, &exp_tight_gdop),
+            ] {
+                let mut v3 = opts;
+                v3.geometry_thresholds = SidereonGeometryQualityThresholds {
+                    cond_cutoff: thresholds.cond_cutoff,
+                    gdop_cutoff: thresholds.gdop_cutoff,
+                };
+                let mut report: *mut SidereonOrbitFitReport = ptr::null_mut();
+                assert_eq!(
+                    sidereon_fit_sp3_precise_orbit_v3(
+                        sp3,
+                        c"G01".as_ptr(),
+                        &v3,
+                        ptr::null(),
+                        &mut report,
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_fit_report_matches_core(report, expected);
+                sidereon_orbit_fit_report_free(report);
+            }
+
+            // Also verify ECEF, multi-satellite, seeded, and validity V3 entry points
+            // propagate tight geometry_thresholds bit-for-bit against sidereon-core.
+            let mut v3_tight = opts;
+            v3_tight.geometry_thresholds = SidereonGeometryQualityThresholds {
+                cond_cutoff: tight_cond.cond_cutoff,
+                gdop_cutoff: tight_cond.gdop_cutoff,
+            };
+
+            let mut report: *mut SidereonOrbitFitReport = ptr::null_mut();
+            let mut degraded = true;
+            let exp_valid = sidereon::orbit_determination::fit_sp3_precise_orbit_with_validity(
+                &core_sp3,
+                sat,
+                &core_tight_cond,
+                sidereon_core::astro::time::ValidityMode::Strict,
+            )
+            .expect("core tight valid");
+            assert_eq!(
+                sidereon_fit_sp3_precise_orbit_with_validity_v3(
+                    sp3,
+                    c"G01".as_ptr(),
+                    &v3_tight,
+                    ptr::null(),
+                    false,
+                    &mut report,
+                    &mut degraded,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(degraded, exp_valid.degraded.is_some());
+            assert_fit_report_matches_core(report, &exp_valid.value);
+            sidereon_orbit_fit_report_free(report);
+
+            let exp_ecef = sidereon::orbit_determination::fit_sp3_ecef_precise_orbit(
+                &core_sp3,
+                sat,
+                &TdbEarthOrientationProvider::new(),
+                &core_tight_cond,
+            )
+            .expect("core ecef tight");
+            assert_eq!(
+                sidereon_fit_sp3_ecef_precise_orbit_v3(
+                    sp3,
+                    c"G01".as_ptr(),
+                    &v3_tight,
+                    ptr::null(),
+                    &mut report,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_fit_report_matches_core(report, &exp_ecef);
+            sidereon_orbit_fit_report_free(report);
+
+            let sat_tokens = [satellite_token_from_text("G01")];
+            let exp_multi = sidereon::orbit_determination::fit_sp3_precise_orbits(
+                &core_sp3,
+                &[sat],
+                &core_tight_cond,
+            )
+            .expect("core multi tight");
+            assert_eq!(
+                sidereon_fit_sp3_precise_orbits_v3(
+                    sp3,
+                    sat_tokens.as_ptr(),
+                    sat_tokens.len(),
+                    &v3_tight,
+                    ptr::null(),
+                    &mut report,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_fit_report_matches_core(report, &exp_multi);
+            sidereon_orbit_fit_report_free(report);
+
+            // Seed a real engine error first, then verify invalid thresholds and ABI version
+            // return SIDEREON_STATUS_INVALID_ARGUMENT, exact op prefix, and clear the engine error.
+            let mut err_report: *mut SidereonOrbitFitReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_fit_sp3_precise_orbit_v3(
+                    sp3,
+                    c"G99".as_ptr(),
+                    &v3_tight,
+                    ptr::null(),
+                    &mut err_report,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            let mut info = std::mem::MaybeUninit::<SidereonEngineErrorInfo>::uninit();
+            assert_eq!(
+                sidereon_last_engine_error_info(info.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            assert_eq!(info.assume_init().family, SidereonEngineErrorFamily::OrbitFit);
+
+            for bad_thresholds in [
+                SidereonGeometryQualityThresholds {
+                    cond_cutoff: f64::NAN,
+                    gdop_cutoff: 10.0,
+                },
+                SidereonGeometryQualityThresholds {
+                    cond_cutoff: f64::INFINITY,
+                    gdop_cutoff: 10.0,
+                },
+                SidereonGeometryQualityThresholds {
+                    cond_cutoff: 0.0,
+                    gdop_cutoff: 10.0,
+                },
+                SidereonGeometryQualityThresholds {
+                    cond_cutoff: -5.0,
+                    gdop_cutoff: 10.0,
+                },
+                SidereonGeometryQualityThresholds {
+                    cond_cutoff: 1.0e8,
+                    gdop_cutoff: f64::NAN,
+                },
+                SidereonGeometryQualityThresholds {
+                    cond_cutoff: 1.0e8,
+                    gdop_cutoff: f64::NEG_INFINITY,
+                },
+                SidereonGeometryQualityThresholds {
+                    cond_cutoff: 1.0e8,
+                    gdop_cutoff: 0.0,
+                },
+                SidereonGeometryQualityThresholds {
+                    cond_cutoff: 1.0e8,
+                    gdop_cutoff: -1.0,
+                },
+            ] {
+                let mut bad_v3 = opts;
+                bad_v3.geometry_thresholds = bad_thresholds;
+                let mut rejected: *mut SidereonOrbitFitReport = ptr::null_mut();
+                assert_eq!(
+                    sidereon_fit_sp3_precise_orbit_v3(
+                        sp3,
+                        c"G01".as_ptr(),
+                        &bad_v3,
+                        ptr::null(),
+                        &mut rejected,
+                    ),
+                    SidereonStatus::InvalidArgument
+                );
+                assert!(rejected.is_null());
+                let mut msg_buf = [0 as c_char; 256];
+                sidereon_last_error_message(msg_buf.as_mut_ptr(), msg_buf.len());
+                let msg = std::ffi::CStr::from_ptr(msg_buf.as_ptr()).to_string_lossy();
+                assert!(
+                    msg.starts_with("sidereon_fit_sp3_precise_orbit_v3:"),
+                    "unexpected error message: {msg}"
+                );
+                assert_eq!(
+                    sidereon_last_engine_error_info(info.as_mut_ptr()),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(info.assume_init().family, SidereonEngineErrorFamily::None);
+            }
+
+            let mut bad_abi = opts;
+            bad_abi.abi_version = 99;
+            let mut rejected: *mut SidereonOrbitFitReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_fit_sp3_precise_orbit_v3(
+                    sp3,
+                    c"G01".as_ptr(),
+                    &bad_abi,
+                    ptr::null(),
+                    &mut rejected,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(rejected.is_null());
 
             crate::sp3::sidereon_sp3_free(sp3);
         }
