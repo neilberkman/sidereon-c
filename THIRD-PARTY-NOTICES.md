@@ -312,9 +312,12 @@ supply embedded reference tables and test data; no source code was copied:
   domain and is distributed by NGA without restriction. The embedded file is the
   official 15-arcminute grid (`WW15MGH.DAC`) decimated to a 1-degree lattice.
 - Regional geoid test windows under `bindings/c/tests/fixtures/geoid/`:
-  - `geoid18_prvi_window.gtx`: small window cut from NOAA National Geodetic
-    Survey GEOID18 (`g2018p0`), a work of the U.S. Government in the public
-    domain (17 U.S.C. 105).
+  - `geoid18_prvi_window_le.bin` and `geoid18_prvi_window.gtx`: small windows
+    cut from NOAA National Geodetic Survey GEOID18 (`g2018p0`), works of the
+    U.S. Government in the public domain (17 U.S.C. 105).
   - `nrcan_ht2_nodata_window.gtx`: small window cut from Natural Resources
     Canada `HT2_2010v70.gtx` (via OSGeo `proj-datumgrid`), distributed under
     the Open Government Licence - Canada.
+  - `qgeoidcol2023_deg_window.isg`: small window cut from Q. Liu, M. Schmidt,
+    L. Sánchez, L. Moisés, and D. Cortez (2023), `QGeoidCOL2023`, GFZ Data
+    Services / ISG (`doi:10.5880/isg.2023.007`), licensed under CC BY 4.0.
