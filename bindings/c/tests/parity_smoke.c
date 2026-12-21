@@ -674,7 +674,8 @@ static int exercise_atmosphere(void) {
         return fail("atmosphere: supplied lst matches derived", 1);
     }
 
-    /* Ap-history mode: marshalling an Ap array through the binding must solve. */
+    /* Ap-history mode: marshalling an Ap array enables switches[9] = -1 forcing
+     * and must differ from quiet scalar ap. */
     SidereonAtmosphereInput aph = input;
     aph.has_ap_array = true;
     for (size_t i = 0; i < SIDEREON_ATMOSPHERE_AP_ARRAY_LEN; i++) {
@@ -683,7 +684,9 @@ static int exercise_atmosphere(void) {
     SidereonAtmosphereOutput aph_output;
     if (sidereon_atmosphere_nrlmsise00(&aph, &aph_output) != SIDEREON_STATUS_OK ||
         !same_bits(aph_output.density_kg_m3, W5_PREDICT_ATMOSPHERE_AP_HISTORY_DENSITY_KG_M3_BITS) ||
-        !same_bits(aph_output.temperature_k, W5_PREDICT_ATMOSPHERE_AP_HISTORY_TEMPERATURE_K_BITS)) {
+        !same_bits(aph_output.temperature_k, W5_PREDICT_ATMOSPHERE_AP_HISTORY_TEMPERATURE_K_BITS) ||
+        f64_to_bits(aph_output.density_kg_m3) == f64_to_bits(output.density_kg_m3) ||
+        f64_to_bits(aph_output.temperature_k) == f64_to_bits(output.temperature_k)) {
         return fail("atmosphere: nrlmsise00 ap-history", 1);
     }
 

@@ -18,12 +18,11 @@ pub const SIDEREON_ATMOSPHERE_AP_ARRAY_LEN: usize = 7;
 ///
 /// When `has_lst` is false the core derives local apparent solar time from `sec`
 /// and `lon_deg`; when true, `lst` (hours) is used verbatim. When `has_ap_array`
-/// is false the scalar `ap` drives the daily magnetic forcing; when true,
-/// `ap_array` supplies the 7-element 3-hour `Ap` history for Ap-history mode
-/// (selecting Ap-history mode without magnetic history in the engine returns
-/// `AtmosphereError::MissingApArray`, mapped to `missing_ap_array` under
-/// `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE`). Source the quiet-Sun defaults
-/// for `f107`, `f107a`, and `ap` from `sidereon_atmosphere_input_default`.
+/// is false the scalar `ap` drives the daily magnetic forcing (`switches[9] = 1`);
+/// when true, `ap_array` supplies the 7-element 3-hour `Ap` history and
+/// `sidereon_atmosphere_nrlmsise00` evaluates `gtd7d` in Ap-history mode
+/// (`switches[9] = -1`). Source the quiet-Sun defaults for `f107`, `f107a`, and
+/// `ap` from `sidereon_atmosphere_input_default`.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonAtmosphereInput {
@@ -94,19 +93,23 @@ pub struct SidereonAtmosphereOutput {
 }
 
 /// Evaluate NRLMSISE-00 total mass density and temperature at a geodetic point
-/// and epoch (Picone et al., 2002; Hedin, 1987). Delegates to
-/// sidereon_core::astro::atmosphere::nrlmsise00_with_lst, which derives the local
-/// solar time in core when has_lst is false (or uses the supplied lst when
-/// true). The Ap history is passed through when has_ap_array is set, otherwise
-/// the scalar ap drives the daily forcing.
+/// and epoch (Picone et al., 2002; Hedin, 1987). Evaluates
+/// `sidereon_core::astro::atmosphere::gtd7d` with metric flags, deriving local
+/// solar time via `local_solar_time(sec, lon_deg)` when `has_lst` is false (or
+/// using `lst` verbatim when true). When `has_ap_array` is true, switch 9 is
+/// set to `-1` so `ap_array` drives 3-hour Ap-history forcing; otherwise
+/// switch 9 stays `1` and scalar `ap` drives daily forcing.
 ///
 /// Domain limits: `doy` in `1..=366`, `alt_km` in `[0, 1000]` km, `lat_deg` in
 /// `[-90, 90]` degrees, and `f107`, `f107a`, `ap`, and `ap_array` entries (when
 /// `has_ap_array` is true) finite and nonnegative. Violations, non-finite inputs,
-/// missing magnetic history in Ap-history mode, or evaluations yielding negative
-/// density or non-positive temperature return `SIDEREON_STATUS_INVALID_ARGUMENT`
-/// with `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE` (`out_of_domain`,
-/// `non_finite_input`, or `missing_ap_array`).
+/// or evaluations yielding negative density or non-positive temperature return
+/// `SIDEREON_STATUS_INVALID_ARGUMENT` with
+/// `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE` (`out_of_domain` or
+/// `non_finite_input`). The `missing_ap_array` variant also belongs to the
+/// `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE` error schema for completeness, but
+/// is not triggerable through `sidereon_atmosphere_nrlmsise00` because
+/// `has_ap_array` always pairs Ap-history mode selection with `ap_array`.
 ///
 /// Safety: input must point to a SidereonAtmosphereInput; out must point to a
 /// SidereonAtmosphereOutput.
@@ -125,7 +128,11 @@ pub unsafe extern "C" fn sidereon_atmosphere_nrlmsise00(
                 "sidereon_atmosphere_nrlmsise00",
                 "input"
             ));
-            let lst = input.has_lst.then_some(input.lst);
+            let lst = if input.has_lst {
+                input.lst
+            } else {
+                local_solar_time(input.sec, input.lon_deg)
+            };
             let ap_array: Option<ApArray> = input.has_ap_array.then_some(input.ap_array);
             let core_input = NrlmsiseInput {
                 year: input.year,
@@ -134,13 +141,17 @@ pub unsafe extern "C" fn sidereon_atmosphere_nrlmsise00(
                 alt: input.alt_km,
                 g_lat: input.lat_deg,
                 g_long: input.lon_deg,
-                lst: 0.0,
+                lst,
                 f107a: input.f107a,
                 f107: input.f107,
                 ap: input.ap,
                 ap_array,
             };
-            let output = match nrlmsise00_with_lst(&core_input, lst) {
+            let mut switches = [1; 24];
+            if input.has_ap_array {
+                switches[9] = -1;
+            }
+            let output = match gtd7d(&core_input, &Flags::new(switches)) {
                 Ok(output) => output,
                 Err(err) => return map_atmosphere_error("sidereon_atmosphere_nrlmsise00", err),
             };
@@ -601,5 +612,140 @@ mod tests {
                 assert!(out.temperature_k > 0.0);
             }
         }
+    }
+
+    #[test]
+    fn atmosphere_ap_history_matches_engine_gtd7d_and_differs_from_scalar_ap() {
+        clear_engine_error();
+
+        let mut quiet = sidereon_atmosphere_input_default();
+        quiet.year = 2020;
+        quiet.doy = 175;
+        quiet.sec = 43200.0;
+        quiet.alt_km = 400.0;
+        quiet.lat_deg = 55.0;
+        quiet.lon_deg = 12.0;
+
+        let storm_array = [100.0, 80.0, 90.0, 110.0, 70.0, 60.0, 50.0];
+        let mut storm = quiet;
+        storm.has_ap_array = true;
+        storm.ap_array = storm_array;
+
+        let mut storm_modified = storm;
+        storm_modified.ap_array[6] = 200.0;
+
+        let mut storm_explicit_lst = storm;
+        storm_explicit_lst.has_lst = true;
+        storm_explicit_lst.lst = 14.25;
+
+        let mut quiet_out = SidereonAtmosphereOutput {
+            density_kg_m3: 0.0,
+            temperature_k: 0.0,
+        };
+        let mut storm_out = quiet_out;
+        let mut storm_modified_out = quiet_out;
+        let mut storm_lst_out = quiet_out;
+
+        unsafe {
+            assert_eq!(
+                sidereon_atmosphere_nrlmsise00(&quiet, &mut quiet_out),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_atmosphere_nrlmsise00(&storm, &mut storm_out),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_atmosphere_nrlmsise00(&storm_modified, &mut storm_modified_out),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_atmosphere_nrlmsise00(&storm_explicit_lst, &mut storm_lst_out),
+                SidereonStatus::Ok
+            );
+        }
+
+        // Scalar ap path matches Flags::metric() bit for bit.
+        let derived_lst = local_solar_time(quiet.sec, quiet.lon_deg);
+        let core_quiet = NrlmsiseInput {
+            year: quiet.year,
+            doy: quiet.doy,
+            sec: quiet.sec,
+            alt: quiet.alt_km,
+            g_lat: quiet.lat_deg,
+            g_long: quiet.lon_deg,
+            lst: derived_lst,
+            f107a: quiet.f107a,
+            f107: quiet.f107,
+            ap: quiet.ap,
+            ap_array: None,
+        };
+        let expected_quiet = gtd7d(&core_quiet, &Flags::metric()).expect("quiet");
+        assert_eq!(
+            quiet_out.density_kg_m3.to_bits(),
+            expected_quiet.density().to_bits()
+        );
+        assert_eq!(
+            quiet_out.temperature_k.to_bits(),
+            expected_quiet.temperature_alt().to_bits()
+        );
+
+        // Ap-history path matches gtd7d with switches[9] = -1 bit for bit.
+        let mut ap_switches = [1; 24];
+        ap_switches[9] = -1;
+        let ap_flags = Flags::new(ap_switches);
+
+        let mut core_storm = core_quiet;
+        core_storm.ap_array = Some(storm_array);
+        let expected_storm = gtd7d(&core_storm, &ap_flags).expect("storm");
+        assert_eq!(
+            storm_out.density_kg_m3.to_bits(),
+            expected_storm.density().to_bits()
+        );
+        assert_eq!(
+            storm_out.temperature_k.to_bits(),
+            expected_storm.temperature_alt().to_bits()
+        );
+
+        // Storm Ap history must actually alter both density and temperature relative to quiet ap.
+        assert_ne!(
+            storm_out.density_kg_m3.to_bits(),
+            quiet_out.density_kg_m3.to_bits()
+        );
+        assert_ne!(
+            storm_out.temperature_k.to_bits(),
+            quiet_out.temperature_k.to_bits()
+        );
+        assert!(storm_out.density_kg_m3 > quiet_out.density_kg_m3);
+
+        // Changing a trailing 3-hour history entry changes the result and matches gtd7d.
+        let mut core_storm_modified = core_storm;
+        core_storm_modified.ap_array = Some(storm_modified.ap_array);
+        let expected_modified = gtd7d(&core_storm_modified, &ap_flags).expect("modified storm");
+        assert_eq!(
+            storm_modified_out.density_kg_m3.to_bits(),
+            expected_modified.density().to_bits()
+        );
+        assert_eq!(
+            storm_modified_out.temperature_k.to_bits(),
+            expected_modified.temperature_alt().to_bits()
+        );
+        assert_ne!(
+            storm_modified_out.density_kg_m3.to_bits(),
+            storm_out.density_kg_m3.to_bits()
+        );
+
+        // Explicit LST combines cleanly with Ap-history mode.
+        let mut core_storm_lst = core_storm;
+        core_storm_lst.lst = storm_explicit_lst.lst;
+        let expected_storm_lst = gtd7d(&core_storm_lst, &ap_flags).expect("storm explicit lst");
+        assert_eq!(
+            storm_lst_out.density_kg_m3.to_bits(),
+            expected_storm_lst.density().to_bits()
+        );
+        assert_eq!(
+            storm_lst_out.temperature_k.to_bits(),
+            expected_storm_lst.temperature_alt().to_bits()
+        );
     }
 }

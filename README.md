@@ -957,8 +957,9 @@ position and velocity evaluation.
   1.2) ionosphere, IONEX maps, troposphere delay models (Saastamoinen, Niell,
   VMF1, altitude-scaled ZWD), and NRLMSISE-00 neutral-atmosphere density
   (`sidereon_atmosphere_nrlmsise00`: `doy` in `1..=366`, `alt_km` in
-  `[0, 1000]` km, `lat_deg` in `[-90, 90]` deg, finite nonnegative solar flux
-  and geomagnetic indices or 7-element `ap_array` magnetic history).
+  `[0, 1000]` km, `lat_deg` in `[-90, 90]` deg, finite nonnegative solar flux,
+  daily `ap`, and 7-element `ap_array` magnetic history when `has_ap_array` is
+  set).
 - **Terrain and geoid.** DTED elevation lookup on tiles you supply, batch
   queries, memory-mappable terrain stores, EGM96 and EGM2008 geoid grids,
   PROJ-compatible EGM96 GTX interpolation with explicit fused/separate
