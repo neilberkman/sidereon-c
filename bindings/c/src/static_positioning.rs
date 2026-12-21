@@ -19,6 +19,57 @@ pub struct SidereonStaticPositionEpoch {
     pub weight_count: usize,
 }
 
+/// ABI version for `SidereonStaticPositionEpochV3`.
+pub const SIDEREON_STATIC_POSITION_EPOCH_V3_ABI_VERSION: u32 = 1;
+
+/// One static-position epoch using the full `SidereonSppInputsV3` bundle
+/// (exposing Galileo NeQuick-G and SBAS ionospheric grid per epoch alongside
+/// BeiDou Klobuchar, GLONASS channels, meteorology, and pseudorange code).
+/// Initialize with `sidereon_static_position_epoch_v3_init`.
+///
+/// Robust reweighting, QZSS clock model, and troposphere model are solve-wide
+/// settings on `SidereonStaticPositionOptionsV2`; setting `inputs.base.robust_enabled`
+/// or a per-epoch `inputs.models` value that disagrees with the solve options
+/// is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonStaticPositionEpochV3 {
+    /// Must equal `SIDEREON_STATIC_POSITION_EPOCH_V3_ABI_VERSION` (1).
+    pub abi_version: u32,
+    /// Single-epoch V3 SPP fields for this receive epoch.
+    pub inputs: crate::spp::SidereonSppInputsV3,
+    /// Optional positive measurement-weight multipliers aligned with
+    /// `inputs.base.base.observations`.
+    pub weights: *const f64,
+    /// Number of entries in `weights`. Zero means no caller multipliers.
+    pub weight_count: usize,
+}
+
+/// Initialize a `SidereonStaticPositionEpochV3` with engine defaults.
+///
+/// Safety: `out_epoch` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_static_position_epoch_v3_init(
+    out_epoch: *mut SidereonStaticPositionEpochV3,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_static_position_epoch_v3_init";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_uninit_out(out_epoch, OP, "out_epoch"));
+        let mut inputs = std::mem::MaybeUninit::<crate::spp::SidereonSppInputsV3>::uninit();
+        let st = crate::spp::sidereon_spp_inputs_v3_init(inputs.as_mut_ptr());
+        if st != SidereonStatus::Ok {
+            return st;
+        }
+        out.write(SidereonStaticPositionEpochV3 {
+            abi_version: SIDEREON_STATIC_POSITION_EPOCH_V3_ABI_VERSION,
+            inputs: inputs.assume_init(),
+            weights: ptr::null(),
+            weight_count: 0,
+        });
+        SidereonStatus::Ok
+    })
+}
+
 /// Static-position solver options. Initialize with
 /// sidereon_static_position_options_init for engine defaults.
 #[repr(C)]
@@ -411,6 +462,117 @@ pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v2(
             out_solution,
         )
     })
+}
+
+/// Solve a static multi-epoch pseudorange position from a loaded SP3 source
+/// using `SidereonStaticPositionEpochV3` (supporting per-epoch Galileo
+/// NeQuick-G and SBAS ionospheric grids) and optional
+/// `SidereonStaticPositionOptionsV2` (NULL selects engine defaults).
+///
+/// Safety: `sp3` must be a live handle; `epochs` points to `epoch_count`
+/// entries or is NULL when `epoch_count == 0`; `options` may be NULL;
+/// `out_error` and `out_solution` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_static_position_sp3_v3(
+    sp3: *const SidereonSp3,
+    epochs: *const SidereonStaticPositionEpochV3,
+    epoch_count: usize,
+    options: *const SidereonStaticPositionOptionsV2,
+    out_error: *mut SidereonStaticPositionErrorKind,
+    out_solution: *mut *mut SidereonStaticPositionSolution,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_solve_static_position_sp3_v3";
+    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
+        let sp3 = c_try!(require_ref(sp3, FN, "sp3"));
+        solve_static_position_v3_common(
+            FN,
+            &sp3.inner,
+            epochs,
+            epoch_count,
+            options,
+            out_error,
+            out_solution,
+        )
+    })
+}
+
+/// Solve a static multi-epoch pseudorange position from broadcast ephemeris
+/// using `SidereonStaticPositionEpochV3` (supporting per-epoch Galileo
+/// NeQuick-G and SBAS ionospheric grids) and optional
+/// `SidereonStaticPositionOptionsV2` (NULL selects engine defaults).
+///
+/// Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
+/// entries or is NULL when `epoch_count == 0`; `options` may be NULL;
+/// `out_error` and `out_solution` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v3(
+    broadcast: *const SidereonBroadcastEphemeris,
+    epochs: *const SidereonStaticPositionEpochV3,
+    epoch_count: usize,
+    options: *const SidereonStaticPositionOptionsV2,
+    out_error: *mut SidereonStaticPositionErrorKind,
+    out_solution: *mut *mut SidereonStaticPositionSolution,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_solve_static_position_broadcast_v3";
+    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
+        let broadcast = c_try!(require_ref(broadcast, FN, "broadcast"));
+        solve_static_position_v3_common(
+            FN,
+            broadcast.inner.as_ref(),
+            epochs,
+            epoch_count,
+            options,
+            out_error,
+            out_solution,
+        )
+    })
+}
+
+unsafe fn solve_static_position_v3_common<E: EphemerisSource>(
+    fn_name: &str,
+    source: &E,
+    epochs: *const SidereonStaticPositionEpochV3,
+    epoch_count: usize,
+    options: *const SidereonStaticPositionOptionsV2,
+    out_error: *mut SidereonStaticPositionErrorKind,
+    out_solution: *mut *mut SidereonStaticPositionSolution,
+) -> SidereonStatus {
+    c_try!(init_static_position_error(
+        out_error,
+        SidereonStaticPositionErrorKind::None
+    ));
+    let out_solution = c_try!(static_position_validation(
+        out_error,
+        require_out(out_solution, fn_name, "out_solution")
+    ));
+    *out_solution = ptr::null_mut();
+    let solve_options = match options.as_ref() {
+        Some(value) => {
+            let (qzss_clock, troposphere_model) = c_try!(static_position_validation(
+                out_error,
+                crate::spp::spp_model_options_from_c(fn_name, &value.models)
+            ));
+            let mut opts = c_try!(static_position_validation(
+                out_error,
+                static_options_from_c(fn_name, &value.base)
+            ));
+            opts.qzss_clock = qzss_clock;
+            opts.troposphere_model = troposphere_model;
+            opts
+        }
+        None => CoreStaticSolveOptions::default(),
+    };
+    let epochs = c_try!(static_position_validation(
+        out_error,
+        static_epochs_v3_from_c(fn_name, epochs, epoch_count, &solve_options)
+    ));
+    match core_solve_static(source, &epochs, solve_options) {
+        Ok(inner) => {
+            write_boxed_handle(out_solution, SidereonStaticPositionSolution { inner });
+            SidereonStatus::Ok
+        }
+        Err(err) => map_static_position_error(fn_name, err, out_error),
+    }
 }
 
 unsafe fn solve_static_position_v2_common<E: EphemerisSource>(
@@ -1097,6 +1259,60 @@ unsafe fn static_epochs_from_c(
         } else {
             let weights = require_slice(epoch.weights, epoch.weight_count, fn_name, "weights")?;
             if weights.len() != epoch.inputs.base.observation_count {
+                set_last_error(format!(
+                    "{fn_name}: epochs[{idx}].weight_count must match observation_count"
+                ));
+                return Err(SidereonStatus::InvalidArgument);
+            }
+            Some(weights.to_vec())
+        };
+        let mut core_epoch = CoreStaticEpoch::from_solve_inputs(solve_inputs);
+        core_epoch.weights = weights;
+        out.push(core_epoch);
+    }
+    Ok(out)
+}
+
+unsafe fn static_epochs_v3_from_c(
+    fn_name: &str,
+    epochs: *const SidereonStaticPositionEpochV3,
+    epoch_count: usize,
+    solve_options: &CoreStaticSolveOptions,
+) -> Result<Vec<CoreStaticEpoch>, SidereonStatus> {
+    let raw = require_slice(epochs, epoch_count, fn_name, "epochs")?;
+    let mut out = Vec::with_capacity(raw.len());
+    for (idx, epoch) in raw.iter().enumerate() {
+        if epoch.abi_version != SIDEREON_STATIC_POSITION_EPOCH_V3_ABI_VERSION {
+            set_last_error(format!(
+                "{fn_name}: unsupported SidereonStaticPositionEpochV3 abi_version {} at epoch {idx}",
+                epoch.abi_version
+            ));
+            return Err(SidereonStatus::InvalidArgument);
+        }
+        if epoch.inputs.base.robust_enabled {
+            set_last_error(format!(
+                "{fn_name}: epochs[{idx}] must configure robust reweighting on SidereonStaticPositionOptionsV2, not per-epoch inputs"
+            ));
+            return Err(SidereonStatus::InvalidArgument);
+        }
+        reject_unusable_max_gdop(fn_name, &epoch.inputs.base.policy)?;
+        let solve_inputs = crate::spp::build_spp_solve_inputs_v3(fn_name, &epoch.inputs)?;
+        let default_inputs = SolveInputs::default();
+        if (solve_inputs.qzss_clock != default_inputs.qzss_clock
+            && solve_inputs.qzss_clock != solve_options.qzss_clock)
+            || (solve_inputs.troposphere_model != default_inputs.troposphere_model
+                && solve_inputs.troposphere_model != solve_options.troposphere_model)
+        {
+            set_last_error(format!(
+                "{fn_name}: epochs[{idx}] per-epoch model selector conflicts with SidereonStaticPositionOptionsV2::models"
+            ));
+            return Err(SidereonStatus::InvalidArgument);
+        }
+        let weights = if epoch.weight_count == 0 {
+            None
+        } else {
+            let weights = require_slice(epoch.weights, epoch.weight_count, fn_name, "weights")?;
+            if weights.len() != epoch.inputs.base.base.observation_count {
                 set_last_error(format!(
                     "{fn_name}: epochs[{idx}].weight_count must match observation_count"
                 ));
@@ -2033,6 +2249,286 @@ mod tests {
 
         for (error, expected) in cases {
             assert_eq!(static_position_error_value(&error), expected);
+        }
+    }
+
+    #[test]
+    fn static_position_v3_exposes_galileo_nequick_and_models_matching_engine_bitwise() {
+        let sp3_bytes = include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+        let sp3 = SidereonSp3 {
+            inner: Sp3::parse(sp3_bytes)
+                .unwrap()
+                .with_interpolation_options(Sp3InterpolationOptions::default()),
+        };
+        let nav_bytes = include_bytes!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+        let mut broadcast_handle = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                crate::broadcast::sidereon_broadcast_ephemeris_parse_nav(
+                    nav_bytes.as_ptr(),
+                    nav_bytes.len(),
+                    &mut broadcast_handle,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let broadcast_ref = unsafe { &*broadcast_handle };
+
+        let rx_true = [3_582_105.0_f64, 532_590.0, 5_232_754.0];
+        let t_rx_sp3 = 646_272_000.0 + 3600.0;
+        let mut core_obs = Vec::new();
+        for sys in [GnssSystem::Gps, GnssSystem::Galileo] {
+            for prn in 1..=36 {
+                let Ok(sat) = GnssSatelliteId::new(sys, prn) else {
+                    continue;
+                };
+                if let Ok(pred) = observables_predict(
+                    &sp3.inner,
+                    sat,
+                    rx_true,
+                    t_rx_sp3,
+                    PredictOptions::default(),
+                ) {
+                    if pred.elevation_deg > 12.0 {
+                        let pr = pred.geometric_range_m
+                            - pred.sat_clock_s.unwrap_or(0.0) * sidereon_core::constants::C_M_S
+                            + 12.0;
+                        core_obs.push(Observation {
+                            satellite_id: sat,
+                            pseudorange_m: pr,
+                        });
+                    }
+                }
+            }
+        }
+        assert!(core_obs.iter().any(|o| o.satellite_id.system == GnssSystem::Galileo));
+        assert!(core_obs.len() >= 6);
+
+        let sat_c: Vec<std::ffi::CString> = core_obs
+            .iter()
+            .map(|o| std::ffi::CString::new(o.satellite_id.to_string()).unwrap())
+            .collect();
+        let c_obs: Vec<SidereonObservation> = core_obs
+            .iter()
+            .zip(&sat_c)
+            .map(|(o, s)| SidereonObservation {
+                sat_id: s.as_ptr(),
+                pseudorange_m: o.pseudorange_m,
+            })
+            .collect();
+
+        unsafe {
+            let mut ep = std::mem::MaybeUninit::<SidereonStaticPositionEpochV3>::uninit();
+            assert_eq!(
+                sidereon_static_position_epoch_v3_init(ep.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut ep = ep.assume_init();
+            ep.inputs.base.base.observations = c_obs.as_ptr();
+            ep.inputs.base.base.observation_count = c_obs.len();
+            ep.inputs.base.base.t_rx_j2000_s = t_rx_sp3;
+            ep.inputs.base.base.t_rx_second_of_day_s = 3600.0;
+            ep.inputs.base.base.day_of_year = 176.0;
+            ep.inputs.base.base.ionosphere = true;
+            ep.inputs.base.base.troposphere = true;
+            ep.inputs.galileo_nequick = SidereonGalileoNequickCoeffs {
+                present: true,
+                ai0: 63.7,
+                ai1: 0.0,
+                ai2: 0.0,
+            };
+
+            let mut opts = std::mem::MaybeUninit::<SidereonStaticPositionOptionsV2>::uninit();
+            assert_eq!(
+                sidereon_static_position_options_v2_init(opts.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut opts = opts.assume_init();
+            opts.base.initial_position_m = [rx_true[0] + 50.0, rx_true[1] - 50.0, rx_true[2], ];
+            opts.base.with_geodetic = true;
+            opts.models.troposphere_model = SidereonTroposphereModel::SaastamoinenNiell as u32;
+            opts.models.qzss_clock = SidereonQzssClock::Separate as u32;
+
+            let mut core_si = SolveInputs::default();
+            core_si.observations = core_obs.clone();
+            core_si.t_rx_j2000_s = t_rx_sp3;
+            core_si.t_rx_second_of_day_s = 3600.0;
+            core_si.day_of_year = 176.0;
+            core_si.corrections = Corrections {
+                ionosphere: true,
+                troposphere: true,
+            };
+            core_si.galileo_nequick = Some(GalileoNequickCoeffs {
+                ai0: 63.7,
+                ai1: 0.0,
+                ai2: 0.0,
+            });
+            let core_ep_nequick = CoreStaticEpoch::from_solve_inputs(core_si.clone());
+            let mut core_si_no_nequick = core_si;
+            core_si_no_nequick.galileo_nequick = None;
+            let core_ep_klob = CoreStaticEpoch::from_solve_inputs(core_si_no_nequick);
+
+            let mut core_opts = CoreStaticSolveOptions::default();
+            core_opts.initial_position_m = opts.base.initial_position_m;
+            core_opts.with_geodetic = true;
+            core_opts.troposphere_model =
+                sidereon_core::positioning::TroposphereModel::SaastamoinenNiell;
+            core_opts.qzss_clock = sidereon_core::positioning::QzssClock::Separate;
+
+            let expected_nequick =
+                core_solve_static(&sp3.inner, &[core_ep_nequick], core_opts).unwrap();
+            let expected_klob =
+                core_solve_static(&sp3.inner, &[core_ep_klob], core_opts).unwrap();
+            assert_ne!(
+                expected_nequick.position.x_m.to_bits(),
+                expected_klob.position.x_m.to_bits()
+            );
+
+            let mut err_kind = SidereonStaticPositionErrorKind::None;
+            let mut sol = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_static_position_sp3_v3(
+                    &sp3,
+                    &ep,
+                    1,
+                    &opts,
+                    &mut err_kind,
+                    &mut sol
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(err_kind, SidereonStaticPositionErrorKind::None);
+            let mut pos = [0.0_f64; 3];
+            assert_eq!(
+                sidereon_static_position_solution_position(sol, pos.as_mut_ptr(), 3),
+                SidereonStatus::Ok
+            );
+            assert_eq!(pos[0].to_bits(), expected_nequick.position.x_m.to_bits());
+            assert_eq!(pos[1].to_bits(), expected_nequick.position.y_m.to_bits());
+            assert_eq!(pos[2].to_bits(), expected_nequick.position.z_m.to_bits());
+            sidereon_static_position_solution_free(sol);
+
+            // Also verify broadcast V3 with NULL options (default options) matches engine bit-for-bit.
+            let t_rx_bc = 646_358_400.0;
+            let mut bc_obs = Vec::new();
+            for prn in 1..=32 {
+                let sat = GnssSatelliteId::new(GnssSystem::Gps, prn).unwrap();
+                if let Ok(pred) = observables_predict(
+                    broadcast_ref.inner.as_ref(),
+                    sat,
+                    rx_true,
+                    t_rx_bc,
+                    PredictOptions::default(),
+                ) {
+                    if pred.elevation_deg > 12.0 {
+                        let pr = pred.geometric_range_m
+                            - pred.sat_clock_s.unwrap_or(0.0) * sidereon_core::constants::C_M_S;
+                        bc_obs.push(Observation {
+                            satellite_id: sat,
+                            pseudorange_m: pr,
+                        });
+                    }
+                }
+            }
+            assert!(bc_obs.len() >= 5);
+            let bc_sat_c: Vec<std::ffi::CString> = bc_obs
+                .iter()
+                .map(|o| std::ffi::CString::new(o.satellite_id.to_string()).unwrap())
+                .collect();
+            let bc_c_obs: Vec<SidereonObservation> = bc_obs
+                .iter()
+                .zip(&bc_sat_c)
+                .map(|(o, s)| SidereonObservation {
+                    sat_id: s.as_ptr(),
+                    pseudorange_m: o.pseudorange_m,
+                })
+                .collect();
+            let mut bc_ep = ep;
+            bc_ep.inputs.base.base.observations = bc_c_obs.as_ptr();
+            bc_ep.inputs.base.base.observation_count = bc_c_obs.len();
+            bc_ep.inputs.base.base.t_rx_j2000_s = t_rx_bc;
+            bc_ep.inputs.base.base.ionosphere = false;
+            bc_ep.inputs.base.base.troposphere = false;
+            bc_ep.inputs.galileo_nequick.present = false;
+            let mut core_bc_si = SolveInputs::default();
+            core_bc_si.observations = bc_obs;
+            core_bc_si.t_rx_j2000_s = t_rx_bc;
+            core_bc_si.t_rx_second_of_day_s = 3600.0;
+            core_bc_si.day_of_year = 176.0;
+            let expected_bc = core_solve_static(
+                broadcast_ref.inner.as_ref(),
+                &[CoreStaticEpoch::from_solve_inputs(core_bc_si)],
+                CoreStaticSolveOptions::default(),
+            )
+            .unwrap();
+            let mut bc_sol = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_static_position_broadcast_v3(
+                    broadcast_handle,
+                    &bc_ep,
+                    1,
+                    ptr::null(),
+                    &mut err_kind,
+                    &mut bc_sol
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_static_position_solution_position(bc_sol, pos.as_mut_ptr(), 3),
+                SidereonStatus::Ok
+            );
+            assert_eq!(pos[0].to_bits(), expected_bc.position.x_m.to_bits());
+            assert_eq!(pos[1].to_bits(), expected_bc.position.y_m.to_bits());
+            assert_eq!(pos[2].to_bits(), expected_bc.position.z_m.to_bits());
+            sidereon_static_position_solution_free(bc_sol);
+
+            // Refusals: per-epoch robust_enabled, conflicting per-epoch models, bad ABI version.
+            let mut bad_robust = ep;
+            bad_robust.inputs.base.robust_enabled = true;
+            assert_eq!(
+                sidereon_solve_static_position_sp3_v3(
+                    &sp3,
+                    &bad_robust,
+                    1,
+                    &opts,
+                    &mut err_kind,
+                    &mut sol
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(err_kind, SidereonStaticPositionErrorKind::InvalidInput);
+
+            let mut bad_model = ep;
+            bad_model.inputs.models.troposphere_model = SidereonTroposphereModel::SaastamoinenNiell as u32;
+            assert_eq!(
+                sidereon_solve_static_position_sp3_v3(
+                    &sp3,
+                    &bad_model,
+                    1,
+                    ptr::null(),
+                    &mut err_kind,
+                    &mut sol
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(err_kind, SidereonStaticPositionErrorKind::InvalidInput);
+
+            let mut bad_abi = ep;
+            bad_abi.abi_version = 99;
+            assert_eq!(
+                sidereon_solve_static_position_sp3_v3(
+                    &sp3,
+                    &bad_abi,
+                    1,
+                    &opts,
+                    &mut err_kind,
+                    &mut sol
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(err_kind, SidereonStaticPositionErrorKind::InvalidInput);
+
+            crate::broadcast::sidereon_broadcast_ephemeris_free(broadcast_handle);
         }
     }
 }
