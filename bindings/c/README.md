@@ -1393,7 +1393,14 @@ solver coupling:
   `SidereonAraimIntegrityAllocation`; read `hpl_m`, `vpl_m`,
   `sigma_acc_h_m`, and `sigma_acc_v_m` through
   `sidereon_araim_result_summary`, then release the result with
-  `sidereon_araim_result_free`.
+  `sidereon_araim_result_free`. Effective range sigmas must lie in
+  `[1e-30, 1e30]` m (`sigma_ura_m <= 1e30` m) with largest-to-smallest integrity
+  and accuracy sigma ratios each at most `1e15`, nominal biases `b_nom_m` in
+  `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`, and allocation
+  probabilities `0` where allowed (not both `phmi_vert` and `phmi_hor` zero;
+  `phmi_total > 0`; `p_emt == 0.0` defaults to `1e-5`) or in `[1e-100, 1)`.
+  Violations return `SIDEREON_STATUS_INVALID_ARGUMENT` with
+  `SIDEREON_ENGINE_ERROR_FAMILY_ARAIM` (`invalid_ism` or `invalid_allocation`).
 
 ## Smoke test
 
@@ -1423,8 +1430,11 @@ reference point, for one) rounds each operation separately, as Rust does.
 Generated reference values use the published Sidereon engine 4.6.0.
 The smoke checks pin Klobuchar and IONEX delays to RTKLIB demo5, a default
 J2 propagation arc to Orekit 13.1.10 and Hipparchus 4.0.3, and Doppler
-range rates and shifts to Skyfield 1.54. SciPy supplies trust-region and
-Shapiro–Wilk reference results, and CSPICE supplies ephemeris states.
+range rates and shifts to Skyfield 1.54. SciPy supplies trust-region
+reference results, and CSPICE supplies ephemeris states. Initial orbit
+determination, Lambert transfers, and two-body element conversions are
+evaluated from the published equations and compared with Orekit and
+high-precision arithmetic.
 
 ## Numerical API
 
@@ -1477,7 +1487,8 @@ values must fit their RTCM field widths. Read conversion errors through
 | Area | Entry points and behavior |
 | --- | --- |
 | RTKLIB epochs, SP3, SPP, geometry, tides | `SidereonRtklibEpoch` (`sidereon_rtklib_epoch_{new,from_civil,checked_add_seconds,seconds_since}`), `sidereon_sp3_{position,transmit_state}_rtklib`, `sidereon_solve_rtklib` (`SidereonRtklibSppOptions`, `SidereonRtklibFaultExclusion`, `SidereonRtklibSppInputs`, `SidereonRtklibSppSolution` accessors, `SIDEREON_ENGINE_ERROR_FAMILY_RTKLIB_SPP`), `sidereon_azimuth_elevation_rtklib`, `sidereon_try_azimuth_elevation_rtklib` with typed DOP errors, `sidereon_dop_rtklib`, `sidereon_ocean_tide_loading_rtklib`. |
-| ARAIM algorithm & mode statuses | `SidereonAraimAlgorithm` (`sidereon_araim_algorithm_default`), `sidereon_araim_with_algorithm`, `sidereon_araim_detailed`, `SidereonFaultModeStatus`, `SidereonAraimDetailedResult` (`_result`, `_mode_statuses`, `_equal`, `_free`), `sidereon_araim_result_equal`. The default MAAST solver honors `max_fault_order`. `SIDEREON_ARAIM_ALGORITHM_MAAST_AUTOMATIC` derives fault order from event probabilities and the unmonitored-risk threshold. |
+| ARAIM algorithm & mode statuses | `SidereonAraimAlgorithm` (`sidereon_araim_algorithm_default`), `sidereon_araim_with_algorithm`, `sidereon_araim_detailed`, `SidereonFaultModeStatus`, `SidereonAraimDetailedResult` (`_result`, `_mode_statuses`, `_equal`, `_free`), `sidereon_araim_result_equal`. The default two-pass WG-C Reference ADD v3.1 solver honors `max_fault_order`. `SIDEREON_ARAIM_ALGORITHM_MAAST_AUTOMATIC` derives the maximum fault order from event probabilities and the unmonitored-risk threshold (Milestone 3 Report Annex A). |
+| NRLMSISE-00 neutral atmosphere | `SidereonAtmosphereInput` (`sidereon_atmosphere_input_default`), `sidereon_atmosphere_nrlmsise00`. Requires `doy` in `1..=366`, `alt_km` in `[0, 1000]` km, `lat_deg` in `[-90, 90]` deg, and finite nonnegative `f107`, `f107a`, `ap`, and `ap_array` entries (when `has_ap_array` is true); violations or missing magnetic history in Ap-history mode return `SIDEREON_STATUS_INVALID_ARGUMENT` with `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE`. |
 | Chi-square quantiles | `sidereon_chi2_{inv,isf}_{accurate,cephes}` for explicit compensated extreme-tail or Cephes quantiles. The default uses Cephes with a compensated fallback for non-finite arithmetic. |
 | GNSS attitude & turn caches | `SidereonTurnTiming` (`sidereon_turn_timing_default`), `sidereon_gnss_attitude_law_galileo_iov_yaw_rate`, `sidereon_gnss_attitude_with_turn_timing`, `sidereon_gnss_attitude_batch`, `sidereon_gnss_attitude_batch_with_turn_timing`, `SidereonGnssAttitudeEvaluation`, stateful `SidereonGnssAttitudeProvider` (`_new`, `_law`, `_clear_cache`, `_attitude`, `_evaluation`, `_attitude_batch`, `_evaluation_batch`, `_free`), and stateful `SidereonOrekitGnssAttitudeProvider` (`_new`, `_attitude`, `_attitude_batch`, `_free`). Geometric timing remains the default. Yaw and body axes in nominal mode follow Orekit's rotation. |
 | Orekit eclipse & SRP | `sidereon_orekit_{earth,moon,earth_moon}_lighting_ratio_m`, `sidereon_orekit_earth_moon_shadow_fraction_m`, `sidereon_solar_radiation_pressure_with_pressure_and_spacecraft`, `sidereon_solar_radiation_pressure_acceleration_with_orekit_eclipse_m`. |

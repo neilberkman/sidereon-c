@@ -722,9 +722,15 @@ position and velocity evaluation.
   ```
 - **ARAIM solver selection and mode statuses.** `sidereon_araim_with_algorithm`
   and `sidereon_araim_detailed` accept `SidereonAraimAlgorithm` (`CONSERVATIVE`
-  by default, `MAAST_AUTOMATIC`, or `ADD_FIRST_PASS`). The default MAAST
-  solver honors `max_fault_order`. `MAAST_AUTOMATIC` derives the order from
-  event probabilities and the unmonitored-risk threshold.
+  by default, `MAAST_AUTOMATIC`, or `ADD_FIRST_PASS`). The default two-pass
+  WG-C Reference ADD v3.1 solver honors `max_fault_order`, while
+  `MAAST_AUTOMATIC` derives the maximum fault order from event probabilities and
+  the unmonitored-risk threshold (Milestone 3 Report Annex A). Effective range
+  sigmas must lie in `[1e-30, 1e30]` m (`sigma_ura_m <= 1e30` m) with integrity
+  and accuracy sigma ratios at most `1e15`, biases in `[0, 1e30]` m, fault
+  priors `0` or in `[1e-100, 1)`, and allocation probabilities `0` where
+  allowed (not both `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`) or in
+  `[1e-100, 1)`.
   `SidereonAraimDetailedResult` exposes the protection-level
   result, value equality (`sidereon_araim_result_equal`,
   `sidereon_araim_detailed_result_equal`), and per-mode `SidereonFaultModeStatus`
@@ -919,8 +925,10 @@ position and velocity evaluation.
   `sidereon_constellation_merge_sat_metadata_at`).
 - **Orbital mechanics.** Classical, equinoctial, and modified-equinoctial
   element conversions, anomaly conversions, Lambert transfer solutions, initial
-  orbit determination (Gauss, Gibbs, Herrick-Gibbs), and relative motion in
-  RSW / RTN / RIC / LVLH frames with Clohessy-Wiltshire propagation.
+  orbit determination (Gauss, Gibbs, Herrick-Gibbs) — evaluated from the
+  published equations and compared with Orekit and high-precision arithmetic —
+  and relative motion in RSW / RTN / RIC / LVLH frames with closed-form
+  Hill / Clohessy-Wiltshire propagation.
 - **Geometry and events.** Coordinate-frame transforms and geocentric NEU basis
   helpers, geometry observability classification
   (`sidereon_geometry_quality_classify`), look angles, ground tracks (including
@@ -945,8 +953,12 @@ position and velocity evaluation.
   rise/set and transit finding, satellite visual magnitude, and almanac events:
   seasons, moon phases, meridian transits, lunar and solar eclipses, and
   planetary events.
-- **Atmosphere.** Klobuchar and NeQuick-G ionosphere, IONEX maps, troposphere
-  delay models, and NRLMSISE-00 density.
+- **Atmosphere.** Klobuchar and Galileo NeQuick-G (European Commission Issue
+  1.2) ionosphere, IONEX maps, troposphere delay models (Saastamoinen, Niell,
+  VMF1, altitude-scaled ZWD), and NRLMSISE-00 neutral-atmosphere density
+  (`sidereon_atmosphere_nrlmsise00`: `doy` in `1..=366`, `alt_km` in
+  `[0, 1000]` km, `lat_deg` in `[-90, 90]` deg, finite nonnegative solar flux
+  and geomagnetic indices or 7-element `ap_array` magnetic history).
 - **Terrain and geoid.** DTED elevation lookup on tiles you supply, batch
   queries, memory-mappable terrain stores, EGM96 and EGM2008 geoid grids,
   PROJ-compatible EGM96 GTX interpolation with explicit fused/separate
