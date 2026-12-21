@@ -9,7 +9,8 @@ use crate::engine_error::{
     record_engine_error, SidereonEngineErrorFamily,
 };
 use crate::orbit_fit::{
-    orbit_fit_options_v2_from_c, orbit_fit_options_v2_from_core, SidereonOrbitFitOptionsV2,
+    orbit_fit_options_v2_from_c, orbit_fit_options_v2_from_core, orbit_fit_options_v3_from_c,
+    orbit_fit_options_v3_from_core, SidereonOrbitFitOptionsV2, SidereonOrbitFitOptionsV3,
 };
 use sidereon::satellite_events::{
     broadcast_events as core_broadcast_events, clock_series_jumps as core_clock_series_jumps,
@@ -30,8 +31,12 @@ use sidereon_core::ephemeris::Sp3;
 
 /// ABI version for `SidereonGapFitOptions`.
 pub const SIDEREON_GAP_FIT_OPTIONS_ABI_VERSION: u32 = 1;
+/// ABI version for `SidereonGapFitOptionsV2`.
+pub const SIDEREON_GAP_FIT_OPTIONS_V2_ABI_VERSION: u32 = 1;
 /// ABI version for `SidereonSp3OrbitEventOptions`.
 pub const SIDEREON_SP3_ORBIT_EVENT_OPTIONS_ABI_VERSION: u32 = 1;
+/// ABI version for `SidereonSp3OrbitEventOptionsV2`.
+pub const SIDEREON_SP3_ORBIT_EVENT_OPTIONS_V2_ABI_VERSION: u32 = 1;
 /// ABI version for `SidereonClockJumpOptions`.
 pub const SIDEREON_CLOCK_JUMP_OPTIONS_ABI_VERSION: u32 = 1;
 /// ABI version for `SidereonBroadcastEventOptions`.
@@ -161,6 +166,11 @@ pub struct SidereonClockSample {
 
 /// Arc-fit test configuration across SP3 position gaps (`GapFitOptions`).
 /// Initialize with `sidereon_gap_fit_options_default`.
+///
+/// This V1 struct holds `SidereonOrbitFitOptionsV2` and uses the default
+/// `OrbitFitOptions::geometry_thresholds`. To configure `geometry_thresholds`,
+/// use `SidereonGapFitOptionsV2` inside `SidereonSp3OrbitEventOptionsV2` with
+/// `sidereon_sp3_orbit_events_v2`.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonGapFitOptions {
@@ -186,8 +196,43 @@ pub struct SidereonGapFitOptions {
     pub permissive_ut1: bool,
 }
 
+/// Extended arc-fit test configuration across SP3 position gaps (`GapFitOptions`),
+/// carrying `SidereonOrbitFitOptionsV3` (including `geometry_thresholds`).
+/// Initialize with `sidereon_gap_fit_options_v2_default`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonGapFitOptionsV2 {
+    /// Must equal `sizeof(SidereonGapFitOptionsV2)`.
+    pub struct_size: u32,
+    /// Must equal `SIDEREON_GAP_FIT_OPTIONS_V2_ABI_VERSION`.
+    pub abi_version: u32,
+    /// Span of samples taken on each side of a gap, seconds.
+    pub side_s: f64,
+    /// Fewest samples required on each side of a gap.
+    pub min_side_samples: usize,
+    /// Longest gap tested, seconds.
+    pub max_gap_s: f64,
+    /// Bound on the three-dimensional RMS residual of the fit, metres.
+    pub bound_m: f64,
+    /// When false, uses `OrbitFitOptions::default()`; when true, reads `fit`
+    /// and optional `environment`.
+    pub use_custom_fit: bool,
+    /// Custom V3 orbit-fit options (including `geometry_thresholds`) used when
+    /// `use_custom_fit` is true.
+    pub fit: SidereonOrbitFitOptionsV3,
+    /// Optional propagation environment used when `use_custom_fit` is true; may be NULL.
+    pub environment: *const SidereonStatePropagationEnvironment,
+    /// UT1 validity policy: true selects `ValidityMode::Permissive` (default),
+    /// false selects `ValidityMode::Strict`.
+    pub permissive_ut1: bool,
+}
+
 /// Options for `sidereon_sp3_orbit_events` (`Sp3OrbitEventOptions`).
 /// Initialize with `sidereon_sp3_orbit_event_options_default`.
+///
+/// This V1 struct holds `SidereonGapFitOptions` (which embeds V2 orbit-fit
+/// options). Use `SidereonSp3OrbitEventOptionsV2` with
+/// `sidereon_sp3_orbit_events_v2` to configure `OrbitFitOptions::geometry_thresholds`.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonSp3OrbitEventOptions {
@@ -207,6 +252,32 @@ pub struct SidereonSp3OrbitEventOptions {
     pub enable_gap_fit: bool,
     /// Gap-fit options used when `enable_gap_fit` is true.
     pub gap_fit: SidereonGapFitOptions,
+}
+
+/// Extended options for `sidereon_sp3_orbit_events_v2` (`Sp3OrbitEventOptions`),
+/// carrying `SidereonGapFitOptionsV2` with V3 orbit-fit options (including
+/// `geometry_thresholds`). Initialize with `sidereon_sp3_orbit_event_options_v2_default`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonSp3OrbitEventOptionsV2 {
+    /// Must equal `sizeof(SidereonSp3OrbitEventOptionsV2)`.
+    pub struct_size: u32,
+    /// Must equal `SIDEREON_SP3_ORBIT_EVENT_OPTIONS_V2_ABI_VERSION`.
+    pub abi_version: u32,
+    /// Satellites examined.
+    pub satellites: SidereonSatelliteSelection,
+    /// Whether inter-product disagreement comparison is enabled.
+    pub has_product_disagreement_bound_m: bool,
+    /// Bound on the separation of two products at a shared epoch, metres.
+    pub product_disagreement_bound_m: f64,
+    /// Whether hold-out interpolation residual checking is enabled.
+    pub has_hold_out_tolerance_m: bool,
+    /// Hold-out interpolation residual tolerance, metres.
+    pub hold_out_tolerance_m: f64,
+    /// Whether the arc-fit test across data gaps is enabled.
+    pub enable_gap_fit: bool,
+    /// V2 gap-fit options used when `enable_gap_fit` is true.
+    pub gap_fit: SidereonGapFitOptionsV2,
 }
 
 /// Options for `sidereon_clock_series_jumps` and `sidereon_sp3_clock_events`
@@ -395,9 +466,10 @@ pub struct SidereonPostEventSeed {
 }
 
 /// Owned multi-satellite event report (`SatelliteEventReport`).
-/// Create with `sidereon_sp3_orbit_events`, `sidereon_sp3_clock_events`,
-/// `sidereon_broadcast_events`, or `sidereon_satellite_event_report_combine`;
-/// release with `sidereon_satellite_event_report_free`.
+/// Create with `sidereon_sp3_orbit_events`, `sidereon_sp3_orbit_events_v2`,
+/// `sidereon_sp3_clock_events`, `sidereon_broadcast_events`, or
+/// `sidereon_satellite_event_report_combine`; release with
+/// `sidereon_satellite_event_report_free`.
 pub struct SidereonSatelliteEventReport {
     pub(crate) inner: CoreSatelliteEventReport,
 }
@@ -890,6 +962,40 @@ unsafe fn gap_fit_options_from_c(
     Ok(core)
 }
 
+unsafe fn gap_fit_options_v2_from_c(
+    fn_name: &str,
+    opts: &SidereonGapFitOptionsV2,
+) -> Result<CoreGapFitOptions, SidereonStatus> {
+    let expected_size = std::mem::size_of::<SidereonGapFitOptionsV2>();
+    if opts.struct_size as usize != expected_size {
+        set_last_error(format!(
+            "{fn_name}: SidereonGapFitOptionsV2 struct_size must be {expected_size}"
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    if opts.abi_version != SIDEREON_GAP_FIT_OPTIONS_V2_ABI_VERSION {
+        set_last_error(format!(
+            "{fn_name}: unsupported SidereonGapFitOptionsV2 abi_version {}",
+            opts.abi_version
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    let mut core = CoreGapFitOptions::default();
+    core.side_s = opts.side_s;
+    core.min_side_samples = opts.min_side_samples;
+    core.max_gap_s = opts.max_gap_s;
+    core.bound_m = opts.bound_m;
+    if opts.use_custom_fit {
+        core.fit = orbit_fit_options_v3_from_c(fn_name, &opts.fit, opts.environment)?;
+    }
+    core.validity = if opts.permissive_ut1 {
+        ValidityMode::Permissive
+    } else {
+        ValidityMode::Strict
+    };
+    Ok(core)
+}
+
 unsafe fn sp3_orbit_event_options_from_c(
     fn_name: &str,
     opts: *const SidereonSp3OrbitEventOptions,
@@ -914,6 +1020,43 @@ unsafe fn sp3_orbit_event_options_from_c(
         .then_some(opts.hold_out_tolerance_m);
     core.gap_fit = if opts.enable_gap_fit {
         Some(gap_fit_options_from_c(fn_name, &opts.gap_fit)?)
+    } else {
+        None
+    };
+    Ok(core)
+}
+
+unsafe fn sp3_orbit_event_options_v2_from_c(
+    fn_name: &str,
+    opts: *const SidereonSp3OrbitEventOptionsV2,
+) -> Result<CoreSp3OrbitEventOptions, SidereonStatus> {
+    let Some(opts) = opts.as_ref() else {
+        return Ok(CoreSp3OrbitEventOptions::default());
+    };
+    let expected_size = std::mem::size_of::<SidereonSp3OrbitEventOptionsV2>();
+    if opts.struct_size as usize != expected_size {
+        set_last_error(format!(
+            "{fn_name}: SidereonSp3OrbitEventOptionsV2 struct_size must be {expected_size}"
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    if opts.abi_version != SIDEREON_SP3_ORBIT_EVENT_OPTIONS_V2_ABI_VERSION {
+        set_last_error(format!(
+            "{fn_name}: unsupported SidereonSp3OrbitEventOptionsV2 abi_version {}",
+            opts.abi_version
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    let mut core = CoreSp3OrbitEventOptions::default();
+    core.satellites = satellite_selection_from_c(fn_name, &opts.satellites)?;
+    core.product_disagreement_bound_m = opts
+        .has_product_disagreement_bound_m
+        .then_some(opts.product_disagreement_bound_m);
+    core.hold_out_tolerance_m = opts
+        .has_hold_out_tolerance_m
+        .then_some(opts.hold_out_tolerance_m);
+    core.gap_fit = if opts.enable_gap_fit {
+        Some(gap_fit_options_v2_from_c(fn_name, &opts.gap_fit)?)
     } else {
         None
     };
@@ -996,6 +1139,8 @@ pub extern "C" fn sidereon_satellite_selection_default() -> SidereonSatelliteSel
 }
 
 /// Return default `SidereonGapFitOptions` matching `GapFitOptions::default()`.
+/// Use `sidereon_gap_fit_options_v2_default` for V3 orbit-fit options
+/// (including `geometry_thresholds`).
 #[no_mangle]
 pub extern "C" fn sidereon_gap_fit_options_default() -> SidereonGapFitOptions {
     let d = CoreGapFitOptions::default();
@@ -1012,7 +1157,28 @@ pub extern "C" fn sidereon_gap_fit_options_default() -> SidereonGapFitOptions {
     }
 }
 
+/// Return default `SidereonGapFitOptionsV2` matching `GapFitOptions::default()`,
+/// including `struct_size`, `abi_version`, and V3 orbit-fit defaults.
+#[no_mangle]
+pub extern "C" fn sidereon_gap_fit_options_v2_default() -> SidereonGapFitOptionsV2 {
+    let d = CoreGapFitOptions::default();
+    SidereonGapFitOptionsV2 {
+        struct_size: std::mem::size_of::<SidereonGapFitOptionsV2>() as u32,
+        abi_version: SIDEREON_GAP_FIT_OPTIONS_V2_ABI_VERSION,
+        side_s: d.side_s,
+        min_side_samples: d.min_side_samples,
+        max_gap_s: d.max_gap_s,
+        bound_m: d.bound_m,
+        use_custom_fit: false,
+        fit: orbit_fit_options_v3_from_core(&d.fit),
+        environment: ptr::null(),
+        permissive_ut1: matches!(d.validity, ValidityMode::Permissive),
+    }
+}
+
 /// Return default `SidereonSp3OrbitEventOptions` matching `Sp3OrbitEventOptions::default()`.
+/// Use `sidereon_sp3_orbit_event_options_v2_default` with
+/// `sidereon_sp3_orbit_events_v2` to configure `OrbitFitOptions::geometry_thresholds`.
 #[no_mangle]
 pub extern "C" fn sidereon_sp3_orbit_event_options_default() -> SidereonSp3OrbitEventOptions {
     let d = CoreSp3OrbitEventOptions::default();
@@ -1025,6 +1191,25 @@ pub extern "C" fn sidereon_sp3_orbit_event_options_default() -> SidereonSp3Orbit
         hold_out_tolerance_m: d.hold_out_tolerance_m.unwrap_or(0.0),
         enable_gap_fit: d.gap_fit.is_some(),
         gap_fit: sidereon_gap_fit_options_default(),
+    }
+}
+
+/// Return default `SidereonSp3OrbitEventOptionsV2` matching
+/// `Sp3OrbitEventOptions::default()`, including `struct_size`, `abi_version`,
+/// and `SidereonGapFitOptionsV2`.
+#[no_mangle]
+pub extern "C" fn sidereon_sp3_orbit_event_options_v2_default() -> SidereonSp3OrbitEventOptionsV2 {
+    let d = CoreSp3OrbitEventOptions::default();
+    SidereonSp3OrbitEventOptionsV2 {
+        struct_size: std::mem::size_of::<SidereonSp3OrbitEventOptionsV2>() as u32,
+        abi_version: SIDEREON_SP3_ORBIT_EVENT_OPTIONS_V2_ABI_VERSION,
+        satellites: sidereon_satellite_selection_default(),
+        has_product_disagreement_bound_m: d.product_disagreement_bound_m.is_some(),
+        product_disagreement_bound_m: d.product_disagreement_bound_m.unwrap_or(0.0),
+        has_hold_out_tolerance_m: d.hold_out_tolerance_m.is_some(),
+        hold_out_tolerance_m: d.hold_out_tolerance_m.unwrap_or(0.0),
+        enable_gap_fit: d.gap_fit.is_some(),
+        gap_fit: sidereon_gap_fit_options_v2_default(),
     }
 }
 
@@ -1061,6 +1246,10 @@ pub extern "C" fn sidereon_broadcast_event_options_default() -> SidereonBroadcas
 /// (`sidereon::satellite_events::sp3_orbit_events`). Release the report with
 /// `sidereon_satellite_event_report_free`.
 ///
+/// This V1 entry point takes `SidereonSp3OrbitEventOptions` (whose `gap_fit`
+/// embeds V2 orbit-fit options). Use `sidereon_sp3_orbit_events_v2` with
+/// `SidereonSp3OrbitEventOptionsV2` to configure `OrbitFitOptions::geometry_thresholds`.
+///
 /// Safety: `products` points to `product_count` live `SidereonSp3*` handles (or
 /// is NULL when `product_count == 0`); `options` is readable or NULL; `out_report`
 /// points to writable handle storage.
@@ -1077,6 +1266,45 @@ pub unsafe extern "C" fn sidereon_sp3_orbit_events(
         let result = (|| -> Result<CoreSatelliteEventReport, SidereonStatus> {
             let core_products = read_sp3_products(OP, products, product_count)?;
             let core_opts = sp3_orbit_event_options_from_c(OP, options)?;
+            core_sp3_orbit_events(&core_products, &core_opts)
+                .map_err(|err| map_satellite_event_error(OP, &err))
+        })();
+        match result {
+            Ok(inner) => {
+                write_boxed_handle(out_report, SidereonSatelliteEventReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(status) => {
+                out_report.write(ptr::null_mut());
+                status
+            }
+        }
+    })
+}
+
+/// Detect orbit maneuvers and discontinuities over a series of SP3 products
+/// (`sidereon::satellite_events::sp3_orbit_events`) using
+/// `SidereonSp3OrbitEventOptionsV2`, which carries `SidereonGapFitOptionsV2`
+/// and `SidereonOrbitFitOptionsV3` (including `geometry_thresholds`). Release
+/// the report with `sidereon_satellite_event_report_free`.
+///
+/// Safety: `products` points to `product_count` live `SidereonSp3*` handles (or
+/// is NULL when `product_count == 0`); `options` is readable or NULL; `out_report`
+/// points to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sp3_orbit_events_v2(
+    products: *const *const SidereonSp3,
+    product_count: usize,
+    options: *const SidereonSp3OrbitEventOptionsV2,
+    out_report: *mut *mut SidereonSatelliteEventReport,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_sp3_orbit_events_v2";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_report = c_try!(require_out(out_report, OP, "out_report"));
+        let result = (|| -> Result<CoreSatelliteEventReport, SidereonStatus> {
+            reject_output_overlaps_handle(OP, out_report, "out_report", options, "options")?;
+            let core_products = read_sp3_products(OP, products, product_count)?;
+            let core_opts = sp3_orbit_event_options_v2_from_c(OP, options)?;
             core_sp3_orbit_events(&core_products, &core_opts)
                 .map_err(|err| map_satellite_event_error(OP, &err))
         })();
@@ -2997,5 +3225,942 @@ mod tests {
                 "missing fields object for {expected_kind}"
             );
         }
+    }
+
+    fn read_last_error_text() -> String {
+        let mut buf = [0u8; 512];
+        let written = unsafe { sidereon_last_error_message(buf.as_mut_ptr().cast(), buf.len()) };
+        String::from_utf8(buf[..written].to_vec()).expect("UTF-8 last error message")
+    }
+
+    unsafe fn assert_report_matches_core(
+        report: *const SidereonSatelliteEventReport,
+        expected: &CoreSatelliteEventReport,
+    ) {
+        let mut ts = 0u32;
+        assert_eq!(
+            sidereon_satellite_event_report_time_scale(report, &mut ts),
+            SidereonStatus::Ok
+        );
+        assert_eq!(ts, time_scale_to_c_code(expected.time_scale));
+
+        let mut sat_count = 0usize;
+        assert_eq!(
+            sidereon_satellite_event_report_satellite_count(report, &mut sat_count),
+            SidereonStatus::Ok
+        );
+        assert_eq!(sat_count, expected.satellites.len());
+
+        let mut ev_count = 0usize;
+        assert_eq!(
+            sidereon_satellite_event_report_event_count(report, &mut ev_count),
+            SidereonStatus::Ok
+        );
+        assert_eq!(ev_count, expected.events().count());
+
+        for (&sat, exp_tl) in &expected.satellites {
+            let tok = satellite_token(sat);
+            let mut present = false;
+            let mut tl: *mut SidereonSatelliteTimeline = ptr::null_mut();
+            assert_eq!(
+                sidereon_satellite_event_report_timeline(
+                    report,
+                    tok.bytes.as_ptr(),
+                    &mut present,
+                    &mut tl,
+                ),
+                SidereonStatus::Ok
+            );
+            assert!(present && !tl.is_null());
+            let mut summary: SidereonSatelliteTimelineSummary = std::mem::zeroed();
+            assert_eq!(
+                sidereon_satellite_timeline_summary(tl, &mut summary),
+                SidereonStatus::Ok
+            );
+            assert_eq!(summary.satellite.bytes, tok.bytes);
+            assert_eq!(
+                summary.first_j2000_s.to_bits(),
+                exp_tl.first_j2000_s.to_bits()
+            );
+            assert_eq!(
+                summary.last_j2000_s.to_bits(),
+                exp_tl.last_j2000_s.to_bits()
+            );
+            assert_eq!(summary.event_count, exp_tl.events.len());
+            assert_eq!(summary.untested_count, exp_tl.untested.len());
+
+            let mut ev_summaries = vec![
+                std::mem::zeroed::<SidereonSatelliteEventSummary>();
+                exp_tl.events.len().max(1)
+            ];
+            let mut ev_written = 0usize;
+            let mut ev_required = 0usize;
+            assert_eq!(
+                sidereon_satellite_timeline_events(
+                    tl,
+                    ev_summaries.as_mut_ptr(),
+                    ev_summaries.len(),
+                    &mut ev_written,
+                    &mut ev_required,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(ev_written, exp_tl.events.len());
+            assert_eq!(ev_required, exp_tl.events.len());
+
+            for (ev_idx, exp_ev) in exp_tl.events.iter().enumerate() {
+                let mut evidence =
+                    vec![SidereonEventEvidence::default(); exp_ev.evidence.len().max(1)];
+                let mut written = 0usize;
+                let mut required = 0usize;
+                assert_eq!(
+                    sidereon_satellite_timeline_event_evidence(
+                        tl,
+                        ev_idx,
+                        evidence.as_mut_ptr(),
+                        evidence.len(),
+                        &mut written,
+                        &mut required,
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(written, exp_ev.evidence.len());
+                assert_eq!(required, exp_ev.evidence.len());
+                assert_event_matches_core(&ev_summaries[ev_idx], &evidence[..written], exp_ev);
+            }
+
+            let mut untested =
+                vec![SidereonUntestedInterval::default(); exp_tl.untested.len().max(1)];
+            let mut written = 0usize;
+            let mut required = 0usize;
+            assert_eq!(
+                sidereon_satellite_timeline_untested(
+                    tl,
+                    untested.as_mut_ptr(),
+                    untested.len(),
+                    &mut written,
+                    &mut required,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(written, exp_tl.untested.len());
+            assert_eq!(required, exp_tl.untested.len());
+            for (g, e) in untested[..written].iter().zip(&exp_tl.untested) {
+                assert_eq!(g.start_j2000_s.to_bits(), e.start_j2000_s.to_bits());
+                assert_eq!(g.end_j2000_s.to_bits(), e.end_j2000_s.to_bits());
+                assert_eq!(g.reason, untested_reason_to_c(e.reason));
+            }
+            sidereon_satellite_timeline_free(tl);
+        }
+    }
+
+    fn load_g03_g04_g05_sp3_handles() -> [*mut SidereonSp3; 3] {
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let files = [
+            "tests/fixtures/sp3/IGS0OPSFIN_20240040000_01D_15M_ORB_G03_G04_G05.SP3",
+            "tests/fixtures/sp3/IGS0OPSFIN_20240050000_01D_15M_ORB_G03_G04_G05.SP3",
+            "tests/fixtures/sp3/IGS0OPSFIN_20240060000_01D_15M_ORB_G03_G04_G05.SP3",
+        ];
+        let mut handles = [ptr::null_mut(); 3];
+        for (slot, rel) in handles.iter_mut().zip(files) {
+            let bytes = std::fs::read(manifest.join(rel)).expect("read SP3 fixture");
+            assert_eq!(
+                unsafe { sidereon_sp3_load(bytes.as_ptr(), bytes.len(), slot) },
+                SidereonStatus::Ok
+            );
+        }
+        handles
+    }
+
+    #[test]
+    fn sp3_orbit_events_v2_defaults_and_old_call_match_engine_bit_for_bit() {
+        let core_gap = CoreGapFitOptions::default();
+        let core_opts = CoreSp3OrbitEventOptions::default();
+        let v1_gap = sidereon_gap_fit_options_default();
+        let v2_gap = sidereon_gap_fit_options_v2_default();
+        let v1_opts = sidereon_sp3_orbit_event_options_default();
+        let v2_opts = sidereon_sp3_orbit_event_options_v2_default();
+
+        assert_eq!(
+            v2_gap.struct_size as usize,
+            std::mem::size_of::<SidereonGapFitOptionsV2>()
+        );
+        assert_eq!(v2_gap.abi_version, SIDEREON_GAP_FIT_OPTIONS_V2_ABI_VERSION);
+        assert_eq!(v2_gap.side_s.to_bits(), core_gap.side_s.to_bits());
+        assert_eq!(v2_gap.side_s.to_bits(), v1_gap.side_s.to_bits());
+        assert_eq!(v2_gap.min_side_samples, core_gap.min_side_samples);
+        assert_eq!(v2_gap.min_side_samples, v1_gap.min_side_samples);
+        assert_eq!(v2_gap.max_gap_s.to_bits(), core_gap.max_gap_s.to_bits());
+        assert_eq!(v2_gap.max_gap_s.to_bits(), v1_gap.max_gap_s.to_bits());
+        assert_eq!(v2_gap.bound_m.to_bits(), core_gap.bound_m.to_bits());
+        assert_eq!(v2_gap.bound_m.to_bits(), v1_gap.bound_m.to_bits());
+        assert!(!v2_gap.use_custom_fit);
+        assert!(v2_gap.environment.is_null());
+        assert_eq!(
+            v2_gap.permissive_ut1,
+            matches!(core_gap.validity, ValidityMode::Permissive)
+        );
+        assert_eq!(v2_gap.permissive_ut1, v1_gap.permissive_ut1);
+        assert_eq!(
+            v2_gap.fit.abi_version,
+            crate::orbit_fit::SIDEREON_ORBIT_FIT_OPTIONS_V3_ABI
+        );
+        assert_eq!(
+            v2_gap.fit.geometry_thresholds.cond_cutoff.to_bits(),
+            core_gap.fit.geometry_thresholds.cond_cutoff.to_bits()
+        );
+        assert_eq!(
+            v2_gap.fit.geometry_thresholds.gdop_cutoff.to_bits(),
+            core_gap.fit.geometry_thresholds.gdop_cutoff.to_bits()
+        );
+
+        assert_eq!(
+            v2_opts.struct_size as usize,
+            std::mem::size_of::<SidereonSp3OrbitEventOptionsV2>()
+        );
+        assert_eq!(
+            v2_opts.abi_version,
+            SIDEREON_SP3_ORBIT_EVENT_OPTIONS_V2_ABI_VERSION
+        );
+        assert_eq!(v2_opts.satellites.kind, v1_opts.satellites.kind);
+        assert_eq!(
+            v2_opts.has_product_disagreement_bound_m,
+            core_opts.product_disagreement_bound_m.is_some()
+        );
+        assert_eq!(
+            v2_opts.product_disagreement_bound_m.to_bits(),
+            core_opts
+                .product_disagreement_bound_m
+                .unwrap_or(0.0)
+                .to_bits()
+        );
+        assert_eq!(
+            v2_opts.has_hold_out_tolerance_m,
+            core_opts.hold_out_tolerance_m.is_some()
+        );
+        assert_eq!(
+            v2_opts.hold_out_tolerance_m.to_bits(),
+            core_opts.hold_out_tolerance_m.unwrap_or(0.0).to_bits()
+        );
+        assert_eq!(v2_opts.enable_gap_fit, core_opts.gap_fit.is_some());
+
+        let handles = load_g03_g04_g05_sp3_handles();
+        unsafe {
+            let sp3_ptrs: [*const SidereonSp3; 3] = [handles[0], handles[1], handles[2]];
+            let core_sp3s: [&Sp3; 3] = [
+                &(*handles[0]).inner,
+                &(*handles[1]).inner,
+                &(*handles[2]).inner,
+            ];
+            let exp_default = core_sp3_orbit_events(&core_sp3s, &core_opts).expect("core default");
+
+            let mut rep_v1: *mut SidereonSatelliteEventReport = ptr::null_mut();
+            let mut rep_v2: *mut SidereonSatelliteEventReport = ptr::null_mut();
+            let mut rep_v2_null: *mut SidereonSatelliteEventReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_sp3_orbit_events(sp3_ptrs.as_ptr(), sp3_ptrs.len(), &v1_opts, &mut rep_v1),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs.as_ptr(),
+                    sp3_ptrs.len(),
+                    &v2_opts,
+                    &mut rep_v2,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs.as_ptr(),
+                    sp3_ptrs.len(),
+                    ptr::null(),
+                    &mut rep_v2_null,
+                ),
+                SidereonStatus::Ok
+            );
+
+            assert_report_matches_core(rep_v1, &exp_default);
+            assert_report_matches_core(rep_v2, &exp_default);
+            assert_report_matches_core(rep_v2_null, &exp_default);
+
+            sidereon_satellite_event_report_free(rep_v2_null);
+            sidereon_satellite_event_report_free(rep_v2);
+            sidereon_satellite_event_report_free(rep_v1);
+            for h in handles {
+                sidereon_sp3_free(h);
+            }
+        }
+    }
+
+    #[test]
+    fn sp3_orbit_events_v2_custom_fit_and_geometry_thresholds_match_engine_by_bits() {
+        use sidereon_core::geometry_quality::{GeometryQualityThresholds, ObservabilityTier};
+
+        let handles = load_g03_g04_g05_sp3_handles();
+        unsafe {
+            let sp3_ptrs: [*const SidereonSp3; 3] = [handles[0], handles[1], handles[2]];
+            let core_sp3s: [&Sp3; 3] = [
+                &(*handles[0]).inner,
+                &(*handles[1]).inner,
+                &(*handles[2]).inner,
+            ];
+            let g03 = GnssSatelliteId::new(GnssSystem::Gps, 3).expect("G03");
+            let g03_tok = [satellite_token(g03)];
+
+            // 1. Custom V3 fit (TwoBody force model + custom geometry_thresholds) shifts
+            //    G03's gap-fit ArcFitResidual rms_3d_m relative to default EarthPhaseA and
+            //    matches sidereon::satellite_events::sp3_orbit_events bit for bit.
+            let mut v2_opts = sidereon_sp3_orbit_event_options_v2_default();
+            v2_opts.satellites = SidereonSatelliteSelection {
+                kind: SidereonSatelliteSelectionKind::Satellites as u32,
+                system: SidereonGnssSystem::Gps as u32,
+                satellites: g03_tok.as_ptr(),
+                satellite_count: g03_tok.len(),
+            };
+            v2_opts.gap_fit.use_custom_fit = true;
+            v2_opts.gap_fit.fit.base.base.force_model =
+                SidereonPropagationForceModel::TwoBody as u32;
+            v2_opts.gap_fit.fit.geometry_thresholds = SidereonGeometryQualityThresholds {
+                cond_cutoff: 1.5e6,
+                gdop_cutoff: 4.25,
+            };
+
+            let decoded = sp3_orbit_event_options_v2_from_c("test_decode", &v2_opts)
+                .expect("decode V2 options");
+            let decoded_gap = decoded.gap_fit.as_ref().expect("gap_fit enabled");
+            assert_eq!(
+                decoded_gap.fit.geometry_thresholds.cond_cutoff.to_bits(),
+                1.5e6_f64.to_bits()
+            );
+            assert_eq!(
+                decoded_gap.fit.geometry_thresholds.gdop_cutoff.to_bits(),
+                4.25_f64.to_bits()
+            );
+
+            let mut core_opts = CoreSp3OrbitEventOptions::default();
+            core_opts.satellites = CoreSatelliteSelection::Satellites(vec![g03]);
+            let mut core_gap = CoreGapFitOptions::default();
+            core_gap.fit.force_model = ForceModelKind::TwoBody {
+                mu_km3_s2: MU_EARTH,
+            };
+            core_gap.fit.geometry_thresholds = GeometryQualityThresholds {
+                cond_cutoff: 1.5e6,
+                gdop_cutoff: 4.25,
+            };
+            core_opts.gap_fit = Some(core_gap);
+
+            let mut exp_default_opts = CoreSp3OrbitEventOptions::default();
+            exp_default_opts.satellites = CoreSatelliteSelection::Satellites(vec![g03]);
+            let exp_default =
+                core_sp3_orbit_events(&core_sp3s, &exp_default_opts).expect("core default G03");
+            let exp_custom = core_sp3_orbit_events(&core_sp3s, &core_opts).expect("core custom");
+
+            let default_rms = exp_default
+                .events()
+                .flat_map(|ev| ev.evidence.iter())
+                .find_map(|e| match e {
+                    CoreEventEvidence::ArcFitResidual { rms_3d_m, .. } => Some(*rms_3d_m),
+                    _ => None,
+                })
+                .expect("default G03 ArcFitResidual");
+            let custom_rms = exp_custom
+                .events()
+                .flat_map(|ev| ev.evidence.iter())
+                .find_map(|e| match e {
+                    CoreEventEvidence::ArcFitResidual { rms_3d_m, .. } => Some(*rms_3d_m),
+                    _ => None,
+                })
+                .expect("custom TwoBody G03 ArcFitResidual");
+            assert_ne!(
+                default_rms.to_bits(),
+                custom_rms.to_bits(),
+                "TwoBody force model must change G03 gap-fit rms_3d_m"
+            );
+
+            let mut rep_custom: *mut SidereonSatelliteEventReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs.as_ptr(),
+                    sp3_ptrs.len(),
+                    &v2_opts,
+                    &mut rep_custom,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_report_matches_core(rep_custom, &exp_custom);
+            sidereon_satellite_event_report_free(rep_custom);
+
+            // 2. Demonstrate each new geometry_thresholds field changing the fit result
+            //    produced from the decoded GapFitOptions::fit. Inside sp3_orbit_events,
+            //    fit_gaps reads only fit_rms_3d_m from fit_precise_ephemeris_sample_orbit_with_validity;
+            //    passing the decoded GapFitOptions::fit directly to that engine fit on the
+            //    2024-01-04 G03 SP3 arc proves both cutoffs change geometry_quality.tier:
+            //    - Case A: tightening cond_cutoff below the arc's condition number (with loose
+            //      gdop_cutoff) flips tier from Nominal to Weak.
+            //    - Case B: tightening gdop_cutoff below the arc's GDOP (with loose cond_cutoff)
+            //      flips tier from Nominal to Weak.
+            let g03_samples: Vec<_> = (*handles[0])
+                .inner
+                .precise_ephemeris_samples()
+                .into_iter()
+                .filter(|s| s.sat == g03)
+                .collect();
+            let arc_samples = &g03_samples[..12];
+
+            let mut base_opts = sidereon_sp3_orbit_event_options_v2_default();
+            base_opts.gap_fit.use_custom_fit = true;
+            base_opts.gap_fit.fit.base.base.force_model =
+                SidereonPropagationForceModel::TwoBody as u32;
+            let base_decoded =
+                sp3_orbit_event_options_v2_from_c("test_base", &base_opts).expect("decode base");
+            let base_gap = base_decoded.gap_fit.expect("gap_fit");
+            let base_fit =
+                sidereon::orbit_determination::fit_precise_ephemeris_sample_orbit_with_validity(
+                    arc_samples,
+                    g03,
+                    &base_gap.fit,
+                    base_gap.validity,
+                )
+                .expect("base G03 arc fit");
+            let base_gq = base_fit.value.fits[&g03].geometry_quality;
+            assert!(base_gq.condition_number.is_finite() && base_gq.condition_number > 0.0);
+            assert!(base_gq.gdop.is_finite() && base_gq.gdop > 0.0);
+
+            let loose_cond = base_gq.condition_number * 10.0 + 1.0;
+            let loose_gdop = base_gq.gdop * 10.0 + 1.0;
+            let tight_cond = base_gq.condition_number * 0.5;
+            let tight_gdop = base_gq.gdop * 0.5;
+
+            // Loose baseline: Nominal
+            let mut loose_opts = base_opts;
+            loose_opts.gap_fit.fit.geometry_thresholds = SidereonGeometryQualityThresholds {
+                cond_cutoff: loose_cond,
+                gdop_cutoff: loose_gdop,
+            };
+            let loose_gap = sp3_orbit_event_options_v2_from_c("test_loose", &loose_opts)
+                .expect("decode loose")
+                .gap_fit
+                .expect("gap_fit");
+            let loose_fit =
+                sidereon::orbit_determination::fit_precise_ephemeris_sample_orbit_with_validity(
+                    arc_samples,
+                    g03,
+                    &loose_gap.fit,
+                    loose_gap.validity,
+                )
+                .expect("loose fit");
+            assert_eq!(
+                loose_fit.value.fits[&g03].geometry_quality.tier,
+                ObservabilityTier::Nominal
+            );
+
+            // Case A: cond_cutoff alone flips Nominal -> Weak
+            let mut cond_opts = base_opts;
+            cond_opts.gap_fit.fit.geometry_thresholds = SidereonGeometryQualityThresholds {
+                cond_cutoff: tight_cond,
+                gdop_cutoff: loose_gdop,
+            };
+            let cond_gap = sp3_orbit_event_options_v2_from_c("test_cond", &cond_opts)
+                .expect("decode cond")
+                .gap_fit
+                .expect("gap_fit");
+            let cond_fit =
+                sidereon::orbit_determination::fit_precise_ephemeris_sample_orbit_with_validity(
+                    arc_samples,
+                    g03,
+                    &cond_gap.fit,
+                    cond_gap.validity,
+                )
+                .expect("cond fit");
+            let mut exp_cond_orbit = sidereon::orbit_determination::OrbitFitOptions::default();
+            exp_cond_orbit.force_model = ForceModelKind::TwoBody {
+                mu_km3_s2: MU_EARTH,
+            };
+            exp_cond_orbit.geometry_thresholds = GeometryQualityThresholds {
+                cond_cutoff: tight_cond,
+                gdop_cutoff: loose_gdop,
+            };
+            let exp_cond_fit =
+                sidereon::orbit_determination::fit_precise_ephemeris_sample_orbit_with_validity(
+                    arc_samples,
+                    g03,
+                    &exp_cond_orbit,
+                    ValidityMode::Permissive,
+                )
+                .expect("expected cond fit");
+            assert_eq!(
+                cond_fit.value.fits[&g03].geometry_quality.tier,
+                ObservabilityTier::Weak
+            );
+            assert_eq!(
+                cond_fit.value.fits[&g03].geometry_quality,
+                exp_cond_fit.value.fits[&g03].geometry_quality
+            );
+            assert_eq!(
+                cond_fit.value.fits[&g03].fit_rms_3d_m.to_bits(),
+                exp_cond_fit.value.fits[&g03].fit_rms_3d_m.to_bits()
+            );
+
+            // Case B: gdop_cutoff alone flips Nominal -> Weak
+            let mut gdop_opts = base_opts;
+            gdop_opts.gap_fit.fit.geometry_thresholds = SidereonGeometryQualityThresholds {
+                cond_cutoff: loose_cond,
+                gdop_cutoff: tight_gdop,
+            };
+            let gdop_gap = sp3_orbit_event_options_v2_from_c("test_gdop", &gdop_opts)
+                .expect("decode gdop")
+                .gap_fit
+                .expect("gap_fit");
+            let gdop_fit =
+                sidereon::orbit_determination::fit_precise_ephemeris_sample_orbit_with_validity(
+                    arc_samples,
+                    g03,
+                    &gdop_gap.fit,
+                    gdop_gap.validity,
+                )
+                .expect("gdop fit");
+            let mut exp_gdop_orbit = sidereon::orbit_determination::OrbitFitOptions::default();
+            exp_gdop_orbit.force_model = ForceModelKind::TwoBody {
+                mu_km3_s2: MU_EARTH,
+            };
+            exp_gdop_orbit.geometry_thresholds = GeometryQualityThresholds {
+                cond_cutoff: loose_cond,
+                gdop_cutoff: tight_gdop,
+            };
+            let exp_gdop_fit =
+                sidereon::orbit_determination::fit_precise_ephemeris_sample_orbit_with_validity(
+                    arc_samples,
+                    g03,
+                    &exp_gdop_orbit,
+                    ValidityMode::Permissive,
+                )
+                .expect("expected gdop fit");
+            assert_eq!(
+                gdop_fit.value.fits[&g03].geometry_quality.tier,
+                ObservabilityTier::Weak
+            );
+            assert_eq!(
+                gdop_fit.value.fits[&g03].geometry_quality,
+                exp_gdop_fit.value.fits[&g03].geometry_quality
+            );
+            assert_eq!(
+                gdop_fit.value.fits[&g03].fit_rms_3d_m.to_bits(),
+                exp_gdop_fit.value.fits[&g03].fit_rms_3d_m.to_bits()
+            );
+
+            // 3. Policy-attached space-weather table flows through environment.space_weather
+            //    as SpaceWeatherSource::TableWithPolicy.
+            const SW_CSV: &str = "DATE,BSRN,ND,KP1,KP2,KP3,KP4,KP5,KP6,KP7,KP8,KP_SUM,AP1,AP2,AP3,AP4,AP5,AP6,AP7,AP8,AP_AVG,CP,C9,ISN,F10.7_OBS,F10.7_ADJ,F10.7_DATA_TYPE,F10.7_OBS_CENTER81,F10.7_OBS_LAST81,F10.7_ADJ_CENTER81,F10.7_ADJ_LAST81\n\
+                2024-01-01,2551,1,,,,,,,,,,,,,,,,,,,,,118,171.0,168.0,PRM,153.0,152.0,150.0,149.0\n";
+            let mut strict_tbl: *mut crate::space_weather::SidereonSpaceWeatherTable =
+                ptr::null_mut();
+            assert_eq!(
+                crate::space_weather::sidereon_space_weather_table_parse_csv(
+                    SW_CSV.as_ptr(),
+                    SW_CSV.len(),
+                    &mut strict_tbl,
+                ),
+                SidereonStatus::Ok
+            );
+            let mut lenient_pol = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                crate::space_weather::sidereon_space_weather_policy_lenient(
+                    lenient_pol.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            let lenient_pol = lenient_pol.assume_init();
+            let mut lenient_tbl: *mut crate::space_weather::SidereonSpaceWeatherTable =
+                ptr::null_mut();
+            assert_eq!(
+                crate::space_weather::sidereon_space_weather_table_with_policy(
+                    strict_tbl,
+                    &lenient_pol,
+                    &mut lenient_tbl,
+                ),
+                SidereonStatus::Ok
+            );
+            let env = SidereonStatePropagationEnvironment {
+                gravity_tide_system: SidereonGravityTideSystem::TideFree as u32,
+                solar_shadow: ptr::null(),
+                earth_radiation_pressure: ptr::null(),
+                context: ptr::null(),
+                space_weather: lenient_tbl,
+            };
+            let mut sw_opts = v2_opts;
+            sw_opts.gap_fit.fit.base.base.has_drag = true;
+            sw_opts.gap_fit.environment = &env;
+            let sw_decoded = sp3_orbit_event_options_v2_from_c("test_sw", &sw_opts)
+                .expect("decode with space weather policy");
+            assert!(matches!(
+                sw_decoded.gap_fit.expect("gap_fit").fit.space_weather,
+                Some(sidereon_core::astro::forces::SpaceWeatherSource::TableWithPolicy(_, _))
+            ));
+            let mut rep_sw: *mut SidereonSatelliteEventReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs.as_ptr(),
+                    sp3_ptrs.len(),
+                    &sw_opts,
+                    &mut rep_sw,
+                ),
+                SidereonStatus::Ok
+            );
+            let core_tbl = Arc::new(
+                sidereon_core::astro::space_weather::parse_csv(SW_CSV)
+                    .expect("parse SW CSV")
+                    .value,
+            );
+            let mut exp_sw_opts = CoreSp3OrbitEventOptions::default();
+            exp_sw_opts.satellites = CoreSatelliteSelection::Satellites(vec![g03]);
+            let mut exp_sw_gap = CoreGapFitOptions::default();
+            exp_sw_gap.fit.force_model = ForceModelKind::TwoBody {
+                mu_km3_s2: MU_EARTH,
+            };
+            exp_sw_gap.fit.drag = Some(
+                DragParameters::from_bc_factor_m2_kg(
+                    0.01,
+                    SpaceWeather::default(),
+                    DragForce::DEFAULT_REENTRY_ALTITUDE_KM,
+                )
+                .expect("default drag"),
+            );
+            exp_sw_gap.fit.space_weather = Some(
+                sidereon_core::astro::forces::SpaceWeatherSource::TableWithPolicy(
+                    core_tbl,
+                    sidereon_core::astro::space_weather::SpaceWeatherPolicy::lenient(),
+                ),
+            );
+            exp_sw_gap.fit.geometry_thresholds = GeometryQualityThresholds {
+                cond_cutoff: 1.5e6,
+                gdop_cutoff: 4.25,
+            };
+            exp_sw_opts.gap_fit = Some(exp_sw_gap);
+            let exp_sw =
+                core_sp3_orbit_events(&core_sp3s, &exp_sw_opts).expect("core sw orbit events");
+            assert_report_matches_core(rep_sw, &exp_sw);
+
+            sidereon_satellite_event_report_free(rep_sw);
+            crate::space_weather::sidereon_space_weather_table_free(lenient_tbl);
+            crate::space_weather::sidereon_space_weather_table_free(strict_tbl);
+            for h in handles {
+                sidereon_sp3_free(h);
+            }
+        }
+    }
+
+    #[test]
+    fn sp3_orbit_events_v2_validation_null_wrong_size_and_inactive_modes() {
+        let handles = load_g03_g04_g05_sp3_handles();
+        unsafe {
+            let sp3_ptrs: [*const SidereonSp3; 3] = [handles[0], handles[1], handles[2]];
+            let sp3_one = handles[0];
+
+            // 1. Invalid geometry_thresholds and V3 ABI version match neighbouring
+            //    sidereon_fit_sp3_precise_orbit_v3 in both status and error suffix,
+            //    and clear any prior engine error.
+            type MutateV3 = fn(&mut SidereonOrbitFitOptionsV3);
+            let invalid_cases: [(&str, MutateV3); 9] = [
+                ("cond_cutoff == 0.0", |f| {
+                    f.geometry_thresholds.cond_cutoff = 0.0;
+                }),
+                ("cond_cutoff < 0.0", |f| {
+                    f.geometry_thresholds.cond_cutoff = -1.0;
+                }),
+                ("cond_cutoff NaN", |f| {
+                    f.geometry_thresholds.cond_cutoff = f64::NAN;
+                }),
+                ("cond_cutoff inf", |f| {
+                    f.geometry_thresholds.cond_cutoff = f64::INFINITY;
+                }),
+                ("gdop_cutoff == 0.0", |f| {
+                    f.geometry_thresholds.gdop_cutoff = 0.0;
+                }),
+                ("gdop_cutoff < 0.0", |f| {
+                    f.geometry_thresholds.gdop_cutoff = -2.5;
+                }),
+                ("gdop_cutoff NaN", |f| {
+                    f.geometry_thresholds.gdop_cutoff = f64::NAN;
+                }),
+                ("gdop_cutoff inf", |f| {
+                    f.geometry_thresholds.gdop_cutoff = f64::INFINITY;
+                }),
+                ("V3 abi_version == 99", |f| {
+                    f.abi_version = 99;
+                }),
+            ];
+
+            for (label, mutate) in invalid_cases {
+                let mut ref_fit = std::mem::MaybeUninit::<SidereonOrbitFitOptionsV3>::uninit();
+                assert_eq!(
+                    crate::orbit_fit::sidereon_orbit_fit_options_v3_init(ref_fit.as_mut_ptr()),
+                    SidereonStatus::Ok
+                );
+                let mut ref_fit = ref_fit.assume_init();
+                mutate(&mut ref_fit);
+
+                let mut fit_rep: *mut crate::orbit_fit::SidereonOrbitFitReport = ptr::null_mut();
+                let ref_status = crate::orbit_fit::sidereon_fit_sp3_precise_orbit_v3(
+                    sp3_one,
+                    c"G03".as_ptr(),
+                    &ref_fit,
+                    ptr::null(),
+                    &mut fit_rep,
+                );
+                assert!(fit_rep.is_null(), "{label}: fit_rep must be null");
+                let ref_msg = read_last_error_text();
+                let ref_suffix = ref_msg
+                    .strip_prefix("sidereon_fit_sp3_precise_orbit_v3: ")
+                    .unwrap_or_else(|| panic!("{label}: unexpected orbit-fit message {ref_msg}"));
+
+                // Seed a prior engine error (no_products) so we verify pre-engine failure clears it.
+                let mut seed_rep: *mut SidereonSatelliteEventReport = ptr::null_mut();
+                assert_eq!(
+                    sidereon_sp3_orbit_events(ptr::null(), 0, ptr::null(), &mut seed_rep),
+                    SidereonStatus::InvalidArgument
+                );
+
+                let mut opts = sidereon_sp3_orbit_event_options_v2_default();
+                opts.gap_fit.use_custom_fit = true;
+                mutate(&mut opts.gap_fit.fit);
+
+                let mut rep: *mut SidereonSatelliteEventReport = ptr::dangling_mut();
+                let got_status = sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs.as_ptr(),
+                    sp3_ptrs.len(),
+                    &opts,
+                    &mut rep,
+                );
+                assert_eq!(got_status, ref_status, "{label}: status mismatch");
+                assert_eq!(got_status, SidereonStatus::InvalidArgument);
+                assert!(rep.is_null(), "{label}: out_report must be zeroed on error");
+
+                let got_msg = read_last_error_text();
+                assert_eq!(
+                    got_msg,
+                    format!("sidereon_sp3_orbit_events_v2: {ref_suffix}"),
+                    "{label}: error message mismatch"
+                );
+                let mut info = SidereonEngineErrorInfo {
+                    family: SidereonEngineErrorFamily::SatelliteEvents,
+                    payload_len: 99,
+                };
+                assert_eq!(
+                    sidereon_last_engine_error_info(&mut info),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(
+                    info.family,
+                    SidereonEngineErrorFamily::None,
+                    "{label}: prior engine error must be cleared"
+                );
+            }
+
+            // 2. Null pointers.
+            let default_opts = sidereon_sp3_orbit_event_options_v2_default();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs.as_ptr(),
+                    sp3_ptrs.len(),
+                    &default_opts,
+                    ptr::null_mut(),
+                ),
+                SidereonStatus::NullPointer
+            );
+            let mut rep: *mut SidereonSatelliteEventReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(ptr::null(), 1, &default_opts, &mut rep),
+                SidereonStatus::NullPointer
+            );
+            assert!(rep.is_null());
+            let with_null: [*const SidereonSp3; 1] = [ptr::null()];
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(with_null.as_ptr(), 1, &default_opts, &mut rep),
+                SidereonStatus::NullPointer
+            );
+            assert!(rep.is_null());
+
+            // 3. Wrong struct_size and abi_version on outer and nested gap_fit structs.
+            let outer_sz = std::mem::size_of::<SidereonSp3OrbitEventOptionsV2>() as u32;
+            for bad_sz in [0, outer_sz - 1, outer_sz + 1] {
+                let mut bad = default_opts;
+                bad.struct_size = bad_sz;
+                assert_eq!(
+                    sidereon_sp3_orbit_events_v2(sp3_ptrs.as_ptr(), sp3_ptrs.len(), &bad, &mut rep),
+                    SidereonStatus::InvalidArgument
+                );
+                assert!(rep.is_null());
+                assert!(read_last_error_text().contains("struct_size"));
+            }
+            let mut bad_outer_ver = default_opts;
+            bad_outer_ver.abi_version = 99;
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs.as_ptr(),
+                    sp3_ptrs.len(),
+                    &bad_outer_ver,
+                    &mut rep,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(rep.is_null());
+
+            let gap_sz = std::mem::size_of::<SidereonGapFitOptionsV2>() as u32;
+            for bad_sz in [0, gap_sz - 1, gap_sz + 1] {
+                let mut bad = default_opts;
+                bad.gap_fit.struct_size = bad_sz;
+                assert_eq!(
+                    sidereon_sp3_orbit_events_v2(sp3_ptrs.as_ptr(), sp3_ptrs.len(), &bad, &mut rep),
+                    SidereonStatus::InvalidArgument
+                );
+                assert!(rep.is_null());
+                assert!(read_last_error_text().contains("struct_size"));
+            }
+            let mut bad_gap_ver = default_opts;
+            bad_gap_ver.gap_fit.abi_version = 99;
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(
+                    sp3_ptrs.as_ptr(),
+                    sp3_ptrs.len(),
+                    &bad_gap_ver,
+                    &mut rep,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(rep.is_null());
+
+            // 4. Inactive mode options are not checked:
+            //    - enable_gap_fit == false ignores invalid gap_fit fields.
+            let mut gap_off = default_opts;
+            gap_off.enable_gap_fit = false;
+            gap_off.gap_fit.struct_size = 0;
+            gap_off.gap_fit.abi_version = 99;
+            gap_off.gap_fit.fit.geometry_thresholds.cond_cutoff = f64::NAN;
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(sp3_ptrs.as_ptr(), sp3_ptrs.len(), &gap_off, &mut rep),
+                SidereonStatus::Ok
+            );
+            sidereon_satellite_event_report_free(rep);
+
+            //    - use_custom_fit == false ignores invalid gap_fit.fit fields.
+            let mut fit_off = default_opts;
+            fit_off.gap_fit.use_custom_fit = false;
+            fit_off.gap_fit.fit.abi_version = 99;
+            fit_off.gap_fit.fit.geometry_thresholds.cond_cutoff = 0.0;
+            rep = ptr::null_mut();
+            assert_eq!(
+                sidereon_sp3_orbit_events_v2(sp3_ptrs.as_ptr(), sp3_ptrs.len(), &fit_off, &mut rep),
+                SidereonStatus::Ok
+            );
+            sidereon_satellite_event_report_free(rep);
+
+            for h in handles {
+                sidereon_sp3_free(h);
+            }
+        }
+    }
+
+    #[test]
+    fn satellite_event_options_abi_size_and_offsets() {
+        use std::mem::{align_of, offset_of, size_of};
+
+        // V2 gap-fit options layout invariants.
+        assert_eq!(offset_of!(SidereonGapFitOptionsV2, struct_size), 0);
+        assert_eq!(offset_of!(SidereonGapFitOptionsV2, abi_version), 4);
+        assert!(
+            offset_of!(SidereonGapFitOptionsV2, side_s)
+                > offset_of!(SidereonGapFitOptionsV2, abi_version)
+        );
+        assert!(
+            offset_of!(SidereonGapFitOptionsV2, min_side_samples)
+                > offset_of!(SidereonGapFitOptionsV2, side_s)
+        );
+        assert!(
+            offset_of!(SidereonGapFitOptionsV2, max_gap_s)
+                > offset_of!(SidereonGapFitOptionsV2, min_side_samples)
+        );
+        assert!(
+            offset_of!(SidereonGapFitOptionsV2, bound_m)
+                > offset_of!(SidereonGapFitOptionsV2, max_gap_s)
+        );
+        assert!(
+            offset_of!(SidereonGapFitOptionsV2, use_custom_fit)
+                > offset_of!(SidereonGapFitOptionsV2, bound_m)
+        );
+        assert!(
+            offset_of!(SidereonGapFitOptionsV2, fit)
+                > offset_of!(SidereonGapFitOptionsV2, use_custom_fit)
+        );
+        assert_eq!(
+            offset_of!(SidereonGapFitOptionsV2, fit) % align_of::<SidereonOrbitFitOptionsV3>(),
+            0
+        );
+        assert!(
+            offset_of!(SidereonGapFitOptionsV2, environment)
+                >= offset_of!(SidereonGapFitOptionsV2, fit)
+                    + size_of::<SidereonOrbitFitOptionsV3>()
+        );
+        assert!(
+            offset_of!(SidereonGapFitOptionsV2, permissive_ut1)
+                >= offset_of!(SidereonGapFitOptionsV2, environment)
+                    + size_of::<*const SidereonStatePropagationEnvironment>()
+        );
+        assert!(size_of::<SidereonGapFitOptionsV2>() > size_of::<SidereonGapFitOptions>());
+
+        // V2 SP3 orbit event options layout invariants.
+        assert_eq!(offset_of!(SidereonSp3OrbitEventOptionsV2, struct_size), 0);
+        assert_eq!(offset_of!(SidereonSp3OrbitEventOptionsV2, abi_version), 4);
+        assert!(
+            offset_of!(SidereonSp3OrbitEventOptionsV2, satellites)
+                > offset_of!(SidereonSp3OrbitEventOptionsV2, abi_version)
+        );
+        assert!(
+            offset_of!(
+                SidereonSp3OrbitEventOptionsV2,
+                has_product_disagreement_bound_m
+            ) >= offset_of!(SidereonSp3OrbitEventOptionsV2, satellites)
+                + size_of::<SidereonSatelliteSelection>()
+        );
+        assert!(
+            offset_of!(SidereonSp3OrbitEventOptionsV2, product_disagreement_bound_m)
+                > offset_of!(
+                    SidereonSp3OrbitEventOptionsV2,
+                    has_product_disagreement_bound_m
+                )
+        );
+        assert!(
+            offset_of!(SidereonSp3OrbitEventOptionsV2, has_hold_out_tolerance_m)
+                > offset_of!(SidereonSp3OrbitEventOptionsV2, product_disagreement_bound_m)
+        );
+        assert!(
+            offset_of!(SidereonSp3OrbitEventOptionsV2, hold_out_tolerance_m)
+                > offset_of!(SidereonSp3OrbitEventOptionsV2, has_hold_out_tolerance_m)
+        );
+        assert!(
+            offset_of!(SidereonSp3OrbitEventOptionsV2, enable_gap_fit)
+                > offset_of!(SidereonSp3OrbitEventOptionsV2, hold_out_tolerance_m)
+        );
+        assert!(
+            offset_of!(SidereonSp3OrbitEventOptionsV2, gap_fit)
+                > offset_of!(SidereonSp3OrbitEventOptionsV2, enable_gap_fit)
+        );
+        assert_eq!(
+            offset_of!(SidereonSp3OrbitEventOptionsV2, gap_fit)
+                % align_of::<SidereonGapFitOptionsV2>(),
+            0
+        );
+        assert_eq!(
+            size_of::<SidereonSp3OrbitEventOptionsV2>(),
+            offset_of!(SidereonSp3OrbitEventOptionsV2, gap_fit)
+                + size_of::<SidereonGapFitOptionsV2>()
+        );
+        assert!(
+            size_of::<SidereonSp3OrbitEventOptionsV2>() > size_of::<SidereonSp3OrbitEventOptions>()
+        );
+
+        // Existing V1 structs keep their exact field offsets.
+        assert_eq!(offset_of!(SidereonGapFitOptions, abi_version), 0);
+        assert_eq!(offset_of!(SidereonSp3OrbitEventOptions, abi_version), 0);
     }
 }

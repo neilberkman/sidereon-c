@@ -446,7 +446,9 @@ fn trust_region_solve_to_c(
     }
 }
 
-/// Options controlling a precise-orbit fit.
+/// Options controlling a precise-orbit fit. For estimator, linear-solve,
+/// explicit integration method, and `geometry_thresholds` controls, use
+/// `SidereonOrbitFitOptionsV3` with the `sidereon_fit_*_v3` entry points.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonOrbitFitOptions {
@@ -490,6 +492,8 @@ pub struct SidereonOrbitFitOptions {
 
 /// Extended options controlling a precise-orbit fit, exposing estimator
 /// selection, trust-region subproblem solver, and explicit integration method.
+/// To configure `OrbitFitOptions::geometry_thresholds`, use
+/// `SidereonOrbitFitOptionsV3` with the `sidereon_fit_*_v3` entry points.
 #[repr(C)]
 #[non_exhaustive]
 #[derive(Clone, Copy)]
@@ -636,7 +640,7 @@ pub unsafe extern "C" fn sidereon_orbit_fit_options_v2_trust_region(
     })
 }
 
-fn orbit_fit_options_v3_from_core(
+pub(crate) fn orbit_fit_options_v3_from_core(
     defaults: &sidereon_core::ephemeris::OrbitFitOptions,
 ) -> SidereonOrbitFitOptionsV3 {
     SidereonOrbitFitOptionsV3 {
@@ -2414,7 +2418,7 @@ pub(crate) unsafe fn orbit_fit_options_v2_from_c(
     Ok(core)
 }
 
-unsafe fn orbit_fit_options_v3_from_c(
+pub(crate) unsafe fn orbit_fit_options_v3_from_c(
     fn_name: &str,
     options: *const SidereonOrbitFitOptionsV3,
     environment: *const SidereonStatePropagationEnvironment,
