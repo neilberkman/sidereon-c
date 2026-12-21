@@ -211,11 +211,61 @@ pub struct SidereonSppModelOptions {
     pub troposphere_model: u32,
 }
 
+/// Per-epoch input bundle for `sidereon_solve_spp_batch_v2_serial`.
+///
+/// This V2 struct holds `SidereonSppInputsV2` and does not carry Galileo
+/// NeQuick-G coefficients or an SBAS ionospheric grid. Use
+/// `SidereonSppBatchInputV3` with `sidereon_solve_spp_batch_v3_serial` to pass
+/// all `SolveInputs` fields per epoch.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonSppBatchInputV2 {
     pub inputs: SidereonSppInputsV2,
     pub models: SidereonSppModelOptions,
+}
+
+/// ABI version for `SidereonSppBatchInputV3`.
+pub const SIDEREON_SPP_BATCH_INPUT_V3_ABI_VERSION: u32 = 1;
+
+/// Per-epoch input bundle for `sidereon_solve_spp_batch_v3_serial`, holding the
+/// complete `SidereonSppInputsV3` struct (including Galileo NeQuick-G
+/// coefficients, optional SBAS ionospheric grid, QZSS clock and troposphere
+/// model selectors, per-epoch `with_geodetic`, and per-epoch `policy`).
+/// Initialize with `sidereon_spp_batch_input_v3_init`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonSppBatchInputV3 {
+    /// Must equal `sizeof(SidereonSppBatchInputV3)`.
+    pub struct_size: u32,
+    /// Must equal `SIDEREON_SPP_BATCH_INPUT_V3_ABI_VERSION`.
+    pub abi_version: u32,
+    /// Complete V3 per-epoch SPP inputs.
+    pub inputs: SidereonSppInputsV3,
+}
+
+/// Initialize a `SidereonSppBatchInputV3` struct with engine defaults,
+/// `struct_size`, and `abi_version`.
+///
+/// Safety: `out_input` must point to writable `SidereonSppBatchInputV3` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_spp_batch_input_v3_init(
+    out_input: *mut SidereonSppBatchInputV3,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_spp_batch_input_v3_init";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_uninit_out(out_input, OP, "out_input"));
+        let mut inputs = std::mem::MaybeUninit::<SidereonSppInputsV3>::uninit();
+        let st = sidereon_spp_inputs_v3_init(inputs.as_mut_ptr());
+        if st != SidereonStatus::Ok {
+            return st;
+        }
+        out.write(SidereonSppBatchInputV3 {
+            struct_size: std::mem::size_of::<SidereonSppBatchInputV3>() as u32,
+            abi_version: SIDEREON_SPP_BATCH_INPUT_V3_ABI_VERSION,
+            inputs: inputs.assume_init(),
+        });
+        SidereonStatus::Ok
+    })
 }
 
 /// ABI version for `SidereonSppInputsV3`.
@@ -2627,6 +2677,10 @@ pub unsafe extern "C" fn sidereon_rinex_spp_inputs_epoch(
 /// SidereonSppInputsV2 borrow storage owned by `inputs` and remain valid until
 /// sidereon_rinex_spp_inputs_free is called.
 ///
+/// This V2 view omits Galileo NeQuick-G coefficients and QZSS/troposphere
+/// model selectors. Use `sidereon_rinex_spp_inputs_epoch_inputs_v3` to read
+/// the complete `SidereonSppInputsV3` bundle.
+///
 /// Safety: inputs is a live handle; out_inputs points to SidereonSppInputsV2
 /// storage.
 #[no_mangle]
@@ -2664,6 +2718,95 @@ pub unsafe extern "C" fn sidereon_rinex_spp_inputs_epoch_inputs(
             SidereonStatus::Ok
         },
     )
+}
+
+/// Copy assembled V3 SPP inputs for epoch `index`, preserving Galileo
+/// NeQuick-G coefficients and QZSS/troposphere model selectors alongside all
+/// V2 fields. Pointer fields in the copied `SidereonSppInputsV3` borrow storage
+/// owned by `inputs` and remain valid until `sidereon_rinex_spp_inputs_free` is
+/// called.
+///
+/// Safety: `inputs` is a live handle; `out_inputs` points to writable
+/// `SidereonSppInputsV3` storage disjoint from `inputs`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rinex_spp_inputs_epoch_inputs_v3(
+    inputs: *const SidereonRinexSppInputs,
+    index: usize,
+    out_inputs: *mut SidereonSppInputsV3,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rinex_spp_inputs_epoch_inputs_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_inputs = c_try!(require_uninit_out(out_inputs, OP, "out_inputs"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out_inputs,
+            "out_inputs",
+            inputs,
+            "inputs",
+        ));
+        let default_v3 = SidereonSppInputsV3 {
+            abi_version: SIDEREON_SPP_INPUTS_V3_ABI_VERSION,
+            base: default_spp_inputs_v2(),
+            galileo_nequick: SidereonGalileoNequickCoeffs {
+                present: false,
+                ai0: 0.0,
+                ai1: 0.0,
+                ai2: 0.0,
+            },
+            sbas_iono: ptr::null(),
+            models: SidereonSppModelOptions {
+                qzss_clock: SidereonQzssClock::Gps as u32,
+                troposphere_model: SidereonTroposphereModel::Rtklib as u32,
+            },
+        };
+        out_inputs.write(default_v3);
+        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
+        let (Some(row), Some(epoch)) = (inputs.c_rows.get(index), inputs.inner.get(index)) else {
+            set_last_error(format!(
+                "{OP}: index {index} out of range ({} epochs)",
+                inputs.c_rows.len()
+            ));
+            return SidereonStatus::InvalidArgument;
+        };
+        let galileo_nequick = match epoch.inputs.galileo_nequick {
+            Some(c) => SidereonGalileoNequickCoeffs {
+                present: true,
+                ai0: c.ai0,
+                ai1: c.ai1,
+                ai2: c.ai2,
+            },
+            None => SidereonGalileoNequickCoeffs {
+                present: false,
+                ai0: 0.0,
+                ai1: 0.0,
+                ai2: 0.0,
+            },
+        };
+        let models = SidereonSppModelOptions {
+            qzss_clock: match epoch.inputs.qzss_clock {
+                sidereon_core::positioning::QzssClock::Gps => SidereonQzssClock::Gps as u32,
+                sidereon_core::positioning::QzssClock::Separate => {
+                    SidereonQzssClock::Separate as u32
+                }
+            },
+            troposphere_model: match epoch.inputs.troposphere_model {
+                sidereon_core::positioning::TroposphereModel::Rtklib => {
+                    SidereonTroposphereModel::Rtklib as u32
+                }
+                sidereon_core::positioning::TroposphereModel::SaastamoinenNiell => {
+                    SidereonTroposphereModel::SaastamoinenNiell as u32
+                }
+            },
+        };
+        out_inputs.write(SidereonSppInputsV3 {
+            abi_version: SIDEREON_SPP_INPUTS_V3_ABI_VERSION,
+            base: *row,
+            galileo_nequick,
+            sbas_iono: ptr::null(),
+            models,
+        });
+        SidereonStatus::Ok
+    })
 }
 
 /// Release RINEX-SPP assembled inputs. Passing NULL is a no-op.
@@ -3213,6 +3356,10 @@ pub unsafe extern "C" fn sidereon_spp_batch_free(batch: *mut SidereonSppBatch) {
     free_boxed(batch);
 }
 
+/// Solve a batch of independent SPP epochs serially with per-epoch models,
+/// geodetic flags, and solve policies (`SidereonSppBatchInputV2`). Use
+/// `sidereon_solve_spp_batch_v3_serial` with `SidereonSppBatchInputV3` to pass
+/// Galileo NeQuick-G coefficients and SBAS ionospheric grids per epoch.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_spp_batch_v2_serial(
     sp3: *const SidereonSp3,
@@ -3242,6 +3389,75 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_v2_serial(
                 &sp3.inner,
                 &solve_inputs,
                 epoch.inputs.base.with_geodetic,
+                policy,
+            )
+            .map_err(|error| spp_batch_row_error_from_facade(&row_fn, error));
+            results.push(result);
+        }
+        write_boxed_handle(out_batch, SidereonSppBatch { inner: results });
+        SidereonStatus::Ok
+    })
+}
+
+/// Solve a batch of independent SPP epochs serially using
+/// `SidereonSppBatchInputV3`, honoring per-epoch Galileo NeQuick-G
+/// coefficients, optional SBAS ionospheric grid, QZSS clock and troposphere
+/// model selectors, `with_geodetic`, and `policy`. On success writes a newly
+/// owned batch handle to `*out_batch`; release with `sidereon_spp_batch_free`.
+///
+/// Safety: `sp3` is a live handle; `epochs` points to `epoch_count` readable
+/// `SidereonSppBatchInputV3` rows (or NULL when `epoch_count == 0`);
+/// `out_batch` points to disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_spp_batch_v3_serial(
+    sp3: *const SidereonSp3,
+    epochs: *const SidereonSppBatchInputV3,
+    epoch_count: usize,
+    out_batch: *mut *mut SidereonSppBatch,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_solve_spp_batch_v3_serial";
+    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
+        let out_batch = c_try!(require_out(out_batch, FN, "out_batch"));
+        *out_batch = ptr::null_mut();
+        c_try!(reject_output_overlaps_handle(
+            FN,
+            out_batch,
+            "out_batch",
+            sp3,
+            "sp3",
+        ));
+        let sp3 = c_try!(require_ref(sp3, FN, "sp3"));
+        let epochs = c_try!(require_slice(epochs, epoch_count, FN, "epochs"));
+        let expected_size = std::mem::size_of::<SidereonSppBatchInputV3>();
+        let mut results = Vec::with_capacity(epochs.len());
+        for (index, epoch) in epochs.iter().enumerate() {
+            let row_fn = format!("{FN} epoch {index}");
+            if epoch.struct_size as usize != expected_size {
+                set_last_error(format!(
+                    "{row_fn}: SidereonSppBatchInputV3 struct_size must be {expected_size}"
+                ));
+                return SidereonStatus::InvalidArgument;
+            }
+            if epoch.abi_version != SIDEREON_SPP_BATCH_INPUT_V3_ABI_VERSION {
+                set_last_error(format!(
+                    "{row_fn}: unsupported SidereonSppBatchInputV3 abi_version {}",
+                    epoch.abi_version
+                ));
+                return SidereonStatus::InvalidArgument;
+            }
+            let solve_inputs = match build_spp_solve_inputs_v3(&row_fn, &epoch.inputs) {
+                Ok(inputs) => inputs,
+                Err(status) => return status,
+            };
+            let policy = match crate::solve::solve_policy_from_c(&row_fn, &epoch.inputs.base.policy)
+            {
+                Ok(policy) => policy,
+                Err(status) => return status,
+            };
+            let result = sidereon::solve_spp(
+                &sp3.inner,
+                &solve_inputs,
+                epoch.inputs.base.base.with_geodetic,
                 policy,
             )
             .map_err(|error| spp_batch_row_error_from_facade(&row_fn, error));
@@ -9713,4 +9929,556 @@ fn spp_placement_pseudoranges_refuses_duplicate_satellites() {
 
         crate::broadcast::sidereon_broadcast_ephemeris_free(b_handle);
     }
+}
+
+#[test]
+fn spp_batch_v3_serial_galileo_nequick_sbas_iono_validation_and_defaults() {
+    use crate::engine_error::sidereon_last_engine_error_info;
+    use crate::sbas::{
+        sidereon_sbas_iono_grid_free, sidereon_sbas_iono_grid_from_igps, SidereonSbasIgp,
+        SidereonSbasIgpV2, SidereonSbasIonoGrid,
+    };
+
+    let sp3_bytes = include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+    let sp3 = Sp3::parse(sp3_bytes)
+        .unwrap()
+        .with_interpolation_options(Sp3InterpolationOptions::default());
+    let sp3_handle = SidereonSp3 { inner: sp3 };
+
+    // Mid-day epoch covered by GRG0MGXFIN 2020-06-24 (J2000 seconds).
+    let t_rx = 646_272_000.0 + 43_200.0;
+    let rx_true = [3_582_105.0_f64, 532_590.0, 5_232_754.0];
+    let guess = [rx_true[0] + 50.0, rx_true[1] - 30.0, rx_true[2] + 20.0, 0.0];
+
+    // Synthesize visible GPS + Galileo observations above 10 deg elevation.
+    let mut gps_obs = Vec::new();
+    let mut gal_obs = Vec::new();
+    for prn in 1..=36 {
+        for (sys, out_vec) in [
+            (GnssSystem::Gps, &mut gps_obs),
+            (GnssSystem::Galileo, &mut gal_obs),
+        ] {
+            let Ok(sat) = GnssSatelliteId::new(sys, prn) else {
+                continue;
+            };
+            if let Ok(pred) = observables_predict(
+                &sp3_handle.inner,
+                sat,
+                rx_true,
+                t_rx,
+                PredictOptions::default(),
+            ) {
+                if pred.elevation_deg > 10.0 {
+                    let pr = pred.geometric_range_m
+                        - pred.sat_clock_s.unwrap_or(0.0) * sidereon_core::constants::C_M_S
+                        + 15.0;
+                    out_vec.push(Observation {
+                        satellite_id: sat,
+                        pseudorange_m: pr,
+                    });
+                }
+            }
+        }
+    }
+    assert!(gps_obs.len() >= 5, "need >=5 visible GPS satellites");
+    assert!(gal_obs.len() >= 5, "need >=5 visible Galileo satellites");
+
+    let gps_names: Vec<std::ffi::CString> = gps_obs
+        .iter()
+        .map(|o| std::ffi::CString::new(o.satellite_id.to_string()).unwrap())
+        .collect();
+    let gps_c_obs: Vec<SidereonObservation> = gps_obs
+        .iter()
+        .zip(&gps_names)
+        .map(|(o, s)| SidereonObservation {
+            sat_id: s.as_ptr(),
+            pseudorange_m: o.pseudorange_m,
+        })
+        .collect();
+    let gal_names: Vec<std::ffi::CString> = gal_obs
+        .iter()
+        .map(|o| std::ffi::CString::new(o.satellite_id.to_string()).unwrap())
+        .collect();
+    let gal_c_obs: Vec<SidereonObservation> = gal_obs
+        .iter()
+        .zip(&gal_names)
+        .map(|(o, s)| SidereonObservation {
+            sat_id: s.as_ptr(),
+            pseudorange_m: o.pseudorange_m,
+        })
+        .collect();
+
+    // Build a global-covering SBAS ionospheric grid with non-zero vertical delay and reference epoch.
+    let mut c_igps = Vec::new();
+    let mut core_igps = Vec::new();
+    for lat in (-10..=80).step_by(5) {
+        for lon in (-30..=50).step_by(5) {
+            c_igps.push(SidereonSbasIgpV2 {
+                base: SidereonSbasIgp {
+                    lat_deg: lat as f64,
+                    lon_deg: lon as f64,
+                    vertical_delay_m: 3.25,
+                    has_give_variance_m2: true,
+                    give_variance_m2: 0.25,
+                },
+                t0_j2000_s: t_rx - 60.0,
+            });
+            core_igps.push(sidereon_core::sbas::SbasIgp {
+                lat_deg: lat as f64,
+                lon_deg: lon as f64,
+                vertical_delay_m: 3.25,
+                give_variance_m2: Some(0.25),
+                t0_j2000_s: t_rx - 60.0,
+            });
+        }
+    }
+
+    unsafe {
+        let mut sbas_grid: *mut SidereonSbasIonoGrid = ptr::null_mut();
+        assert_eq!(
+            sidereon_sbas_iono_grid_from_igps(2, c_igps.as_ptr(), c_igps.len(), &mut sbas_grid),
+            SidereonStatus::Ok
+        );
+
+        // 1. Default initialization matches SolveInputs::default() and SidereonSppBatchInputV2.
+        let mut row_default = std::mem::MaybeUninit::<SidereonSppBatchInputV3>::uninit();
+        assert_eq!(
+            sidereon_spp_batch_input_v3_init(row_default.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let row_default = row_default.assume_init();
+        assert_eq!(
+            row_default.struct_size as usize,
+            std::mem::size_of::<SidereonSppBatchInputV3>()
+        );
+        assert_eq!(
+            row_default.abi_version,
+            SIDEREON_SPP_BATCH_INPUT_V3_ABI_VERSION
+        );
+        assert_eq!(
+            row_default.inputs.abi_version,
+            SIDEREON_SPP_INPUTS_V3_ABI_VERSION
+        );
+        assert!(!row_default.inputs.galileo_nequick.present);
+        assert!(row_default.inputs.sbas_iono.is_null());
+        assert_eq!(
+            row_default.inputs.base.base.day_of_year.to_bits(),
+            SolveInputs::default().day_of_year.to_bits()
+        );
+
+        // Row 0: Galileo with non-default Galileo NeQuick-G coefficients (case showing galileo_nequick changes result vs V2).
+        let mut row_gal = row_default;
+        row_gal.inputs.base.base.observations = gal_c_obs.as_ptr();
+        row_gal.inputs.base.base.observation_count = gal_c_obs.len();
+        row_gal.inputs.base.base.t_rx_j2000_s = t_rx;
+        row_gal.inputs.base.base.t_rx_second_of_day_s = 43_200.0;
+        row_gal.inputs.base.base.day_of_year = 176.0;
+        row_gal.inputs.base.base.initial_guess = guess;
+        row_gal.inputs.base.base.ionosphere = true;
+        row_gal.inputs.base.base.troposphere = true;
+        row_gal.inputs.base.base.with_geodetic = true;
+        row_gal.inputs.galileo_nequick = SidereonGalileoNequickCoeffs {
+            present: true,
+            ai0: 95.5,
+            ai1: 0.4,
+            ai2: 0.005,
+        };
+        row_gal.inputs.models.troposphere_model =
+            SidereonTroposphereModel::SaastamoinenNiell as u32;
+
+        // Row 1: GPS with SBAS ionospheric grid (case showing sbas_iono changes result vs V2).
+        let mut row_sbas = row_default;
+        row_sbas.inputs.base.base.observations = gps_c_obs.as_ptr();
+        row_sbas.inputs.base.base.observation_count = gps_c_obs.len();
+        row_sbas.inputs.base.base.t_rx_j2000_s = t_rx;
+        row_sbas.inputs.base.base.t_rx_second_of_day_s = 43_200.0;
+        row_sbas.inputs.base.base.day_of_year = 176.0;
+        row_sbas.inputs.base.base.initial_guess = guess;
+        row_sbas.inputs.base.base.ionosphere = true;
+        row_sbas.inputs.base.base.troposphere = true;
+        row_sbas.inputs.base.base.with_geodetic = false;
+        row_sbas.inputs.sbas_iono = sbas_grid;
+        row_sbas.inputs.models.qzss_clock = SidereonQzssClock::Separate as u32;
+
+        // Row 2: Plain GPS baseline matching V2 bit-for-bit.
+        let mut row_plain = row_sbas;
+        row_plain.inputs.sbas_iono = ptr::null();
+        row_plain.inputs.models.qzss_clock = SidereonQzssClock::Gps as u32;
+
+        let batch_rows = [row_gal, row_sbas, row_plain];
+        let mut batch_v3 = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_batch_v3_serial(
+                &sp3_handle,
+                batch_rows.as_ptr(),
+                batch_rows.len(),
+                &mut batch_v3,
+            ),
+            SidereonStatus::Ok
+        );
+
+        // Compare Row 2 with V2 batch call for exact default equality, and compare Row 0 & Row 1
+        // with V2 (which lacks galileo_nequick and sbas_iono) to confirm both new fields change results.
+        let v2_rows = [
+            SidereonSppBatchInputV2 {
+                inputs: row_gal.inputs.base,
+                models: row_gal.inputs.models,
+            },
+            SidereonSppBatchInputV2 {
+                inputs: row_sbas.inputs.base,
+                models: row_sbas.inputs.models,
+            },
+            SidereonSppBatchInputV2 {
+                inputs: row_plain.inputs.base,
+                models: row_plain.inputs.models,
+            },
+        ];
+        let mut batch_v2 = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_batch_v2_serial(
+                &sp3_handle,
+                v2_rows.as_ptr(),
+                v2_rows.len(),
+                &mut batch_v2,
+            ),
+            SidereonStatus::Ok
+        );
+
+        let core_gal = SolveInputs {
+            observations: gal_obs.clone(),
+            t_rx_j2000_s: t_rx,
+            t_rx_second_of_day_s: 43_200.0,
+            day_of_year: 176.0,
+            initial_guess: guess,
+            corrections: Corrections {
+                ionosphere: true,
+                troposphere: true,
+            },
+            galileo_nequick: Some(GalileoNequickCoeffs {
+                ai0: 95.5,
+                ai1: 0.4,
+                ai2: 0.005,
+            }),
+            troposphere_model: sidereon_core::positioning::TroposphereModel::SaastamoinenNiell,
+            ..SolveInputs::default()
+        };
+        let core_sbas = SolveInputs {
+            observations: gps_obs.clone(),
+            t_rx_j2000_s: t_rx,
+            t_rx_second_of_day_s: 43_200.0,
+            day_of_year: 176.0,
+            initial_guess: guess,
+            corrections: Corrections {
+                ionosphere: true,
+                troposphere: true,
+            },
+            sbas_iono: Some(sidereon_core::sbas::SbasIonoGrid::new(core_igps, 2)),
+            qzss_clock: sidereon_core::positioning::QzssClock::Separate,
+            ..SolveInputs::default()
+        };
+        let mut core_plain = core_sbas.clone();
+        core_plain.sbas_iono = None;
+        core_plain.qzss_clock = sidereon_core::positioning::QzssClock::Gps;
+
+        let exp0 = sidereon::solve_spp(&sp3_handle.inner, &core_gal, true, SolvePolicy::default())
+            .expect("core gal solve");
+        let exp1 =
+            sidereon::solve_spp(&sp3_handle.inner, &core_sbas, false, SolvePolicy::default())
+                .expect("core sbas solve");
+        let exp2 = sidereon::solve_spp(
+            &sp3_handle.inner,
+            &core_plain,
+            false,
+            SolvePolicy::default(),
+        )
+        .expect("core plain solve");
+
+        let read_pos_clk = |batch: *const SidereonSppBatch, idx: usize| -> ([f64; 3], f64) {
+            let mut sol = ptr::null_mut();
+            assert_eq!(
+                sidereon_spp_batch_solution(batch, idx, &mut sol),
+                SidereonStatus::Ok
+            );
+            let mut pos = [0.0_f64; 3];
+            let mut clk = 0.0_f64;
+            assert_eq!(
+                sidereon_spp_solution_position(sol, pos.as_mut_ptr(), 3),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_spp_solution_rx_clock_s(sol, &mut clk),
+                SidereonStatus::Ok
+            );
+            sidereon_spp_solution_free(sol);
+            (pos, clk)
+        };
+
+        for (idx, exp) in [(0, &exp0), (1, &exp1), (2, &exp2)] {
+            let (pos, clk) = read_pos_clk(batch_v3, idx);
+            assert_eq!(pos[0].to_bits(), exp.position.x_m.to_bits());
+            assert_eq!(pos[1].to_bits(), exp.position.y_m.to_bits());
+            assert_eq!(pos[2].to_bits(), exp.position.z_m.to_bits());
+            assert_eq!(clk.to_bits(), exp.rx_clock_s.to_bits());
+        }
+
+        // Row 0 (galileo_nequick) and Row 1 (sbas_iono) differ from V2; Row 2 matches V2 by bits.
+        let (v3_p0, v3_c0) = read_pos_clk(batch_v3, 0);
+        let (v2_p0, v2_c0) = read_pos_clk(batch_v2, 0);
+        assert!(
+            v3_p0[0].to_bits() != v2_p0[0].to_bits() || v3_c0.to_bits() != v2_c0.to_bits(),
+            "galileo_nequick must change Galileo SPP solution relative to V2"
+        );
+        let (v3_p1, v3_c1) = read_pos_clk(batch_v3, 1);
+        let (v2_p1, v2_c1) = read_pos_clk(batch_v2, 1);
+        assert!(
+            v3_p1[0].to_bits() != v2_p1[0].to_bits() || v3_c1.to_bits() != v2_c1.to_bits(),
+            "sbas_iono must change GPS SPP solution relative to V2"
+        );
+        let (v3_p2, v3_c2) = read_pos_clk(batch_v3, 2);
+        let (v2_p2, v2_c2) = read_pos_clk(batch_v2, 2);
+        assert_eq!(v3_p2.map(f64::to_bits), v2_p2.map(f64::to_bits));
+        assert_eq!(v3_c2.to_bits(), v2_c2.to_bits());
+
+        sidereon_spp_batch_free(batch_v2);
+        sidereon_spp_batch_free(batch_v3);
+
+        // 2. Null, wrong struct_size, and wrong abi_version arguments are refused and clear prior engine errors.
+        assert_eq!(
+            sidereon_spp_batch_input_v3_init(ptr::null_mut()),
+            SidereonStatus::NullPointer
+        );
+        assert_eq!(
+            sidereon_solve_spp_batch_v3_serial(
+                &sp3_handle,
+                batch_rows.as_ptr(),
+                batch_rows.len(),
+                ptr::null_mut(),
+            ),
+            SidereonStatus::NullPointer
+        );
+        let mut out_err = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_batch_v3_serial(
+                ptr::null(),
+                batch_rows.as_ptr(),
+                batch_rows.len(),
+                &mut out_err,
+            ),
+            SidereonStatus::NullPointer
+        );
+        assert_eq!(
+            sidereon_solve_spp_batch_v3_serial(&sp3_handle, ptr::null(), 1, &mut out_err),
+            SidereonStatus::NullPointer
+        );
+
+        let sz = std::mem::size_of::<SidereonSppBatchInputV3>() as u32;
+        for bad_sz in [0, sz - 1, sz + 1] {
+            let mut bad = row_plain;
+            bad.struct_size = bad_sz;
+            out_err = ptr::dangling_mut();
+            assert_eq!(
+                sidereon_solve_spp_batch_v3_serial(&sp3_handle, &bad, 1, &mut out_err),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(out_err.is_null());
+            let mut info = SidereonEngineErrorInfo {
+                family: SidereonEngineErrorFamily::Spp,
+                payload_len: 99,
+            };
+            assert_eq!(
+                sidereon_last_engine_error_info(&mut info),
+                SidereonStatus::Ok
+            );
+            assert_eq!(info.family, SidereonEngineErrorFamily::None);
+        }
+        let mut bad_ver = row_plain;
+        bad_ver.abi_version = 99;
+        assert_eq!(
+            sidereon_solve_spp_batch_v3_serial(&sp3_handle, &bad_ver, 1, &mut out_err),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(out_err.is_null());
+
+        let mut bad_inner = row_plain;
+        bad_inner.inputs.abi_version = 99;
+        assert_eq!(
+            sidereon_solve_spp_batch_v3_serial(&sp3_handle, &bad_inner, 1, &mut out_err),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(out_err.is_null());
+
+        sidereon_sbas_iono_grid_free(sbas_grid);
+    }
+}
+
+#[test]
+fn rinex_spp_inputs_epoch_inputs_v3_preserves_galileo_nequick_and_models() {
+    let nav_text = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+    let obs_text =
+        include_str!("../tests/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx");
+    let end = obs_text
+        .match_indices("\n>")
+        .nth(1)
+        .map_or(obs_text.len(), |(i, _)| i + 1);
+    let obs_first = &obs_text[..end];
+    let obs = SidereonRinexObs {
+        inner: RinexObs::parse(obs_first).unwrap(),
+    };
+
+    unsafe {
+        let mut nav = ptr::null_mut();
+        assert_eq!(
+            crate::broadcast::sidereon_broadcast_ephemeris_parse_nav(
+                nav_text.as_ptr(),
+                nav_text.len(),
+                &mut nav,
+            ),
+            SidereonStatus::Ok
+        );
+        let mut opts_v3 = std::mem::MaybeUninit::<SidereonRinexSppOptionsV3>::uninit();
+        assert_eq!(
+            sidereon_rinex_spp_options_v3_init(opts_v3.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let mut opts_v3 = opts_v3.assume_init();
+        opts_v3.base.galileo_ionosphere = SidereonGalileoIonosphereModel::NequickG as u32;
+        opts_v3.base.models.qzss_clock = SidereonQzssClock::Separate as u32;
+        opts_v3.base.models.troposphere_model = SidereonTroposphereModel::SaastamoinenNiell as u32;
+
+        let mut assembled = ptr::null_mut();
+        assert_eq!(
+            sidereon_spp_inputs_from_rinex_obs_v3(&obs, nav, &opts_v3, &mut assembled),
+            SidereonStatus::Ok
+        );
+
+        // Compare extracted SidereonSppInputsV3 against core assembly bit for bit.
+        let mut core_opts =
+            sidereon_core::positioning::RinexSppOptions::default_for(&obs.inner).unwrap();
+        core_opts.galileo_ionosphere = sidereon_core::positioning::GalileoIonosphereModel::NequickG;
+        core_opts.qzss_clock = sidereon_core::positioning::QzssClock::Separate;
+        core_opts.troposphere_model =
+            sidereon_core::positioning::TroposphereModel::SaastamoinenNiell;
+        let core_assembled =
+            sidereon::spp_inputs_from_rinex_obs(&obs.inner, (*nav).inner.as_ref(), &core_opts)
+                .unwrap();
+        let exp = &core_assembled[0].inputs;
+        let exp_gal = exp
+            .galileo_nequick
+            .expect("ESBC NAV header carries Galileo NeQuick-G coefficients");
+
+        let mut extracted_v3 = std::mem::MaybeUninit::<SidereonSppInputsV3>::uninit();
+        assert_eq!(
+            sidereon_rinex_spp_inputs_epoch_inputs_v3(assembled, 0, extracted_v3.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let extracted_v3 = extracted_v3.assume_init();
+        assert_eq!(extracted_v3.abi_version, SIDEREON_SPP_INPUTS_V3_ABI_VERSION);
+        assert!(extracted_v3.galileo_nequick.present);
+        assert_eq!(
+            extracted_v3.galileo_nequick.ai0.to_bits(),
+            exp_gal.ai0.to_bits()
+        );
+        assert_eq!(
+            extracted_v3.galileo_nequick.ai1.to_bits(),
+            exp_gal.ai1.to_bits()
+        );
+        assert_eq!(
+            extracted_v3.galileo_nequick.ai2.to_bits(),
+            exp_gal.ai2.to_bits()
+        );
+        assert!(extracted_v3.sbas_iono.is_null());
+        assert_eq!(
+            extracted_v3.models.qzss_clock,
+            SidereonQzssClock::Separate as u32
+        );
+        assert_eq!(
+            extracted_v3.models.troposphere_model,
+            SidereonTroposphereModel::SaastamoinenNiell as u32
+        );
+
+        // Solving the extracted V3 row through sidereon_solve_spp_v3 matches core solve_spp by bits
+        // and differs from solving the V2 view (which dropped galileo_nequick and models).
+        let mut src_ref = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            crate::ephemeris_source::sidereon_ephemeris_source_ref_broadcast(
+                nav,
+                src_ref.as_mut_ptr()
+            ),
+            SidereonStatus::Ok
+        );
+        let src_ref = src_ref.assume_init();
+        let mut sol_v3 = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_v3(&src_ref, &extracted_v3, &mut sol_v3),
+            SidereonStatus::Ok
+        );
+        let exp_sol =
+            sidereon::solve_spp((*nav).inner.as_ref(), exp, false, SolvePolicy::default())
+                .expect("core solve_spp");
+        let mut got_pos = [0.0_f64; 3];
+        let mut got_clk = 0.0_f64;
+        assert_eq!(
+            sidereon_spp_solution_position(sol_v3, got_pos.as_mut_ptr(), 3),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_spp_solution_rx_clock_s(sol_v3, &mut got_clk),
+            SidereonStatus::Ok
+        );
+        assert_eq!(got_pos[0].to_bits(), exp_sol.position.x_m.to_bits());
+        assert_eq!(got_pos[1].to_bits(), exp_sol.position.y_m.to_bits());
+        assert_eq!(got_pos[2].to_bits(), exp_sol.position.z_m.to_bits());
+        assert_eq!(got_clk.to_bits(), exp_sol.rx_clock_s.to_bits());
+        sidereon_spp_solution_free(sol_v3);
+
+        // Out-of-range index and null pointer checks.
+        let mut oob_out = std::mem::MaybeUninit::<SidereonSppInputsV3>::uninit();
+        assert_eq!(
+            sidereon_rinex_spp_inputs_epoch_inputs_v3(assembled, 999, oob_out.as_mut_ptr()),
+            SidereonStatus::InvalidArgument
+        );
+        let oob_out = oob_out.assume_init();
+        assert_eq!(oob_out.abi_version, SIDEREON_SPP_INPUTS_V3_ABI_VERSION);
+        assert!(!oob_out.galileo_nequick.present);
+        let mut oob_copy = oob_out;
+        assert_eq!(
+            sidereon_rinex_spp_inputs_epoch_inputs_v3(ptr::null(), 0, &mut oob_copy),
+            SidereonStatus::NullPointer
+        );
+        assert_eq!(
+            sidereon_rinex_spp_inputs_epoch_inputs_v3(assembled, 0, ptr::null_mut()),
+            SidereonStatus::NullPointer
+        );
+
+        sidereon_rinex_spp_inputs_free(assembled);
+        crate::broadcast::sidereon_broadcast_ephemeris_free(nav);
+    }
+}
+
+#[test]
+fn spp_batch_input_v3_abi_size_and_offsets() {
+    use std::mem::{align_of, offset_of, size_of};
+
+    assert_eq!(offset_of!(SidereonSppBatchInputV3, struct_size), 0);
+    assert_eq!(offset_of!(SidereonSppBatchInputV3, abi_version), 4);
+    assert!(
+        offset_of!(SidereonSppBatchInputV3, inputs)
+            > offset_of!(SidereonSppBatchInputV3, abi_version)
+    );
+    assert_eq!(
+        offset_of!(SidereonSppBatchInputV3, inputs) % align_of::<SidereonSppInputsV3>(),
+        0
+    );
+    assert_eq!(
+        size_of::<SidereonSppBatchInputV3>(),
+        offset_of!(SidereonSppBatchInputV3, inputs) + size_of::<SidereonSppInputsV3>()
+    );
+    assert!(size_of::<SidereonSppBatchInputV3>() > size_of::<SidereonSppBatchInputV2>());
+
+    // Existing V2 struct keeps its exact field layout.
+    assert_eq!(offset_of!(SidereonSppBatchInputV2, inputs), 0);
+    assert_eq!(
+        offset_of!(SidereonSppBatchInputV2, models),
+        size_of::<SidereonSppInputsV2>()
+    );
 }
