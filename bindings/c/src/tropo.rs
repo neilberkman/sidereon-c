@@ -148,6 +148,427 @@ pub struct SidereonTropoMappingError {
     pub min_elevation_rad: f64,
 }
 
+/// Zenith troposphere delay model selector for versioned zenith options.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonTropoZenithModel {
+    /// Saastamoinen (1972) hydrostatic and wet zenith delays.
+    Saastamoinen = 0,
+    /// Saastamoinen hydrostatic term plus an altitude-scaled exponential ZWD wet profile.
+    ZwdAltitudeScaled = 1,
+}
+
+/// Closed altitude interval in meters applied before evaluating a ZWD profile,
+/// mirroring `sidereon_core::atmosphere::troposphere::AltitudeClamp`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SidereonZwdAltitudeClamp {
+    /// Lower endpoint in meters (`min_m <= max_m`).
+    pub min_m: f64,
+    /// Upper endpoint in meters (`max_m >= min_m`).
+    pub max_m: f64,
+}
+
+/// Exponential zenith wet-delay profile, mirroring
+/// `sidereon_core::atmosphere::troposphere::ZwdProfile`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SidereonZwdProfile {
+    /// Closed altitude interval applied before evaluating the wet profile.
+    pub altitude_clamp: SidereonZwdAltitudeClamp,
+    /// Sea-level zenith wet delay in meters (finite, non-negative).
+    pub sea_level_zenith_wet_delay_m: f64,
+    /// Exponential wet-delay scale height in meters (finite, positive).
+    pub wet_scale_height_m: f64,
+}
+
+/// ABI version for `SidereonTropoZenithOptionsV1`.
+pub const SIDEREON_TROPO_ZENITH_OPTIONS_V1_ABI: u32 = 1;
+
+/// Versioned troposphere zenith-delay options. Initialize with
+/// `sidereon_tropo_zenith_options_v1_init`. `zwd_profile` is read only when
+/// `model == SIDEREON_TROPO_ZENITH_MODEL_ZWD_ALTITUDE_SCALED`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SidereonTropoZenithOptionsV1 {
+    /// ABI version; must be `SIDEREON_TROPO_ZENITH_OPTIONS_V1_ABI` (1).
+    pub abi_version: u32,
+    /// Zenith model selector (`SidereonTropoZenithModel`).
+    pub model: u32,
+    /// Exponential wet-delay profile (read only when `model == ZwdAltitudeScaled`).
+    pub zwd_profile: SidereonZwdProfile,
+}
+
+/// Epoch metadata for the XYZ ZWD slant-delay helper, mirroring
+/// `sidereon_core::atmosphere::troposphere::ZwdEpoch`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SidereonZwdEpoch {
+    /// Unix timestamp in nanoseconds retained with the epoch.
+    pub unix_nanos: i64,
+    /// Day of year in `1..=366` driving the Niell seasonal term.
+    pub day_of_year: u16,
+}
+
+/// ABI version for `SidereonZwdSlantOptionsV1`.
+pub const SIDEREON_ZWD_SLANT_OPTIONS_V1_ABI: u32 = 1;
+
+/// Versioned options for `sidereon_tropo_zwd_delay_xyz`, mirroring
+/// `sidereon_core::atmosphere::troposphere::ZwdSlantOptions`. Initialize with
+/// `sidereon_zwd_slant_options_v1_init`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SidereonZwdSlantOptionsV1 {
+    /// ABI version; must be `SIDEREON_ZWD_SLANT_OPTIONS_V1_ABI` (1).
+    pub abi_version: u32,
+    /// Epoch metadata (`day_of_year` must be in `1..=366`).
+    pub epoch: SidereonZwdEpoch,
+    /// Altitude-scaled exponential wet-delay profile.
+    pub profile: SidereonZwdProfile,
+}
+
+fn default_zwd_profile_c() -> SidereonZwdProfile {
+    let p = sidereon_core::atmosphere::troposphere::ZwdProfile::default();
+    SidereonZwdProfile {
+        altitude_clamp: SidereonZwdAltitudeClamp {
+            min_m: p.altitude_clamp.min_m,
+            max_m: p.altitude_clamp.max_m,
+        },
+        sea_level_zenith_wet_delay_m: p.sea_level_zenith_wet_delay_m,
+        wet_scale_height_m: p.wet_scale_height_m,
+    }
+}
+
+fn zwd_profile_from_c(p: SidereonZwdProfile) -> sidereon_core::atmosphere::troposphere::ZwdProfile {
+    sidereon_core::atmosphere::troposphere::ZwdProfile {
+        altitude_clamp: sidereon_core::atmosphere::troposphere::AltitudeClamp {
+            min_m: p.altitude_clamp.min_m,
+            max_m: p.altitude_clamp.max_m,
+        },
+        sea_level_zenith_wet_delay_m: p.sea_level_zenith_wet_delay_m,
+        wet_scale_height_m: p.wet_scale_height_m,
+    }
+}
+
+/// Initialize a `SidereonZwdProfile` with engine defaults
+/// (`ZwdProfile::default()`).
+///
+/// Safety: `out_profile` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_zwd_profile_init(
+    out_profile: *mut SidereonZwdProfile,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_zwd_profile_init";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_profile = c_try!(require_out(out_profile, OP, "out_profile"));
+        *out_profile = default_zwd_profile_c();
+        SidereonStatus::Ok
+    })
+}
+
+/// Initialize versioned troposphere zenith options with engine defaults
+/// (`TropoModel::Saastamoinen` and `ZwdProfile::default()`).
+///
+/// Safety: `out_options` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tropo_zenith_options_v1_init(
+    out_options: *mut SidereonTropoZenithOptionsV1,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tropo_zenith_options_v1_init";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_options = c_try!(require_out(out_options, OP, "out_options"));
+        *out_options = SidereonTropoZenithOptionsV1 {
+            abi_version: SIDEREON_TROPO_ZENITH_OPTIONS_V1_ABI,
+            model: SidereonTropoZenithModel::Saastamoinen as u32,
+            zwd_profile: default_zwd_profile_c(),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Initialize versioned XYZ ZWD slant-delay options with engine defaults
+/// (`unix_nanos = 0`, `day_of_year = 1`, `ZwdProfile::default()`).
+///
+/// Safety: `out_options` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_zwd_slant_options_v1_init(
+    out_options: *mut SidereonZwdSlantOptionsV1,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_zwd_slant_options_v1_init";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out_options = c_try!(require_out(out_options, OP, "out_options"));
+        *out_options = SidereonZwdSlantOptionsV1 {
+            abi_version: SIDEREON_ZWD_SLANT_OPTIONS_V1_ABI,
+            epoch: SidereonZwdEpoch {
+                unix_nanos: 0,
+                day_of_year: 1,
+            },
+            profile: default_zwd_profile_c(),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Zenith hydrostatic and wet troposphere delay selecting either Saastamoinen
+/// or `TropoModel::ZwdAltitudeScaled(ZwdProfile)`. `options` may be NULL for
+/// `TropoModel::Saastamoinen`. Delegates to
+/// `sidereon_core::atmosphere::troposphere::tropo_zenith`.
+///
+/// Safety: `met` must point to a `SidereonMet`; `options` must be NULL or
+/// point to a `SidereonTropoZenithOptionsV1`; `out` must point to writable
+/// storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tropo_zenith_delay_with_options(
+    receiver: SidereonGeodetic,
+    met: *const SidereonMet,
+    options: *const SidereonTropoZenithOptionsV1,
+    out: *mut SidereonZenithDelay,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tropo_zenith_delay_with_options";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = SidereonZenithDelay {
+            dry_m: 0.0,
+            wet_m: 0.0,
+        };
+        let model = match options.as_ref() {
+            None => sidereon_core::atmosphere::troposphere::TropoModel::Saastamoinen,
+            Some(opts) => {
+                if opts.abi_version != SIDEREON_TROPO_ZENITH_OPTIONS_V1_ABI {
+                    set_last_error(format!(
+                        "{OP}: unsupported SidereonTropoZenithOptionsV1 abi_version {}",
+                        opts.abi_version
+                    ));
+                    return SidereonStatus::InvalidArgument;
+                }
+                match opts.model {
+                    v if v == SidereonTropoZenithModel::Saastamoinen as u32 => {
+                        sidereon_core::atmosphere::troposphere::TropoModel::Saastamoinen
+                    }
+                    v if v == SidereonTropoZenithModel::ZwdAltitudeScaled as u32 => {
+                        sidereon_core::atmosphere::troposphere::TropoModel::ZwdAltitudeScaled(
+                            zwd_profile_from_c(opts.zwd_profile),
+                        )
+                    }
+                    other => {
+                        set_last_error(format!("{OP}: unknown tropo zenith model {other}"));
+                        return SidereonStatus::InvalidArgument;
+                    }
+                }
+            }
+        };
+        let receiver = c_try!(tropo_receiver(OP, "receiver", receiver));
+        let met = c_try!(require_ref(met, OP, "met"));
+        let met = c_try!(met_from_c(OP, met));
+        match sidereon_core::atmosphere::troposphere::tropo_zenith(model, receiver, met) {
+            Ok(z) => {
+                *out = SidereonZenithDelay {
+                    dry_m: z.dry_m,
+                    wet_m: z.wet_m,
+                };
+                SidereonStatus::Ok
+            }
+            Err(err) => tropo_core_error(OP, err),
+        }
+    })
+}
+
+/// Evaluate the altitude-scaled exponential zenith wet delay in meters at
+/// `height_m`. `profile` may be NULL for `ZwdProfile::default()`. Delegates to
+/// `sidereon_core::atmosphere::troposphere::zwd_zenith_wet_delay`.
+///
+/// Safety: `profile` must be NULL or point to a `SidereonZwdProfile`;
+/// `out_delay_m` must point to a writable `double`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tropo_zwd_zenith_wet_delay(
+    profile: *const SidereonZwdProfile,
+    height_m: f64,
+    out_delay_m: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tropo_zwd_zenith_wet_delay";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_delay_m = c_try!(require_out(out_delay_m, OP, "out_delay_m"));
+        *out_delay_m = 0.0;
+        let profile = match profile.as_ref() {
+            None => sidereon_core::atmosphere::troposphere::ZwdProfile::default(),
+            Some(p) => zwd_profile_from_c(*p),
+        };
+        match sidereon_core::atmosphere::troposphere::zwd_zenith_wet_delay(profile, height_m) {
+            Ok(delay) => {
+                *out_delay_m = delay;
+                SidereonStatus::Ok
+            }
+            Err(err) => tropo_core_error(OP, err),
+        }
+    })
+}
+
+/// Evaluate the total altitude-scaled ZWD slant delay in meters from satellite
+/// and receiver ECEF positions (`tropo_zwd_delay_xyz`).
+///
+/// When `receiver_lon_lat_alt_deg_m` is non-NULL it supplies `[lon_deg, lat_deg,
+/// ellipsoidal_height_m]` directly to the core helper; when NULL, `receiver_xyz_m`
+/// is converted using the engine's WGS84 `itrf_to_geodetic`.
+///
+/// Safety: `options` must point to a `SidereonZwdSlantOptionsV1`; `sat_xyz_m`
+/// and `receiver_xyz_m` must each point to 3 readable doubles;
+/// `receiver_lon_lat_alt_deg_m` must be NULL or point to 3 readable doubles;
+/// `out_delay_m` must point to a writable `double`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tropo_zwd_delay_xyz(
+    options: *const SidereonZwdSlantOptionsV1,
+    sat_xyz_m: *const f64,
+    receiver_xyz_m: *const f64,
+    receiver_lon_lat_alt_deg_m: *const f64,
+    out_delay_m: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tropo_zwd_delay_xyz";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_delay_m = c_try!(require_out(out_delay_m, OP, "out_delay_m"));
+        *out_delay_m = 0.0;
+        let opts = c_try!(require_ref(options, OP, "options"));
+        if opts.abi_version != SIDEREON_ZWD_SLANT_OPTIONS_V1_ABI {
+            set_last_error(format!(
+                "{OP}: unsupported SidereonZwdSlantOptionsV1 abi_version {}",
+                opts.abi_version
+            ));
+            return SidereonStatus::InvalidArgument;
+        }
+        let sat_xyz = c_try!(read_vec3(OP, "sat_xyz_m", sat_xyz_m));
+        let receiver_xyz = c_try!(read_vec3(OP, "receiver_xyz_m", receiver_xyz_m));
+        let explicit_lla = if receiver_lon_lat_alt_deg_m.is_null() {
+            None
+        } else {
+            Some(c_try!(read_vec3(
+                OP,
+                "receiver_lon_lat_alt_deg_m",
+                receiver_lon_lat_alt_deg_m
+            )))
+        };
+        let core_epoch = match sidereon_core::atmosphere::troposphere::ZwdEpoch::new(
+            opts.epoch.unix_nanos,
+            opts.epoch.day_of_year,
+        ) {
+            Ok(epoch) => epoch,
+            Err(err) => return tropo_core_error(OP, err),
+        };
+        let core_options = match sidereon_core::atmosphere::troposphere::ZwdSlantOptions::new(
+            core_epoch,
+            zwd_profile_from_c(opts.profile),
+        ) {
+            Ok(o) => o,
+            Err(err) => return tropo_core_error(OP, err),
+        };
+        let result = sidereon_core::atmosphere::troposphere::tropo_zwd_delay_xyz(
+            core_options,
+            &sat_xyz,
+            &receiver_xyz,
+            |xyz| {
+                if let Some(lla) = explicit_lla {
+                    lla
+                } else {
+                    match ItrfPositionM::new(xyz[0], xyz[1], xyz[2])
+                        .ok()
+                        .and_then(|itrf| itrf_to_geodetic(itrf).ok())
+                    {
+                        Some(g) => [g.lon_rad.to_degrees(), g.lat_rad.to_degrees(), g.height_m],
+                        None => [f64::NAN; 3],
+                    }
+                }
+            },
+        );
+        match result {
+            Ok(delay) => {
+                *out_delay_m = delay;
+                SidereonStatus::Ok
+            }
+            Err(err) => tropo_core_error(OP, err),
+        }
+    })
+}
+
+/// Hydrostatic and wet troposphere mapping factors at a split-JD `Instant`
+/// selecting either Niell or VMF1 mapping (`options` may be NULL for Niell).
+/// Delegates to `sidereon_core::atmosphere::troposphere::tropo_mapping`.
+///
+/// Safety: `options` must be NULL or point to a `SidereonTropoMappingOptionsV1`;
+/// `out` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tropo_mapping_factors_with_options(
+    elevation_rad: f64,
+    receiver: SidereonGeodetic,
+    scale: u32,
+    jd_whole: f64,
+    jd_fraction: f64,
+    options: *const SidereonTropoMappingOptionsV1,
+    out: *mut SidereonMappingFactors,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tropo_mapping_factors_with_options";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        tropo_mapping_factors_with_options_common(
+            OP,
+            elevation_rad,
+            receiver,
+            TropoMappingEpoch {
+                scale,
+                jd_whole,
+                jd_fraction,
+            },
+            options,
+            out,
+            ptr::null_mut(),
+        )
+    })
+}
+
+/// Hydrostatic and wet troposphere mapping factors at a split-JD `Instant`
+/// with typed low-elevation error detail, selecting either Niell or VMF1
+/// mapping (`options` may be NULL for Niell). Delegates to
+/// `sidereon_core::atmosphere::troposphere::tropo_mapping`.
+///
+/// Safety: `options` must be NULL or point to a `SidereonTropoMappingOptionsV1`;
+/// `out` and `out_error` must point to disjoint writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tropo_mapping_factors_checked_with_options(
+    elevation_rad: f64,
+    receiver: SidereonGeodetic,
+    scale: u32,
+    jd_whole: f64,
+    jd_fraction: f64,
+    options: *const SidereonTropoMappingOptionsV1,
+    out: *mut SidereonMappingFactors,
+    out_error: *mut SidereonTropoMappingError,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tropo_mapping_factors_checked_with_options";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        if !out.is_null() && !out_error.is_null() {
+            let out_range = c_try!(checked_output_range(OP, out, 1, "out"));
+            let err_range = c_try!(checked_output_range(OP, out_error, 1, "out_error"));
+            c_try!(reject_overlapping_outputs(
+                OP,
+                out_range,
+                err_range,
+                "out",
+                "out_error"
+            ));
+        }
+        let _ = c_try!(require_out(out_error, OP, "out_error"));
+        tropo_mapping_factors_with_options_common(
+            OP,
+            elevation_rad,
+            receiver,
+            TropoMappingEpoch {
+                scale,
+                jd_whole,
+                jd_fraction,
+            },
+            options,
+            out,
+            out_error,
+        )
+    })
+}
+
 /// Zenith hydrostatic and wet troposphere delay for a receiver and surface met.
 /// Delegates to sidereon_core::atmosphere::troposphere::tropo_zenith, selecting
 /// the model (Saastamoinen) as a parameter to the core call rather than baking it
@@ -645,6 +1066,26 @@ unsafe fn tropo_mapping_factors_common(
     out: *mut SidereonMappingFactors,
     out_error: *mut SidereonTropoMappingError,
 ) -> SidereonStatus {
+    tropo_mapping_factors_with_options_common(
+        fn_name,
+        elevation_rad,
+        receiver,
+        epoch,
+        ptr::null(),
+        out,
+        out_error,
+    )
+}
+
+unsafe fn tropo_mapping_factors_with_options_common(
+    fn_name: &str,
+    elevation_rad: f64,
+    receiver: SidereonGeodetic,
+    epoch: TropoMappingEpoch,
+    options: *const SidereonTropoMappingOptionsV1,
+    out: *mut SidereonMappingFactors,
+    out_error: *mut SidereonTropoMappingError,
+) -> SidereonStatus {
     let out = c_try!(require_out(out, fn_name, "out"));
     *out = SidereonMappingFactors { dry: 0.0, wet: 0.0 };
     if !out_error.is_null() {
@@ -656,6 +1097,10 @@ unsafe fn tropo_mapping_factors_common(
         }
         status
     };
+    let model = match tropo_mapping_options_from_c(fn_name, options) {
+        Ok(model) => model,
+        Err(status) => return set_invalid_input(status),
+    };
     let receiver = match tropo_receiver(fn_name, "receiver", receiver) {
         Ok(receiver) => receiver,
         Err(status) => return set_invalid_input(status),
@@ -665,7 +1110,7 @@ unsafe fn tropo_mapping_factors_common(
         Err(status) => return set_invalid_input(status),
     };
     match sidereon_core::atmosphere::troposphere::tropo_mapping(
-        sidereon_core::atmosphere::troposphere::MappingModel::Niell,
+        model,
         elevation_rad,
         receiver,
         epoch,
@@ -1293,6 +1738,321 @@ mod tests {
                     2_451_545.0,
                     0.0,
                     &mut out,
+                    &mut out_err,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!(
+            out_err.kind,
+            SidereonTropoMappingErrorKind::InvalidInput as u32
+        );
+    }
+
+    #[test]
+    fn zwd_zenith_slant_xyz_and_split_jd_vmf1_match_engine_bitwise() {
+        use sidereon_core::atmosphere::troposphere::{
+            tropo_mapping, tropo_zenith, tropo_zwd_delay_xyz, zwd_zenith_wet_delay, AltitudeClamp,
+            MappingModel, Met, TropoModel, ZwdEpoch, ZwdProfile, ZwdSlantOptions,
+        };
+
+        let receiver = SidereonGeodetic {
+            lat_rad: 47.0_f64.to_radians(),
+            lon_rad: 11.0_f64.to_radians(),
+            height_m: 1250.0,
+        };
+        let core_receiver =
+            Wgs84Geodetic::new(receiver.lat_rad, receiver.lon_rad, receiver.height_m).unwrap();
+        let met = SidereonMet {
+            pressure_hpa: 875.0,
+            temperature_k: 280.0,
+            relative_humidity: 0.65,
+        };
+        let core_met = Met::new(met.pressure_hpa, met.temperature_k, met.relative_humidity).unwrap();
+
+        // 1. TropoModel::ZwdAltitudeScaled with non-default ZwdProfile matches engine bit-for-bit.
+        let mut zopts = std::mem::MaybeUninit::<SidereonTropoZenithOptionsV1>::uninit();
+        assert_eq!(
+            unsafe { sidereon_tropo_zenith_options_v1_init(zopts.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let mut zopts = unsafe { zopts.assume_init() };
+        zopts.model = SidereonTropoZenithModel::ZwdAltitudeScaled as u32;
+        zopts.zwd_profile = SidereonZwdProfile {
+            altitude_clamp: SidereonZwdAltitudeClamp {
+                min_m: -200.0,
+                max_m: 8500.0,
+            },
+            sea_level_zenith_wet_delay_m: 0.31,
+            wet_scale_height_m: 2200.0,
+        };
+        let core_profile = ZwdProfile {
+            altitude_clamp: AltitudeClamp {
+                min_m: -200.0,
+                max_m: 8500.0,
+            },
+            sea_level_zenith_wet_delay_m: 0.31,
+            wet_scale_height_m: 2200.0,
+        };
+        let expected_zwd =
+            tropo_zenith(TropoModel::ZwdAltitudeScaled(core_profile), core_receiver, core_met)
+                .unwrap();
+        let expected_saas = tropo_zenith(TropoModel::Saastamoinen, core_receiver, core_met).unwrap();
+        let mut out_zwd = SidereonZenithDelay {
+            dry_m: 0.0,
+            wet_m: 0.0,
+        };
+        assert_eq!(
+            unsafe { sidereon_tropo_zenith_delay_with_options(receiver, &met, &zopts, &mut out_zwd) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(out_zwd.dry_m.to_bits(), expected_zwd.dry_m.to_bits());
+        assert_eq!(out_zwd.wet_m.to_bits(), expected_zwd.wet_m.to_bits());
+        assert_ne!(out_zwd.wet_m.to_bits(), expected_saas.wet_m.to_bits());
+
+        // Inactive zwd_profile is not validated when model == Saastamoinen.
+        let mut saas_opts = zopts;
+        saas_opts.model = SidereonTropoZenithModel::Saastamoinen as u32;
+        saas_opts.zwd_profile.wet_scale_height_m = -1.0;
+        let mut out_saas = SidereonZenithDelay {
+            dry_m: 0.0,
+            wet_m: 0.0,
+        };
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_zenith_delay_with_options(receiver, &met, &saas_opts, &mut out_saas)
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(out_saas.dry_m.to_bits(), expected_saas.dry_m.to_bits());
+        assert_eq!(out_saas.wet_m.to_bits(), expected_saas.wet_m.to_bits());
+
+        // Invalid ZWD profile when active returns InvalidArgument with Atmosphere error.
+        let mut bad_zopts = zopts;
+        bad_zopts.zwd_profile.wet_scale_height_m = 0.0;
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_zenith_delay_with_options(receiver, &met, &bad_zopts, &mut out_zwd)
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_core_invalid_input_detail(
+            "sidereon_tropo_zenith_delay_with_options",
+            "profile.wet_scale_height_m not positive",
+        );
+
+        // 2. Standalone zwd_zenith_wet_delay matches engine bit-for-bit.
+        let expected_wet = zwd_zenith_wet_delay(core_profile, 1250.0).unwrap();
+        let mut out_wet = 0.0_f64;
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_zwd_zenith_wet_delay(&zopts.zwd_profile, 1250.0, &mut out_wet)
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(out_wet.to_bits(), expected_wet.to_bits());
+        assert_eq!(
+            unsafe { sidereon_tropo_zwd_zenith_wet_delay(ptr::null(), 1250.0, &mut out_wet) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            out_wet.to_bits(),
+            zwd_zenith_wet_delay(ZwdProfile::default(), 1250.0)
+                .unwrap()
+                .to_bits()
+        );
+
+        // 3. tropo_zwd_delay_xyz matches engine bit-for-bit with both explicit LLA and NULL WGS84 LLA.
+        let mut slant_opts = std::mem::MaybeUninit::<SidereonZwdSlantOptionsV1>::uninit();
+        assert_eq!(
+            unsafe { sidereon_zwd_slant_options_v1_init(slant_opts.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let mut slant_opts = unsafe { slant_opts.assume_init() };
+        slant_opts.epoch = SidereonZwdEpoch {
+            unix_nanos: 1_700_000_000_000_000_000,
+            day_of_year: 185,
+        };
+        slant_opts.profile = zopts.zwd_profile;
+
+        let sat_xyz = [15_000_000.0_f64, 11_000_000.0, 18_000_000.0];
+        let rx_xyz = [4_280_000.0_f64, 830_000.0, 4_640_000.0];
+        let custom_lla = [11.0_f64, 47.0, 1250.0];
+        let core_slant_opts =
+            ZwdSlantOptions::new(ZwdEpoch::new(1_700_000_000_000_000_000, 185).unwrap(), core_profile)
+                .unwrap();
+
+        let expected_custom =
+            tropo_zwd_delay_xyz(core_slant_opts, &sat_xyz, &rx_xyz, |_| custom_lla).unwrap();
+        let mut out_slant = 0.0_f64;
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_zwd_delay_xyz(
+                    &slant_opts,
+                    sat_xyz.as_ptr(),
+                    rx_xyz.as_ptr(),
+                    custom_lla.as_ptr(),
+                    &mut out_slant,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(out_slant.to_bits(), expected_custom.to_bits());
+
+        let expected_wgs84 = tropo_zwd_delay_xyz(core_slant_opts, &sat_xyz, &rx_xyz, |xyz| {
+            let g = itrf_to_geodetic(ItrfPositionM::new(xyz[0], xyz[1], xyz[2]).unwrap()).unwrap();
+            [g.lon_rad.to_degrees(), g.lat_rad.to_degrees(), g.height_m]
+        })
+        .unwrap();
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_zwd_delay_xyz(
+                    &slant_opts,
+                    sat_xyz.as_ptr(),
+                    rx_xyz.as_ptr(),
+                    ptr::null(),
+                    &mut out_slant,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(out_slant.to_bits(), expected_wgs84.to_bits());
+
+        // Invalid day_of_year (0) and degenerate sat_xyz report typed Atmosphere errors.
+        let mut bad_slant = slant_opts;
+        bad_slant.epoch.day_of_year = 0;
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_zwd_delay_xyz(
+                    &bad_slant,
+                    sat_xyz.as_ptr(),
+                    rx_xyz.as_ptr(),
+                    ptr::null(),
+                    &mut out_slant,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_core_invalid_input_detail("sidereon_tropo_zwd_delay_xyz", "day_of_year out of range");
+
+        let zero_sat = [0.0_f64; 3];
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_zwd_delay_xyz(
+                    &slant_opts,
+                    zero_sat.as_ptr(),
+                    rx_xyz.as_ptr(),
+                    ptr::null(),
+                    &mut out_slant,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_core_invalid_input_detail("sidereon_tropo_zwd_delay_xyz", "sat_xyz degenerate");
+
+        // 4. Split-JD (Instant) VMF1 mapping factors match engine bit-for-bit on both unchecked and checked routes.
+        let el_rad = 5.0_f64.to_radians();
+        let jd_whole = 2_459_025.5_f64;
+        let jd_frac = 0.25_f64;
+        let instant = Instant::from_julian_date(
+            TimeScale::Gpst,
+            sidereon_core::astro::time::JulianDateSplit::new(jd_whole, jd_frac).unwrap(),
+        );
+        let ah = 0.001_232_03_f64;
+        let aw = 0.000_556_5_f64;
+        let expected_vmf1 =
+            tropo_mapping(MappingModel::Vmf1 { ah, aw }, el_rad, core_receiver, instant).unwrap();
+        let expected_niell =
+            tropo_mapping(MappingModel::Niell, el_rad, core_receiver, instant).unwrap();
+        assert_ne!(expected_vmf1.dry.to_bits(), expected_niell.dry.to_bits());
+
+        let mut map_opts = std::mem::MaybeUninit::<SidereonTropoMappingOptionsV1>::uninit();
+        assert_eq!(
+            unsafe { sidereon_tropo_mapping_options_v1_init(map_opts.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let mut map_opts = unsafe { map_opts.assume_init() };
+        map_opts.model = SidereonTropoMappingModel::Vmf1 as u32;
+        map_opts.vmf1_ah = ah;
+        map_opts.vmf1_aw = aw;
+
+        let mut out_map = SidereonMappingFactors { dry: 0.0, wet: 0.0 };
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_with_options(
+                    el_rad,
+                    receiver,
+                    time_scale_to_c_code(TimeScale::Gpst),
+                    jd_whole,
+                    jd_frac,
+                    &map_opts,
+                    &mut out_map,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(out_map.dry.to_bits(), expected_vmf1.dry.to_bits());
+        assert_eq!(out_map.wet.to_bits(), expected_vmf1.wet.to_bits());
+
+        let mut out_err = zero_tropo_mapping_error(el_rad);
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_checked_with_options(
+                    el_rad,
+                    receiver,
+                    time_scale_to_c_code(TimeScale::Gpst),
+                    jd_whole,
+                    jd_frac,
+                    &map_opts,
+                    &mut out_map,
+                    &mut out_err,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(out_map.dry.to_bits(), expected_vmf1.dry.to_bits());
+        assert_eq!(out_map.wet.to_bits(), expected_vmf1.wet.to_bits());
+        assert_eq!(out_err.kind, SidereonTropoMappingErrorKind::None as u32);
+
+        // Low-elevation refusal under split-JD VMF1 reports LowElevation and Atmosphere error.
+        let low_el = 1.0_f64.to_radians();
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_checked_with_options(
+                    low_el,
+                    receiver,
+                    time_scale_to_c_code(TimeScale::Gpst),
+                    jd_whole,
+                    jd_frac,
+                    &map_opts,
+                    &mut out_map,
+                    &mut out_err,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert_eq!(
+            out_err.kind,
+            SidereonTropoMappingErrorKind::LowElevation as u32
+        );
+        assert_core_invalid_input_detail(
+            "sidereon_tropo_mapping_factors_checked_with_options",
+            "elevation_rad below mapping validity",
+        );
+
+        // Invalid VMF1 coefficient returns InvalidArgument with InvalidInput error detail.
+        let mut bad_map_opts = map_opts;
+        bad_map_opts.vmf1_ah = f64::NAN;
+        assert_eq!(
+            unsafe {
+                sidereon_tropo_mapping_factors_checked_with_options(
+                    el_rad,
+                    receiver,
+                    time_scale_to_c_code(TimeScale::Gpst),
+                    jd_whole,
+                    jd_frac,
+                    &bad_map_opts,
+                    &mut out_map,
                     &mut out_err,
                 )
             },
