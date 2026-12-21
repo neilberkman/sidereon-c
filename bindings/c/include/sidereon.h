@@ -374,6 +374,11 @@
 #define SIDEREON_NAIF_MOON_ID 301
 
 /**
+ * ABI version for `SidereonOrbitFitOptionsV3`.
+ */
+#define SIDEREON_ORBIT_FIT_OPTIONS_V3_ABI 1
+
+/**
  * Fixed-capacity C string buffer for DAF/PCK internal and segment names.
  */
 #define SIDEREON_PCK_NAME_C_BYTES 64
@@ -18680,6 +18685,18 @@ typedef struct SidereonPropagationContext {
     const struct SidereonIers2010EarthOrientationProvider *earth_orientation;
 } SidereonPropagationContext;
 
+typedef struct SidereonSpaceWeatherPolicy {
+    bool allow_interpolated;
+    /**
+     * Permit rows whose flux qualifier states that the day had no
+     * observation. Refused by default.
+     */
+    bool allow_not_observed;
+    bool allow_daily_predicted;
+    bool allow_monthly_predicted;
+    bool require_geomagnetic;
+} SidereonSpaceWeatherPolicy;
+
 /**
  * Bounded timing policy for exact-cache single-flight coordination.
  *
@@ -19476,6 +19493,43 @@ typedef struct SidereonStatePropagationEnvironment {
      */
     const struct SidereonSpaceWeatherTable *space_weather;
 } SidereonStatePropagationEnvironment;
+
+/**
+ * Configurable cutoffs for `sidereon_geometry_quality_classify`, mirroring
+ * `sidereon::geometry_quality::GeometryQualityThresholds`.
+ */
+typedef struct SidereonGeometryQualityThresholds {
+    /**
+     * Maximum accepted singular-value condition number for a full-rank solve
+     * with positive redundancy.
+     */
+    double cond_cutoff;
+    /**
+     * Maximum accepted GDOP for a full-rank solve with positive redundancy.
+     */
+    double gdop_cutoff;
+} SidereonGeometryQualityThresholds;
+
+/**
+ * Extended options controlling a precise-orbit fit, adding configurable
+ * geometry-quality classification thresholds (`OrbitFitOptions::geometry_thresholds`)
+ * on top of `SidereonOrbitFitOptionsV2`.
+ */
+typedef struct SidereonOrbitFitOptionsV3 {
+    /**
+     * ABI version; must be `SIDEREON_ORBIT_FIT_OPTIONS_V3_ABI` (1).
+     */
+    uint32_t abi_version;
+    /**
+     * V2 orbit-fit options (base options, estimator, linear solve, explicit method).
+     */
+    struct SidereonOrbitFitOptionsV2 base;
+    /**
+     * Geometry-quality classification thresholds (`cond_cutoff`, `gdop_cutoff`)
+     * applied to the final design matrix. Both cutoffs must be finite and positive.
+     */
+    struct SidereonGeometryQualityThresholds geometry_thresholds;
+} SidereonOrbitFitOptionsV3;
 
 /**
  * One fitted parameter set and its accuracy against the source
@@ -22076,22 +22130,6 @@ typedef struct SidereonProjVgridshiftError {
      */
     uint32_t coordinate;
 } SidereonProjVgridshiftError;
-
-/**
- * Configurable cutoffs for `sidereon_geometry_quality_classify`, mirroring
- * `sidereon::geometry_quality::GeometryQualityThresholds`.
- */
-typedef struct SidereonGeometryQualityThresholds {
-    /**
-     * Maximum accepted singular-value condition number for a full-rank solve
-     * with positive redundancy.
-     */
-    double cond_cutoff;
-    /**
-     * Maximum accepted GDOP for a full-rank solve with positive redundancy.
-     */
-    double gdop_cutoff;
-} SidereonGeometryQualityThresholds;
 
 typedef struct SidereonGnssAlmanacRecord {
     /**
@@ -37284,18 +37322,6 @@ typedef struct SidereonSp3RoundingReport {
     double clock_rate_s_s;
 } SidereonSp3RoundingReport;
 
-typedef struct SidereonSpaceWeatherPolicy {
-    bool allow_interpolated;
-    /**
-     * Permit rows whose flux qualifier states that the day had no
-     * observation. Refused by default.
-     */
-    bool allow_not_observed;
-    bool allow_daily_predicted;
-    bool allow_monthly_predicted;
-    bool require_geomagnetic;
-} SidereonSpaceWeatherPolicy;
-
 typedef struct SidereonSpaceWeatherCoverage {
     double first_j2000_s;
     bool has_last_observed_j2000_s;
@@ -45226,7 +45252,8 @@ enum SidereonStatus sidereon_dgnss_position_solve(const struct SidereonSp3 *sp3,
  * Solve differential GNSS position using the complete `SidereonSppInputsV3`
  * input struct (exposing Galileo NeQuick-G, SBAS iono grid, QZSS clock model,
  * troposphere model, BeiDou Klobuchar, GLONASS channels, and robust
- * reweighting). Release the returned handle with
+ * reweighting). Non-default `inputs.base.policy` settings are refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`. Release the returned handle with
  * `sidereon_dgnss_solution_free`.
  *
  * Safety: `sp3` is a live handle; `base_position_m` points to 3 doubles;
@@ -47215,10 +47242,39 @@ enum SidereonStatus sidereon_estimate_decay_with_source_and_context(const struct
                                                                     const struct SidereonPropagationContext *context,
                                                                     struct SidereonDecayEstimate *out);
 
+/**
+ * Estimate the time to reentry with an explicit space-weather policy
+ * (`SpaceWeatherSource::TableWithPolicy`), Earth orientation, and body
+ * ephemeris. Passing NULL for `policy` selects `SpaceWeatherPolicy::default()`.
+ *
+ * Safety: `initial`, `config`, and `table` are live/readable; `policy` and
+ * `context` may be NULL or readable; `out` is disjoint writable storage.
+ */
+enum SidereonStatus sidereon_estimate_decay_with_source_policy_and_context(const struct SidereonCartesianState *initial,
+                                                                           const struct SidereonDecayConfig *config,
+                                                                           const struct SidereonSpaceWeatherTable *table,
+                                                                           const struct SidereonSpaceWeatherPolicy *policy,
+                                                                           const struct SidereonPropagationContext *context,
+                                                                           struct SidereonDecayEstimate *out);
+
 enum SidereonStatus sidereon_estimate_decay_with_space_weather_table(const struct SidereonCartesianState *initial,
                                                                      const struct SidereonDecayConfig *config,
                                                                      const struct SidereonSpaceWeatherTable *table,
                                                                      struct SidereonDecayEstimate *out_estimate);
+
+/**
+ * Estimate the time to reentry using a parsed space-weather table under an
+ * explicit `SidereonSpaceWeatherPolicy` (`SpaceWeatherSource::TableWithPolicy`).
+ * Passing NULL for `policy` selects `SpaceWeatherPolicy::default()`.
+ *
+ * Safety: `initial`, `config`, and `table` are live/readable; `policy` may be
+ * NULL or readable; `out_estimate` points to disjoint writable storage.
+ */
+enum SidereonStatus sidereon_estimate_decay_with_space_weather_table_and_policy(const struct SidereonCartesianState *initial,
+                                                                                const struct SidereonDecayConfig *config,
+                                                                                const struct SidereonSpaceWeatherTable *table,
+                                                                                const struct SidereonSpaceWeatherPolicy *policy,
+                                                                                struct SidereonDecayEstimate *out_estimate);
 
 /**
  * EWMA update with alpha in [0, 1].
@@ -48062,6 +48118,18 @@ enum SidereonStatus sidereon_fit_all_sp3_ecef_precise_orbits_v2(const struct Sid
                                                                 struct SidereonOrbitFitReport **out_report);
 
 /**
+ * Fit every satellite from a parsed ECEF SP3 product using V3 orbit-fit
+ * options and an optional propagation environment.
+ *
+ * Safety: `sp3` must be live; `options` and `environment` may be NULL;
+ * `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_all_sp3_ecef_precise_orbits_v3(const struct SidereonSp3 *sp3,
+                                                                const struct SidereonOrbitFitOptionsV3 *options,
+                                                                const struct SidereonStatePropagationEnvironment *environment,
+                                                                struct SidereonOrbitFitReport **out_report);
+
+/**
  * Fit with explicit propagation context and radiation options.
  *
  * Safety: inputs follow sidereon_fit_all_sp3_ecef_precise_orbits. environment may be NULL or point to a
@@ -48085,6 +48153,22 @@ enum SidereonStatus sidereon_fit_all_sp3_ecef_precise_orbits_with_validity(const
                                                                            bool *out_degraded);
 
 /**
+ * Fit every satellite from an ECEF SP3 product using V3 orbit-fit options
+ * under an explicit UT1 validity mode.
+ *
+ * Safety: `sp3` must be live; `orientation_provider`, `options`, `environment`,
+ * and `out_degraded` may be NULL; `out_report` must point to disjoint writable
+ * handle storage.
+ */
+enum SidereonStatus sidereon_fit_all_sp3_ecef_precise_orbits_with_validity_v3(const struct SidereonSp3 *sp3,
+                                                                              const struct SidereonIers2010EarthOrientationProvider *orientation_provider,
+                                                                              const struct SidereonOrbitFitOptionsV3 *options,
+                                                                              const struct SidereonStatePropagationEnvironment *environment,
+                                                                              bool permissive_ut1,
+                                                                              struct SidereonOrbitFitReport **out_report,
+                                                                              bool *out_degraded);
+
+/**
  * Fit every satellite declared in a parsed SP3 product
  * (`sidereon::orbit_determination::fit_all_sp3_precise_orbits`).
  */
@@ -48092,6 +48176,17 @@ enum SidereonStatus sidereon_fit_all_sp3_precise_orbits(const struct SidereonSp3
                                                         const struct SidereonOrbitFitOptionsV2 *options,
                                                         const struct SidereonStatePropagationEnvironment *environment,
                                                         struct SidereonOrbitFitReport **out_report);
+
+/**
+ * Fit every satellite declared in a parsed SP3 product using V3 orbit-fit options.
+ *
+ * Safety: `sp3` must be live; `options` and `environment` may be NULL;
+ * `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_all_sp3_precise_orbits_v3(const struct SidereonSp3 *sp3,
+                                                           const struct SidereonOrbitFitOptionsV3 *options,
+                                                           const struct SidereonStatePropagationEnvironment *environment,
+                                                           struct SidereonOrbitFitReport **out_report);
 
 /**
  * Fit every satellite declared in a parsed SP3 product under an explicit UT1
@@ -48103,6 +48198,20 @@ enum SidereonStatus sidereon_fit_all_sp3_precise_orbits_with_validity(const stru
                                                                       bool permissive_ut1,
                                                                       struct SidereonOrbitFitReport **out_report,
                                                                       bool *out_degraded);
+
+/**
+ * Fit every satellite declared in a parsed SP3 product using V3 orbit-fit
+ * options under an explicit UT1 validity mode.
+ *
+ * Safety: `sp3` must be live; `options`, `environment`, and `out_degraded` may
+ * be NULL; `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_all_sp3_precise_orbits_with_validity_v3(const struct SidereonSp3 *sp3,
+                                                                         const struct SidereonOrbitFitOptionsV3 *options,
+                                                                         const struct SidereonStatePropagationEnvironment *environment,
+                                                                         bool permissive_ut1,
+                                                                         struct SidereonOrbitFitReport **out_report,
+                                                                         bool *out_degraded);
 
 /**
  * Fit a GPS LNAV or CNAV broadcast ephemeris and clock parameter set to any
@@ -48244,6 +48353,21 @@ enum SidereonStatus sidereon_fit_precise_ephemeris_sample_orbit_v2(const struct 
                                                                    struct SidereonOrbitFitReport **out_report);
 
 /**
+ * Fit one satellite from canonical precise-ephemeris samples using V3
+ * orbit-fit options and an optional propagation environment.
+ *
+ * Safety: `samples` points to `count` sample structs; `sat_id` must be a
+ * NUL-terminated satellite token; `options` and `environment` may be NULL;
+ * `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_precise_ephemeris_sample_orbit_v3(const struct SidereonPreciseEphemerisSample *samples,
+                                                                   size_t count,
+                                                                   const char *sat_id,
+                                                                   const struct SidereonOrbitFitOptionsV3 *options,
+                                                                   const struct SidereonStatePropagationEnvironment *environment,
+                                                                   struct SidereonOrbitFitReport **out_report);
+
+/**
  * Fit with explicit propagation context and radiation options.
  *
  * Safety: inputs follow sidereon_fit_precise_ephemeris_sample_orbit. environment may be NULL or point to a
@@ -48269,6 +48393,23 @@ enum SidereonStatus sidereon_fit_precise_ephemeris_sample_orbit_with_initial_sta
                                                                                    struct SidereonOrbitFitReport **out_report);
 
 /**
+ * Fit one satellite from precise-ephemeris samples with a caller-supplied
+ * initial state using V3 orbit-fit options.
+ *
+ * Safety: `samples` points to `count` sample structs; `sat_id` must be a
+ * NUL-terminated satellite token; `initial_state` must be readable; `options`
+ * and `environment` may be NULL; `out_report` must point to disjoint writable
+ * handle storage.
+ */
+enum SidereonStatus sidereon_fit_precise_ephemeris_sample_orbit_with_initial_state_v3(const struct SidereonPreciseEphemerisSample *samples,
+                                                                                      size_t count,
+                                                                                      const char *sat_id,
+                                                                                      const struct SidereonCartesianState *initial_state,
+                                                                                      const struct SidereonOrbitFitOptionsV3 *options,
+                                                                                      const struct SidereonStatePropagationEnvironment *environment,
+                                                                                      struct SidereonOrbitFitReport **out_report);
+
+/**
  * Fit one satellite from precise-ephemeris samples with an initial state and
  * explicit UT1 validity mode
  * (`sidereon::orbit_determination::fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity`).
@@ -48284,6 +48425,25 @@ enum SidereonStatus sidereon_fit_precise_ephemeris_sample_orbit_with_initial_sta
                                                                                                  bool *out_degraded);
 
 /**
+ * Fit one satellite from precise-ephemeris samples with an initial state and
+ * explicit UT1 validity mode using V3 orbit-fit options.
+ *
+ * Safety: `samples` points to `count` sample structs; `sat_id` must be a
+ * NUL-terminated satellite token; `initial_state` must be readable; `options`,
+ * `environment`, and `out_degraded` may be NULL; `out_report` must point to
+ * disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity_v3(const struct SidereonPreciseEphemerisSample *samples,
+                                                                                                    size_t count,
+                                                                                                    const char *sat_id,
+                                                                                                    const struct SidereonCartesianState *initial_state,
+                                                                                                    const struct SidereonOrbitFitOptionsV3 *options,
+                                                                                                    const struct SidereonStatePropagationEnvironment *environment,
+                                                                                                    bool permissive_ut1,
+                                                                                                    struct SidereonOrbitFitReport **out_report,
+                                                                                                    bool *out_degraded);
+
+/**
  * Fit one satellite from precise-ephemeris samples under an explicit UT1
  * validity mode (`sidereon::orbit_determination::fit_precise_ephemeris_sample_orbit_with_validity`).
  */
@@ -48297,6 +48457,23 @@ enum SidereonStatus sidereon_fit_precise_ephemeris_sample_orbit_with_validity(co
                                                                               bool *out_degraded);
 
 /**
+ * Fit one satellite from precise-ephemeris samples using V3 orbit-fit options
+ * under an explicit UT1 validity mode.
+ *
+ * Safety: `samples` points to `count` sample structs; `sat_id` must be a
+ * NUL-terminated satellite token; `options`, `environment`, and `out_degraded`
+ * may be NULL; `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_precise_ephemeris_sample_orbit_with_validity_v3(const struct SidereonPreciseEphemerisSample *samples,
+                                                                                 size_t count,
+                                                                                 const char *sat_id,
+                                                                                 const struct SidereonOrbitFitOptionsV3 *options,
+                                                                                 const struct SidereonStatePropagationEnvironment *environment,
+                                                                                 bool permissive_ut1,
+                                                                                 struct SidereonOrbitFitReport **out_report,
+                                                                                 bool *out_degraded);
+
+/**
  * Fit selected satellites from precise-ephemeris samples
  * (`sidereon::orbit_determination::fit_precise_ephemeris_sample_orbits`).
  */
@@ -48307,6 +48484,22 @@ enum SidereonStatus sidereon_fit_precise_ephemeris_sample_orbits(const struct Si
                                                                  const struct SidereonOrbitFitOptionsV2 *options,
                                                                  const struct SidereonStatePropagationEnvironment *environment,
                                                                  struct SidereonOrbitFitReport **out_report);
+
+/**
+ * Fit selected satellites from precise-ephemeris samples using V3 orbit-fit
+ * options.
+ *
+ * Safety: `samples` points to `count` sample structs; `satellites` points to
+ * `satellite_count` tokens; `options` and `environment` may be NULL;
+ * `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_precise_ephemeris_sample_orbits_v3(const struct SidereonPreciseEphemerisSample *samples,
+                                                                    size_t count,
+                                                                    const struct SidereonSatelliteToken *satellites,
+                                                                    size_t satellite_count,
+                                                                    const struct SidereonOrbitFitOptionsV3 *options,
+                                                                    const struct SidereonStatePropagationEnvironment *environment,
+                                                                    struct SidereonOrbitFitReport **out_report);
 
 /**
  * Fit selected satellites from precise-ephemeris samples under an explicit UT1
@@ -48323,6 +48516,24 @@ enum SidereonStatus sidereon_fit_precise_ephemeris_sample_orbits_with_validity(c
                                                                                bool *out_degraded);
 
 /**
+ * Fit selected satellites from precise-ephemeris samples using V3 orbit-fit
+ * options under an explicit UT1 validity mode.
+ *
+ * Safety: `samples` points to `count` sample structs; `satellites` points to
+ * `satellite_count` tokens; `options`, `environment`, and `out_degraded` may
+ * be NULL; `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_precise_ephemeris_sample_orbits_with_validity_v3(const struct SidereonPreciseEphemerisSample *samples,
+                                                                                  size_t count,
+                                                                                  const struct SidereonSatelliteToken *satellites,
+                                                                                  size_t satellite_count,
+                                                                                  const struct SidereonOrbitFitOptionsV3 *options,
+                                                                                  const struct SidereonStatePropagationEnvironment *environment,
+                                                                                  bool permissive_ut1,
+                                                                                  struct SidereonOrbitFitReport **out_report,
+                                                                                  bool *out_degraded);
+
+/**
  * Fit one satellite from oriented ECEF SP3 state samples
  * (`sidereon::orbit_determination::fit_precise_ephemeris_state_sample_orbit`).
  */
@@ -48332,6 +48543,21 @@ enum SidereonStatus sidereon_fit_precise_ephemeris_state_sample_orbit(const stru
                                                                       const struct SidereonOrbitFitOptionsV2 *options,
                                                                       const struct SidereonStatePropagationEnvironment *environment,
                                                                       struct SidereonOrbitFitReport **out_report);
+
+/**
+ * Fit one satellite from oriented ECEF SP3 state samples using V3 orbit-fit
+ * options.
+ *
+ * Safety: `samples` points to `count` sample structs; `sat_id` must be a
+ * NUL-terminated satellite token; `options` and `environment` may be NULL;
+ * `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_precise_ephemeris_state_sample_orbit_v3(const struct SidereonOrientedPreciseEphemerisStateSample *samples,
+                                                                         size_t count,
+                                                                         const char *sat_id,
+                                                                         const struct SidereonOrbitFitOptionsV3 *options,
+                                                                         const struct SidereonStatePropagationEnvironment *environment,
+                                                                         struct SidereonOrbitFitReport **out_report);
 
 /**
  * Fit one satellite from oriented ECEF SP3 state samples under an explicit UT1
@@ -48347,6 +48573,23 @@ enum SidereonStatus sidereon_fit_precise_ephemeris_state_sample_orbit_with_valid
                                                                                     bool *out_degraded);
 
 /**
+ * Fit one satellite from oriented ECEF SP3 state samples using V3 orbit-fit
+ * options under an explicit UT1 validity mode.
+ *
+ * Safety: `samples` points to `count` sample structs; `sat_id` must be a
+ * NUL-terminated satellite token; `options`, `environment`, and `out_degraded`
+ * may be NULL; `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_precise_ephemeris_state_sample_orbit_with_validity_v3(const struct SidereonOrientedPreciseEphemerisStateSample *samples,
+                                                                                       size_t count,
+                                                                                       const char *sat_id,
+                                                                                       const struct SidereonOrbitFitOptionsV3 *options,
+                                                                                       const struct SidereonStatePropagationEnvironment *environment,
+                                                                                       bool permissive_ut1,
+                                                                                       struct SidereonOrbitFitReport **out_report,
+                                                                                       bool *out_degraded);
+
+/**
  * Fit selected satellites from oriented ECEF SP3 state samples
  * (`sidereon::orbit_determination::fit_precise_ephemeris_state_sample_orbits`).
  */
@@ -48357,6 +48600,22 @@ enum SidereonStatus sidereon_fit_precise_ephemeris_state_sample_orbits(const str
                                                                        const struct SidereonOrbitFitOptionsV2 *options,
                                                                        const struct SidereonStatePropagationEnvironment *environment,
                                                                        struct SidereonOrbitFitReport **out_report);
+
+/**
+ * Fit selected satellites from oriented ECEF SP3 state samples using V3
+ * orbit-fit options.
+ *
+ * Safety: `samples` points to `count` sample structs; `satellites` points to
+ * `satellite_count` tokens; `options` and `environment` may be NULL;
+ * `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_precise_ephemeris_state_sample_orbits_v3(const struct SidereonOrientedPreciseEphemerisStateSample *samples,
+                                                                          size_t count,
+                                                                          const struct SidereonSatelliteToken *satellites,
+                                                                          size_t satellite_count,
+                                                                          const struct SidereonOrbitFitOptionsV3 *options,
+                                                                          const struct SidereonStatePropagationEnvironment *environment,
+                                                                          struct SidereonOrbitFitReport **out_report);
 
 /**
  * Fit selected satellites from oriented ECEF SP3 state samples under an
@@ -48372,6 +48631,24 @@ enum SidereonStatus sidereon_fit_precise_ephemeris_state_sample_orbits_with_vali
                                                                                      bool permissive_ut1,
                                                                                      struct SidereonOrbitFitReport **out_report,
                                                                                      bool *out_degraded);
+
+/**
+ * Fit selected satellites from oriented ECEF SP3 state samples using V3
+ * orbit-fit options under an explicit UT1 validity mode.
+ *
+ * Safety: `samples` points to `count` sample structs; `satellites` points to
+ * `satellite_count` tokens; `options`, `environment`, and `out_degraded` may
+ * be NULL; `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_precise_ephemeris_state_sample_orbits_with_validity_v3(const struct SidereonOrientedPreciseEphemerisStateSample *samples,
+                                                                                        size_t count,
+                                                                                        const struct SidereonSatelliteToken *satellites,
+                                                                                        size_t satellite_count,
+                                                                                        const struct SidereonOrbitFitOptionsV3 *options,
+                                                                                        const struct SidereonStatePropagationEnvironment *environment,
+                                                                                        bool permissive_ut1,
+                                                                                        struct SidereonOrbitFitReport **out_report,
+                                                                                        bool *out_degraded);
 
 /**
  * Fit the initial state and force parameters to SP3 positions rotated into GCRF.
@@ -48499,6 +48776,20 @@ enum SidereonStatus sidereon_fit_sp3_ecef_precise_orbit_v2(const struct Sidereon
                                                            struct SidereonOrbitFitReport **out_report);
 
 /**
+ * Fit one satellite from a parsed ECEF SP3 product using V3 orbit-fit options
+ * and an optional propagation environment.
+ *
+ * Safety: `sp3` must be live; `sat_id` must be a NUL-terminated satellite token;
+ * `options` and `environment` may be NULL; `out_report` must point to disjoint
+ * writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_sp3_ecef_precise_orbit_v3(const struct SidereonSp3 *sp3,
+                                                           const char *sat_id,
+                                                           const struct SidereonOrbitFitOptionsV3 *options,
+                                                           const struct SidereonStatePropagationEnvironment *environment,
+                                                           struct SidereonOrbitFitReport **out_report);
+
+/**
  * Fit with explicit propagation context and radiation options.
  *
  * Safety: inputs follow sidereon_fit_sp3_ecef_precise_orbit. environment may be NULL or point to a
@@ -48525,6 +48816,24 @@ enum SidereonStatus sidereon_fit_sp3_ecef_precise_orbit_with_validity(const stru
                                                                       bool *out_degraded);
 
 /**
+ * Fit one satellite from an ECEF SP3 product using V3 orbit-fit options under
+ * an explicit UT1 validity mode. Pass NULL for `orientation_provider` to use
+ * the embedded TDB provider with `permissive_ut1`.
+ *
+ * Safety: `sp3` must be live; `sat_id` must be a NUL-terminated satellite token;
+ * `orientation_provider`, `options`, `environment`, and `out_degraded` may be
+ * NULL; `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_sp3_ecef_precise_orbit_with_validity_v3(const struct SidereonSp3 *sp3,
+                                                                         const char *sat_id,
+                                                                         const struct SidereonIers2010EarthOrientationProvider *orientation_provider,
+                                                                         const struct SidereonOrbitFitOptionsV3 *options,
+                                                                         const struct SidereonStatePropagationEnvironment *environment,
+                                                                         bool permissive_ut1,
+                                                                         struct SidereonOrbitFitReport **out_report,
+                                                                         bool *out_degraded);
+
+/**
  * Fit selected satellites from a parsed ECEF SP3 product.
  *
  * Safety: sp3 must be live; satellites must point to satellite_count fixed
@@ -48548,6 +48857,21 @@ enum SidereonStatus sidereon_fit_sp3_ecef_precise_orbits_v2(const struct Sidereo
                                                             const struct SidereonSatelliteToken *satellites,
                                                             size_t satellite_count,
                                                             const struct SidereonOrbitFitOptionsV2 *options,
+                                                            const struct SidereonStatePropagationEnvironment *environment,
+                                                            struct SidereonOrbitFitReport **out_report);
+
+/**
+ * Fit selected satellites from a parsed ECEF SP3 product using V3 orbit-fit
+ * options and an optional propagation environment.
+ *
+ * Safety: `sp3` must be live; `satellites` points to `satellite_count` tokens;
+ * `options` and `environment` may be NULL; `out_report` must point to disjoint
+ * writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_sp3_ecef_precise_orbits_v3(const struct SidereonSp3 *sp3,
+                                                            const struct SidereonSatelliteToken *satellites,
+                                                            size_t satellite_count,
+                                                            const struct SidereonOrbitFitOptionsV3 *options,
                                                             const struct SidereonStatePropagationEnvironment *environment,
                                                             struct SidereonOrbitFitReport **out_report);
 
@@ -48579,6 +48903,24 @@ enum SidereonStatus sidereon_fit_sp3_ecef_precise_orbits_with_validity(const str
                                                                        bool *out_degraded);
 
 /**
+ * Fit selected satellites from an ECEF SP3 product using V3 orbit-fit options
+ * under an explicit UT1 validity mode.
+ *
+ * Safety: `sp3` must be live; `satellites` points to `satellite_count` tokens;
+ * `orientation_provider`, `options`, `environment`, and `out_degraded` may be
+ * NULL; `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_sp3_ecef_precise_orbits_with_validity_v3(const struct SidereonSp3 *sp3,
+                                                                          const struct SidereonSatelliteToken *satellites,
+                                                                          size_t satellite_count,
+                                                                          const struct SidereonIers2010EarthOrientationProvider *orientation_provider,
+                                                                          const struct SidereonOrbitFitOptionsV3 *options,
+                                                                          const struct SidereonStatePropagationEnvironment *environment,
+                                                                          bool permissive_ut1,
+                                                                          struct SidereonOrbitFitReport **out_report,
+                                                                          bool *out_degraded);
+
+/**
  * Fit one satellite from a parsed SP3 product. On success writes a report
  * handle to *out_report.
  *
@@ -48602,6 +48944,20 @@ enum SidereonStatus sidereon_fit_sp3_precise_orbit(const struct SidereonSp3 *sp3
 enum SidereonStatus sidereon_fit_sp3_precise_orbit_v2(const struct SidereonSp3 *sp3,
                                                       const char *sat_id,
                                                       const struct SidereonOrbitFitOptionsV2 *options,
+                                                      const struct SidereonStatePropagationEnvironment *environment,
+                                                      struct SidereonOrbitFitReport **out_report);
+
+/**
+ * Fit one satellite from a parsed SP3 product using V3 orbit-fit options
+ * (including `geometry_thresholds`) and an optional propagation environment.
+ *
+ * Safety: `sp3` must be live; `sat_id` must be a NUL-terminated satellite token;
+ * `options` and `environment` may be NULL for defaults; `out_report` must point
+ * to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_sp3_precise_orbit_v3(const struct SidereonSp3 *sp3,
+                                                      const char *sat_id,
+                                                      const struct SidereonOrbitFitOptionsV3 *options,
                                                       const struct SidereonStatePropagationEnvironment *environment,
                                                       struct SidereonOrbitFitReport **out_report);
 
@@ -48630,6 +48986,21 @@ enum SidereonStatus sidereon_fit_sp3_precise_orbit_with_initial_state(const stru
                                                                       struct SidereonOrbitFitReport **out_report);
 
 /**
+ * Fit one satellite from a parsed SP3 product with an explicit arc-start
+ * initial-state seed using V3 orbit-fit options.
+ *
+ * Safety: `sp3` must be live; `sat_id` must be a NUL-terminated satellite token;
+ * `initial_state` must be readable; `options` and `environment` may be NULL;
+ * `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_sp3_precise_orbit_with_initial_state_v3(const struct SidereonSp3 *sp3,
+                                                                         const char *sat_id,
+                                                                         const struct SidereonCartesianState *initial_state,
+                                                                         const struct SidereonOrbitFitOptionsV3 *options,
+                                                                         const struct SidereonStatePropagationEnvironment *environment,
+                                                                         struct SidereonOrbitFitReport **out_report);
+
+/**
  * Fit one satellite from a parsed SP3 product with an explicit initial-state
  * seed and UT1 validity mode
  * (`sidereon::orbit_determination::fit_sp3_precise_orbit_with_initial_state_with_validity`).
@@ -48644,6 +49015,23 @@ enum SidereonStatus sidereon_fit_sp3_precise_orbit_with_initial_state_with_valid
                                                                                     bool *out_degraded);
 
 /**
+ * Fit one satellite from a parsed SP3 product with an explicit initial-state
+ * seed and UT1 validity mode using V3 orbit-fit options.
+ *
+ * Safety: `sp3` must be live; `sat_id` must be a NUL-terminated satellite token;
+ * `initial_state` must be readable; `options`, `environment`, and `out_degraded`
+ * may be NULL; `out_report` must point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_sp3_precise_orbit_with_initial_state_with_validity_v3(const struct SidereonSp3 *sp3,
+                                                                                       const char *sat_id,
+                                                                                       const struct SidereonCartesianState *initial_state,
+                                                                                       const struct SidereonOrbitFitOptionsV3 *options,
+                                                                                       const struct SidereonStatePropagationEnvironment *environment,
+                                                                                       bool permissive_ut1,
+                                                                                       struct SidereonOrbitFitReport **out_report,
+                                                                                       bool *out_degraded);
+
+/**
  * Fit one satellite from a parsed SP3 product under an explicit UT1 validity
  * mode (`sidereon::orbit_determination::fit_sp3_precise_orbit_with_validity`).
  */
@@ -48654,6 +49042,22 @@ enum SidereonStatus sidereon_fit_sp3_precise_orbit_with_validity(const struct Si
                                                                  bool permissive_ut1,
                                                                  struct SidereonOrbitFitReport **out_report,
                                                                  bool *out_degraded);
+
+/**
+ * Fit one satellite from a parsed SP3 product using V3 orbit-fit options under
+ * an explicit UT1 validity mode.
+ *
+ * Safety: `sp3` must be live; `sat_id` must be a NUL-terminated satellite token;
+ * `options`, `environment`, and `out_degraded` may be NULL; `out_report` must
+ * point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_sp3_precise_orbit_with_validity_v3(const struct SidereonSp3 *sp3,
+                                                                    const char *sat_id,
+                                                                    const struct SidereonOrbitFitOptionsV3 *options,
+                                                                    const struct SidereonStatePropagationEnvironment *environment,
+                                                                    bool permissive_ut1,
+                                                                    struct SidereonOrbitFitReport **out_report,
+                                                                    bool *out_degraded);
 
 /**
  * Fit selected satellites from a parsed SP3 product
@@ -48667,6 +49071,20 @@ enum SidereonStatus sidereon_fit_sp3_precise_orbits(const struct SidereonSp3 *sp
                                                     struct SidereonOrbitFitReport **out_report);
 
 /**
+ * Fit selected satellites from a parsed SP3 product using V3 orbit-fit options.
+ *
+ * Safety: `sp3` must be live; `satellites` points to `satellite_count` tokens;
+ * `options` and `environment` may be NULL; `out_report` must point to disjoint
+ * writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_sp3_precise_orbits_v3(const struct SidereonSp3 *sp3,
+                                                       const struct SidereonSatelliteToken *satellites,
+                                                       size_t satellite_count,
+                                                       const struct SidereonOrbitFitOptionsV3 *options,
+                                                       const struct SidereonStatePropagationEnvironment *environment,
+                                                       struct SidereonOrbitFitReport **out_report);
+
+/**
  * Fit selected satellites from a parsed SP3 product under an explicit UT1
  * validity mode (`sidereon::orbit_determination::fit_sp3_precise_orbits_with_validity`).
  */
@@ -48678,6 +49096,23 @@ enum SidereonStatus sidereon_fit_sp3_precise_orbits_with_validity(const struct S
                                                                   bool permissive_ut1,
                                                                   struct SidereonOrbitFitReport **out_report,
                                                                   bool *out_degraded);
+
+/**
+ * Fit selected satellites from a parsed SP3 product using V3 orbit-fit options
+ * under an explicit UT1 validity mode.
+ *
+ * Safety: `sp3` must be live; `satellites` points to `satellite_count` tokens;
+ * `options`, `environment`, and `out_degraded` may be NULL; `out_report` must
+ * point to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_fit_sp3_precise_orbits_with_validity_v3(const struct SidereonSp3 *sp3,
+                                                                     const struct SidereonSatelliteToken *satellites,
+                                                                     size_t satellite_count,
+                                                                     const struct SidereonOrbitFitOptionsV3 *options,
+                                                                     const struct SidereonStatePropagationEnvironment *environment,
+                                                                     bool permissive_ut1,
+                                                                     struct SidereonOrbitFitReport **out_report,
+                                                                     bool *out_degraded);
 
 /**
  * Fix Melbourne-Wubbena wide-lane ambiguities over a dual-frequency RTK arc. On
@@ -57814,6 +58249,24 @@ enum SidereonStatus sidereon_orbit_fit_options_v2_init(struct SidereonOrbitFitOp
  */
 enum SidereonStatus sidereon_orbit_fit_options_v2_trust_region(uint32_t linear_solve,
                                                                struct SidereonOrbitFitOptionsV2 *out_options);
+
+/**
+ * Initialize V3 orbit-fit options with core defaults (`Auto` estimator and
+ * default `GeometryQualityThresholds`).
+ *
+ * Safety: `out_options` must point to writable `SidereonOrbitFitOptionsV3` storage.
+ */
+enum SidereonStatus sidereon_orbit_fit_options_v3_init(struct SidereonOrbitFitOptionsV3 *out_options);
+
+/**
+ * Initialize V3 orbit-fit options for the damped finite-difference
+ * trust-region estimator, its default integration settings, and default
+ * `GeometryQualityThresholds`.
+ *
+ * Safety: `out_options` must point to writable `SidereonOrbitFitOptionsV3` storage.
+ */
+enum SidereonStatus sidereon_orbit_fit_options_v3_trust_region(uint32_t linear_solve,
+                                                               struct SidereonOrbitFitOptionsV3 *out_options);
 
 /**
  * Copy the residual ledger arc span.
@@ -70276,9 +70729,11 @@ enum SidereonStatus sidereon_solve_spp_batch_parallel(const struct SidereonSp3 *
 /**
  * Solve a batch of independent SPP epochs in parallel over a shared ephemeris
  * using `SidereonSppInputsV3` (exposing Galileo NeQuick-G, SBAS iono grid,
- * QZSS clock model, and troposphere model per epoch). Element i is
- * byte-for-byte identical to the serial element i. Release with
- * `sidereon_spp_batch_free`.
+ * QZSS clock model, and troposphere model per epoch). Per-epoch non-default
+ * `inputs[i].base.policy` settings are refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`; configure the batch solve policy through
+ * the top-level `policy` argument instead. Element i is byte-for-byte
+ * identical to the serial element i. Release with `sidereon_spp_batch_free`.
  *
  * Safety: `sp3` is a live handle; `inputs` points to `input_count`
  * `SidereonSppInputsV3` (or NULL when 0); `policy` points to a
@@ -70311,9 +70766,11 @@ enum SidereonStatus sidereon_solve_spp_batch_serial(const struct SidereonSp3 *sp
 /**
  * Solve a batch of independent SPP epochs serially over a shared ephemeris
  * using `SidereonSppInputsV3` (exposing Galileo NeQuick-G, SBAS iono grid,
- * QZSS clock model, and troposphere model per epoch). On success writes a
- * newly owned batch handle to `*out_batch`. Release with
- * `sidereon_spp_batch_free`.
+ * QZSS clock model, and troposphere model per epoch). Per-epoch non-default
+ * `inputs[i].base.policy` settings are refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`; configure the batch solve policy through
+ * the top-level `policy` argument instead. On success writes a newly owned
+ * batch handle to `*out_batch`. Release with `sidereon_spp_batch_free`.
  *
  * Safety: `sp3` is a live handle; `inputs` points to `input_count`
  * `SidereonSppInputsV3` (or NULL when 0); `policy` points to a
@@ -70577,6 +71034,8 @@ enum SidereonStatus sidereon_solve_static_position_broadcast_v2(const struct Sid
  * using `SidereonStaticPositionEpochV3` (supporting per-epoch Galileo
  * NeQuick-G and SBAS ionospheric grids) and optional
  * `SidereonStaticPositionOptionsV2` (NULL selects engine defaults).
+ * Per-epoch non-default `epochs[i].inputs.base.policy` settings are refused
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
  * entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -70615,6 +71074,8 @@ enum SidereonStatus sidereon_solve_static_position_sp3_v2(const struct SidereonS
  * using `SidereonStaticPositionEpochV3` (supporting per-epoch Galileo
  * NeQuick-G and SBAS ionospheric grids) and optional
  * `SidereonStaticPositionOptionsV2` (NULL selects engine defaults).
+ * Per-epoch non-default `epochs[i].inputs.base.policy` settings are refused
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: `sp3` must be a live handle; `epochs` points to `epoch_count`
  * entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -70876,6 +71337,20 @@ enum SidereonStatus sidereon_sourced_drag_force_new(double bc_factor_m2_kg,
                                                     double cutoff_altitude_km,
                                                     const struct SidereonSpaceWeatherTable *table,
                                                     struct SidereonForceModel **out);
+
+/**
+ * Create an atmospheric drag force with per-epoch space weather evaluated
+ * under an explicit `SidereonSpaceWeatherPolicy` (`SpaceWeatherSource::TableWithPolicy`).
+ * Passing NULL for `policy` selects `SpaceWeatherPolicy::default()`.
+ *
+ * Safety: `table` is live; `policy` may be NULL or readable; `out` points to
+ * disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_sourced_drag_force_new_with_policy(double bc_factor_m2_kg,
+                                                                double cutoff_altitude_km,
+                                                                const struct SidereonSpaceWeatherTable *table,
+                                                                const struct SidereonSpaceWeatherPolicy *policy,
+                                                                struct SidereonForceModel **out);
 
 /**
  * Read the broadcast-fallback reason for a broadcast-sourced fix. Writes the
@@ -72790,6 +73265,16 @@ enum SidereonStatus sidereon_space_weather_table_parse_txt(const uint8_t *data,
                                                            size_t len,
                                                            struct SidereonSpaceWeatherTable **out_table);
 
+/**
+ * Read the effective `SidereonSpaceWeatherPolicy` attached to a space-weather
+ * table handle (`SpaceWeatherPolicy::default()` when none was attached).
+ *
+ * Safety: `table` must be a live handle; `out_policy` must point to disjoint
+ * writable `SidereonSpaceWeatherPolicy` storage.
+ */
+enum SidereonStatus sidereon_space_weather_table_policy(const struct SidereonSpaceWeatherTable *table,
+                                                        struct SidereonSpaceWeatherPolicy *out_policy);
+
 enum SidereonStatus sidereon_space_weather_table_sample_at(const struct SidereonSpaceWeatherTable *table,
                                                            double epoch_j2000_s,
                                                            struct SidereonSpaceWeatherSample *out_sample);
@@ -72817,6 +73302,26 @@ enum SidereonStatus sidereon_space_weather_table_to_txt(const struct SidereonSpa
                                                         size_t len,
                                                         size_t *out_written,
                                                         size_t *out_required);
+
+/**
+ * Create a new `SidereonSpaceWeatherTable` handle sharing the underlying parsed
+ * table data with an explicit `SidereonSpaceWeatherPolicy`. Passing NULL for
+ * `policy` selects `SpaceWeatherPolicy::default()`.
+ *
+ * When passed to drag forces, decay estimation, state/covariance propagation
+ * environments, orbit fitting, or orbit parameter fitting, the returned handle
+ * supplies `SpaceWeatherSource::TableWithPolicy`. Direct sampling calls
+ * (`sidereon_space_weather_table_sample_at`, `*_space_weather_at`,
+ * `*_ap_array_at`) also honor the attached policy. Release the returned handle
+ * independently with `sidereon_space_weather_table_free`.
+ *
+ * Safety: `table` must be a live handle; `policy` may be NULL or point to a
+ * readable `SidereonSpaceWeatherPolicy`; `out_table` must point to disjoint
+ * writable handle storage.
+ */
+enum SidereonStatus sidereon_space_weather_table_with_policy(const struct SidereonSpaceWeatherTable *table,
+                                                             const struct SidereonSpaceWeatherPolicy *policy,
+                                                             struct SidereonSpaceWeatherTable **out_table);
 
 /**
  * Retain this gravity model as a general force model.

@@ -2576,9 +2576,8 @@ mod tests {
                     msg.starts_with("sidereon_solve_static_position_sp3_v3:"),
                     "unexpected error prefix: {msg}"
                 );
-                let mut info = std::mem::MaybeUninit::<
-                    crate::engine_error::SidereonEngineErrorInfo,
-                >::uninit();
+                let mut info =
+                    std::mem::MaybeUninit::<crate::engine_error::SidereonEngineErrorInfo>::uninit();
                 assert_eq!(
                     crate::engine_error::sidereon_last_engine_error_info(info.as_mut_ptr()),
                     SidereonStatus::Ok
@@ -2611,9 +2610,8 @@ mod tests {
                     msg.starts_with("sidereon_solve_static_position_broadcast_v3:"),
                     "unexpected error prefix: {msg}"
                 );
-                let mut info = std::mem::MaybeUninit::<
-                    crate::engine_error::SidereonEngineErrorInfo,
-                >::uninit();
+                let mut info =
+                    std::mem::MaybeUninit::<crate::engine_error::SidereonEngineErrorInfo>::uninit();
                 assert_eq!(
                     crate::engine_error::sidereon_last_engine_error_info(info.as_mut_ptr()),
                     SidereonStatus::Ok

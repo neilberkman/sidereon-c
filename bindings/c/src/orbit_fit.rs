@@ -2510,7 +2510,13 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_v3(
             options,
             environment
         ));
-        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
         let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
@@ -2549,7 +2555,13 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_validity_v3(
             options,
             environment,
         ));
-        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
         let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
@@ -2589,7 +2601,13 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_initial_state_v3(
             options,
             environment
         ));
-        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
         c_try!(reject_output_overlaps_handle(
             OP,
             out,
@@ -2640,7 +2658,13 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_initial_state_with_
             options,
             environment,
         ));
-        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
         c_try!(reject_output_overlaps_handle(
             OP,
             out,
@@ -2687,7 +2711,13 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbits_v3(
             options,
             environment
         ));
-        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
         let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
@@ -2732,7 +2762,13 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbits_with_validity_v3(
             options,
             environment,
         ));
-        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
         let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
@@ -2771,7 +2807,13 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_precise_orbits_v3(
             options,
             environment
         ));
-        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         match sidereon::orbit_determination::fit_all_sp3_precise_orbits(&sp3.inner, &options) {
@@ -2807,7 +2849,13 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_precise_orbits_with_validity_v3(
             options,
             environment,
         ));
-        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
@@ -2845,7 +2893,13 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbit_v3(
             options,
             environment
         ));
-        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
         let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
@@ -2893,7 +2947,13 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbit_with_validity_v3(
             options,
             environment,
         ));
-        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
         c_try!(reject_output_overlaps_handle(
             OP,
             out,
@@ -2951,7 +3011,13 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbits_v3(
             options,
             environment
         ));
-        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
         let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
@@ -2999,7 +3065,13 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbits_with_validity_v3(
             options,
             environment,
         ));
-        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
         c_try!(reject_output_overlaps_handle(
             OP,
             out,
@@ -3054,7 +3126,13 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_ecef_precise_orbits_v3(
             options,
             environment
         ));
-        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         let orientation = TdbEarthOrientationProvider::new();
@@ -3098,7 +3176,13 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_ecef_precise_orbits_with_validity_
             options,
             environment,
         ));
-        c_try!(reject_output_overlaps_handle(OP, out, "out_report", sp3, "sp3"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_report",
+            sp3,
+            "sp3"
+        ));
         c_try!(reject_output_overlaps_handle(
             OP,
             out,
@@ -5374,12 +5458,9 @@ mod tests {
             core_opts.force_model = ForceModelKind::TwoBody {
                 mu_km3_s2: MU_EARTH,
             };
-            let baseline = sidereon::orbit_determination::fit_sp3_precise_orbit(
-                &core_sp3,
-                sat,
-                &core_opts,
-            )
-            .expect("baseline core fit");
+            let baseline =
+                sidereon::orbit_determination::fit_sp3_precise_orbit(&core_sp3, sat, &core_opts)
+                    .expect("baseline core fit");
             let base_geom = baseline.fits[&sat].geometry_quality;
             assert!(base_geom.condition_number.is_finite() && base_geom.condition_number > 0.0);
             assert!(base_geom.gdop.is_finite() && base_geom.gdop > 0.0);
@@ -5401,13 +5482,13 @@ mod tests {
 
             let mut core_loose = core_opts.clone();
             core_loose.geometry_thresholds = loose;
-            let exp_loose = sidereon::orbit_determination::fit_sp3_precise_orbit(
-                &core_sp3,
-                sat,
-                &core_loose,
-            )
-            .expect("core loose fit");
-            assert_eq!(exp_loose.fits[&sat].geometry_quality.tier, ObservabilityTier::Nominal);
+            let exp_loose =
+                sidereon::orbit_determination::fit_sp3_precise_orbit(&core_sp3, sat, &core_loose)
+                    .expect("core loose fit");
+            assert_eq!(
+                exp_loose.fits[&sat].geometry_quality.tier,
+                ObservabilityTier::Nominal
+            );
 
             let mut core_tight_cond = core_opts.clone();
             core_tight_cond.geometry_thresholds = tight_cond;
@@ -5552,7 +5633,10 @@ mod tests {
                 sidereon_last_engine_error_info(info.as_mut_ptr()),
                 SidereonStatus::Ok
             );
-            assert_eq!(info.assume_init().family, SidereonEngineErrorFamily::OrbitFit);
+            assert_eq!(
+                info.assume_init().family,
+                SidereonEngineErrorFamily::OrbitFit
+            );
 
             for bad_thresholds in [
                 SidereonGeometryQualityThresholds {
@@ -5686,8 +5770,13 @@ mod tests {
             .map(|st| {
                 sidereon_core::ephemeris::PreciseEphemerisSample::new(
                     sat,
-                    instant_from_j2000_seconds("test", "epoch", TimeScale::Tdb, st.epoch_tdb_seconds)
-                        .expect("valid TDB instant"),
+                    instant_from_j2000_seconds(
+                        "test",
+                        "epoch",
+                        TimeScale::Tdb,
+                        st.epoch_tdb_seconds,
+                    )
+                    .expect("valid TDB instant"),
                     [
                         st.position_km.x * 1000.0,
                         st.position_km.y * 1000.0,
