@@ -832,7 +832,12 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_v2(
         *out = ptr::null_mut();
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v2_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon_core::ephemeris::fit_sp3_precise_orbit(&sp3.inner, sat, &options) {
             Ok(inner) => {
                 write_boxed_handle(out, SidereonOrbitFitReport { inner });
@@ -856,7 +861,12 @@ unsafe fn sidereon_fit_sp3_precise_orbit_impl(
         *out = ptr::null_mut();
         let sp3 = c_try!(require_ref(sp3, operation, "sp3"));
         let sat = c_try!(parse_satellite_token(operation, sat_id,));
-        let options = c_try!(orbit_fit_options_from_c(operation, options, environment));
+        let options = c_try!(orbit_fit_options_from_c(
+            operation,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon_core::ephemeris::fit_sp3_precise_orbit(&sp3.inner, sat, &options) {
             Ok(inner) => {
                 write_boxed_handle(out, SidereonOrbitFitReport { inner });
@@ -958,7 +968,12 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbit_v2(
         *out = ptr::null_mut();
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v2_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         let orientation = TdbEarthOrientationProvider::new();
         match sidereon_core::ephemeris::fit_sp3_ecef_precise_orbit(
             &sp3.inner,
@@ -988,7 +1003,12 @@ unsafe fn sidereon_fit_sp3_ecef_precise_orbit_impl(
         *out = ptr::null_mut();
         let sp3 = c_try!(require_ref(sp3, operation, "sp3"));
         let sat = c_try!(parse_satellite_token(operation, sat_id,));
-        let options = c_try!(orbit_fit_options_from_c(operation, options, environment));
+        let options = c_try!(orbit_fit_options_from_c(
+            operation,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         let orientation = TdbEarthOrientationProvider::new();
         match sidereon_core::ephemeris::fit_sp3_ecef_precise_orbit(
             &sp3.inner,
@@ -1094,7 +1114,12 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbits_v2(
         *out = ptr::null_mut();
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v2_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         let orientation = TdbEarthOrientationProvider::new();
         match sidereon_core::ephemeris::fit_sp3_ecef_precise_orbits(
             &sp3.inner,
@@ -1129,7 +1154,12 @@ unsafe fn sidereon_fit_sp3_ecef_precise_orbits_impl(
             satellites,
             satellite_count
         ));
-        let options = c_try!(orbit_fit_options_from_c(operation, options, environment));
+        let options = c_try!(orbit_fit_options_from_c(
+            operation,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         let orientation = TdbEarthOrientationProvider::new();
         match sidereon_core::ephemeris::fit_sp3_ecef_precise_orbits(
             &sp3.inner,
@@ -1223,7 +1253,12 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_ecef_precise_orbits_v2(
         ));
         *out = ptr::null_mut();
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v2_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         let orientation = TdbEarthOrientationProvider::new();
         match sidereon_core::ephemeris::fit_all_sp3_ecef_precise_orbits(
             &sp3.inner,
@@ -1250,7 +1285,12 @@ unsafe fn sidereon_fit_all_sp3_ecef_precise_orbits_impl(
         let out = c_try!(require_out(out_report, operation, "out_report"));
         *out = ptr::null_mut();
         let sp3 = c_try!(require_ref(sp3, operation, "sp3"));
-        let options = c_try!(orbit_fit_options_from_c(operation, options, environment));
+        let options = c_try!(orbit_fit_options_from_c(
+            operation,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         let orientation = TdbEarthOrientationProvider::new();
         match sidereon_core::ephemeris::fit_all_sp3_ecef_precise_orbits(
             &sp3.inner,
@@ -1355,7 +1395,12 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_v2(
             parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
         }
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v2_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon_core::ephemeris::fit_precise_ephemeris_sample_orbit(&parsed, sat, &options) {
             Ok(inner) => {
                 write_boxed_handle(out, SidereonOrbitFitReport { inner });
@@ -1386,7 +1431,12 @@ unsafe fn sidereon_fit_precise_ephemeris_sample_orbit_impl(
             )));
         }
         let sat = c_try!(parse_satellite_token(operation, sat_id,));
-        let options = c_try!(orbit_fit_options_from_c(operation, options, environment));
+        let options = c_try!(orbit_fit_options_from_c(
+            operation,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon_core::ephemeris::fit_precise_ephemeris_sample_orbit(&parsed, sat, &options) {
             Ok(inner) => {
                 write_boxed_handle(out, SidereonOrbitFitReport { inner });
@@ -1751,8 +1801,8 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_validity(
         record_degrade_reason(None);
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -1783,7 +1833,12 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_initial_state(
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
         let seed = c_try!(cartesian_state_from_c(OP, initial_state));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v2_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon::orbit_determination::fit_sp3_precise_orbit_with_initial_state(
             &sp3.inner, sat, seed, &options,
         ) {
@@ -1822,8 +1877,8 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_initial_state_with_
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
         let seed = c_try!(cartesian_state_from_c(OP, initial_state));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -1852,7 +1907,12 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbits(
         *out = ptr::null_mut();
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v2_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon::orbit_determination::fit_sp3_precise_orbits(
             &sp3.inner,
             &satellites,
@@ -1891,8 +1951,8 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbits_with_validity(
         record_degrade_reason(None);
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -1921,7 +1981,12 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_precise_orbits(
         let out = c_try!(require_out(out_report, OP, "out_report"));
         *out = ptr::null_mut();
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v2_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon::orbit_determination::fit_all_sp3_precise_orbits(&sp3.inner, &options) {
             Ok(inner) => {
                 write_boxed_handle(out, SidereonOrbitFitReport { inner });
@@ -1952,8 +2017,8 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_precise_orbits_with_validity(
         }
         record_degrade_reason(None);
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -1990,8 +2055,8 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbit_with_validity(
         record_degrade_reason(None);
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment, mode));
         let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
         let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider =
             if orientation_provider.is_null() {
@@ -2039,8 +2104,8 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbits_with_validity(
         record_degrade_reason(None);
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment, mode));
         let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
         let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider =
             if orientation_provider.is_null() {
@@ -2085,8 +2150,8 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_ecef_precise_orbits_with_validity(
         }
         record_degrade_reason(None);
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment, mode));
         let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
         let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider =
             if orientation_provider.is_null() {
@@ -2136,8 +2201,8 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_validi
             parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
         }
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -2172,7 +2237,12 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_initia
         }
         let sat = c_try!(parse_satellite_token(OP, sat_id));
         let seed = c_try!(cartesian_state_from_c(OP, initial_state));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v2_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon::orbit_determination::fit_precise_ephemeris_sample_orbit_with_initial_state(
             &parsed, sat, seed, &options,
         ) {
@@ -2216,8 +2286,8 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_initia
         }
         let sat = c_try!(parse_satellite_token(OP, sat_id));
         let seed = c_try!(cartesian_state_from_c(OP, initial_state));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -2251,7 +2321,12 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbits(
             parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
         }
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v2_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon::orbit_determination::fit_precise_ephemeris_sample_orbits(
             &parsed,
             &satellites,
@@ -2295,8 +2370,8 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbits_with_valid
             parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
         }
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -2328,7 +2403,12 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbit(
         *out = ptr::null_mut();
         let parsed = c_try!(oriented_state_samples_from_c(OP, samples, count));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v2_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon::orbit_determination::fit_precise_ephemeris_state_sample_orbit(
             &parsed, sat, &options,
         ) {
@@ -2365,8 +2445,8 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbit_with_
         record_degrade_reason(None);
         let parsed = c_try!(oriented_state_samples_from_c(OP, samples, count));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -2396,7 +2476,12 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbits(
         *out = ptr::null_mut();
         let parsed = c_try!(oriented_state_samples_from_c(OP, samples, count));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v2_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon::orbit_determination::fit_precise_ephemeris_state_sample_orbits(
             &parsed,
             &satellites,
@@ -2437,8 +2522,8 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbits_with
         record_degrade_reason(None);
         let parsed = c_try!(oriented_state_samples_from_c(OP, samples, count));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v2_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -2457,12 +2542,13 @@ pub(crate) unsafe fn orbit_fit_options_v2_from_c(
     fn_name: &str,
     options: *const SidereonOrbitFitOptionsV2,
     environment: *const SidereonStatePropagationEnvironment,
+    mode: ValidityMode,
 ) -> Result<sidereon_core::ephemeris::OrbitFitOptions, SidereonStatus> {
     if options.is_null() {
-        return orbit_fit_options_from_c(fn_name, ptr::null(), Some(environment));
+        return orbit_fit_options_from_c(fn_name, ptr::null(), Some(environment), mode);
     }
     let options = require_ref(options, fn_name, "options")?;
-    let mut core = orbit_fit_options_from_c(fn_name, &options.base, Some(environment))?;
+    let mut core = orbit_fit_options_from_c(fn_name, &options.base, Some(environment), mode)?;
     core.estimator = orbit_fit_estimator_from_c(fn_name, options.estimator)?;
     core.linear_solve = trust_region_solve_from_c(fn_name, options.linear_solve)?;
     if options.has_explicit_method {
@@ -2478,9 +2564,10 @@ pub(crate) unsafe fn orbit_fit_options_v3_from_c(
     fn_name: &str,
     options: *const SidereonOrbitFitOptionsV3,
     environment: *const SidereonStatePropagationEnvironment,
+    mode: ValidityMode,
 ) -> Result<sidereon_core::ephemeris::OrbitFitOptions, SidereonStatus> {
     if options.is_null() {
-        return orbit_fit_options_from_c(fn_name, ptr::null(), Some(environment));
+        return orbit_fit_options_from_c(fn_name, ptr::null(), Some(environment), mode);
     }
     let options = require_ref(options, fn_name, "options")?;
     if options.abi_version != SIDEREON_ORBIT_FIT_OPTIONS_V3_ABI {
@@ -2503,7 +2590,7 @@ pub(crate) unsafe fn orbit_fit_options_v3_from_c(
         ));
         return Err(SidereonStatus::InvalidArgument);
     }
-    let mut core = orbit_fit_options_v2_from_c(fn_name, &options.base, environment)?;
+    let mut core = orbit_fit_options_v2_from_c(fn_name, &options.base, environment, mode)?;
     core.geometry_thresholds = sidereon_core::geometry_quality::GeometryQualityThresholds {
         cond_cutoff: thresholds.cond_cutoff,
         gdop_cutoff: thresholds.gdop_cutoff,
@@ -2579,7 +2666,12 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_v3(
         ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v3_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon_core::ephemeris::fit_sp3_precise_orbit(&sp3.inner, sat, &options) {
             Ok(inner) => {
                 write_boxed_handle(out, SidereonOrbitFitReport { inner });
@@ -2624,8 +2716,8 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_validity_v3(
         ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -2678,7 +2770,12 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_initial_state_v3(
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
         let seed = c_try!(cartesian_state_from_c(OP, initial_state));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v3_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon::orbit_determination::fit_sp3_precise_orbit_with_initial_state(
             &sp3.inner, sat, seed, &options,
         ) {
@@ -2735,8 +2832,8 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_initial_state_with_
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
         let seed = c_try!(cartesian_state_from_c(OP, initial_state));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -2780,7 +2877,12 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbits_v3(
         ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v3_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon::orbit_determination::fit_sp3_precise_orbits(
             &sp3.inner,
             &satellites,
@@ -2831,8 +2933,8 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbits_with_validity_v3(
         ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -2875,7 +2977,12 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_precise_orbits_v3(
             "sp3"
         ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v3_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon::orbit_determination::fit_all_sp3_precise_orbits(&sp3.inner, &options) {
             Ok(inner) => {
                 write_boxed_handle(out, SidereonOrbitFitReport { inner });
@@ -2917,8 +3024,8 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_precise_orbits_with_validity_v3(
             "sp3"
         ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -2962,7 +3069,12 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbit_v3(
         ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v3_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         let orientation = TdbEarthOrientationProvider::new();
         match sidereon_core::ephemeris::fit_sp3_ecef_precise_orbit(
             &sp3.inner,
@@ -3023,8 +3135,8 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbit_with_validity_v3(
         ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment, mode));
         let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
         let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider =
             if orientation_provider.is_null() {
@@ -3080,7 +3192,12 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbits_v3(
         ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v3_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         let orientation = TdbEarthOrientationProvider::new();
         match sidereon_core::ephemeris::fit_sp3_ecef_precise_orbits(
             &sp3.inner,
@@ -3141,8 +3258,8 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbits_with_validity_v3(
         ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment, mode));
         let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
         let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider =
             if orientation_provider.is_null() {
@@ -3194,7 +3311,12 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_ecef_precise_orbits_v3(
             "sp3"
         ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v3_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         let orientation = TdbEarthOrientationProvider::new();
         match sidereon_core::ephemeris::fit_all_sp3_ecef_precise_orbits(
             &sp3.inner,
@@ -3251,8 +3373,8 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_ecef_precise_orbits_with_validity_
             "orientation_provider",
         ));
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment, mode));
         let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
         let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider =
             if orientation_provider.is_null() {
@@ -3304,7 +3426,12 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_v3(
             parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
         }
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v3_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon_core::ephemeris::fit_precise_ephemeris_sample_orbit(&parsed, sat, &options) {
             Ok(inner) => {
                 write_boxed_handle(out, SidereonOrbitFitReport { inner });
@@ -3348,8 +3475,8 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_validi
             parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
         }
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -3401,7 +3528,12 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_initia
         }
         let sat = c_try!(parse_satellite_token(OP, sat_id));
         let seed = c_try!(cartesian_state_from_c(OP, initial_state));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v3_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon::orbit_determination::fit_precise_ephemeris_sample_orbit_with_initial_state(
             &parsed, sat, seed, &options,
         ) {
@@ -3458,8 +3590,8 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_initia
         }
         let sat = c_try!(parse_satellite_token(OP, sat_id));
         let seed = c_try!(cartesian_state_from_c(OP, initial_state));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -3502,7 +3634,12 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbits_v3(
             parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
         }
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v3_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon::orbit_determination::fit_precise_ephemeris_sample_orbits(
             &parsed,
             &satellites,
@@ -3551,8 +3688,8 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbits_with_valid
             parsed.push(c_try!(crate::precise::precise_sample_from_c(OP, sample)));
         }
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -3593,7 +3730,12 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbit_v3(
         ));
         let parsed = c_try!(oriented_state_samples_from_c(OP, samples, count));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v3_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon::orbit_determination::fit_precise_ephemeris_state_sample_orbit(
             &parsed, sat, &options,
         ) {
@@ -3635,8 +3777,8 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbit_with_
         ));
         let parsed = c_try!(oriented_state_samples_from_c(OP, samples, count));
         let sat = c_try!(parse_satellite_token(OP, sat_id));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -3675,7 +3817,12 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbits_v3(
         ));
         let parsed = c_try!(oriented_state_samples_from_c(OP, samples, count));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
+        let options = c_try!(orbit_fit_options_v3_from_c(
+            OP,
+            options,
+            environment,
+            ValidityMode::Strict
+        ));
         match sidereon::orbit_determination::fit_precise_ephemeris_state_sample_orbits(
             &parsed,
             &satellites,
@@ -3720,8 +3867,8 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbits_with
         ));
         let parsed = c_try!(oriented_state_samples_from_c(OP, samples, count));
         let satellites = c_try!(satellite_tokens_from_c(OP, satellites, satellite_count));
-        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment));
         let mode = orbit_fit_validity_mode(permissive_ut1);
+        let options = c_try!(orbit_fit_options_v3_from_c(OP, options, environment, mode));
         write_validated_orbit_fit_report(
             OP,
             out,
@@ -3740,6 +3887,7 @@ unsafe fn orbit_fit_options_from_c(
     fn_name: &str,
     options: *const SidereonOrbitFitOptions,
     environment: Option<*const SidereonStatePropagationEnvironment>,
+    mode: ValidityMode,
 ) -> Result<sidereon_core::ephemeris::OrbitFitOptions, SidereonStatus> {
     let owned_default;
     let options = if options.is_null() {
@@ -3814,7 +3962,7 @@ unsafe fn orbit_fit_options_from_c(
     o.min_ledger_samples = options.min_ledger_samples;
     o.drag = drag;
     o.space_weather = None;
-    o.propagation_context = propagation_context_from_c(&propagation_config);
+    o.propagation_context = propagation_context_from_c(&propagation_config, mode);
     if let Some(env) = environment {
         crate::force_models::configure_radiation(
             fn_name,
@@ -5508,6 +5656,118 @@ mod tests {
             assert_fit_report_matches_core(report, &expected_ecef_valid.value);
             sidereon_orbit_fit_report_free(report);
 
+            crate::sp3::sidereon_sp3_free(sp3);
+        }
+    }
+
+    /// With a UT1 policy in the call and no provider in the environment, the
+    /// built-in Earth orientation of the force model has the policy of the call.
+    #[test]
+    fn built_in_orientation_has_the_ut1_policy_of_the_fit() {
+        type Configure = fn(&mut SidereonOrbitFitOptions);
+        let models: [Configure; 4] = [
+            |fit| fit.force_model = SidereonPropagationForceModel::EarthPhaseB as u32,
+            |fit| {
+                fit.force_model = SidereonPropagationForceModel::Composite as u32;
+                fit.force_components.has_solid_earth_tide = true;
+            },
+            |fit| {
+                fit.force_model = SidereonPropagationForceModel::Composite as u32;
+                fit.force_components.has_solid_earth_pole_tide = true;
+            },
+            |fit| {
+                fit.force_model = SidereonPropagationForceModel::Composite as u32;
+                fit.force_components.has_spherical_harmonic = true;
+                fit.force_components.spherical_harmonic_max_degree = 4;
+                fit.force_components.spherical_harmonic_max_order = 4;
+            },
+        ];
+        let sat = GnssSatelliteId::from_str("G01").expect("G01");
+        unsafe {
+            let mut sp3 = ptr::null_mut();
+            assert_eq!(
+                crate::sp3::sidereon_sp3_load(
+                    IGS_SP3_BYTES.as_ptr(),
+                    IGS_SP3_BYTES.len(),
+                    &mut sp3
+                ),
+                SidereonStatus::Ok
+            );
+            for configure in models {
+                for mode in [ValidityMode::Permissive, ValidityMode::Strict] {
+                    let permissive = mode == ValidityMode::Permissive;
+                    let mut v2 = std::mem::MaybeUninit::uninit();
+                    assert_eq!(
+                        sidereon_orbit_fit_options_v2_init(v2.as_mut_ptr()),
+                        SidereonStatus::Ok
+                    );
+                    let mut v2 = v2.assume_init();
+                    configure(&mut v2.base);
+                    v2.base.integrator = SidereonPropagationIntegrator::Rk4 as u32;
+                    v2.base.initial_step_s = 300.0;
+                    v2.base.max_step_s = 300.0;
+                    let mut v3 = std::mem::MaybeUninit::uninit();
+                    assert_eq!(
+                        sidereon_orbit_fit_options_v3_init(v3.as_mut_ptr()),
+                        SidereonStatus::Ok
+                    );
+                    let mut v3 = v3.assume_init();
+                    configure(&mut v3.base.base);
+                    v3.base.base.integrator = SidereonPropagationIntegrator::Rk4 as u32;
+                    v3.base.base.initial_step_s = 300.0;
+                    v3.base.base.max_step_s = 300.0;
+
+                    let mut core = orbit_fit_options_v2_from_c("test", &v2, ptr::null(), mode)
+                        .expect("valid options");
+                    core.propagation_context = PropagationContext::new()
+                        .with_body_fixed_frame_provider(Arc::new(
+                            TdbEarthOrientationProvider::new().with_validity(mode),
+                        ));
+                    let expected =
+                        sidereon::orbit_determination::fit_sp3_precise_orbit_with_validity(
+                            &(*sp3).inner,
+                            sat,
+                            &core,
+                            mode,
+                        )
+                        .expect("engine fit");
+
+                    let mut report = ptr::null_mut();
+                    let mut degraded = false;
+                    assert_eq!(
+                        sidereon_fit_sp3_precise_orbit_with_validity(
+                            sp3,
+                            c"G01".as_ptr(),
+                            &v2,
+                            ptr::null(),
+                            permissive,
+                            &mut report,
+                            &mut degraded,
+                        ),
+                        SidereonStatus::Ok
+                    );
+                    assert_eq!(degraded, expected.degraded.is_some());
+                    assert_fit_report_matches_core(report, &expected.value);
+                    sidereon_orbit_fit_report_free(report);
+
+                    report = ptr::null_mut();
+                    assert_eq!(
+                        sidereon_fit_sp3_precise_orbit_with_validity_v3(
+                            sp3,
+                            c"G01".as_ptr(),
+                            &v3,
+                            ptr::null(),
+                            permissive,
+                            &mut report,
+                            &mut degraded,
+                        ),
+                        SidereonStatus::Ok
+                    );
+                    assert_eq!(degraded, expected.degraded.is_some());
+                    assert_fit_report_matches_core(report, &expected.value);
+                    sidereon_orbit_fit_report_free(report);
+                }
+            }
             crate::sp3::sidereon_sp3_free(sp3);
         }
     }

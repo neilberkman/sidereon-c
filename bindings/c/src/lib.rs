@@ -109,7 +109,7 @@ use sidereon_core::astro::time::scales::{
 };
 use sidereon_core::astro::time::{
     split_julian_date_from_j2000_seconds, timescale_offset_at_s, timescale_offset_s, GnssWeekTow,
-    Instant, InstantRepr, JulianDateSplit, TimeOffsetError, TimeScale,
+    Instant, InstantRepr, JulianDateSplit, TimeOffsetError, TimeScale, ValidityMode,
 };
 use sidereon_core::astro::{Spk, SpkState};
 use sidereon_core::atmosphere::ionosphere::{
@@ -2923,10 +2923,16 @@ fn build_state_propagator_from_c(
     })
 }
 
-fn propagation_context_from_c(config: &SidereonStatePropagationConfig) -> PropagationContext {
+/// The built-in Earth-orientation provider, for force models that need one,
+/// with the UT1 policy of the request. Requests without a policy are strict.
+fn propagation_context_from_c(
+    config: &SidereonStatePropagationConfig,
+    mode: ValidityMode,
+) -> PropagationContext {
     if propagation_force_model_needs_body_fixed_frame(config) {
-        PropagationContext::new()
-            .with_body_fixed_frame_provider(Arc::new(TdbEarthOrientationProvider::new()))
+        PropagationContext::new().with_body_fixed_frame_provider(Arc::new(
+            TdbEarthOrientationProvider::new().with_validity(mode),
+        ))
     } else {
         PropagationContext::default()
     }

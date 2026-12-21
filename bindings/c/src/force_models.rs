@@ -1198,7 +1198,7 @@ pub(crate) unsafe fn state_propagator_with_environment(
     config: &SidereonStatePropagationConfig,
     environment: *const SidereonStatePropagationEnvironment,
 ) -> Result<(StatePropagator, PropagationContext), SidereonStatus> {
-    let context = propagation_context_from_c(config);
+    let context = propagation_context_from_c(config, ValidityMode::Strict);
     let Some(environment) = environment.as_ref() else {
         let propagator =
             build_state_propagator_from_c(operation, config, CoreTideSystem::TideFree, false)?;

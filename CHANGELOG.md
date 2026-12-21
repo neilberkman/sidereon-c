@@ -92,6 +92,7 @@
 - `sidereon_ionex_slant_delay_with_coverage_policy_v2` records its own exact operation name in `sidereon_last_engine_error_payload` and `sidereon_last_error_message`.
 - `sidereon_atmosphere_nrlmsise00` now evaluates NRLMSISE-00 in 3-hour Ap-history mode when `has_ap_array` is true instead of ignoring `ap_array` and using daily scalar `ap`.
 - `sidereon_sp3_orbit_events` and `sidereon_sp3_orbit_events_v2` return `SIDEREON_STATUS_INVALID_ARGUMENT` with `SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS` (`gap_fit_options`, with the refusal of the orbit fit as its `cause`) when no samples can be fitted with the options in `gap_fit.fit`, with or without a gap in the series. Before, every gap was listed as `SIDEREON_UNTESTED_REASON_FIT_FAILED` and a maneuver in it stayed unseen. A fit that fails on the samples of one gap is still listed for that gap.
+- Orbit fits, orbit-parameter fits and gap fits with `permissive_ut1` (`permissive` for the parameter fits) set run with the built-in Earth orientation when the force model needs one (`SIDEREON_PROPAGATION_FORCE_MODEL_EARTH_PHASE_B`, solid-Earth tide, pole tide or spherical harmonics) and the call gives no provider. Before, the built-in provider stayed strict: the fits were refused with `ut1_validity_mismatch`, and a gap fit, which is permissive by default, left every gap as `SIDEREON_UNTESTED_REASON_FIT_FAILED`. Strict calls, calls without a UT1 policy and calls with a provider are unchanged; a provider whose policy differs from the call is still refused.
 
 ## [4.6.0] - 2026-12-19
 

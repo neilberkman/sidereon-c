@@ -191,17 +191,17 @@ pub struct SidereonGapFitOptions {
     /// Custom orbit-fit options used when `use_custom_fit` is true.
     ///
     /// Options that no samples can be fitted with (such as a space-weather
-    /// table without drag, or a tide without an Earth-orientation provider of
-    /// the same UT1 policy) are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`
+    /// table without drag, or an Earth-orientation provider in `environment`
+    /// with another UT1 policy) are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`
     /// and `gap_fit_options` in `SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS`,
     /// also when the series has no gap.
     pub fit: SidereonOrbitFitOptionsV2,
     /// Optional propagation environment used when `use_custom_fit` is true; may be NULL.
     pub environment: *const SidereonStatePropagationEnvironment,
     /// UT1 validity policy: true selects `ValidityMode::Permissive` (default),
-    /// false selects `ValidityMode::Strict`. The Earth-orientation provider of
-    /// the fit must have the same policy. The built-in provider, used by force
-    /// models that need one when `environment` gives none, is strict.
+    /// false selects `ValidityMode::Strict`. The built-in Earth-orientation
+    /// provider, used by force models that need one when `environment` gives
+    /// none, has this policy. A provider in `environment` must have it too.
     pub permissive_ut1: bool,
 }
 
@@ -230,17 +230,17 @@ pub struct SidereonGapFitOptionsV2 {
     /// `use_custom_fit` is true.
     ///
     /// Options that no samples can be fitted with (such as a space-weather
-    /// table without drag, or a tide without an Earth-orientation provider of
-    /// the same UT1 policy) are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`
+    /// table without drag, or an Earth-orientation provider in `environment`
+    /// with another UT1 policy) are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`
     /// and `gap_fit_options` in `SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS`,
     /// also when the series has no gap.
     pub fit: SidereonOrbitFitOptionsV3,
     /// Optional propagation environment used when `use_custom_fit` is true; may be NULL.
     pub environment: *const SidereonStatePropagationEnvironment,
     /// UT1 validity policy: true selects `ValidityMode::Permissive` (default),
-    /// false selects `ValidityMode::Strict`. The Earth-orientation provider of
-    /// the fit must have the same policy. The built-in provider, used by force
-    /// models that need one when `environment` gives none, is strict.
+    /// false selects `ValidityMode::Strict`. The built-in Earth-orientation
+    /// provider, used by force models that need one when `environment` gives
+    /// none, has this policy. A provider in `environment` must have it too.
     pub permissive_ut1: bool,
 }
 
@@ -975,14 +975,15 @@ unsafe fn gap_fit_options_from_c(
     core.min_side_samples = opts.min_side_samples;
     core.max_gap_s = opts.max_gap_s;
     core.bound_m = opts.bound_m;
-    if opts.use_custom_fit {
-        core.fit = orbit_fit_options_v2_from_c(fn_name, &opts.fit, opts.environment)?;
-    }
     core.validity = if opts.permissive_ut1 {
         ValidityMode::Permissive
     } else {
         ValidityMode::Strict
     };
+    if opts.use_custom_fit {
+        core.fit =
+            orbit_fit_options_v2_from_c(fn_name, &opts.fit, opts.environment, core.validity)?;
+    }
     Ok(core)
 }
 
@@ -1009,14 +1010,15 @@ unsafe fn gap_fit_options_v2_from_c(
     core.min_side_samples = opts.min_side_samples;
     core.max_gap_s = opts.max_gap_s;
     core.bound_m = opts.bound_m;
-    if opts.use_custom_fit {
-        core.fit = orbit_fit_options_v3_from_c(fn_name, &opts.fit, opts.environment)?;
-    }
     core.validity = if opts.permissive_ut1 {
         ValidityMode::Permissive
     } else {
         ValidityMode::Strict
     };
+    if opts.use_custom_fit {
+        core.fit =
+            orbit_fit_options_v3_from_c(fn_name, &opts.fit, opts.environment, core.validity)?;
+    }
     Ok(core)
 }
 
@@ -3566,11 +3568,27 @@ mod tests {
                 context: ptr::null(),
                 space_weather: table,
             };
-            let earth_tide = |fit: &mut crate::orbit_fit::SidereonOrbitFitOptions| {
-                fit.force_model = SidereonPropagationForceModel::Composite as u32;
-                fit.force_components.has_two_body = true;
-                fit.force_components.has_solid_earth_tide = true;
-            };
+            let eop_samples =
+                [60312, 60316].map(|mjd_utc| crate::iers2010::SidereonIers2010EopSample {
+                    mjd_utc,
+                    xp_arcsec: 0.1,
+                    yp_arcsec: 0.2,
+                    ut1_minus_utc_s: -0.05,
+                    lod_s: 0.001,
+                    dx_arcsec: 0.0,
+                    dy_arcsec: 0.0,
+                    has_pole_rates: false,
+                    pole_rates_rad_s: [0.0; 2],
+                });
+            let mut strict_provider = ptr::null_mut();
+            assert_eq!(
+                crate::iers2010::sidereon_iers2010_earth_orientation_provider_new(
+                    eop_samples.as_ptr(),
+                    eop_samples.len(),
+                    &mut strict_provider,
+                ),
+                SidereonStatus::Ok
+            );
 
             // The whole series has gaps; its first day alone has none.
             for series in [&products[..], &products[..1]] {
@@ -3590,26 +3608,160 @@ mod tests {
                 assert_eq!(cause["kind"], "invalid_option");
                 assert_eq!(cause["fields"]["field"], "min_ledger_samples");
 
-                // The built-in Earth-orientation provider is strict.
-                let cause = assert_gap_fit_refused(series, true, ptr::null(), earth_tide);
-                assert_eq!(cause["kind"], "ut1_validity_mismatch");
-                assert_eq!(cause["fields"]["fit"], "permissive");
-                assert_eq!(cause["fields"]["provider_mode"], "strict");
+                // A provider of the caller keeps its own UT1 policy.
+                for permissive in [true, false] {
+                    let mut provider = ptr::null_mut();
+                    assert_eq!(
+                        crate::iers2010::sidereon_iers2010_earth_orientation_provider_with_validity(
+                            strict_provider,
+                            !permissive,
+                            &mut provider,
+                        ),
+                        SidereonStatus::Ok
+                    );
+                    let context = crate::force_models::SidereonPropagationContext {
+                        de_ephemeris: ptr::null(),
+                        earth_orientation: provider,
+                    };
+                    let environment = SidereonStatePropagationEnvironment {
+                        context: &context,
+                        space_weather: ptr::null(),
+                        ..environment
+                    };
+                    let cause = assert_gap_fit_refused(series, permissive, &environment, |fit| {
+                        fit.force_model = SidereonPropagationForceModel::EarthPhaseB as u32;
+                    });
+                    let modes = ["strict", "permissive"];
+                    assert_eq!(cause["kind"], "ut1_validity_mismatch");
+                    assert_eq!(cause["fields"]["fit"], modes[usize::from(permissive)]);
+                    assert_eq!(
+                        cause["fields"]["provider_mode"],
+                        modes[usize::from(!permissive)]
+                    );
+                    crate::iers2010::sidereon_iers2010_earth_orientation_provider_free(provider);
+                }
             }
-
-            // With the strict policy the same force model is accepted.
-            let mut strict = sidereon_sp3_orbit_event_options_v2_default();
-            strict.gap_fit.use_custom_fit = true;
-            strict.gap_fit.permissive_ut1 = false;
-            earth_tide(&mut strict.gap_fit.fit.base.base);
-            let mut report: *mut SidereonSatelliteEventReport = ptr::null_mut();
-            assert_eq!(
-                sidereon_sp3_orbit_events_v2(products.as_ptr(), 1, &strict, &mut report),
-                SidereonStatus::Ok
-            );
-            sidereon_satellite_event_report_free(report);
+            crate::iers2010::sidereon_iers2010_earth_orientation_provider_free(strict_provider);
 
             crate::space_weather::sidereon_space_weather_table_free(table);
+            for handle in handles {
+                sidereon_sp3_free(handle);
+            }
+        }
+    }
+
+    /// Without a provider in the environment, a gap fit runs with the built-in
+    /// one under the UT1 policy of the request, as the engine does with a
+    /// provider of that policy.
+    #[test]
+    fn sp3_orbit_events_give_the_built_in_orientation_the_policy_of_the_gap_fit() {
+        type Configure = fn(&mut crate::orbit_fit::SidereonOrbitFitOptions);
+        let models: [Configure; 4] = [
+            |fit| fit.force_model = SidereonPropagationForceModel::EarthPhaseB as u32,
+            |fit| {
+                fit.force_model = SidereonPropagationForceModel::Composite as u32;
+                fit.force_components.has_two_body = true;
+                fit.force_components.has_solid_earth_tide = true;
+            },
+            |fit| {
+                fit.force_model = SidereonPropagationForceModel::Composite as u32;
+                fit.force_components.has_two_body = true;
+                fit.force_components.has_solid_earth_pole_tide = true;
+            },
+            |fit| {
+                fit.force_model = SidereonPropagationForceModel::Composite as u32;
+                fit.force_components.has_two_body = true;
+                fit.force_components.has_spherical_harmonic = true;
+                fit.force_components.spherical_harmonic_max_degree = 2;
+                fit.force_components.spherical_harmonic_max_order = 2;
+            },
+        ];
+        let handles = load_g03_g04_g05_sp3_handles();
+        unsafe {
+            let products = handles.map(|handle| handle.cast_const());
+            let core_products = read_sp3_products("test", products.as_ptr(), products.len())
+                .expect("live SP3 handles");
+            let token = [satellite_token(
+                GnssSatelliteId::new(GnssSystem::Gps, 3).expect("G03"),
+            )];
+            let selection = SidereonSatelliteSelection {
+                kind: SidereonSatelliteSelectionKind::Satellites as u32,
+                system: SidereonGnssSystem::Gps as u32,
+                satellites: token.as_ptr(),
+                satellite_count: token.len(),
+            };
+            for (index, configure) in models.into_iter().enumerate() {
+                for permissive in [None, Some(false)] {
+                    // One strict case is enough: the policy is all that differs.
+                    if permissive.is_some() && index > 0 {
+                        continue;
+                    }
+                    let mut v1 = sidereon_sp3_orbit_event_options_default();
+                    let mut v2 = sidereon_sp3_orbit_event_options_v2_default();
+                    v1.satellites = selection;
+                    v2.satellites = selection;
+                    v1.gap_fit.side_s = 5_400.0;
+                    v2.gap_fit.side_s = 5_400.0;
+                    v1.gap_fit.min_side_samples = 6;
+                    v2.gap_fit.min_side_samples = 6;
+                    v1.gap_fit.use_custom_fit = true;
+                    v2.gap_fit.use_custom_fit = true;
+                    for fit in [&mut v1.gap_fit.fit.base, &mut v2.gap_fit.fit.base.base] {
+                        configure(fit);
+                        fit.integrator = SidereonPropagationIntegrator::Rk4 as u32;
+                        fit.initial_step_s = 600.0;
+                        fit.max_step_s = 600.0;
+                    }
+                    if let Some(permissive) = permissive {
+                        v1.gap_fit.permissive_ut1 = permissive;
+                        v2.gap_fit.permissive_ut1 = permissive;
+                    }
+                    let mode = match permissive {
+                        Some(false) => ValidityMode::Strict,
+                        _ => ValidityMode::Permissive,
+                    };
+
+                    let mut core = sp3_orbit_event_options_v2_from_c("test", &v2)
+                        .expect("options reach the engine");
+                    let gap_fit = core.gap_fit.as_mut().expect("the gap fit is enabled");
+                    assert_eq!(gap_fit.validity, mode);
+                    gap_fit.fit.propagation_context = PropagationContext::new()
+                        .with_body_fixed_frame_provider(Arc::new(
+                            TdbEarthOrientationProvider::new().with_validity(mode),
+                        ));
+                    let expected = core_sp3_orbit_events(&core_products, &core)
+                        .expect("the engine accepts the gap fit");
+                    // The gap in the series of G03 is tested.
+                    assert!(expected
+                        .satellites
+                        .values()
+                        .flat_map(|timeline| &timeline.untested)
+                        .all(|span| !matches!(
+                            span.reason,
+                            CoreUntestedReason::FitFailed
+                                | CoreUntestedReason::GapTooLong
+                                | CoreUntestedReason::TooFewSamples
+                        )));
+
+                    let (data, len) = (products.as_ptr(), products.len());
+                    let mut report = ptr::null_mut();
+                    assert_eq!(
+                        sidereon_sp3_orbit_events(data, len, &v1, &mut report),
+                        SidereonStatus::Ok,
+                        "model {index}, {mode:?}"
+                    );
+                    assert_report_matches_core(report, &expected);
+                    sidereon_satellite_event_report_free(report);
+                    report = ptr::null_mut();
+                    assert_eq!(
+                        sidereon_sp3_orbit_events_v2(data, len, &v2, &mut report),
+                        SidereonStatus::Ok,
+                        "model {index}, {mode:?}"
+                    );
+                    assert_report_matches_core(report, &expected);
+                    sidereon_satellite_event_report_free(report);
+                }
+            }
             for handle in handles {
                 sidereon_sp3_free(handle);
             }
