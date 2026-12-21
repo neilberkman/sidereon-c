@@ -137,7 +137,7 @@ Conventions Center.
 
 `trust-region-least-squares` ports Reference BLAS and LAPACK 3.12.1 thin-SVD
 (`DGESDD`) and BLAS routines, and `sidereon-core` (`astro/math/netlib.rs`,
-`lstsq.rs`, `small_matrix.rs`) ports 3-vector `DDOT`, unblocked Householder QR
+`lstsq.rs`, `small_matrix.rs`) ports unblocked Householder QR
 (`DGEQR2`, `DLARFG`, `DLARF1F`), small-system least squares (`DGELSD` /
 `DLALSD`), and small-matrix linear solve, inverse, and 2x2 symmetric
 eigensolver routines (`DGESV`, `DGETRF2`, `DGETRS`, `DLASWP`, `DTRSM`,
