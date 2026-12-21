@@ -700,6 +700,35 @@ static void test_araim(void) {
                  "sidereon_araim_detailed", "invalid_ism",
                  "{}");
 
+    /* sidereon_reliability_araim refuses effective range sigmas outside [1e-30, 1e30] m. */
+    SidereonReliabilityOptions rel_opts;
+    assert(sidereon_reliability_options_init(&rel_opts) == SIDEREON_STATUS_OK);
+    SidereonAraimConstellationIsm rel_consts[2] = { consts[0], consts[1] };
+    rel_consts[0].default_sat.has_effective_sigma_int_m = true;
+    rel_consts[0].default_sat.effective_sigma_int_m = 1.0e-31;
+    rel_consts[0].default_sat.has_effective_sigma_acc_m = true;
+    rel_consts[0].default_sat.effective_sigma_acc_m = 1.0e-31;
+    const SidereonAraimIsm rel_small_sigma_ism = {
+        .constellations = rel_consts,
+        .constellation_count = 2,
+        .satellites = NULL,
+        .satellite_count = 0,
+    };
+    SidereonReliabilityReport *rel_bad = NULL;
+    assert(sidereon_reliability_araim(&geometry, &rel_small_sigma_ism, &rel_opts, &rel_bad) ==
+           SIDEREON_STATUS_INVALID_ARGUMENT && rel_bad == NULL);
+    expect_error(SIDEREON_ENGINE_ERROR_FAMILY_ARAIM, "araim",
+                 "sidereon_reliability_araim", "invalid_ism",
+                 "{}");
+
+    rel_consts[0].default_sat.effective_sigma_int_m = 1.0e31;
+    rel_consts[0].default_sat.effective_sigma_acc_m = 1.0e31;
+    assert(sidereon_reliability_araim(&geometry, &rel_small_sigma_ism, &rel_opts, &rel_bad) ==
+           SIDEREON_STATUS_INVALID_ARGUMENT && rel_bad == NULL);
+    expect_error(SIDEREON_ENGINE_ERROR_FAMILY_ARAIM, "araim",
+                 "sidereon_reliability_araim", "invalid_ism",
+                 "{}");
+
     /* NRLMSISE-00 newly refused domain bounds: day of year and latitude. */
     SidereonAtmosphereInput atm_in = sidereon_atmosphere_input_default();
     atm_in.year = 2024;

@@ -12266,12 +12266,11 @@ typedef struct SidereonAraimSummary {
  *
  * When `has_lst` is false the core derives local apparent solar time from `sec`
  * and `lon_deg`; when true, `lst` (hours) is used verbatim. When `has_ap_array`
- * is false the scalar `ap` drives the daily magnetic forcing; when true,
- * `ap_array` supplies the 7-element 3-hour `Ap` history for Ap-history mode
- * (selecting Ap-history mode without magnetic history in the engine returns
- * `AtmosphereError::MissingApArray`, mapped to `missing_ap_array` under
- * `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE`). Source the quiet-Sun defaults
- * for `f107`, `f107a`, and `ap` from `sidereon_atmosphere_input_default`.
+ * is false the scalar `ap` drives the daily magnetic forcing (`switches[9] = 1`);
+ * when true, `ap_array` supplies the 7-element 3-hour `Ap` history and
+ * `sidereon_atmosphere_nrlmsise00` evaluates `gtd7d` in Ap-history mode
+ * (`switches[9] = -1`). Source the quiet-Sun defaults for `f107`, `f107a`, and
+ * `ap` from `sidereon_atmosphere_input_default`.
  */
 typedef struct SidereonAtmosphereInput {
     /**
@@ -40518,19 +40517,23 @@ struct SidereonAtmosphereInput sidereon_atmosphere_input_default(void);
 
 /**
  * Evaluate NRLMSISE-00 total mass density and temperature at a geodetic point
- * and epoch (Picone et al., 2002; Hedin, 1987). Delegates to
- * sidereon_core::astro::atmosphere::nrlmsise00_with_lst, which derives the local
- * solar time in core when has_lst is false (or uses the supplied lst when
- * true). The Ap history is passed through when has_ap_array is set, otherwise
- * the scalar ap drives the daily forcing.
+ * and epoch (Picone et al., 2002; Hedin, 1987). Evaluates
+ * `sidereon_core::astro::atmosphere::gtd7d` with metric flags, deriving local
+ * solar time via `local_solar_time(sec, lon_deg)` when `has_lst` is false (or
+ * using `lst` verbatim when true). When `has_ap_array` is true, switch 9 is
+ * set to `-1` so `ap_array` drives 3-hour Ap-history forcing; otherwise
+ * switch 9 stays `1` and scalar `ap` drives daily forcing.
  *
  * Domain limits: `doy` in `1..=366`, `alt_km` in `[0, 1000]` km, `lat_deg` in
  * `[-90, 90]` degrees, and `f107`, `f107a`, `ap`, and `ap_array` entries (when
  * `has_ap_array` is true) finite and nonnegative. Violations, non-finite inputs,
- * missing magnetic history in Ap-history mode, or evaluations yielding negative
- * density or non-positive temperature return `SIDEREON_STATUS_INVALID_ARGUMENT`
- * with `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE` (`out_of_domain`,
- * `non_finite_input`, or `missing_ap_array`).
+ * or evaluations yielding negative density or non-positive temperature return
+ * `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE` (`out_of_domain` or
+ * `non_finite_input`). The `missing_ap_array` variant also belongs to the
+ * `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE` error schema for completeness, but
+ * is not triggerable through `sidereon_atmosphere_nrlmsise00` because
+ * `has_ap_array` always pairs Ap-history mode selection with `ap_array`.
  *
  * Safety: input must point to a SidereonAtmosphereInput; out must point to a
  * SidereonAtmosphereOutput.
@@ -62968,6 +62971,14 @@ enum SidereonStatus sidereon_relative_state(const struct SidereonCartesianState 
 
 /**
  * Compute reliability for ARAIM geometry and an integrity support message.
+ *
+ * Input limits: each geometry row must have finite positive `elevation_rad`,
+ * and the resolved effective integrity and accuracy one-sigma range errors
+ * (overridden via `effective_sigma_int_m` and `effective_sigma_acc_m`, or
+ * derived from `sigma_ura_m`, `sigma_ure_m`, and elevation) must lie in
+ * `[1e-30, 1e30]` m with `sigma_acc_m <= sigma_int_m`. Inputs outside these
+ * limits return `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `SIDEREON_ENGINE_ERROR_FAMILY_ARAIM` (`kind = "invalid_ism"`).
  *
  * On success, *out_report receives a newly owned handle. Release it with
  * sidereon_reliability_report_free.
