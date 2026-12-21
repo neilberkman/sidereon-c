@@ -372,6 +372,18 @@ int main(int argc, char **argv) {
     SidereonSatelliteEventReport *orb_rep = NULL;
     CHECK_OK(sidereon_sp3_orbit_events(g03_sp3s, 3, &orb_ev_opts, &orb_rep));
 
+    SidereonSp3OrbitEventOptionsV2 orb_ev_v2_opts = sidereon_sp3_orbit_event_options_v2_default();
+    orb_ev_v2_opts.gap_fit.use_custom_fit = true;
+    orb_ev_v2_opts.gap_fit.fit.geometry_thresholds.cond_cutoff = 1.0e7;
+    orb_ev_v2_opts.gap_fit.fit.geometry_thresholds.gdop_cutoff = 8.0;
+    SidereonSatelliteEventReport *orb_v2_rep = NULL;
+    CHECK_OK(sidereon_sp3_orbit_events_v2(g03_sp3s, 3, &orb_ev_v2_opts, &orb_v2_rep));
+    size_t orb_v1_ev_count = 0, orb_v2_ev_count = 0;
+    CHECK_OK(sidereon_satellite_event_report_event_count(orb_rep, &orb_v1_ev_count));
+    CHECK_OK(sidereon_satellite_event_report_event_count(orb_v2_rep, &orb_v2_ev_count));
+    CHECK(orb_v1_ev_count == orb_v2_ev_count);
+    sidereon_satellite_event_report_free(orb_v2_rep);
+
     SidereonClockJumpOptions clk_ev_opts = sidereon_clock_jump_options_default();
     SidereonSatelliteEventReport *clk_rep = NULL;
     CHECK_OK(sidereon_sp3_clock_events(g03_sp3s, 3, &clk_ev_opts, &clk_rep));

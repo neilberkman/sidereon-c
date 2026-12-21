@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -341,6 +342,13 @@ static void test_emission_media_and_positioning_v3(const char *sp3_path, const c
               SIDEREON_STATUS_OK &&
               rinputs != NULL,
           "spp inputs from rinex obs with source v3");
+    SidereonSppInputsV3 extracted_v3;
+    CHECK(sidereon_rinex_spp_inputs_epoch_inputs_v3(rinputs, 0, &extracted_v3) ==
+              SIDEREON_STATUS_OK &&
+              extracted_v3.abi_version == SIDEREON_SPP_INPUTS_V3_ABI_VERSION &&
+              extracted_v3.models.qzss_clock == ropts.base.models.qzss_clock &&
+              extracted_v3.models.troposphere_model == ropts.base.models.troposphere_model,
+          "rinex spp inputs epoch inputs v3 preserves models and abi");
     sidereon_rinex_spp_inputs_free(rinputs);
 
     /* Duplicate placement satellite rejected. */
@@ -377,6 +385,26 @@ static void test_emission_media_and_positioning_v3(const char *sp3_path, const c
               SIDEREON_STATUS_OK,
           "batch parallel v3");
     sidereon_spp_batch_free(batch);
+
+    /* Per-epoch SidereonSppBatchInputV3 ABI layout, init, empty batch, and wrong-size guard. */
+    CHECK(offsetof(SidereonSppBatchInputV3, struct_size) == 0 &&
+              offsetof(SidereonSppBatchInputV3, abi_version) == 4 &&
+              sizeof(SidereonSppBatchInputV3) > sizeof(SidereonSppBatchInputV2),
+          "SidereonSppBatchInputV3 C ABI layout");
+    SidereonSppBatchInputV3 b3_row;
+    CHECK(sidereon_spp_batch_input_v3_init(&b3_row) == SIDEREON_STATUS_OK &&
+              b3_row.struct_size == (uint32_t)sizeof(SidereonSppBatchInputV3) &&
+              b3_row.abi_version == SIDEREON_SPP_BATCH_INPUT_V3_ABI_VERSION,
+          "spp batch input v3 init");
+    CHECK(sidereon_solve_spp_batch_v3_serial(sp3, NULL, 0, &batch) == SIDEREON_STATUS_OK,
+          "batch v3 serial empty");
+    sidereon_spp_batch_free(batch);
+    b3_row.struct_size = 0;
+    batch = NULL;
+    CHECK(sidereon_solve_spp_batch_v3_serial(sp3, &b3_row, 1, &batch) ==
+              SIDEREON_STATUS_INVALID_ARGUMENT &&
+              batch == NULL,
+          "batch v3 serial rejects wrong struct_size");
 
     /* Non-default inputs.base.policy is refused across all five V3 entry points. */
     SidereonSppInputsV3 bad_policy_v3 = v3;
@@ -524,6 +552,42 @@ static void test_orbit_fit_v3_and_space_weather_policy(const char *sp3_path) {
               SIDEREON_STATUS_INVALID_ARGUMENT &&
               report == NULL,
           "orbit fit v3 rejects non-positive cond_cutoff");
+
+    /* Satellite events V2 (SidereonGapFitOptionsV2 with SidereonOrbitFitOptionsV3). */
+    CHECK(offsetof(SidereonGapFitOptionsV2, struct_size) == 0 &&
+              offsetof(SidereonGapFitOptionsV2, abi_version) == 4 &&
+              sizeof(SidereonGapFitOptionsV2) > sizeof(SidereonGapFitOptions) &&
+              offsetof(SidereonSp3OrbitEventOptionsV2, struct_size) == 0 &&
+              offsetof(SidereonSp3OrbitEventOptionsV2, abi_version) == 4 &&
+              sizeof(SidereonSp3OrbitEventOptionsV2) > sizeof(SidereonSp3OrbitEventOptions),
+          "SidereonSp3OrbitEventOptionsV2 C ABI layout");
+    SidereonSp3OrbitEventOptionsV2 ev_v2 = sidereon_sp3_orbit_event_options_v2_default();
+    CHECK(ev_v2.struct_size == (uint32_t)sizeof(SidereonSp3OrbitEventOptionsV2) &&
+              ev_v2.abi_version == SIDEREON_SP3_ORBIT_EVENT_OPTIONS_V2_ABI_VERSION &&
+              ev_v2.gap_fit.struct_size == (uint32_t)sizeof(SidereonGapFitOptionsV2) &&
+              ev_v2.gap_fit.abi_version == SIDEREON_GAP_FIT_OPTIONS_V2_ABI_VERSION &&
+              ev_v2.gap_fit.fit.abi_version == SIDEREON_ORBIT_FIT_OPTIONS_V3_ABI,
+          "sp3 orbit event options v2 default");
+    const SidereonSp3 *sp3_arr[1] = {sp3};
+    SidereonSatelliteEventReport *ev_rep = NULL;
+    CHECK(sidereon_sp3_orbit_events_v2(sp3_arr, 1, &ev_v2, &ev_rep) == SIDEREON_STATUS_OK &&
+              ev_rep != NULL,
+          "sp3 orbit events v2 default");
+    sidereon_satellite_event_report_free(ev_rep);
+
+    ev_v2.gap_fit.use_custom_fit = true;
+    ev_v2.gap_fit.fit.geometry_thresholds.cond_cutoff = 0.0;
+    ev_rep = NULL;
+    CHECK(sidereon_sp3_orbit_events_v2(sp3_arr, 1, &ev_v2, &ev_rep) ==
+              SIDEREON_STATUS_INVALID_ARGUMENT &&
+              ev_rep == NULL,
+          "sp3 orbit events v2 rejects non-positive cond_cutoff");
+    ev_v2 = sidereon_sp3_orbit_event_options_v2_default();
+    ev_v2.struct_size = 0;
+    CHECK(sidereon_sp3_orbit_events_v2(sp3_arr, 1, &ev_v2, &ev_rep) ==
+              SIDEREON_STATUS_INVALID_ARGUMENT &&
+              ev_rep == NULL,
+          "sp3 orbit events v2 rejects wrong struct_size");
 
     sidereon_sp3_free(sp3);
     free(sp3_data);
