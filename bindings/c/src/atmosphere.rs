@@ -9,26 +9,35 @@ use crate::engine_error::{
 /// `ApArray` length).
 pub const SIDEREON_ATMOSPHERE_AP_ARRAY_LEN: usize = 7;
 
-/// Inputs to the NRLMSISE-00 neutral-atmosphere evaluation.
+/// Inputs to the NRLMSISE-00 neutral-atmosphere evaluation (Picone et al.,
+/// 2002; Hedin, 1987).
+///
+/// Domain limits: `doy` in `1..=366`, `alt_km` in `[0, 1000]` km, `lat_deg` in
+/// `[-90, 90]` degrees, and `f107`, `f107a`, `ap`, and every element of
+/// `ap_array` (when `has_ap_array` is true) finite and nonnegative.
 ///
 /// When `has_lst` is false the core derives local apparent solar time from `sec`
 /// and `lon_deg`; when true, `lst` (hours) is used verbatim. When `has_ap_array`
-/// is false the scalar `ap` drives the daily magnetic forcing (switch 9 off);
-/// when true, `ap_array` supplies the Ap history for Ap-history mode. Source the
-/// quiet-Sun defaults for `f107`, `f107a`, and `ap` from
-/// sidereon_atmosphere_input_default.
+/// is false the scalar `ap` drives the daily magnetic forcing; when true,
+/// `ap_array` supplies the 7-element 3-hour `Ap` history for Ap-history mode
+/// (selecting Ap-history mode without magnetic history in the engine returns
+/// `AtmosphereError::MissingApArray`, mapped to `missing_ap_array` under
+/// `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE`). Source the quiet-Sun defaults
+/// for `f107`, `f107a`, and `ap` from `sidereon_atmosphere_input_default`.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonAtmosphereInput {
     /// Calendar year.
     pub year: i32,
-    /// Day of year, 1-366.
+    /// Day of year, 1..=366 (values outside this range return `out_of_domain`
+    /// with `field = "doy"`).
     pub doy: i32,
     /// Seconds into the UTC day.
     pub sec: f64,
-    /// Geodetic altitude, kilometers (valid in [0, 1000]).
+    /// Geodetic altitude, kilometers (valid in `[0, 1000]`).
     pub alt_km: f64,
-    /// Geodetic latitude, degrees.
+    /// Geodetic latitude, degrees (valid in `[-90, 90]`; values outside return
+    /// `out_of_domain` with `field = "g_lat"`).
     pub lat_deg: f64,
     /// Geodetic longitude, degrees.
     pub lon_deg: f64,
@@ -37,15 +46,15 @@ pub struct SidereonAtmosphereInput {
     pub has_lst: bool,
     /// Local apparent solar time, hours. Used only when has_lst is true.
     pub lst: f64,
-    /// Daily F10.7 solar flux.
+    /// Daily F10.7 solar flux (finite and nonnegative).
     pub f107: f64,
-    /// 81-day average F10.7 solar flux.
+    /// 81-day average F10.7 solar flux (finite and nonnegative).
     pub f107a: f64,
-    /// Daily magnetic index Ap. Used when has_ap_array is false.
+    /// Daily magnetic index Ap (finite and nonnegative). Used when has_ap_array is false.
     pub ap: f64,
-    /// Whether `ap_array` carries an Ap history (selects Ap-history mode).
+    /// Whether `ap_array` carries a 7-element 3-hour Ap history (selects Ap-history mode).
     pub has_ap_array: bool,
-    /// Ap history, used only when has_ap_array is true.
+    /// 7-element 3-hour Ap history (finite and nonnegative), used only when has_ap_array is true.
     pub ap_array: [f64; SIDEREON_ATMOSPHERE_AP_ARRAY_LEN],
 }
 
@@ -53,7 +62,8 @@ pub struct SidereonAtmosphereInput {
 /// geomagnetic defaults (f107, f107a, ap from
 /// sidereon_core::astro::atmosphere::{DEFAULT_F107, DEFAULT_F107A, DEFAULT_AP}),
 /// has_lst and has_ap_array cleared, and the epoch/location fields zeroed for the
-/// caller to fill.
+/// caller to fill (`doy` must be set to `1..=366` before calling
+/// `sidereon_atmosphere_nrlmsise00`).
 #[no_mangle]
 pub extern "C" fn sidereon_atmosphere_input_default() -> SidereonAtmosphereInput {
     SidereonAtmosphereInput {
@@ -84,11 +94,19 @@ pub struct SidereonAtmosphereOutput {
 }
 
 /// Evaluate NRLMSISE-00 total mass density and temperature at a geodetic point
-/// and epoch. Delegates to
+/// and epoch (Picone et al., 2002; Hedin, 1987). Delegates to
 /// sidereon_core::astro::atmosphere::nrlmsise00_with_lst, which derives the local
 /// solar time in core when has_lst is false (or uses the supplied lst when
 /// true). The Ap history is passed through when has_ap_array is set, otherwise
 /// the scalar ap drives the daily forcing.
+///
+/// Domain limits: `doy` in `1..=366`, `alt_km` in `[0, 1000]` km, `lat_deg` in
+/// `[-90, 90]` degrees, and `f107`, `f107a`, `ap`, and `ap_array` entries (when
+/// `has_ap_array` is true) finite and nonnegative. Violations, non-finite inputs,
+/// missing magnetic history in Ap-history mode, or evaluations yielding negative
+/// density or non-positive temperature return `SIDEREON_STATUS_INVALID_ARGUMENT`
+/// with `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE` (`out_of_domain`,
+/// `non_finite_input`, or `missing_ap_array`).
 ///
 /// Safety: input must point to a SidereonAtmosphereInput; out must point to a
 /// SidereonAtmosphereOutput.
@@ -209,7 +227,16 @@ mod tests {
         }
 
         // 3. OutOfDomain named fields
-        for field in ["alt", "f107", "f107a", "ap", "ap_array"] {
+        for field in [
+            "doy",
+            "alt",
+            "g_lat",
+            "f107",
+            "f107a",
+            "ap",
+            "ap_array",
+            "model output",
+        ] {
             let err = E::OutOfDomain(field);
             let val = atmosphere_error_value(&err);
             assert_eq!(val["kind"], "out_of_domain");
@@ -479,6 +506,100 @@ mod tests {
             );
             assert_eq!(info.family, SidereonEngineErrorFamily::None);
             assert_eq!(info.payload_len, 0);
+        }
+    }
+
+    #[test]
+    fn atmosphere_refuses_out_of_domain_doy_latitude_and_negative_ap_array() {
+        clear_engine_error();
+
+        let assert_out_of_domain = |expected_field: &str| unsafe {
+            let mut info = SidereonEngineErrorInfo {
+                family: SidereonEngineErrorFamily::None,
+                payload_len: 0,
+            };
+            assert_eq!(
+                sidereon_last_engine_error_info(&mut info),
+                SidereonStatus::Ok
+            );
+            assert_eq!(info.family, SidereonEngineErrorFamily::Atmosphere);
+            let mut buf = vec![0u8; info.payload_len];
+            let (mut written, mut required) = (0, 0);
+            assert_eq!(
+                sidereon_last_engine_error_payload(
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut written,
+                    &mut required,
+                ),
+                SidereonStatus::Ok
+            );
+            let payload: Value = serde_json::from_slice(&buf).expect("valid JSON");
+            assert_eq!(payload["schema_version"], 1);
+            assert_eq!(payload["family"], "atmosphere");
+            assert_eq!(payload["operation"], "sidereon_atmosphere_nrlmsise00");
+            assert_eq!(payload["error"]["kind"], "out_of_domain");
+            assert_eq!(payload["error"]["fields"]["field"], expected_field);
+        };
+
+        let mut base = sidereon_atmosphere_input_default();
+        base.year = 2024;
+        base.doy = 100;
+        base.sec = 3600.0;
+        base.alt_km = 400.0;
+        base.lat_deg = 30.0;
+        base.lon_deg = -90.0;
+
+        let mut out = SidereonAtmosphereOutput {
+            density_kg_m3: 0.0,
+            temperature_k: 0.0,
+        };
+
+        unsafe {
+            // Day of year outside 1..=366 is refused.
+            for bad_doy in [-1, 0, 367] {
+                let mut input = base;
+                input.doy = bad_doy;
+                assert_eq!(
+                    sidereon_atmosphere_nrlmsise00(&input, &mut out),
+                    SidereonStatus::InvalidArgument
+                );
+                assert_out_of_domain("doy");
+            }
+
+            // Latitude outside -90..=90 deg is refused.
+            for bad_lat in [-90.001, 90.001] {
+                let mut input = base;
+                input.lat_deg = bad_lat;
+                assert_eq!(
+                    sidereon_atmosphere_nrlmsise00(&input, &mut out),
+                    SidereonStatus::InvalidArgument
+                );
+                assert_out_of_domain("g_lat");
+            }
+
+            // Negative Ap-history element is refused.
+            let mut neg_ap = base;
+            neg_ap.has_ap_array = true;
+            neg_ap.ap_array = [4.0, 4.0, -1.0, 4.0, 4.0, 4.0, 4.0];
+            assert_eq!(
+                sidereon_atmosphere_nrlmsise00(&neg_ap, &mut out),
+                SidereonStatus::InvalidArgument
+            );
+            assert_out_of_domain("ap_array");
+
+            // Inclusive domain endpoints (doy 1 and 366, lat -90 and +90) succeed.
+            for (doy, lat) in [(1, -90.0), (366, 90.0)] {
+                let mut input = base;
+                input.doy = doy;
+                input.lat_deg = lat;
+                assert_eq!(
+                    sidereon_atmosphere_nrlmsise00(&input, &mut out),
+                    SidereonStatus::Ok
+                );
+                assert!(out.density_kg_m3 > 0.0);
+                assert!(out.temperature_k > 0.0);
+            }
         }
     }
 }

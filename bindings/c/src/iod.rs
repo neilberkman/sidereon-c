@@ -12,9 +12,11 @@ fn map_iod_error(fn_name: &str, error: sidereon_core::astro::iod::IodError) -> S
 
 // --- Initial orbit determination (sidereon_core::astro::iod) ------------------
 
-/// Gibbs three-position initial orbit determination. Writes the middle-epoch
-/// velocity (km/s) to out_v2_km_s and the inter-vector angles (radians) to the
-/// out_* scalars. Delegates to sidereon_core::astro::iod::gibbs.
+/// Gibbs three-position initial orbit determination (Gibbs 1889), evaluated from
+/// the published equations and compared with Orekit and high-precision arithmetic.
+/// Writes the middle-epoch velocity (km/s) to out_v2_km_s and the inter-vector
+/// angles (radians) to the out_* scalars. Delegates to
+/// sidereon_core::astro::iod::gibbs.
 ///
 /// Safety: r1/r2/r3_km point to 3 doubles each; out_v2_km_s points to 3 doubles;
 /// the out angle pointers point to doubles.
@@ -76,9 +78,10 @@ pub unsafe extern "C" fn sidereon_iod_gibbs(
     })
 }
 
-/// Herrick-Gibbs three-position initial orbit determination, for closely spaced
-/// epochs. jd1/jd2/jd3 are Julian days. Delegates to
-/// sidereon_core::astro::iod::hgibbs.
+/// Herrick-Gibbs three-position initial orbit determination (Herrick 1971) for
+/// closely spaced epochs, evaluated from the published equations and compared
+/// with Orekit and high-precision arithmetic. jd1/jd2/jd3 are Julian days.
+/// Delegates to sidereon_core::astro::iod::hgibbs.
 ///
 /// Safety: as sidereon_iod_gibbs, with Julian-day scalars added.
 #[no_mangle]
@@ -144,11 +147,12 @@ pub unsafe extern "C" fn sidereon_iod_hgibbs(
 
 // --- Angles-only IOD (sidereon_core::astro::iod) -----------------------------
 
-/// Gauss angles-only initial orbit determination. From three topocentric
-/// right-ascension/declination observations (radians), their split Julian dates,
-/// and the three site ECI position vectors (3x3, row i = observation i, km),
-/// recover the middle observation's ECI position (km) and velocity (km/s).
-/// Delegates to sidereon_core::astro::iod::gauss_angles.
+/// Gauss angles-only initial orbit determination (Gauss 1809), evaluated from the
+/// published equations and compared with Orekit and high-precision arithmetic.
+/// From three topocentric right-ascension/declination observations (radians),
+/// their split Julian dates, and the three site ECI position vectors (3x3,
+/// row i = observation i, km), recover the middle observation's ECI position
+/// (km) and velocity (km/s). Delegates to sidereon_core::astro::iod::gauss_angles.
 ///
 /// Safety: decl/rtasc/jd/jdf point to 3 doubles each; rseci_km points to 9
 /// doubles (row-major, row i = site i); out_position_km and out_velocity_km_s
@@ -365,7 +369,7 @@ mod tests {
     }
 
     #[test]
-    fn public_gibbs_producer_retains_the_vallado_reference_result() {
+    fn public_gibbs_producer_retains_reference_result() {
         let r1 = [0.0, 0.0, 6378.1363];
         let r2 = [0.0, -4464.696, -5102.509];
         let r3 = [0.0, 5740.323, 3189.068];
