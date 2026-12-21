@@ -18,6 +18,13 @@ fn map_iod_error(fn_name: &str, error: sidereon_core::astro::iod::IodError) -> S
 /// angles (radians) to the out_* scalars. Delegates to
 /// sidereon_core::astro::iod::gibbs.
 ///
+/// Input range: position lengths in `[1e-9, 1e15]` km with a ratio of at most
+/// `1e9`, and positions within 5 degrees of one plane. Directions closer than
+/// `1e-15` rad count as the same: `r2_km` and `r3_km` are refused as
+/// `collinear_vectors`, the other pairs as `orbit_not_possible`, as are positions
+/// that no conic section joins. Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT`
+/// with `SIDEREON_ENGINE_ERROR_FAMILY_IOD`.
+///
 /// Safety: r1/r2/r3_km point to 3 doubles each; out_v2_km_s points to 3 doubles;
 /// the out angle pointers point to doubles.
 #[no_mangle]
@@ -82,6 +89,10 @@ pub unsafe extern "C" fn sidereon_iod_gibbs(
 /// closely spaced epochs, evaluated from the published equations and compared
 /// with Orekit and high-precision arithmetic. jd1/jd2/jd3 are Julian days.
 /// Delegates to sidereon_core::astro::iod::hgibbs.
+///
+/// Input range: positions as `sidereon_iod_gibbs`, and differences between the
+/// epochs of `[1e-9, 1e15]` s with a ratio of at most `1e9`. Refusals return
+/// `SIDEREON_STATUS_INVALID_ARGUMENT` with `SIDEREON_ENGINE_ERROR_FAMILY_IOD`.
 ///
 /// Safety: as sidereon_iod_gibbs, with Julian-day scalars added.
 #[no_mangle]
@@ -153,6 +164,12 @@ pub unsafe extern "C" fn sidereon_iod_hgibbs(
 /// their split Julian dates, and the three site ECI position vectors (3x3,
 /// row i = observation i, km), recover the middle observation's ECI position
 /// (km) and velocity (km/s). Delegates to sidereon_core::astro::iod::gauss_angles.
+///
+/// Input range: angles up to `1e9` rad in magnitude, differences between the epochs
+/// of `[1e-9, 1e15]` s with a ratio of at most `1e9` (in any order), and site
+/// position lengths of zero or `[1e-9, 1e15]` km with a ratio of at most `1e9`.
+/// Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT` with
+/// `SIDEREON_ENGINE_ERROR_FAMILY_IOD`.
 ///
 /// Safety: decl/rtasc/jd/jdf point to 3 doubles each; rseci_km points to 9
 /// doubles (row-major, row i = site i); out_position_km and out_velocity_km_s
@@ -388,7 +405,7 @@ mod tests {
             },
             SidereonStatus::Ok
         );
-        assert_eq!(velocity, [0.0, 5.5311472050176125, -5.191806413494606]);
+        assert_eq!(velocity, [0.0, 5.5311472050176125, -5.191806413494607]);
         assert!((theta12.to_degrees() - 138.81407085944375).abs() < 1e-9);
         assert!((theta23.to_degrees() - 160.24053069723146).abs() < 1e-9);
         assert!(coplanarity.abs() < 1e-9);

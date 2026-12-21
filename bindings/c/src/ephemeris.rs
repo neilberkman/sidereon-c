@@ -126,7 +126,10 @@ pub struct SidereonStatePropagationConfig {
     pub max_steps: u32,
     /// Whether mu_km3_s2 overrides the engine default Earth value.
     pub mu_km3_s2_enabled: bool,
-    /// Gravitational parameter in km^3/s^2 when enabled.
+    /// Gravitational parameter in km^3/s^2 when enabled. `EarthPhaseA` and `EarthPhaseB`
+    /// have their own gravitational parameter; a value given here is ignored with
+    /// them. In a `Composite` it applies to two-body and zonal gravity; the other
+    /// components keep their own values.
     pub mu_km3_s2: f64,
     /// Whether drag is enabled.
     pub has_drag: bool,
@@ -822,6 +825,40 @@ mod tests {
         SidereonEngineErrorFamily, SidereonEngineErrorInfo,
     };
     use std::ptr;
+
+    #[test]
+    fn earth_phase_models_keep_their_own_gravitational_parameter() {
+        let model = |force_model: SidereonPropagationForceModel, mu: Option<f64>| {
+            let mut config = default_state_propagation_config();
+            config.force_model = force_model as u32;
+            config.force_components.has_two_body = true;
+            config.force_components.spherical_harmonic_max_degree = 4;
+            config.force_components.spherical_harmonic_max_order = 4;
+            config.mu_km3_s2_enabled = mu.is_some();
+            config.mu_km3_s2 = mu.unwrap_or(MU_EARTH);
+            let kind = propagation_force_model_kind_from_c(
+                "test",
+                &config,
+                CoreTideSystem::TideFree,
+                false,
+            );
+            kind.expect("force model")
+        };
+        let given = Some(400_000.0);
+        for ignored in [
+            SidereonPropagationForceModel::EarthPhaseA,
+            SidereonPropagationForceModel::EarthPhaseB,
+        ] {
+            assert_eq!(model(ignored, given), model(ignored, None));
+        }
+        for applied in [
+            SidereonPropagationForceModel::TwoBody,
+            SidereonPropagationForceModel::TwoBodyJ2,
+            SidereonPropagationForceModel::Composite,
+        ] {
+            assert_ne!(model(applied, given), model(applied, None));
+        }
+    }
 
     #[test]
     fn explicit_dp54_preserves_code_zero() {

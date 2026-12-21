@@ -9435,7 +9435,8 @@ typedef enum SidereonUntestedReason {
      */
     SIDEREON_UNTESTED_REASON_GAP_TOO_LONG = 1,
     /**
-     * Orbit fit across the gap failed to produce a result.
+     * Orbit fit across the gap failed on its samples. Refused fit options are
+     * an error of the call instead.
      */
     SIDEREON_UNTESTED_REASON_FIT_FAILED = 2,
     /**
@@ -19240,7 +19241,10 @@ typedef struct SidereonTcaPropagatedCovariancePcOptions {
      */
     bool mu_km3_s2_enabled;
     /**
-     * Gravitational parameter in km^3/s^2 when enabled.
+     * Gravitational parameter in km^3/s^2 when enabled. `EarthPhaseA` and `EarthPhaseB`
+     * have their own gravitational parameter; a value given here is ignored with
+     * them. In a `Composite` it applies to two-body and zonal gravity; the other
+     * components keep their own values.
      */
     double mu_km3_s2;
 } SidereonTcaPropagatedCovariancePcOptions;
@@ -19410,7 +19414,10 @@ typedef struct SidereonOrbitFitOptions {
      */
     bool mu_km3_s2_enabled;
     /**
-     * Gravitational parameter in km^3/s^2 when enabled.
+     * Gravitational parameter in km^3/s^2 when enabled. `EarthPhaseA` and `EarthPhaseB`
+     * have their own gravitational parameter; a value given here is ignored with
+     * them. In a `Composite` it applies to two-body and zonal gravity; the other
+     * components keep their own values.
      */
     double mu_km3_s2;
     /**
@@ -19705,7 +19712,10 @@ typedef struct SidereonOrbitParameterFitOptions {
      */
     const struct SidereonEarthRadiationPressureOptions *earth_radiation_pressure;
     /**
-     * Optional central gravity override in km³/s².
+     * Optional central gravity override in km³/s². `EarthPhaseA` and `EarthPhaseB`
+     * have their own gravitational parameter; a value given here is ignored with
+     * them. In a `Composite` it applies to two-body and zonal gravity; the other
+     * components keep their own values.
      */
     const double *mu_km3_s2;
     /**
@@ -19905,7 +19915,10 @@ typedef struct SidereonOrbitParameterFitOptionsV2 {
      */
     const struct SidereonEarthRadiationPressureOptions *earth_radiation_pressure;
     /**
-     * Optional central gravity override in km³/s².
+     * Optional central gravity override in km³/s². `EarthPhaseA` and `EarthPhaseB`
+     * have their own gravitational parameter; a value given here is ignored with
+     * them. In a `Composite` it applies to two-body and zonal gravity; the other
+     * components keep their own values.
      */
     const double *mu_km3_s2;
     /**
@@ -21377,6 +21390,12 @@ typedef struct SidereonGapFitOptions {
     bool use_custom_fit;
     /**
      * Custom orbit-fit options used when `use_custom_fit` is true.
+     *
+     * Options that no samples can be fitted with (such as a space-weather
+     * table without drag, or a tide without an Earth-orientation provider of
+     * the same UT1 policy) are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`
+     * and `gap_fit_options` in `SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS`,
+     * also when the series has no gap.
      */
     struct SidereonOrbitFitOptionsV2 fit;
     /**
@@ -21385,7 +21404,9 @@ typedef struct SidereonGapFitOptions {
     const struct SidereonStatePropagationEnvironment *environment;
     /**
      * UT1 validity policy: true selects `ValidityMode::Permissive` (default),
-     * false selects `ValidityMode::Strict`.
+     * false selects `ValidityMode::Strict`. The Earth-orientation provider of
+     * the fit must have the same policy. The built-in provider, used by force
+     * models that need one when `environment` gives none, is strict.
      */
     bool permissive_ut1;
 } SidereonGapFitOptions;
@@ -21428,6 +21449,12 @@ typedef struct SidereonGapFitOptionsV2 {
     /**
      * Custom V3 orbit-fit options (including `geometry_thresholds`) used when
      * `use_custom_fit` is true.
+     *
+     * Options that no samples can be fitted with (such as a space-weather
+     * table without drag, or a tide without an Earth-orientation provider of
+     * the same UT1 policy) are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`
+     * and `gap_fit_options` in `SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS`,
+     * also when the series has no gap.
      */
     struct SidereonOrbitFitOptionsV3 fit;
     /**
@@ -21436,7 +21463,9 @@ typedef struct SidereonGapFitOptionsV2 {
     const struct SidereonStatePropagationEnvironment *environment;
     /**
      * UT1 validity policy: true selects `ValidityMode::Permissive` (default),
-     * false selects `ValidityMode::Strict`.
+     * false selects `ValidityMode::Strict`. The Earth-orientation provider of
+     * the fit must have the same policy. The built-in provider, used by force
+     * models that need one when `environment` gives none, is strict.
      */
     bool permissive_ut1;
 } SidereonGapFitOptionsV2;
@@ -28944,7 +28973,10 @@ typedef struct SidereonStatePropagationConfig {
      */
     bool mu_km3_s2_enabled;
     /**
-     * Gravitational parameter in km^3/s^2 when enabled.
+     * Gravitational parameter in km^3/s^2 when enabled. `EarthPhaseA` and `EarthPhaseB`
+     * have their own gravitational parameter; a value given here is ignored with
+     * them. In a `Composite` it applies to two-body and zonal gravity; the other
+     * components keep their own values.
      */
     double mu_km3_s2;
     /**
@@ -40527,13 +40559,15 @@ struct SidereonAtmosphereInput sidereon_atmosphere_input_default(void);
  * Domain limits: `doy` in `1..=366`, `alt_km` in `[0, 1000]` km, `lat_deg` in
  * `[-90, 90]` degrees, and `f107`, `f107a`, `ap`, and `ap_array` entries (when
  * `has_ap_array` is true) finite and nonnegative. Violations, non-finite inputs,
- * or evaluations yielding negative density or non-positive temperature return
+ * and evaluations with a result that is not finite return
  * `SIDEREON_STATUS_INVALID_ARGUMENT` with
  * `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE` (`out_of_domain` or
  * `non_finite_input`). The `missing_ap_array` variant also belongs to the
  * `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE` error schema for completeness, but
  * is not triggerable through `sidereon_atmosphere_nrlmsise00` because
  * `has_ap_array` always pairs Ap-history mode selection with `ap_array`.
+ *
+ * Every finite result of the model is returned, a negative density included.
  *
  * Safety: input must point to a SidereonAtmosphereInput; out must point to a
  * SidereonAtmosphereOutput.
@@ -43817,10 +43851,29 @@ enum SidereonStatus sidereon_code_dcb_to_text(const struct SidereonBiasSet *set,
                                               size_t *out_written,
                                               size_t *out_required);
 
+/**
+ * Convert classical elements to equinoctial elements.
+ *
+ * Input range: `p` in `[1e-9, 1e15]` km, eccentricity in `[0, 1e6]`, inclination
+ * in `[0, pi]`, angles up to `1e9` rad, and an open-orbit true anomaly as
+ * `sidereon_true_to_eccentric_anomaly`.
+ * Parabolic orbits are refused with `parabolic_equinoctial`, and the inclination
+ * pole of the retrograde factor with `retrograde_pole`. Refusals return
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ */
 enum SidereonStatus sidereon_coe2eq(const struct SidereonClassicalElements *coe,
                                     uint32_t retrograde,
                                     struct SidereonEquinoctialElements *out);
 
+/**
+ * Convert classical elements to modified equinoctial elements.
+ *
+ * Input range: `p` in `[1e-9, 1e15]` km, eccentricity in `[0, 1e6]`, inclination
+ * in `[0, pi]`, angles up to `1e9` rad, and an open-orbit true anomaly as
+ * `sidereon_true_to_eccentric_anomaly`.
+ * The inclination pole of the retrograde factor is refused with
+ * `retrograde_pole`. Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ */
 enum SidereonStatus sidereon_coe2mee(const struct SidereonClassicalElements *coe,
                                      uint32_t retrograde,
                                      struct SidereonModifiedEquinoctialElements *out);
@@ -43830,6 +43883,13 @@ enum SidereonStatus sidereon_coe2mee(const struct SidereonClassicalElements *coe
  * from the published two-body equations and compared with Orekit and
  * high-precision arithmetic. Writes the position (km) to out_r_km and velocity
  * (km/s) to out_v_km_s. Delegates to sidereon_core::astro::elements::coe2rv.
+ *
+ * Input range: `p` in `[1e-9, 1e15]` km, `mu_km3_s2` in `[1e-9, 1e15]`
+ * km^3/s^2, eccentricity in `[0, 1e6]`, and angles up to `1e9` rad. A parabolic
+ * or hyperbolic true anomaly must keep `1 + e cos(nu)` at `1e-9` or more, which
+ * excludes the asymptote. Anything else returns
+ * `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `SIDEREON_ENGINE_ERROR_FAMILY_ELEMENTS`.
  *
  * Safety: coe points to a SidereonClassicalElements; out_r_km and out_v_km_s
  * point to 3 doubles each.
@@ -45945,10 +46005,27 @@ enum SidereonStatus sidereon_earth_radiation_pressure_with_moon_eclipse(const st
                                                                         bool enabled,
                                                                         struct SidereonForceModel **out);
 
+/**
+ * Convert eccentric, parabolic (Barker) or hyperbolic anomaly to mean anomaly.
+ *
+ * Input range: eccentricity in `[0, 1e6]` and, in magnitude, eccentric anomaly up
+ * to `1e9` rad, parabolic (Barker) anomaly up to `1e12`, and hyperbolic anomaly up
+ * to `56`. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `SIDEREON_ENGINE_ERROR_FAMILY_ANOMALY`.
+ */
 enum SidereonStatus sidereon_eccentric_to_mean_anomaly(double eccentric_anomaly_rad,
                                                        double eccentricity,
                                                        double *out);
 
+/**
+ * Convert eccentric, parabolic (Barker) or hyperbolic anomaly to true anomaly in
+ * `[0, 2*pi)`.
+ *
+ * Input range: eccentricity in `[0, 1e6]` and, in magnitude, eccentric anomaly up
+ * to `1e9` rad, parabolic (Barker) anomaly up to `1e12`, and hyperbolic anomaly up
+ * to `56`. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `SIDEREON_ENGINE_ERROR_FAMILY_ANOMALY`.
+ */
 enum SidereonStatus sidereon_eccentric_to_true_anomaly(double eccentric_anomaly_rad,
                                                        double eccentricity,
                                                        double *out);
@@ -47345,9 +47422,29 @@ enum SidereonStatus sidereon_ephemeris_times_s(const struct SidereonEphemeris *e
                                                size_t *out_written,
                                                size_t *out_required);
 
+/**
+ * Convert equinoctial elements to classical elements.
+ *
+ * Input range: semi-major axis of magnitude `[1e-9, 1e15]` km, eccentricity up to
+ * `1e6` and not parabolic, and mean longitude up to `1e9` rad for an ellipse or
+ * `1e24` for a hyperbola.
+ * Parabolic orbits are refused with `parabolic_equinoctial`, and the inclination
+ * pole of the retrograde factor with `retrograde_pole`. Refusals return
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ */
 enum SidereonStatus sidereon_eq2coe(const struct SidereonEquinoctialElements *eq,
                                     struct SidereonClassicalElements *out);
 
+/**
+ * Convert equinoctial elements to an inertial Cartesian state.
+ *
+ * Input range: semi-major axis of magnitude `[1e-9, 1e15]` km, eccentricity up to
+ * `1e6` and not parabolic, and mean longitude up to `1e9` rad for an ellipse or
+ * `1e24` for a hyperbola, with `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2.
+ * Parabolic orbits are refused with `parabolic_equinoctial`, and the inclination
+ * pole of the retrograde factor with `retrograde_pole`. Refusals return
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ */
 enum SidereonStatus sidereon_eq2rv(const struct SidereonEquinoctialElements *eq,
                                    double mu_km3_s2,
                                    double *out_r_km,
@@ -53352,6 +53449,12 @@ enum SidereonStatus sidereon_integrity_normal_q_inv(double p,
  * row i = observation i, km), recover the middle observation's ECI position
  * (km) and velocity (km/s). Delegates to sidereon_core::astro::iod::gauss_angles.
  *
+ * Input range: angles up to `1e9` rad in magnitude, differences between the epochs
+ * of `[1e-9, 1e15]` s with a ratio of at most `1e9` (in any order), and site
+ * position lengths of zero or `[1e-9, 1e15]` km with a ratio of at most `1e9`.
+ * Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `SIDEREON_ENGINE_ERROR_FAMILY_IOD`.
+ *
  * Safety: decl/rtasc/jd/jdf point to 3 doubles each; rseci_km points to 9
  * doubles (row-major, row i = site i); out_position_km and out_velocity_km_s
  * point to disjoint 3-double ranges. Inputs are copied before outputs are
@@ -53372,6 +53475,13 @@ enum SidereonStatus sidereon_iod_gauss_angles(const double *decl_rad,
  * angles (radians) to the out_* scalars. Delegates to
  * sidereon_core::astro::iod::gibbs.
  *
+ * Input range: position lengths in `[1e-9, 1e15]` km with a ratio of at most
+ * `1e9`, and positions within 5 degrees of one plane. Directions closer than
+ * `1e-15` rad count as the same: `r2_km` and `r3_km` are refused as
+ * `collinear_vectors`, the other pairs as `orbit_not_possible`, as are positions
+ * that no conic section joins. Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT`
+ * with `SIDEREON_ENGINE_ERROR_FAMILY_IOD`.
+ *
  * Safety: r1/r2/r3_km point to 3 doubles each; out_v2_km_s points to 3 doubles;
  * the out angle pointers point to doubles.
  */
@@ -53388,6 +53498,10 @@ enum SidereonStatus sidereon_iod_gibbs(const double *r1_km,
  * closely spaced epochs, evaluated from the published equations and compared
  * with Orekit and high-precision arithmetic. jd1/jd2/jd3 are Julian days.
  * Delegates to sidereon_core::astro::iod::hgibbs.
+ *
+ * Input range: positions as `sidereon_iod_gibbs`, and differences between the
+ * epochs of `[1e-9, 1e15]` s with a ratio of at most `1e9`. Refusals return
+ * `SIDEREON_STATUS_INVALID_ARGUMENT` with `SIDEREON_ENGINE_ERROR_FAMILY_IOD`.
  *
  * Safety: as sidereon_iod_gibbs, with Julian-day scalars added.
  */
@@ -55447,6 +55561,13 @@ struct SidereonLambdaSearchOptionsV1 sidereon_lambda_search_options_v1_default(v
  * of complete revolutions. Writes the departure and arrival transfer
  * velocities (km/s). Delegates to sidereon_core::astro::lambert::battin.
  *
+ * Input range: `r1_km` and `r2_km` lengths in `[1e-9, 1e15]` km with a ratio of
+ * at most `1e9`, `dtsec` in `[1e-9, 1e15]` s, `v1_km_s` zero or of length
+ * `[1e-9, 1e9]` km/s, and `nrev >= 0`. Directions closer than `1e-15` rad count
+ * as the same: parallel endpoints are refused, and antipodal endpoints take the
+ * transfer plane from `v1_km_s`, which is read only then. Anything else returns
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ *
  * Safety: r1/r2/v1_km(_s) point to 3 doubles each; out_v1/out_v2 point to 3.
  */
 enum SidereonStatus sidereon_lambert_battin(const double *r1_km,
@@ -55970,10 +56091,26 @@ struct SidereonMeanConversionOptions sidereon_mean_conversion_options_brouwer_ly
  */
 struct SidereonMeanConversionOptions sidereon_mean_conversion_options_eckstein_hechler_default(void);
 
+/**
+ * Convert mean anomaly to eccentric, parabolic (Barker) or hyperbolic anomaly.
+ *
+ * Input range: eccentricity in `[0, 1e6]`, elliptic mean anomaly up to `1e9` rad,
+ * and parabolic or hyperbolic mean anomaly up to `1e24` in magnitude. Anything
+ * else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `SIDEREON_ENGINE_ERROR_FAMILY_ANOMALY`.
+ */
 enum SidereonStatus sidereon_mean_to_eccentric_anomaly(double mean_anomaly_rad,
                                                        double eccentricity,
                                                        double *out);
 
+/**
+ * Convert mean anomaly to true anomaly in `[0, 2*pi)`.
+ *
+ * Input range: eccentricity in `[0, 1e6]`, elliptic mean anomaly up to `1e9` rad,
+ * and parabolic or hyperbolic mean anomaly up to `1e24` in magnitude. Anything
+ * else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `SIDEREON_ENGINE_ERROR_FAMILY_ANOMALY`.
+ */
 enum SidereonStatus sidereon_mean_to_true_anomaly(double mean_anomaly_rad,
                                                   double eccentricity,
                                                   double *out);
@@ -55987,9 +56124,27 @@ enum SidereonStatus sidereon_mean_to_true_anomaly(double mean_anomaly_rad,
  */
 enum SidereonStatus sidereon_media_predict_options_v1_init(struct SidereonMediaPredictOptionsV1 *out_options);
 
+/**
+ * Convert modified equinoctial elements to classical elements.
+ *
+ * Input range: `p` in `[1e-9, 1e15]` km, eccentricity up to `1e6`, true longitude
+ * up to `1e9` rad, and for an open orbit `1 + f cos(l) + g sin(l)` of `1e-9` or
+ * more.
+ * The inclination pole of the retrograde factor is refused with
+ * `retrograde_pole`. Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ */
 enum SidereonStatus sidereon_mee2coe(const struct SidereonModifiedEquinoctialElements *mee,
                                      struct SidereonClassicalElements *out);
 
+/**
+ * Convert modified equinoctial elements to an inertial Cartesian state.
+ *
+ * Input range: `p` in `[1e-9, 1e15]` km, eccentricity up to `1e6`, true longitude
+ * up to `1e9` rad, and for an open orbit `1 + f cos(l) + g sin(l)` of `1e-9` or
+ * more, with `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2.
+ * The inclination pole of the retrograde factor is refused with
+ * `retrograde_pole`. Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ */
 enum SidereonStatus sidereon_mee2rv(const struct SidereonModifiedEquinoctialElements *mee,
                                     double mu_km3_s2,
                                     double *out_r_km,
@@ -62187,6 +62342,16 @@ enum SidereonStatus sidereon_propagate_covariance_with_tide_system(const struct 
                                                                    struct SidereonCovariancePropagationOptions options,
                                                                    struct SidereonCovarianceEphemeris **out_ephemeris);
 
+/**
+ * Propagate classical elements along their two-body orbit by `dt_s` seconds.
+ *
+ * Input range: `p` and the magnitude of the semi-major axis in `[1e-9, 1e15]` km,
+ * `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2, `dt_s` zero or of magnitude
+ * `[1e-9, 1e15]` s, eccentricity in `[0, 1e6]`, inclination in `[0, pi]`, and
+ * angles up to `1e9` rad. The mean anomaly swept by an ellipse must not exceed
+ * `1e9` rad, and that reached on an open orbit must not exceed `1e24`. Anything
+ * else returns `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ */
 enum SidereonStatus sidereon_propagate_kepler(const struct SidereonClassicalElements *coe,
                                               double mu_km3_s2,
                                               double dt_s,
@@ -67370,6 +67535,12 @@ enum SidereonStatus sidereon_rtn_to_eci_covariance(const double *cov_rtn,
  * velocity (km/s); `mu_km3_s2` is the gravitational parameter (km^3/s^2).
  * Writes *out on success. Delegates to sidereon_core::astro::elements::rv2coe.
  *
+ * Input range: `r_km` length in `[1e-9, 1e15]` km, `v_km_s` length in
+ * `[1e-9, 1e9]` km/s, and `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2. Position and
+ * velocity within `1e-15` rad of one line are a rectilinear trajectory and are
+ * refused. Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `SIDEREON_ENGINE_ERROR_FAMILY_ELEMENTS`.
+ *
  * Safety: r_km and v_km_s point to 3 doubles each; out points to a
  * SidereonClassicalElements.
  */
@@ -67378,12 +67549,27 @@ enum SidereonStatus sidereon_rv2coe(const double *r_km,
                                     double mu_km3_s2,
                                     struct SidereonClassicalElements *out);
 
+/**
+ * Convert an inertial Cartesian state to equinoctial elements.
+ *
+ * Input range: as `sidereon_rv2coe`.
+ * Parabolic orbits are refused with `parabolic_equinoctial`, and the inclination
+ * pole of the retrograde factor with `retrograde_pole`. Refusals return
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ */
 enum SidereonStatus sidereon_rv2eq(const double *r_km,
                                    const double *v_km_s,
                                    double mu_km3_s2,
                                    uint32_t retrograde,
                                    struct SidereonEquinoctialElements *out);
 
+/**
+ * Convert an inertial Cartesian state to modified equinoctial elements.
+ *
+ * Input range: as `sidereon_rv2coe`.
+ * The inclination pole of the retrograde factor is refused with
+ * `retrograde_pole`. Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ */
 enum SidereonStatus sidereon_rv2mee(const double *r_km,
                                     const double *v_km_s,
                                     double mu_km3_s2,
@@ -70742,6 +70928,16 @@ enum SidereonStatus sidereon_solve_dense_qp(const struct SidereonDenseQpProblem 
                                             const struct SidereonDenseQpOptionsV1 *options,
                                             struct SidereonDenseQp **out);
 
+/**
+ * Solve Kepler's equation for the eccentric, parabolic (Barker) or hyperbolic
+ * anomaly. `iterations` counts the iterations to convergence and is zero for
+ * parabolic and circular orbits.
+ *
+ * Input range: eccentricity in `[0, 1e6]`, elliptic mean anomaly up to `1e9` rad,
+ * and parabolic or hyperbolic mean anomaly up to `1e24` in magnitude. Anything
+ * else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `SIDEREON_ENGINE_ERROR_FAMILY_ANOMALY`.
+ */
 enum SidereonStatus sidereon_solve_kepler(double mean_anomaly_rad,
                                           double eccentricity,
                                           struct SidereonKeplerSolution *out);
@@ -73043,6 +73239,14 @@ struct SidereonSp3OrbitEventOptionsV2 sidereon_sp3_orbit_event_options_v2_defaul
  * embeds V2 orbit-fit options). Use `sidereon_sp3_orbit_events_v2` with
  * `SidereonSp3OrbitEventOptionsV2` to configure `OrbitFitOptions::geometry_thresholds`.
  *
+ * Gap-fit options that no samples can be fitted with return
+ * `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS` (`gap_fit_options`, whose
+ * `cause` is the refusal of the orbit fit), with or without a gap in the
+ * series. Fixed space weather that is negative or not finite is refused the
+ * same way when the fit of a gap reads it. A fit that fails on the samples of
+ * one gap leaves that gap untested (`SIDEREON_UNTESTED_REASON_FIT_FAILED`).
+ *
  * Safety: `products` points to `product_count` live `SidereonSp3*` handles (or
  * is NULL when `product_count == 0`); `options` is readable or NULL; `out_report`
  * points to writable handle storage.
@@ -73058,6 +73262,14 @@ enum SidereonStatus sidereon_sp3_orbit_events(const struct SidereonSp3 *const *p
  * `SidereonSp3OrbitEventOptionsV2`, which carries `SidereonGapFitOptionsV2`
  * and `SidereonOrbitFitOptionsV3` (including `geometry_thresholds`). Release
  * the report with `sidereon_satellite_event_report_free`.
+ *
+ * Gap-fit options that no samples can be fitted with return
+ * `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS` (`gap_fit_options`, whose
+ * `cause` is the refusal of the orbit fit), with or without a gap in the
+ * series. Fixed space weather that is negative or not finite is refused the
+ * same way when the fit of a gap reads it. A fit that fails on the samples of
+ * one gap leaves that gap untested (`SIDEREON_UNTESTED_REASON_FIT_FAILED`).
  *
  * Safety: `products` points to `product_count` live `SidereonSp3*` handles (or
  * is NULL when `product_count == 0`); `options` is readable or NULL; `out_report`
@@ -78268,10 +78480,28 @@ enum SidereonStatus sidereon_tropo_zwd_zenith_wet_delay(const struct SidereonZwd
                                                         double height_m,
                                                         double *out_delay_m);
 
+/**
+ * Convert true anomaly to eccentric, parabolic (Barker) or hyperbolic anomaly.
+ *
+ * Input range: eccentricity in `[0, 1e6]` and true anomaly up to `1e9` rad in
+ * magnitude. A parabolic or hyperbolic true anomaly must keep `1 + e cos(nu)` at
+ * `1e-9` or more. At or beyond the asymptote the call returns
+ * `SIDEREON_STATUS_INVALID_ARGUMENT` with `beyond_asymptote`, and otherwise
+ * outside the range with `inconsistent_elements`.
+ */
 enum SidereonStatus sidereon_true_to_eccentric_anomaly(double true_anomaly_rad,
                                                        double eccentricity,
                                                        double *out);
 
+/**
+ * Convert true anomaly to mean anomaly.
+ *
+ * Input range: eccentricity in `[0, 1e6]` and true anomaly up to `1e9` rad in
+ * magnitude. A parabolic or hyperbolic true anomaly must keep `1 + e cos(nu)` at
+ * `1e-9` or more. At or beyond the asymptote the call returns
+ * `SIDEREON_STATUS_INVALID_ARGUMENT` with `beyond_asymptote`, and otherwise
+ * outside the range with `inconsistent_elements`.
+ */
 enum SidereonStatus sidereon_true_to_mean_anomaly(double true_anomaly_rad,
                                                   double eccentricity,
                                                   double *out);
