@@ -652,7 +652,7 @@ static void test_araim(void) {
         assert((uint32_t)small_statuses[i] == REF_ARAIM_SMALL_STATUSES[i]);
     }
 
-    /* Refusals: invalid algorithm code and invalid allocation. */
+    /* Refusals: invalid algorithm code, invalid allocation, and invalid ISM limits. */
     SidereonAraimDetailedResult *bad = NULL;
     assert(sidereon_araim_detailed(&geometry, &ism, &alloc, 99, &bad) ==
            SIDEREON_STATUS_INVALID_ARGUMENT && bad == NULL);
@@ -665,6 +665,61 @@ static void test_araim(void) {
     expect_error(SIDEREON_ENGINE_ERROR_FAMILY_ARAIM, "araim",
                  "sidereon_araim_detailed", "invalid_allocation",
                  "{}");
+
+    SidereonAraimIntegrityAllocation both_zero_alloc = alloc;
+    both_zero_alloc.phmi_vert = 0.0;
+    both_zero_alloc.phmi_hor = 0.0;
+    assert(sidereon_araim_detailed(&geometry, &ism, &both_zero_alloc,
+                                   SIDEREON_ARAIM_ALGORITHM_CONSERVATIVE, &bad) ==
+           SIDEREON_STATUS_INVALID_ARGUMENT && bad == NULL);
+    expect_error(SIDEREON_ENGINE_ERROR_FAMILY_ARAIM, "araim",
+                 "sidereon_araim_detailed", "invalid_allocation",
+                 "{}");
+
+    SidereonAraimIntegrityAllocation tiny_prob_alloc = alloc;
+    tiny_prob_alloc.p_threshold_unmonitored = 1.0e-101;
+    assert(sidereon_araim_detailed(&geometry, &ism, &tiny_prob_alloc,
+                                   SIDEREON_ARAIM_ALGORITHM_CONSERVATIVE, &bad) ==
+           SIDEREON_STATUS_INVALID_ARGUMENT && bad == NULL);
+    expect_error(SIDEREON_ENGINE_ERROR_FAMILY_ARAIM, "araim",
+                 "sidereon_araim_detailed", "invalid_allocation",
+                 "{}");
+
+    SidereonAraimConstellationIsm bad_consts[2] = { consts[0], consts[1] };
+    bad_consts[0].default_sat.b_nom_m = 1.0e31;
+    const SidereonAraimIsm bad_bias_ism = {
+        .constellations = bad_consts,
+        .constellation_count = 2,
+        .satellites = NULL,
+        .satellite_count = 0,
+    };
+    assert(sidereon_araim_detailed(&geometry, &bad_bias_ism, &alloc,
+                                   SIDEREON_ARAIM_ALGORITHM_CONSERVATIVE, &bad) ==
+           SIDEREON_STATUS_INVALID_ARGUMENT && bad == NULL);
+    expect_error(SIDEREON_ENGINE_ERROR_FAMILY_ARAIM, "araim",
+                 "sidereon_araim_detailed", "invalid_ism",
+                 "{}");
+
+    /* NRLMSISE-00 newly refused domain bounds: day of year and latitude. */
+    SidereonAtmosphereInput atm_in = sidereon_atmosphere_input_default();
+    atm_in.year = 2024;
+    atm_in.doy = 0;
+    atm_in.sec = 3600.0;
+    atm_in.alt_km = 400.0;
+    atm_in.lat_deg = 30.0;
+    atm_in.lon_deg = -90.0;
+    SidereonAtmosphereOutput atm_out = {0};
+    assert(sidereon_atmosphere_nrlmsise00(&atm_in, &atm_out) == SIDEREON_STATUS_INVALID_ARGUMENT);
+    expect_error(SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE, "atmosphere",
+                 "sidereon_atmosphere_nrlmsise00", "out_of_domain",
+                 "{\"field\":\"doy\"}");
+
+    atm_in.doy = 100;
+    atm_in.lat_deg = 91.0;
+    assert(sidereon_atmosphere_nrlmsise00(&atm_in, &atm_out) == SIDEREON_STATUS_INVALID_ARGUMENT);
+    expect_error(SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE, "atmosphere",
+                 "sidereon_atmosphere_nrlmsise00", "out_of_domain",
+                 "{\"field\":\"g_lat\"}");
 
     sidereon_araim_detailed_result_free(small_det);
     sidereon_araim_detailed_result_free(afp_det);

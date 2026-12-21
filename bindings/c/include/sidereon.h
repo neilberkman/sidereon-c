@@ -832,16 +832,19 @@ typedef enum SidereonAntexErrorKind {
  */
 typedef enum SidereonAraimAlgorithm {
     /**
-     * MAAST 0.4 baseline MHSS up to the supplied max_fault_order (default).
+     * Two-pass WG-C Reference ADD v3.1 MHSS algorithm up to the supplied
+     * max_fault_order (default).
      */
     SIDEREON_ARAIM_ALGORITHM_CONSERVATIVE = 0,
     /**
-     * First-pass ADD v3.0 equations with Brent bracketed search.
+     * Single-pass WG-C Reference ADD v3.1 / v3.0 equations with Brent bracketed
+     * search.
      */
     SIDEREON_ARAIM_ALGORITHM_ADD_FIRST_PASS = 1,
     /**
-     * MAAST 0.4 with fault order derived from event probabilities and the
-     * unmonitored-risk threshold.
+     * Two-pass WG-C Reference ADD v3.1 MHSS algorithm with automatic maximum
+     * fault order derived from event probabilities and the unmonitored-risk
+     * threshold (Milestone 3 Report Annex A).
      */
     SIDEREON_ARAIM_ALGORITHM_MAAST_AUTOMATIC = 2,
 } SidereonAraimAlgorithm;
@@ -5413,7 +5416,8 @@ typedef enum SidereonGalileoIonosphereModel {
      */
     SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR = 0,
     /**
-     * Use JRC NeQuick-G. Corrected Galileo measurements require GAL coefficients.
+     * Use Galileo NeQuick-G (European Commission OS SIS ICD Issue 1.2).
+     * Corrected Galileo measurements require GAL coefficients.
      */
     SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G = 1,
 } SidereonGalileoIonosphereModel;
@@ -12253,14 +12257,21 @@ typedef struct SidereonAraimSummary {
 } SidereonAraimSummary;
 
 /**
- * Inputs to the NRLMSISE-00 neutral-atmosphere evaluation.
+ * Inputs to the NRLMSISE-00 neutral-atmosphere evaluation (Picone et al.,
+ * 2002; Hedin, 1987).
+ *
+ * Domain limits: `doy` in `1..=366`, `alt_km` in `[0, 1000]` km, `lat_deg` in
+ * `[-90, 90]` degrees, and `f107`, `f107a`, `ap`, and every element of
+ * `ap_array` (when `has_ap_array` is true) finite and nonnegative.
  *
  * When `has_lst` is false the core derives local apparent solar time from `sec`
  * and `lon_deg`; when true, `lst` (hours) is used verbatim. When `has_ap_array`
- * is false the scalar `ap` drives the daily magnetic forcing (switch 9 off);
- * when true, `ap_array` supplies the Ap history for Ap-history mode. Source the
- * quiet-Sun defaults for `f107`, `f107a`, and `ap` from
- * sidereon_atmosphere_input_default.
+ * is false the scalar `ap` drives the daily magnetic forcing; when true,
+ * `ap_array` supplies the 7-element 3-hour `Ap` history for Ap-history mode
+ * (selecting Ap-history mode without magnetic history in the engine returns
+ * `AtmosphereError::MissingApArray`, mapped to `missing_ap_array` under
+ * `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE`). Source the quiet-Sun defaults
+ * for `f107`, `f107a`, and `ap` from `sidereon_atmosphere_input_default`.
  */
 typedef struct SidereonAtmosphereInput {
     /**
@@ -12268,7 +12279,8 @@ typedef struct SidereonAtmosphereInput {
      */
     int32_t year;
     /**
-     * Day of year, 1-366.
+     * Day of year, 1..=366 (values outside this range return `out_of_domain`
+     * with `field = "doy"`).
      */
     int32_t doy;
     /**
@@ -12276,11 +12288,12 @@ typedef struct SidereonAtmosphereInput {
      */
     double sec;
     /**
-     * Geodetic altitude, kilometers (valid in [0, 1000]).
+     * Geodetic altitude, kilometers (valid in `[0, 1000]`).
      */
     double alt_km;
     /**
-     * Geodetic latitude, degrees.
+     * Geodetic latitude, degrees (valid in `[-90, 90]`; values outside return
+     * `out_of_domain` with `field = "g_lat"`).
      */
     double lat_deg;
     /**
@@ -12297,23 +12310,23 @@ typedef struct SidereonAtmosphereInput {
      */
     double lst;
     /**
-     * Daily F10.7 solar flux.
+     * Daily F10.7 solar flux (finite and nonnegative).
      */
     double f107;
     /**
-     * 81-day average F10.7 solar flux.
+     * 81-day average F10.7 solar flux (finite and nonnegative).
      */
     double f107a;
     /**
-     * Daily magnetic index Ap. Used when has_ap_array is false.
+     * Daily magnetic index Ap (finite and nonnegative). Used when has_ap_array is false.
      */
     double ap;
     /**
-     * Whether `ap_array` carries an Ap history (selects Ap-history mode).
+     * Whether `ap_array` carries a 7-element 3-hour Ap history (selects Ap-history mode).
      */
     bool has_ap_array;
     /**
-     * Ap history, used only when has_ap_array is true.
+     * 7-element 3-hour Ap history (finite and nonnegative), used only when has_ap_array is true.
      */
     double ap_array[SIDEREON_ATMOSPHERE_AP_ARRAY_LEN];
 } SidereonAtmosphereInput;
@@ -40310,7 +40323,25 @@ enum SidereonStatus sidereon_antex_skipped_records(const struct SidereonAntex *a
 /**
  * Run the ARAIM multi-hypothesis protection-level solve. HPL, VPL, EMT, and
  * accuracy sigma outputs are meters and are read from the result summary.
- * The default MAAST solver honors the allocation's max_fault_order.
+ * Uses the default two-pass WG-C Reference ADD v3.1 MHSS algorithm, honoring
+ * `allocation->max_fault_order`.
+ *
+ * Input limits:
+ * - Effective integrity and accuracy one-sigma range errors must lie in
+ *   `[1e-30, 1e30]` m (`sigma_ura_m <= 1e30` m), with the largest-to-smallest
+ *   integrity sigma ratio and largest-to-smallest accuracy sigma ratio across
+ *   the geometry each at most `1e15`, nominal biases `b_nom_m` in `[0, 1e30]` m,
+ *   and fault priors (`p_sat`, `p_const`) equal to `0` or in `[1e-100, 1)`.
+ *   Inputs outside these bounds return `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ *   `SIDEREON_ENGINE_ERROR_FAMILY_ARAIM` (`kind = "invalid_ism"`).
+ * - Allocation probabilities (`phmi_total`, `phmi_vert`, `phmi_hor`, `pfa_vert`,
+ *   `pfa_hor`, `p_threshold_unmonitored`, `p_emt`) must be `0` where allowed
+ *   (disabled axis, zero unmonitored threshold, or zero `pfa` on an active axis
+ *   when no fault modes are monitored; `p_emt == 0.0` defaults to `1e-5`) or in
+ *   `[1e-100, 1)`. `phmi_total` must be strictly positive, and `phmi_vert` and
+ *   `phmi_hor` cannot both be zero. Violations return
+ *   `SIDEREON_STATUS_INVALID_ARGUMENT` with `SIDEREON_ENGINE_ERROR_FAMILY_ARAIM`
+ *   (`kind = "invalid_allocation"`).
  *
  * Safety: geometry, ism, allocation, and out_result must point to their
  * documented storage.
@@ -40335,6 +40366,13 @@ enum SidereonStatus sidereon_araim_allocation_lpv_200(struct SidereonAraimIntegr
 /**
  * Run the ARAIM multi-hypothesis protection-level solve with an explicit algorithm
  * and retain per-mode disposition statuses.
+ *
+ * Input limits match `sidereon_araim`: effective range sigmas in `[1e-30, 1e30]` m
+ * (`sigma_ura_m <= 1e30` m), integrity and accuracy sigma ratios at most `1e15`,
+ * biases `b_nom_m` in `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`
+ * (`invalid_ism`), and allocation probabilities `0` where allowed (not both
+ * `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`; `p_emt == 0.0` defaults
+ * to `1e-5`) or in `[1e-100, 1)` (`invalid_allocation`).
  *
  * Safety: geometry, ism, allocation, and out_result must point to their
  * documented storage.
@@ -40452,6 +40490,13 @@ enum SidereonStatus sidereon_araim_satellite_ism_model_add_v3_0(uint32_t system,
 /**
  * Run the ARAIM multi-hypothesis protection-level solve with an explicit algorithm.
  *
+ * Input limits match `sidereon_araim`: effective range sigmas in `[1e-30, 1e30]` m
+ * (`sigma_ura_m <= 1e30` m), integrity and accuracy sigma ratios at most `1e15`,
+ * biases `b_nom_m` in `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`
+ * (`invalid_ism`), and allocation probabilities `0` where allowed (not both
+ * `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`; `p_emt == 0.0` defaults
+ * to `1e-5`) or in `[1e-100, 1)` (`invalid_allocation`).
+ *
  * Safety: geometry, ism, allocation, and out_result must point to their
  * documented storage.
  */
@@ -40466,17 +40511,26 @@ enum SidereonStatus sidereon_araim_with_algorithm(const struct SidereonAraimGeom
  * geomagnetic defaults (f107, f107a, ap from
  * sidereon_core::astro::atmosphere::{DEFAULT_F107, DEFAULT_F107A, DEFAULT_AP}),
  * has_lst and has_ap_array cleared, and the epoch/location fields zeroed for the
- * caller to fill.
+ * caller to fill (`doy` must be set to `1..=366` before calling
+ * `sidereon_atmosphere_nrlmsise00`).
  */
 struct SidereonAtmosphereInput sidereon_atmosphere_input_default(void);
 
 /**
  * Evaluate NRLMSISE-00 total mass density and temperature at a geodetic point
- * and epoch. Delegates to
+ * and epoch (Picone et al., 2002; Hedin, 1987). Delegates to
  * sidereon_core::astro::atmosphere::nrlmsise00_with_lst, which derives the local
  * solar time in core when has_lst is false (or uses the supplied lst when
  * true). The Ap history is passed through when has_ap_array is set, otherwise
  * the scalar ap drives the daily forcing.
+ *
+ * Domain limits: `doy` in `1..=366`, `alt_km` in `[0, 1000]` km, `lat_deg` in
+ * `[-90, 90]` degrees, and `f107`, `f107a`, `ap`, and `ap_array` entries (when
+ * `has_ap_array` is true) finite and nonnegative. Violations, non-finite inputs,
+ * missing magnetic history in Ap-history mode, or evaluations yielding negative
+ * density or non-positive temperature return `SIDEREON_STATUS_INVALID_ARGUMENT`
+ * with `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE` (`out_of_domain`,
+ * `non_finite_input`, or `missing_ap_array`).
  *
  * Safety: input must point to a SidereonAtmosphereInput; out must point to a
  * SidereonAtmosphereOutput.
@@ -43769,9 +43823,10 @@ enum SidereonStatus sidereon_coe2mee(const struct SidereonClassicalElements *coe
                                      struct SidereonModifiedEquinoctialElements *out);
 
 /**
- * Convert classical orbital elements to an inertial Cartesian state. Writes the
- * position (km) to out_r_km and velocity (km/s) to out_v_km_s. Delegates to
- * sidereon_core::astro::elements::coe2rv.
+ * Convert classical orbital elements to an inertial Cartesian state, evaluated
+ * from the published two-body equations and compared with Orekit and
+ * high-precision arithmetic. Writes the position (km) to out_r_km and velocity
+ * (km/s) to out_v_km_s. Delegates to sidereon_core::astro::elements::coe2rv.
  *
  * Safety: coe points to a SidereonClassicalElements; out_r_km and out_v_km_s
  * point to 3 doubles each.
@@ -44671,11 +44726,27 @@ enum SidereonStatus sidereon_crinex_encode(const uint8_t *data,
                                            size_t *out_written,
                                            size_t *out_required);
 
+/**
+ * Propagate a rotating-frame relative state using the closed-form Hill (1878)
+ * / Clohessy-Wiltshire (1960) equations for circular chief mean motion
+ * `mean_motion_rad_s` (rad/s) and elapsed time `dt_s` (s). Extreme-scale states
+ * whose propagated coordinates overflow binary64 return
+ * `SIDEREON_STATUS_INVALID_ARGUMENT` with `SIDEREON_ENGINE_ERROR_FAMILY_RTN_FRAME`
+ * (`kind = "invalid_input"`).
+ */
 enum SidereonStatus sidereon_cw_propagate(const struct SidereonCartesianState *rel,
                                           double mean_motion_rad_s,
                                           double dt_s,
                                           struct SidereonCartesianState *out);
 
+/**
+ * Evaluate the 6x6 Hill (1878) / Clohessy-Wiltshire (1960) state-transition
+ * matrix for circular chief mean motion `mean_motion_rad_s` (rad/s) and
+ * elapsed time `dt_s` (s), written row-major into `out_row_major` (`len == 36`).
+ * Outputs outside the finite binary64 range return
+ * `SIDEREON_STATUS_INVALID_ARGUMENT` with `SIDEREON_ENGINE_ERROR_FAMILY_RTN_FRAME`
+ * (`kind = "invalid_input"`).
+ */
 enum SidereonStatus sidereon_cw_stm(double mean_motion_rad_s,
                                     double dt_s,
                                     double *out_row_major,
@@ -53271,11 +53342,12 @@ enum SidereonStatus sidereon_integrity_normal_q_inv(double p,
                                                     double *out_value);
 
 /**
- * Gauss angles-only initial orbit determination. From three topocentric
- * right-ascension/declination observations (radians), their split Julian dates,
- * and the three site ECI position vectors (3x3, row i = observation i, km),
- * recover the middle observation's ECI position (km) and velocity (km/s).
- * Delegates to sidereon_core::astro::iod::gauss_angles.
+ * Gauss angles-only initial orbit determination (Gauss 1809), evaluated from the
+ * published equations and compared with Orekit and high-precision arithmetic.
+ * From three topocentric right-ascension/declination observations (radians),
+ * their split Julian dates, and the three site ECI position vectors (3x3,
+ * row i = observation i, km), recover the middle observation's ECI position
+ * (km) and velocity (km/s). Delegates to sidereon_core::astro::iod::gauss_angles.
  *
  * Safety: decl/rtasc/jd/jdf point to 3 doubles each; rseci_km points to 9
  * doubles (row-major, row i = site i); out_position_km and out_velocity_km_s
@@ -53291,9 +53363,11 @@ enum SidereonStatus sidereon_iod_gauss_angles(const double *decl_rad,
                                               double *out_velocity_km_s);
 
 /**
- * Gibbs three-position initial orbit determination. Writes the middle-epoch
- * velocity (km/s) to out_v2_km_s and the inter-vector angles (radians) to the
- * out_* scalars. Delegates to sidereon_core::astro::iod::gibbs.
+ * Gibbs three-position initial orbit determination (Gibbs 1889), evaluated from
+ * the published equations and compared with Orekit and high-precision arithmetic.
+ * Writes the middle-epoch velocity (km/s) to out_v2_km_s and the inter-vector
+ * angles (radians) to the out_* scalars. Delegates to
+ * sidereon_core::astro::iod::gibbs.
  *
  * Safety: r1/r2/r3_km point to 3 doubles each; out_v2_km_s points to 3 doubles;
  * the out angle pointers point to doubles.
@@ -53307,9 +53381,10 @@ enum SidereonStatus sidereon_iod_gibbs(const double *r1_km,
                                        double *out_coplanar_rad);
 
 /**
- * Herrick-Gibbs three-position initial orbit determination, for closely spaced
- * epochs. jd1/jd2/jd3 are Julian days. Delegates to
- * sidereon_core::astro::iod::hgibbs.
+ * Herrick-Gibbs three-position initial orbit determination (Herrick 1971) for
+ * closely spaced epochs, evaluated from the published equations and compared
+ * with Orekit and high-precision arithmetic. jd1/jd2/jd3 are Julian days.
+ * Delegates to sidereon_core::astro::iod::hgibbs.
  *
  * Safety: as sidereon_iod_gibbs, with Julian-day scalars added.
  */
@@ -55363,10 +55438,11 @@ enum SidereonStatus sidereon_lambda_ils_search_with_options(const double *float_
 struct SidereonLambdaSearchOptionsV1 sidereon_lambda_search_options_v1_default(void);
 
 /**
- * Battin Lambert boundary-value solve. dm: 0 short-way, 1 long-way. de: 0 low-
- * energy, 1 high-energy. nrev: number of complete revolutions. Writes the
- * departure and arrival transfer velocities (km/s). Delegates to
- * sidereon_core::astro::lambert::battin.
+ * Battin Lambert boundary-value solve (Battin 1987), evaluated from the
+ * published equations and compared with Orekit and high-precision arithmetic.
+ * dm: 0 short-way, 1 long-way. de: 0 low-energy, 1 high-energy. nrev: number
+ * of complete revolutions. Writes the departure and arrival transfer
+ * velocities (km/s). Delegates to sidereon_core::astro::lambert::battin.
  *
  * Safety: r1/r2/v1_km(_s) point to 3 doubles each; out_v1/out_v2 point to 3.
  */
@@ -63008,10 +63084,10 @@ enum SidereonStatus sidereon_residual_moments(const double *x,
                                               struct SidereonResidualMoments *out_moments);
 
 /**
- * Shapiro-Wilk W normality test on a residual set, written to *out (Royston AS
- * R94, the scipy.stats.shapiro algorithm). Needs at least three values; all
- * equal values return SIDEREON_STATUS_INVALID_ARGUMENT. Delegates to the core
- * `shapiro_wilk`.
+ * Shapiro-Wilk W normality test on a residual set, written to *out (Shapiro
+ * and Wilk 1965 for n = 3; Royston 1992 for n >= 4). Needs at least three
+ * values; all equal values return SIDEREON_STATUS_INVALID_ARGUMENT. Delegates
+ * to the core `shapiro_wilk`.
  *
  * Safety: x must point to len readable doubles (or be NULL when len is 0); out
  * must point to a SidereonShapiroWilk.
@@ -67277,10 +67353,11 @@ enum SidereonStatus sidereon_rtn_to_eci_covariance(const double *cov_rtn,
                                                    double *out_cov_eci);
 
 /**
- * Convert an inertial Cartesian state to classical orbital elements. `r_km` and
- * `v_km_s` are the ECI position (km) and velocity (km/s); `mu_km3_s2` is the
- * gravitational parameter (km^3/s^2). Writes *out on success. Delegates to
- * sidereon_core::astro::elements::rv2coe.
+ * Convert an inertial Cartesian state to classical orbital elements, evaluated
+ * from the published two-body equations and compared with Orekit and
+ * high-precision arithmetic. `r_km` and `v_km_s` are the ECI position (km) and
+ * velocity (km/s); `mu_km3_s2` is the gravitational parameter (km^3/s^2).
+ * Writes *out on success. Delegates to sidereon_core::astro::elements::rv2coe.
  *
  * Safety: r_km and v_km_s point to 3 doubles each; out points to a
  * SidereonClassicalElements.

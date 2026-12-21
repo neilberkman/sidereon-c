@@ -6925,7 +6925,8 @@ mod tests {
 pub enum SidereonGalileoIonosphereModel {
     /// Apply GPS broadcast Klobuchar coefficients.
     GpsKlobuchar = 0,
-    /// Use JRC NeQuick-G. Corrected Galileo measurements require GAL coefficients.
+    /// Use Galileo NeQuick-G (European Commission OS SIS ICD Issue 1.2).
+    /// Corrected Galileo measurements require GAL coefficients.
     NequickG = 1,
 }
 

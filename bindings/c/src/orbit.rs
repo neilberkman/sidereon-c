@@ -157,10 +157,11 @@ pub unsafe extern "C" fn sidereon_rtn_to_eci_covariance(
 
 // --- Lambert transfer (sidereon_core::astro::lambert) ------------------------
 
-/// Battin Lambert boundary-value solve. dm: 0 short-way, 1 long-way. de: 0 low-
-/// energy, 1 high-energy. nrev: number of complete revolutions. Writes the
-/// departure and arrival transfer velocities (km/s). Delegates to
-/// sidereon_core::astro::lambert::battin.
+/// Battin Lambert boundary-value solve (Battin 1987), evaluated from the
+/// published equations and compared with Orekit and high-precision arithmetic.
+/// dm: 0 short-way, 1 long-way. de: 0 low-energy, 1 high-energy. nrev: number
+/// of complete revolutions. Writes the departure and arrival transfer
+/// velocities (km/s). Delegates to sidereon_core::astro::lambert::battin.
 ///
 /// Safety: r1/r2/v1_km(_s) point to 3 doubles each; out_v1/out_v2 point to 3.
 #[no_mangle]
@@ -377,10 +378,11 @@ pub struct SidereonClassicalElements {
     pub orbit_type: u32,
 }
 
-/// Convert an inertial Cartesian state to classical orbital elements. `r_km` and
-/// `v_km_s` are the ECI position (km) and velocity (km/s); `mu_km3_s2` is the
-/// gravitational parameter (km^3/s^2). Writes *out on success. Delegates to
-/// sidereon_core::astro::elements::rv2coe.
+/// Convert an inertial Cartesian state to classical orbital elements, evaluated
+/// from the published two-body equations and compared with Orekit and
+/// high-precision arithmetic. `r_km` and `v_km_s` are the ECI position (km) and
+/// velocity (km/s); `mu_km3_s2` is the gravitational parameter (km^3/s^2).
+/// Writes *out on success. Delegates to sidereon_core::astro::elements::rv2coe.
 ///
 /// Safety: r_km and v_km_s point to 3 doubles each; out points to a
 /// SidereonClassicalElements.
@@ -405,9 +407,10 @@ pub unsafe extern "C" fn sidereon_rv2coe(
     })
 }
 
-/// Convert classical orbital elements to an inertial Cartesian state. Writes the
-/// position (km) to out_r_km and velocity (km/s) to out_v_km_s. Delegates to
-/// sidereon_core::astro::elements::coe2rv.
+/// Convert classical orbital elements to an inertial Cartesian state, evaluated
+/// from the published two-body equations and compared with Orekit and
+/// high-precision arithmetic. Writes the position (km) to out_r_km and velocity
+/// (km/s) to out_v_km_s. Delegates to sidereon_core::astro::elements::coe2rv.
 ///
 /// Safety: coe points to a SidereonClassicalElements; out_r_km and out_v_km_s
 /// point to 3 doubles each.
@@ -966,6 +969,12 @@ pub unsafe extern "C" fn sidereon_absolute_from_relative(
     )
 }
 
+/// Evaluate the 6x6 Hill (1878) / Clohessy-Wiltshire (1960) state-transition
+/// matrix for circular chief mean motion `mean_motion_rad_s` (rad/s) and
+/// elapsed time `dt_s` (s), written row-major into `out_row_major` (`len == 36`).
+/// Outputs outside the finite binary64 range return
+/// `SIDEREON_STATUS_INVALID_ARGUMENT` with `SIDEREON_ENGINE_ERROR_FAMILY_RTN_FRAME`
+/// (`kind = "invalid_input"`).
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_cw_stm(
     mean_motion_rad_s: f64,
@@ -996,6 +1005,12 @@ pub unsafe extern "C" fn sidereon_cw_stm(
     })
 }
 
+/// Propagate a rotating-frame relative state using the closed-form Hill (1878)
+/// / Clohessy-Wiltshire (1960) equations for circular chief mean motion
+/// `mean_motion_rad_s` (rad/s) and elapsed time `dt_s` (s). Extreme-scale states
+/// whose propagated coordinates overflow binary64 return
+/// `SIDEREON_STATUS_INVALID_ARGUMENT` with `SIDEREON_ENGINE_ERROR_FAMILY_RTN_FRAME`
+/// (`kind = "invalid_input"`).
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_cw_propagate(
     rel: *const SidereonCartesianState,
@@ -1962,6 +1977,43 @@ mod tests {
             );
             assert_eq!(info.family, SidereonEngineErrorFamily::None);
             assert_eq!(info.payload_len, 0);
+
+            // Extreme-scale CW propagation whose true propagated state overflows binary64
+            // returns InvalidArgument with RtnFrame / invalid_input.
+            let huge_rel = SidereonCartesianState {
+                epoch_s: 0.0,
+                position_km: [1.0e308, 0.0, 0.0],
+                velocity_km_s: [0.0, 0.0, 0.0],
+            };
+            let mut cw_out = SidereonCartesianState {
+                epoch_s: 0.0,
+                position_km: [0.0; 3],
+                velocity_km_s: [0.0; 3],
+            };
+            assert_eq!(
+                sidereon_cw_propagate(&huge_rel, 0.001, 1000.0, &mut cw_out),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(
+                sidereon_last_engine_error_info(&mut info),
+                SidereonStatus::Ok
+            );
+            assert_eq!(info.family, SidereonEngineErrorFamily::RtnFrame);
+            let mut cw_buf = vec![0u8; info.payload_len];
+            assert_eq!(
+                sidereon_last_engine_error_payload(
+                    cw_buf.as_mut_ptr(),
+                    cw_buf.len(),
+                    &mut written,
+                    &mut required,
+                ),
+                SidereonStatus::Ok
+            );
+            let cw_payload: serde_json::Value =
+                serde_json::from_slice(&cw_buf).expect("valid CW error JSON");
+            assert_eq!(cw_payload["family"], "rtn_frame");
+            assert_eq!(cw_payload["operation"], "sidereon_cw_propagate");
+            assert_eq!(cw_payload["error"]["kind"], "invalid_input");
         }
     }
 }

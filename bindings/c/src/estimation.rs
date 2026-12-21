@@ -508,10 +508,10 @@ pub unsafe extern "C" fn sidereon_residual_jarque_bera(
     )
 }
 
-/// Shapiro-Wilk W normality test on a residual set, written to *out (Royston AS
-/// R94, the scipy.stats.shapiro algorithm). Needs at least three values; all
-/// equal values return SIDEREON_STATUS_INVALID_ARGUMENT. Delegates to the core
-/// `shapiro_wilk`.
+/// Shapiro-Wilk W normality test on a residual set, written to *out (Shapiro
+/// and Wilk 1965 for n = 3; Royston 1992 for n >= 4). Needs at least three
+/// values; all equal values return SIDEREON_STATUS_INVALID_ARGUMENT. Delegates
+/// to the core `shapiro_wilk`.
 ///
 /// Safety: x must point to len readable doubles (or be NULL when len is 0); out
 /// must point to a SidereonShapiroWilk.
