@@ -922,15 +922,12 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delay_v2(
             epoch_j2000_s,
             frequency_hz,
         };
-        let evaluation = match ionex_slant_delay_eval_from_c_v2(
-            FN,
-            ionex,
-            request,
-            IonexSlantPolicy::default(),
-        ) {
-            Ok(evaluation) => evaluation,
-            Err(failure) => return failure.status,
-        };
+        let evaluation =
+            match ionex_slant_delay_eval_from_c_v2(FN, ionex, request, IonexSlantPolicy::default())
+            {
+                Ok(evaluation) => evaluation,
+                Err(failure) => return failure.status,
+            };
         *out_delay_m = evaluation.delay_m;
         SidereonStatus::Ok
     })
@@ -14344,15 +14341,7 @@ fn ionex_single_query_v2_receiver_height_matches_engine_bitwise() {
         assert_eq!(
             unsafe {
                 sidereon_ionex_slant_delay_v2(
-                    &ionex,
-                    lat_deg,
-                    lon_deg,
-                    height_m,
-                    az_deg,
-                    el_deg,
-                    epoch_s,
-                    freq,
-                    &mut delay,
+                    &ionex, lat_deg, lon_deg, height_m, az_deg, el_deg, epoch_s, freq, &mut delay,
                 )
             },
             SidereonStatus::Ok
@@ -14463,12 +14452,7 @@ fn ionex_single_query_v2_receiver_height_matches_engine_bitwise() {
     let after_s = map1_s + 1800;
     let expected_hold = ionex_slant_delay_with_policy(
         &ionex.inner,
-        Wgs84Geodetic::new(
-            lat_deg * IONO_DEG_TO_RAD,
-            lon_deg * IONO_DEG_TO_RAD,
-            3000.0,
-        )
-        .unwrap(),
+        Wgs84Geodetic::new(lat_deg * IONO_DEG_TO_RAD, lon_deg * IONO_DEG_TO_RAD, 3000.0).unwrap(),
         el_deg * IONO_DEG_TO_RAD,
         az_deg * IONO_DEG_TO_RAD,
         ionex_epoch_from_j2000_seconds(after_s),

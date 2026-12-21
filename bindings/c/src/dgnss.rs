@@ -378,11 +378,7 @@ pub unsafe extern "C" fn sidereon_dgnss_position_solve_v3(
         *out_solution = ptr::null_mut();
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         let base_pos = c_try!(read_vec3(OP, "base_position_m", base_position_m));
-        let base_obs = c_try!(code_observations_from_c(
-            OP,
-            base_observations,
-            base_count
-        ));
+        let base_obs = c_try!(code_observations_from_c(OP, base_observations, base_count));
         let rover_obs = c_try!(code_observations_from_c(
             OP,
             rover_observations,
@@ -1251,7 +1247,8 @@ mod tests {
 
     #[test]
     fn dgnss_position_solve_v3_matches_engine_with_models_and_robust() {
-        let sp3_bytes = include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+        let sp3_bytes =
+            include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
         let sp3 = SidereonSp3 {
             inner: Sp3::parse(sp3_bytes)
                 .unwrap()
@@ -1259,7 +1256,11 @@ mod tests {
         };
 
         let base_pos = [3_582_105.0_f64, 532_590.0, 5_232_754.0];
-        let rover_pos = [base_pos[0] + 500.0, base_pos[1] - 300.0, base_pos[2] + 200.0];
+        let rover_pos = [
+            base_pos[0] + 500.0,
+            base_pos[1] - 300.0,
+            base_pos[2] + 200.0,
+        ];
         let t_rx = 646_272_000.0 + 3600.0;
 
         let mut base_core = Vec::new();
@@ -1273,8 +1274,7 @@ mod tests {
                 continue;
             };
             if pb.elevation_deg > 12.0 && pr.elevation_deg > 12.0 {
-                let sat_clk_m =
-                    pb.sat_clock_s.unwrap_or(0.0) * sidereon_core::constants::C_M_S;
+                let sat_clk_m = pb.sat_clock_s.unwrap_or(0.0) * sidereon_core::constants::C_M_S;
                 let common_bias_m = 6.5;
                 base_core.push(sidereon_core::dgnss::CodeObservation {
                     satellite_id: sat.to_string(),
@@ -1333,23 +1333,24 @@ mod tests {
                 ai2: 0.0,
             };
 
-            let mut core_inputs = SolveInputs::default();
-            core_inputs.t_rx_j2000_s = t_rx;
-            core_inputs.t_rx_second_of_day_s = 3600.0;
-            core_inputs.initial_guess = v3.base.base.initial_guess;
-            core_inputs.corrections = Corrections {
-                ionosphere: false,
-                troposphere: true,
+            let core_inputs = SolveInputs {
+                t_rx_j2000_s: t_rx,
+                t_rx_second_of_day_s: 3600.0,
+                initial_guess: v3.base.base.initial_guess,
+                corrections: Corrections {
+                    ionosphere: false,
+                    troposphere: true,
+                },
+                robust: Some(RobustConfig::default()),
+                troposphere_model: sidereon_core::positioning::TroposphereModel::SaastamoinenNiell,
+                qzss_clock: sidereon_core::positioning::QzssClock::Separate,
+                galileo_nequick: Some(GalileoNequickCoeffs {
+                    ai0: 63.7,
+                    ai1: 0.0,
+                    ai2: 0.0,
+                }),
+                ..SolveInputs::default()
             };
-            core_inputs.robust = Some(RobustConfig::default());
-            core_inputs.troposphere_model =
-                sidereon_core::positioning::TroposphereModel::SaastamoinenNiell;
-            core_inputs.qzss_clock = sidereon_core::positioning::QzssClock::Separate;
-            core_inputs.galileo_nequick = Some(GalileoNequickCoeffs {
-                ai0: 63.7,
-                ai1: 0.0,
-                ai2: 0.0,
-            });
             let expected = sidereon_core::dgnss::solve_position(
                 &sp3.inner,
                 base_pos,
@@ -1386,11 +1387,8 @@ mod tests {
                 SidereonStatus::Ok
             );
             assert_eq!(baseline_m.to_bits(), expected.baseline_m.to_bits());
-            for i in 0..3 {
-                assert_eq!(
-                    baseline_vec[i].to_bits(),
-                    expected.baseline_vector_m[i].to_bits()
-                );
+            for (actual, exp) in baseline_vec.iter().zip(expected.baseline_vector_m.iter()) {
+                assert_eq!(actual.to_bits(), exp.to_bits());
             }
             sidereon_dgnss_solution_free(out_sol);
 

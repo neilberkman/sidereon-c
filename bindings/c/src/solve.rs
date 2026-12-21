@@ -5278,22 +5278,24 @@ fn spp_batch_v3_serial_and_parallel_match_engine_with_models_and_defaults() {
         row1.models.troposphere_model = SidereonTroposphereModel::Rtklib as u32;
 
         let rows = [row0, row1];
-        let mut core_row0 = SolveInputs::default();
-        core_row0.observations = core_obs.clone();
-        core_row0.t_rx_j2000_s = t_rx;
-        core_row0.t_rx_second_of_day_s = 3600.0;
-        core_row0.initial_guess = row0.base.base.initial_guess;
-        core_row0.corrections = Corrections {
-            ionosphere: false,
-            troposphere: true,
+        let core_row0 = SolveInputs {
+            observations: core_obs.clone(),
+            t_rx_j2000_s: t_rx,
+            t_rx_second_of_day_s: 3600.0,
+            initial_guess: row0.base.base.initial_guess,
+            corrections: Corrections {
+                ionosphere: false,
+                troposphere: true,
+            },
+            troposphere_model: sidereon_core::positioning::TroposphereModel::SaastamoinenNiell,
+            qzss_clock: sidereon_core::positioning::QzssClock::Separate,
+            galileo_nequick: Some(GalileoNequickCoeffs {
+                ai0: 63.7,
+                ai1: 0.0,
+                ai2: 0.0,
+            }),
+            ..SolveInputs::default()
         };
-        core_row0.troposphere_model = sidereon_core::positioning::TroposphereModel::SaastamoinenNiell;
-        core_row0.qzss_clock = sidereon_core::positioning::QzssClock::Separate;
-        core_row0.galileo_nequick = Some(GalileoNequickCoeffs {
-            ai0: 63.7,
-            ai1: 0.0,
-            ai2: 0.0,
-        });
         let mut core_row1 = core_row0.clone();
         core_row1.troposphere_model = sidereon_core::positioning::TroposphereModel::Rtklib;
         let core_epochs = [core_row0, core_row1];

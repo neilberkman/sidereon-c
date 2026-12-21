@@ -3501,11 +3501,7 @@ mod tests {
 
                 let mut store_handle: *mut SidereonBroadcastEphemeris = ptr::null_mut();
                 assert_eq!(
-                    sidereon_broadcast_ephemeris_from_modern_records(
-                        &c_rec,
-                        1,
-                        &mut store_handle
-                    ),
+                    sidereon_broadcast_ephemeris_from_modern_records(&c_rec, 1, &mut store_handle),
                     SidereonStatus::InvalidArgument
                 );
                 assert!(store_handle.is_null());

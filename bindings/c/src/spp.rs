@@ -9130,9 +9130,8 @@ fn doppler_velocity_v3_and_exact_epoch_v3_match_engine_with_models() {
         let dop_opts_c = SidereonDopplerVelocityOptionsV1 {
             earth_rotation: SidereonDopplerEarthRotation::RangeDerivative as u32,
         };
-        let dop_opts_core = DopplerVelocityOptions::default().with_earth_rotation(
-            sidereon_core::positioning::DopplerEarthRotation::RangeDerivative,
-        );
+        let dop_opts_core = DopplerVelocityOptions::default()
+            .with_earth_rotation(sidereon_core::positioning::DopplerEarthRotation::RangeDerivative);
 
         let exp_sp3 = solve_with_doppler_velocity_with_options(
             &sp3_handle.inner,
@@ -9189,13 +9188,9 @@ fn doppler_velocity_v3_and_exact_epoch_v3_match_engine_with_models() {
         let mut bc_dop = Vec::new();
         for prn in 1..=32 {
             let sat = GnssSatelliteId::new(GnssSystem::Gps, prn).unwrap();
-            if let Ok(pred) = observables_predict(
-                &broadcast,
-                sat,
-                rx_true,
-                t_bc,
-                PredictOptions::default(),
-            ) {
+            if let Ok(pred) =
+                observables_predict(&broadcast, sat, rx_true, t_bc, PredictOptions::default())
+            {
                 if pred.elevation_deg > 12.0 {
                     bc_obs.push(Observation {
                         satellite_id: sat,
@@ -9320,7 +9315,11 @@ fn rinex_spp_options_v3_signal_policy_and_satellites_match_engine_bitwise() {
     let mut nav_handle = ptr::null_mut();
     unsafe {
         assert_eq!(
-            crate::rinex::sidereon_rinex_obs_parse(obs_text.as_ptr(), obs_text.len(), &mut obs_handle),
+            crate::rinex::sidereon_rinex_obs_parse(
+                obs_text.as_ptr(),
+                obs_text.len(),
+                &mut obs_handle
+            ),
             SidereonStatus::Ok
         );
         assert_eq!(
@@ -9410,7 +9409,13 @@ fn rinex_spp_options_v3_signal_policy_and_satellites_match_engine_bitwise() {
         .unwrap();
         // Verify the custom signal policy + satellite filter actually changed the solved position.
         assert_ne!(
-            exp_solutions[0].solution.as_ref().unwrap().position.x_m.to_bits(),
+            exp_solutions[0]
+                .solution
+                .as_ref()
+                .unwrap()
+                .position
+                .x_m
+                .to_bits(),
             default_solutions[0]
                 .solution
                 .as_ref()
@@ -9428,12 +9433,7 @@ fn rinex_spp_options_v3_signal_policy_and_satellites_match_engine_bitwise() {
         assert_eq!((*out_in).inner.len(), exp_inputs.len());
         for (got, exp) in (*out_in).inner.iter().zip(&exp_inputs) {
             assert_eq!(got.inputs.observations.len(), exp.inputs.observations.len());
-            for (go, eo) in got
-                .inputs
-                .observations
-                .iter()
-                .zip(&exp.inputs.observations)
-            {
+            for (go, eo) in got.inputs.observations.iter().zip(&exp.inputs.observations) {
                 assert_eq!(go.satellite_id, eo.satellite_id);
                 assert_eq!(go.pseudorange_m.to_bits(), eo.pseudorange_m.to_bits());
             }
@@ -9706,12 +9706,7 @@ fn spp_placement_pseudoranges_refuses_duplicate_satellites() {
         };
         let mut sol = ptr::null_mut();
         assert_eq!(
-            sidereon_solve_spp_with_placement_pseudoranges(
-                &src_ref,
-                &v3,
-                &dup_placement,
-                &mut sol
-            ),
+            sidereon_solve_spp_with_placement_pseudoranges(&src_ref, &v3, &dup_placement, &mut sol),
             SidereonStatus::InvalidArgument
         );
         assert!(sol.is_null());
