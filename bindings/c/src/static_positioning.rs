@@ -468,6 +468,8 @@ pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v2(
 /// using `SidereonStaticPositionEpochV3` (supporting per-epoch Galileo
 /// NeQuick-G and SBAS ionospheric grids) and optional
 /// `SidereonStaticPositionOptionsV2` (NULL selects engine defaults).
+/// Per-epoch non-default `epochs[i].inputs.base.policy` settings are refused
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: `sp3` must be a live handle; `epochs` points to `epoch_count`
 /// entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -500,6 +502,8 @@ pub unsafe extern "C" fn sidereon_solve_static_position_sp3_v3(
 /// using `SidereonStaticPositionEpochV3` (supporting per-epoch Galileo
 /// NeQuick-G and SBAS ionospheric grids) and optional
 /// `SidereonStaticPositionOptionsV2` (NULL selects engine defaults).
+/// Per-epoch non-default `epochs[i].inputs.base.policy` settings are refused
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
 /// entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -1295,7 +1299,11 @@ unsafe fn static_epochs_v3_from_c(
             ));
             return Err(SidereonStatus::InvalidArgument);
         }
-        reject_unusable_max_gdop(fn_name, &epoch.inputs.base.policy)?;
+        crate::spp::reject_non_default_solve_policy(
+            fn_name,
+            &epoch.inputs.base.policy,
+            "static position solve",
+        )?;
         let solve_inputs = crate::spp::build_spp_solve_inputs_v3(fn_name, &epoch.inputs)?;
         let default_inputs = SolveInputs::default();
         if (solve_inputs.qzss_clock != default_inputs.qzss_clock
@@ -2527,6 +2535,94 @@ mod tests {
                 SidereonStatus::InvalidArgument
             );
             assert_eq!(err_kind, SidereonStaticPositionErrorKind::InvalidInput);
+
+            // Non-default per-epoch inputs.base.policy settings are refused on both
+            // SP3 and broadcast V3 static-position entry points.
+            let make_bad_policies = |base_ep: SidereonStaticPositionEpochV3| {
+                let mut pdop = base_ep;
+                pdop.inputs.base.policy.use_validation_options = true;
+                pdop.inputs.base.policy.validation.max_pdop_enabled = true;
+                pdop.inputs.base.policy.validation.max_pdop = 6.0;
+
+                let mut coarse = base_ep;
+                coarse.inputs.base.policy.coarse_search_enabled = true;
+
+                let mut radius = base_ep;
+                radius.inputs.base.policy.use_validation_options = true;
+                radius.inputs.base.policy.validation.min_plausible_radius_m = 5_000_000.0;
+
+                [pdop, coarse, radius]
+            };
+
+            for bad_ep in make_bad_policies(ep) {
+                let mut rejected = ptr::null_mut();
+                assert_eq!(
+                    sidereon_solve_static_position_sp3_v3(
+                        &sp3,
+                        &bad_ep,
+                        1,
+                        &opts,
+                        &mut err_kind,
+                        &mut rejected
+                    ),
+                    SidereonStatus::InvalidArgument
+                );
+                assert_eq!(err_kind, SidereonStaticPositionErrorKind::InvalidInput);
+                assert!(rejected.is_null());
+                let mut msg_buf = [0 as c_char; 256];
+                sidereon_last_error_message(msg_buf.as_mut_ptr(), msg_buf.len());
+                let msg = std::ffi::CStr::from_ptr(msg_buf.as_ptr()).to_string_lossy();
+                assert!(
+                    msg.starts_with("sidereon_solve_static_position_sp3_v3:"),
+                    "unexpected error prefix: {msg}"
+                );
+                let mut info = std::mem::MaybeUninit::<
+                    crate::engine_error::SidereonEngineErrorInfo,
+                >::uninit();
+                assert_eq!(
+                    crate::engine_error::sidereon_last_engine_error_info(info.as_mut_ptr()),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(
+                    info.assume_init().family,
+                    crate::engine_error::SidereonEngineErrorFamily::None
+                );
+            }
+
+            for bad_ep in make_bad_policies(bc_ep) {
+                let mut rejected = ptr::null_mut();
+                assert_eq!(
+                    sidereon_solve_static_position_broadcast_v3(
+                        broadcast_handle,
+                        &bad_ep,
+                        1,
+                        ptr::null(),
+                        &mut err_kind,
+                        &mut rejected
+                    ),
+                    SidereonStatus::InvalidArgument
+                );
+                assert_eq!(err_kind, SidereonStaticPositionErrorKind::InvalidInput);
+                assert!(rejected.is_null());
+                let mut msg_buf = [0 as c_char; 256];
+                sidereon_last_error_message(msg_buf.as_mut_ptr(), msg_buf.len());
+                let msg = std::ffi::CStr::from_ptr(msg_buf.as_ptr()).to_string_lossy();
+                assert!(
+                    msg.starts_with("sidereon_solve_static_position_broadcast_v3:"),
+                    "unexpected error prefix: {msg}"
+                );
+                let mut info = std::mem::MaybeUninit::<
+                    crate::engine_error::SidereonEngineErrorInfo,
+                >::uninit();
+                assert_eq!(
+                    crate::engine_error::sidereon_last_engine_error_info(info.as_mut_ptr()),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(
+                    info.assume_init().family,
+                    crate::engine_error::SidereonEngineErrorFamily::None
+                );
+            }
 
             crate::broadcast::sidereon_broadcast_ephemeris_free(broadcast_handle);
         }

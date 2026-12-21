@@ -1017,6 +1017,70 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delay_with_policy(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
+unsafe fn ionex_slant_delay_with_policy_v2_impl(
+    fn_name: &str,
+    ionex: *const SidereonIonex,
+    lat_deg: f64,
+    lon_deg: f64,
+    height_m: f64,
+    azimuth_deg: f64,
+    elevation_deg: f64,
+    epoch_j2000_s: i64,
+    frequency_hz: f64,
+    policy: SidereonIonexSlantPolicy,
+    out: *mut SidereonIonexSlantDelayEvaluation,
+    out_error: *mut SidereonIonexSlantError,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let outputs = [
+            if out.is_null() {
+                None
+            } else {
+                Some((c_try!(checked_output_range(fn_name, out, 1, "out")), "out"))
+            },
+            if out_error.is_null() {
+                None
+            } else {
+                Some((
+                    c_try!(checked_output_range(fn_name, out_error, 1, "out_error")),
+                    "out_error",
+                ))
+            },
+        ];
+        c_try!(reject_overlapping_optional_outputs(fn_name, &outputs));
+        if !out.is_null() {
+            *out = refused_ionex_slant_delay_evaluation();
+        }
+        if !out_error.is_null() {
+            *out_error = no_ionex_slant_error();
+        }
+        let out = c_try!(require_out(out, fn_name, "out"));
+        let core_policy = c_try!(ionex_slant_policy_from_c(fn_name, policy));
+        let request = IonexSlantDelayCRequest {
+            lat_deg,
+            lon_deg,
+            height_m,
+            azimuth_deg,
+            elevation_deg,
+            epoch_j2000_s,
+            frequency_hz,
+        };
+        match ionex_slant_delay_eval_from_c_v2(fn_name, ionex, request, core_policy) {
+            Ok(evaluation) => {
+                *out = ionex_slant_delay_evaluation_to_c(evaluation);
+                SidereonStatus::Ok
+            }
+            Err(failure) => {
+                if !out_error.is_null() {
+                    *out_error = failure.detail;
+                }
+                failure.status
+            }
+        }
+    })
+}
+
 /// IONEX slant delay at an explicit WGS84 receiver ellipsoidal height (`height_m`)
 /// under an explicit composite policy, reporting held, degraded, and
 /// assumed-mapping conditions independently.
@@ -1038,54 +1102,20 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delay_with_policy_v2(
     out: *mut SidereonIonexSlantDelayEvaluation,
     out_error: *mut SidereonIonexSlantError,
 ) -> SidereonStatus {
-    const FN: &str = "sidereon_ionex_slant_delay_with_policy_v2";
-    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
-        let outputs = [
-            if out.is_null() {
-                None
-            } else {
-                Some((c_try!(checked_output_range(FN, out, 1, "out")), "out"))
-            },
-            if out_error.is_null() {
-                None
-            } else {
-                Some((
-                    c_try!(checked_output_range(FN, out_error, 1, "out_error")),
-                    "out_error",
-                ))
-            },
-        ];
-        c_try!(reject_overlapping_optional_outputs(FN, &outputs));
-        if !out.is_null() {
-            *out = refused_ionex_slant_delay_evaluation();
-        }
-        if !out_error.is_null() {
-            *out_error = no_ionex_slant_error();
-        }
-        let out = c_try!(require_out(out, FN, "out"));
-        let core_policy = c_try!(ionex_slant_policy_from_c(FN, policy));
-        let request = IonexSlantDelayCRequest {
-            lat_deg,
-            lon_deg,
-            height_m,
-            azimuth_deg,
-            elevation_deg,
-            epoch_j2000_s,
-            frequency_hz,
-        };
-        match ionex_slant_delay_eval_from_c_v2(FN, ionex, request, core_policy) {
-            Ok(evaluation) => {
-                *out = ionex_slant_delay_evaluation_to_c(evaluation);
-                SidereonStatus::Ok
-            }
-            Err(failure) => {
-                if !out_error.is_null() {
-                    *out_error = failure.detail;
-                }
-                failure.status
-            }
-        }
-    })
+    ionex_slant_delay_with_policy_v2_impl(
+        "sidereon_ionex_slant_delay_with_policy_v2",
+        ionex,
+        lat_deg,
+        lon_deg,
+        height_m,
+        azimuth_deg,
+        elevation_deg,
+        epoch_j2000_s,
+        frequency_hz,
+        policy,
+        out,
+        out_error,
+    )
 }
 
 /// Evaluate a slant delay at a lossless scale-tagged instant and explicit WGS84
@@ -2199,7 +2229,8 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delay_with_coverage_policy_v2(
     out_error: *mut SidereonIonexSlantError,
 ) -> SidereonStatus {
     let policy = sidereon_ionex_slant_policy_from_coverage(coverage_policy);
-    sidereon_ionex_slant_delay_with_policy_v2(
+    ionex_slant_delay_with_policy_v2_impl(
+        "sidereon_ionex_slant_delay_with_coverage_policy_v2",
         ionex,
         lat_deg,
         lon_deg,
@@ -14557,4 +14588,94 @@ fn ionex_single_query_v2_receiver_height_matches_engine_bitwise() {
         unsafe { info.assume_init() }.family,
         SidereonEngineErrorFamily::None
     );
+
+    // sidereon_ionex_slant_delay_with_coverage_policy_v2 must record its own exact
+    // symbol name in both the Atmosphere engine-error envelope and pre-engine errors.
+    let mut cov_err = no_ionex_slant_error();
+    let mut cov_out = refused_ionex_slant_delay_evaluation();
+    assert_eq!(
+        unsafe {
+            sidereon_ionex_slant_delay_with_coverage_policy_v2(
+                &ionex,
+                lat_deg,
+                lon_deg,
+                3000.0,
+                az_deg,
+                el_deg,
+                after_s,
+                freq,
+                SidereonIonexCoveragePolicy::Strict as u32,
+                &mut cov_out,
+                &mut cov_err,
+            )
+        },
+        SidereonStatus::Solve
+    );
+    assert_eq!(
+        unsafe { sidereon_last_engine_error_info(info.as_mut_ptr()) },
+        SidereonStatus::Ok
+    );
+    let cov_info = unsafe { info.assume_init() };
+    assert_eq!(cov_info.family, SidereonEngineErrorFamily::Atmosphere);
+    assert!(cov_info.payload_len > 0);
+    let mut payload_bytes = vec![0u8; cov_info.payload_len];
+    let mut written = 0usize;
+    let mut required = 0usize;
+    assert_eq!(
+        unsafe {
+            crate::engine_error::sidereon_last_engine_error_payload(
+                payload_bytes.as_mut_ptr(),
+                payload_bytes.len(),
+                &mut written,
+                &mut required,
+            )
+        },
+        SidereonStatus::Ok
+    );
+    let envelope: serde_json::Value = serde_json::from_slice(&payload_bytes[..written]).unwrap();
+    assert_eq!(
+        envelope["operation"],
+        "sidereon_ionex_slant_delay_with_coverage_policy_v2"
+    );
+    assert_eq!(envelope["family"], "atmosphere");
+    assert!(
+        current_last_error_text()
+            .starts_with("sidereon_ionex_slant_delay_with_coverage_policy_v2:"),
+        "unexpected engine-error message: {}",
+        current_last_error_text()
+    );
+
+    // Pre-engine refusal (invalid coverage_policy) must record the exact symbol prefix
+    // and clear the prior Atmosphere engine-error slot.
+    assert_eq!(
+        unsafe {
+            sidereon_ionex_slant_delay_with_coverage_policy_v2(
+                &ionex,
+                lat_deg,
+                lon_deg,
+                3000.0,
+                az_deg,
+                el_deg,
+                epoch_s,
+                freq,
+                99,
+                &mut cov_out,
+                &mut cov_err,
+            )
+        },
+        SidereonStatus::InvalidArgument
+    );
+    assert!(
+        current_last_error_text()
+            .starts_with("sidereon_ionex_slant_delay_with_coverage_policy_v2:"),
+        "unexpected pre-engine error message: {}",
+        current_last_error_text()
+    );
+    assert_eq!(
+        unsafe { sidereon_last_engine_error_info(info.as_mut_ptr()) },
+        SidereonStatus::Ok
+    );
+    let cleared_info = unsafe { info.assume_init() };
+    assert_eq!(cleared_info.family, SidereonEngineErrorFamily::None);
+    assert_eq!(cleared_info.payload_len, 0);
 }

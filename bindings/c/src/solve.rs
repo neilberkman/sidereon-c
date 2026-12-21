@@ -1890,9 +1890,11 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_parallel(
 
 /// Solve a batch of independent SPP epochs serially over a shared ephemeris
 /// using `SidereonSppInputsV3` (exposing Galileo NeQuick-G, SBAS iono grid,
-/// QZSS clock model, and troposphere model per epoch). On success writes a
-/// newly owned batch handle to `*out_batch`. Release with
-/// `sidereon_spp_batch_free`.
+/// QZSS clock model, and troposphere model per epoch). Per-epoch non-default
+/// `inputs[i].base.policy` settings are refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`; configure the batch solve policy through
+/// the top-level `policy` argument instead. On success writes a newly owned
+/// batch handle to `*out_batch`. Release with `sidereon_spp_batch_free`.
 ///
 /// Safety: `sp3` is a live handle; `inputs` points to `input_count`
 /// `SidereonSppInputsV3` (or NULL when 0); `policy` points to a
@@ -1924,9 +1926,11 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_serial_v3(
 
 /// Solve a batch of independent SPP epochs in parallel over a shared ephemeris
 /// using `SidereonSppInputsV3` (exposing Galileo NeQuick-G, SBAS iono grid,
-/// QZSS clock model, and troposphere model per epoch). Element i is
-/// byte-for-byte identical to the serial element i. Release with
-/// `sidereon_spp_batch_free`.
+/// QZSS clock model, and troposphere model per epoch). Per-epoch non-default
+/// `inputs[i].base.policy` settings are refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`; configure the batch solve policy through
+/// the top-level `policy` argument instead. Element i is byte-for-byte
+/// identical to the serial element i. Release with `sidereon_spp_batch_free`.
 ///
 /// Safety: `sp3` is a live handle; `inputs` points to `input_count`
 /// `SidereonSppInputsV3` (or NULL when 0); `policy` points to a
@@ -2798,7 +2802,11 @@ unsafe fn solve_spp_batch_v3_impl(
         let rows = require_slice(inputs, input_count, fn_name, "inputs")?;
         let mut epochs = Vec::with_capacity(rows.len());
         for row in rows {
-            reject_unusable_max_gdop(fn_name, &row.base.policy)?;
+            crate::spp::reject_non_default_solve_policy(
+                fn_name,
+                &row.base.policy,
+                "per-epoch batch SPP inputs",
+            )?;
             let solve_inputs = crate::spp::build_spp_solve_inputs_v3(fn_name, row)?;
             epochs.push(solve_inputs);
         }
@@ -5372,5 +5380,73 @@ fn spp_batch_v3_serial_and_parallel_match_engine_with_models_and_defaults() {
             SidereonStatus::InvalidArgument
         );
         assert!(bad_batch.is_null());
+
+        // Non-default per-epoch inputs.base.policy settings are refused on both
+        // serial and parallel V3 entry points (top-level policy controls batch policy).
+        let mut bad_pdop_row = row0;
+        bad_pdop_row.base.policy.use_validation_options = true;
+        bad_pdop_row.base.policy.validation.max_pdop_enabled = true;
+        bad_pdop_row.base.policy.validation.max_pdop = 6.0;
+
+        let mut bad_coarse_row = row0;
+        bad_coarse_row.base.policy.coarse_search_enabled = true;
+
+        let mut bad_radius_row = row0;
+        bad_radius_row.base.policy.use_validation_options = true;
+        bad_radius_row.base.policy.validation.max_plausible_radius_m = 10_000_000.0;
+
+        for (label, call_fn) in [
+            (
+                "sidereon_solve_spp_batch_serial_v3",
+                sidereon_solve_spp_batch_serial_v3
+                    as unsafe extern "C" fn(
+                        *const SidereonSp3,
+                        *const SidereonSppInputsV3,
+                        usize,
+                        bool,
+                        *const SidereonSppSolvePolicy,
+                        *mut *mut SidereonSppBatch,
+                    ) -> SidereonStatus,
+            ),
+            (
+                "sidereon_solve_spp_batch_parallel_v3",
+                sidereon_solve_spp_batch_parallel_v3
+                    as unsafe extern "C" fn(
+                        *const SidereonSp3,
+                        *const SidereonSppInputsV3,
+                        usize,
+                        bool,
+                        *const SidereonSppSolvePolicy,
+                        *mut *mut SidereonSppBatch,
+                    ) -> SidereonStatus,
+            ),
+        ] {
+            for bad_policy_row in [bad_pdop_row, bad_coarse_row, bad_radius_row] {
+                let mut rejected = ptr::null_mut();
+                assert_eq!(
+                    call_fn(&sp3_handle, &bad_policy_row, 1, false, &policy, &mut rejected),
+                    SidereonStatus::InvalidArgument
+                );
+                assert!(rejected.is_null());
+                let mut msg_buf = [0 as c_char; 256];
+                sidereon_last_error_message(msg_buf.as_mut_ptr(), msg_buf.len());
+                let msg = std::ffi::CStr::from_ptr(msg_buf.as_ptr()).to_string_lossy();
+                assert!(
+                    msg.starts_with(&format!("{label}:")),
+                    "expected {label}: prefix, got {msg}"
+                );
+                let mut info = std::mem::MaybeUninit::<
+                    crate::engine_error::SidereonEngineErrorInfo,
+                >::uninit();
+                assert_eq!(
+                    crate::engine_error::sidereon_last_engine_error_info(info.as_mut_ptr()),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(
+                    info.assume_init().family,
+                    crate::engine_error::SidereonEngineErrorFamily::None
+                );
+            }
+        }
     }
 }
