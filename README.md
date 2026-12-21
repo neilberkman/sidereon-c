@@ -827,12 +827,20 @@ position and velocity evaluation.
 - **Orbit propagation.** SGP4 from TLE/OMM, numerical state propagation with a
   composable force model (spherical-harmonic geopotential to selectable degree
   and order, Sun/Moon third-body, solar radiation pressure, relativistic
-  correction, atmospheric drag) and orbital decay estimation with a post-decay
+  correction, atmospheric drag with per-epoch space-weather tables and explicit
+  policies via `sidereon_space_weather_table_with_policy`,
+  `sidereon_space_weather_table_policy`, and
+  `sidereon_sourced_drag_force_new_with_policy`) and orbital decay estimation
+  (`sidereon_estimate_decay_with_space_weather_table_and_policy`,
+  `sidereon_estimate_decay_with_source_policy_and_context`) with a post-decay
   validity latch, Kepler two-body propagation, batch and
   constellation propagation, pass prediction, look angles, ground tracks,
   coverage grids, and batch least-squares orbit fitting against precise
   ephemerides (including terrestrial-frame SP3 through the Earth-orientation
-  chain) with a per-satellite residual ledger.
+  chain, configurable geometry-quality thresholds via
+  `SidereonOrbitFitOptionsV3`, `sidereon_orbit_fit_options_v3_init`,
+  `sidereon_orbit_fit_options_v3_trust_region`, and `sidereon_fit_*_v3`) with a
+  per-satellite residual ledger.
 - **GNSS positioning.** Single-point positioning (SPP) with V3 input bundles
   across batch SPP (`sidereon_solve_spp_batch_serial_v3`,
   `sidereon_solve_spp_batch_parallel_v3`), exact-epoch SPP
