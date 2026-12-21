@@ -21,11 +21,11 @@ publish = false
 [workspace]
 
 [dependencies]
-sidereon-core = { git = "https://github.com/neilberkman/sidereon", rev = "fbb7ffc5ea30b92f75053e7d779f8ed791d51e69" }
+sidereon-core = { git = "https://github.com/neilberkman/sidereon", rev = "4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7" }
 serde_json = "1"
 # The trust-region least-squares crate and the nalgebra pin sidereon-core
 # builds against, for the solver checks whose inputs are those crates' types.
-trust-region-least-squares = { git = "https://github.com/neilberkman/sidereon", rev = "fbb7ffc5ea30b92f75053e7d779f8ed791d51e69" }
+trust-region-least-squares = { git = "https://github.com/neilberkman/sidereon", rev = "4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7" }
 nalgebra = "=0.33.3"
 # The gzip reader for the compressed Bias-SINEX fixture.
 flate2 = "1"
