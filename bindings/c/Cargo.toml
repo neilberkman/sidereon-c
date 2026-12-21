@@ -18,14 +18,14 @@ crate-type = ["cdylib", "staticlib"]
 # The thin ergonomic engine surface this binding marshals to. No modeling logic
 # lives here: every solve delegates to a `sidereon` entry point, which in turn
 # delegates to `sidereon-core`. The numbers are exactly what the engine produces.
-sidereon = { git = "https://github.com/neilberkman/sidereon", rev = "f0fe72d92fd0541c867093e6a074befef2382126" }
-sidereon-core = { git = "https://github.com/neilberkman/sidereon", rev = "f0fe72d92fd0541c867093e6a074befef2382126", features = ["mmap"] }
+sidereon = { git = "https://github.com/neilberkman/sidereon", rev = "fbb7ffc5ea30b92f75053e7d779f8ed791d51e69" }
+sidereon-core = { git = "https://github.com/neilberkman/sidereon", rev = "fbb7ffc5ea30b92f75053e7d779f8ed791d51e69", features = ["mmap"] }
 serde_json = "1"
 serde = "1"
 # The generic data-driven trust-region least-squares engine the headline TRLS
 # entry points marshal to. Not re-exported by the `sidereon` facade, so it is a
 # direct dependency.
-trust-region-least-squares = { git = "https://github.com/neilberkman/sidereon", rev = "f0fe72d92fd0541c867093e6a074befef2382126" }
+trust-region-least-squares = { git = "https://github.com/neilberkman/sidereon", rev = "fbb7ffc5ea30b92f75053e7d779f8ed791d51e69" }
 # `nalgebra` (pinned to the core's version) builds the dense `DMatrix` the
 # covariance/Hessian-trace primitives take by reference; this binding owns no
 # modeling math, it only marshals the caller's row-major buffer into the matrix
