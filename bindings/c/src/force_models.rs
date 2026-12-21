@@ -421,7 +421,46 @@ pub unsafe extern "C" fn sidereon_sourced_drag_force_new(
             .map_err(|err| map_propagation_error(OP, err))?;
             Ok(Arc::new(SourcedDragForce::new(
                 parameters,
-                SpaceWeatherSource::Table(table.inner.clone()),
+                table.to_space_weather_source(),
+            )))
+        },
+    )
+}
+
+/// Create an atmospheric drag force with per-epoch space weather evaluated
+/// under an explicit `SidereonSpaceWeatherPolicy` (`SpaceWeatherSource::TableWithPolicy`).
+/// Passing NULL for `policy` selects `SpaceWeatherPolicy::default()`.
+///
+/// Safety: `table` is live; `policy` may be NULL or readable; `out` points to
+/// disjoint writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sourced_drag_force_new_with_policy(
+    bc_factor_m2_kg: f64,
+    cutoff_altitude_km: f64,
+    table: *const SidereonSpaceWeatherTable,
+    policy: *const SidereonSpaceWeatherPolicy,
+    out: *mut *mut SidereonForceModel,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_sourced_drag_force_new_with_policy";
+    write_guarded_force_model(
+        OP,
+        out,
+        || {
+            reject_output_overlaps_handle(OP, out, "out", table, "table")?;
+            reject_output_overlaps_handle(OP, out, "out", policy, "policy")
+        },
+        || {
+            let table = require_ref(table, OP, "table")?;
+            let policy = crate::space_weather::space_weather_policy_from_c(policy);
+            let parameters = DragParameters::from_bc_factor_m2_kg(
+                bc_factor_m2_kg,
+                SpaceWeather::default(),
+                cutoff_altitude_km,
+            )
+            .map_err(|err| map_propagation_error(OP, err))?;
+            Ok(Arc::new(SourcedDragForce::new(
+                parameters,
+                SpaceWeatherSource::TableWithPolicy(table.inner.clone(), policy),
             )))
         },
     )
@@ -1174,7 +1213,7 @@ pub(crate) unsafe fn state_propagator_with_environment(
         environment.earth_radiation_pressure,
     )?;
     if let Some(table) = environment.space_weather.as_ref() {
-        propagator.space_weather = Some(SpaceWeatherSource::Table(table.inner.clone()));
+        propagator.space_weather = Some(table.to_space_weather_source());
     }
     Ok((
         propagator,
@@ -2969,4 +3008,229 @@ pub unsafe extern "C" fn sidereon_empirical_harmonic_all(
         }));
         SidereonStatus::Ok
     })
+}
+
+#[cfg(test)]
+mod space_weather_policy_tests {
+    use super::*;
+    use crate::ephemeris::{
+        sidereon_ephemeris_free, sidereon_ephemeris_states, sidereon_propagate_state_with_force_model,
+        sidereon_state_propagation_config_init,
+    };
+    use crate::space_weather::{
+        sidereon_space_weather_policy_lenient, sidereon_space_weather_table_free,
+        sidereon_space_weather_table_parse_csv, sidereon_space_weather_table_with_policy,
+    };
+    use sidereon_core::astro::forces::ForceModel;
+    use sidereon_core::astro::space_weather::{parse_csv, SpaceWeatherPolicy};
+    use sidereon_core::astro::time::civil::j2000_seconds;
+
+    const MONTHLY_CSV: &str = "DATE,BSRN,ND,KP1,KP2,KP3,KP4,KP5,KP6,KP7,KP8,KP_SUM,AP1,AP2,AP3,AP4,AP5,AP6,AP7,AP8,AP_AVG,CP,C9,ISN,F10.7_OBS,F10.7_ADJ,F10.7_DATA_TYPE,F10.7_OBS_CENTER81,F10.7_OBS_LAST81,F10.7_ADJ_CENTER81,F10.7_ADJ_LAST81\n\
+        2024-05-09,2556,1,23,27,30,33,40,50,47,37,287,9,12,15,18,27,48,39,22,24,1.2,5,120,165.1,162.0,OBS,150.1,149.8,147.0,146.6\n\
+        2024-05-10,2556,2,40,50,60,70,67,57,47,37,428,27,48,80,132,111,67,39,22,66,1.8,7,121,190.2,187.1,OBS,151.2,150.9,148.0,147.6\n\
+        2024-05-11,2556,3,33,30,27,23,20,17,13,10,173,18,15,12,9,7,6,5,4,10,0.8,3,119,176.3,173.0,OBS,152.3,151.1,149.0,148.2\n\
+        2024-06-01,2557,24,,,,,,,,,,,,,,,,,,,,,118,171.0,168.0,PRM,153.0,152.0,150.0,149.0\n";
+
+    #[test]
+    fn sourced_drag_force_and_environment_table_with_policy_match_engine_bitwise() {
+        let core_table = Arc::new(parse_csv(MONTHLY_CSV).expect("valid CSV").value);
+        let epoch_s = j2000_seconds(2024, 6, 15, 12, 0, 0.0);
+        let state = SidereonCartesianState {
+            epoch_s,
+            position_km: [6778.137, 0.0, 0.0],
+            velocity_km_s: [0.0, 7.6686, 0.0],
+        };
+        let core_state = cartesian_state_from_c(&state);
+        let drag = DragParameters::from_bc_factor_m2_kg(
+            0.02,
+            SpaceWeather::default(),
+            DragForce::DEFAULT_REENTRY_ALTITUDE_KM,
+        )
+        .expect("valid drag");
+        let core_lenient_force = SourcedDragForce::new(
+            drag,
+            SpaceWeatherSource::TableWithPolicy(core_table.clone(), SpaceWeatherPolicy::lenient()),
+        );
+        let expected_accel = core_lenient_force
+            .acceleration(&core_state, &PropagationContext::default())
+            .expect("core lenient drag acceleration");
+
+        unsafe {
+            let mut strict_table: *mut SidereonSpaceWeatherTable = ptr::null_mut();
+            assert_eq!(
+                sidereon_space_weather_table_parse_csv(
+                    MONTHLY_CSV.as_ptr(),
+                    MONTHLY_CSV.len(),
+                    &mut strict_table,
+                ),
+                SidereonStatus::Ok
+            );
+            let mut lenient_policy: SidereonSpaceWeatherPolicy = std::mem::zeroed();
+            assert_eq!(
+                sidereon_space_weather_policy_lenient(&mut lenient_policy),
+                SidereonStatus::Ok
+            );
+            let mut lenient_table: *mut SidereonSpaceWeatherTable = ptr::null_mut();
+            assert_eq!(
+                sidereon_space_weather_table_with_policy(
+                    strict_table,
+                    &lenient_policy,
+                    &mut lenient_table,
+                ),
+                SidereonStatus::Ok
+            );
+
+            // Strict sourced drag fails on monthly-predicted epoch.
+            let mut strict_force: *mut SidereonForceModel = ptr::null_mut();
+            assert_eq!(
+                sidereon_sourced_drag_force_new(
+                    0.02,
+                    DragForce::DEFAULT_REENTRY_ALTITUDE_KM,
+                    strict_table,
+                    &mut strict_force,
+                ),
+                SidereonStatus::Ok
+            );
+            let mut accel = SidereonVector3 { xyz: [0.0; 3] };
+            assert_eq!(
+                sidereon_force_model_acceleration(strict_force, state, ptr::null(), &mut accel),
+                SidereonStatus::Solve
+            );
+            sidereon_force_model_free(strict_force);
+
+            // Both direct *_with_policy and policy-attached handle match engine bit for bit.
+            for (use_direct, table_ptr) in [(true, strict_table), (false, lenient_table)] {
+                let mut force: *mut SidereonForceModel = ptr::null_mut();
+                if use_direct {
+                    assert_eq!(
+                        sidereon_sourced_drag_force_new_with_policy(
+                            0.02,
+                            DragForce::DEFAULT_REENTRY_ALTITUDE_KM,
+                            table_ptr,
+                            &lenient_policy,
+                            &mut force,
+                        ),
+                        SidereonStatus::Ok
+                    );
+                } else {
+                    assert_eq!(
+                        sidereon_sourced_drag_force_new(
+                            0.02,
+                            DragForce::DEFAULT_REENTRY_ALTITUDE_KM,
+                            table_ptr,
+                            &mut force,
+                        ),
+                        SidereonStatus::Ok
+                    );
+                }
+                assert_eq!(
+                    sidereon_force_model_acceleration(force, state, ptr::null(), &mut accel),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(accel.xyz[0].to_bits(), expected_accel.x.to_bits());
+                assert_eq!(accel.xyz[1].to_bits(), expected_accel.y.to_bits());
+                assert_eq!(accel.xyz[2].to_bits(), expected_accel.z.to_bits());
+                sidereon_force_model_free(force);
+            }
+
+            // State propagation environment carrying policy-attached table matches engine bit for bit.
+            let mut config: SidereonStatePropagationConfig = std::mem::zeroed();
+            assert_eq!(
+                sidereon_state_propagation_config_init(&mut config),
+                SidereonStatus::Ok
+            );
+            config.epoch_s = epoch_s;
+            config.position_km = state.position_km;
+            config.velocity_km_s = state.velocity_km_s;
+            config.force_model = SidereonPropagationForceModel::TwoBody as u32;
+            config.has_drag = true;
+            config.drag = drag_parameters_to_c(drag);
+
+            let epochs = [epoch_s, epoch_s + 60.0];
+            let strict_env = SidereonStatePropagationEnvironment {
+                gravity_tide_system: SidereonGravityTideSystem::TideFree as u32,
+                solar_shadow: ptr::null(),
+                earth_radiation_pressure: ptr::null(),
+                context: ptr::null(),
+                space_weather: strict_table,
+            };
+            let mut eph: *mut SidereonEphemeris = ptr::null_mut();
+            assert_eq!(
+                sidereon_propagate_state_with_force_model(
+                    &config,
+                    epochs.as_ptr(),
+                    epochs.len(),
+                    &strict_env,
+                    ptr::null(),
+                    0,
+                    &mut eph,
+                ),
+                SidereonStatus::Solve
+            );
+            assert!(eph.is_null());
+
+            let lenient_env = SidereonStatePropagationEnvironment {
+                space_weather: lenient_table,
+                ..strict_env
+            };
+            let core_prop = StatePropagator {
+                initial: core_state,
+                force_model: ForceModelKind::TwoBody {
+                    mu_km3_s2: MU_EARTH,
+                },
+                integrator: IntegratorKind::Dp54,
+                options: IntegratorOptions::default(),
+                drag: Some(drag),
+                space_weather: Some(SpaceWeatherSource::TableWithPolicy(
+                    core_table,
+                    SpaceWeatherPolicy::lenient(),
+                )),
+            };
+            let core_states = core_prop
+                .ephemeris(&epochs)
+                .expect("core lenient propagation");
+            assert_eq!(
+                sidereon_propagate_state_with_force_model(
+                    &config,
+                    epochs.as_ptr(),
+                    epochs.len(),
+                    &lenient_env,
+                    ptr::null(),
+                    0,
+                    &mut eph,
+                ),
+                SidereonStatus::Ok
+            );
+            let mut states = vec![std::mem::zeroed::<SidereonCartesianState>(); core_states.len()];
+            let mut written = 0usize;
+            let mut required = 0usize;
+            assert_eq!(
+                sidereon_ephemeris_states(
+                    eph,
+                    states.as_mut_ptr(),
+                    states.len(),
+                    &mut written,
+                    &mut required,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(written, core_states.len());
+            for (actual, expected) in states.iter().zip(core_states.iter()) {
+                assert_eq!(actual.epoch_s.to_bits(), expected.epoch_tdb_seconds.to_bits());
+                for idx in 0..3 {
+                    assert_eq!(
+                        actual.position_km[idx].to_bits(),
+                        expected.position_km[idx].to_bits()
+                    );
+                    assert_eq!(
+                        actual.velocity_km_s[idx].to_bits(),
+                        expected.velocity_km_s[idx].to_bits()
+                    );
+                }
+            }
+            sidereon_ephemeris_free(eph);
+            sidereon_space_weather_table_free(lenient_table);
+            sidereon_space_weather_table_free(strict_table);
+        }
+    }
 }

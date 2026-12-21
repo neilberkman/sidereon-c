@@ -41,8 +41,24 @@ pub unsafe extern "C" fn sidereon_space_weather_default(
 
 pub struct SidereonSpaceWeatherTable {
     pub(crate) inner: Arc<sidereon_core::astro::space_weather::SpaceWeatherTable>,
+    pub(crate) policy: Option<sidereon_core::astro::space_weather::SpaceWeatherPolicy>,
     pub(crate) skip_count: usize,
     pub(crate) warning_count: usize,
+}
+
+impl SidereonSpaceWeatherTable {
+    pub(crate) fn effective_policy(
+        &self,
+    ) -> sidereon_core::astro::space_weather::SpaceWeatherPolicy {
+        self.policy.unwrap_or_default()
+    }
+
+    pub(crate) fn to_space_weather_source(&self) -> SpaceWeatherSource {
+        match self.policy {
+            Some(policy) => SpaceWeatherSource::TableWithPolicy(self.inner.clone(), policy),
+            None => SpaceWeatherSource::Table(self.inner.clone()),
+        }
+    }
 }
 
 #[repr(C)]
@@ -482,7 +498,10 @@ pub unsafe extern "C" fn sidereon_space_weather_table_sample_at(
                 "sidereon_space_weather_table_sample_at",
                 "table"
             ));
-            match table.inner.sample_at(epoch_j2000_s) {
+            match table
+                .inner
+                .sample_at_with_policy(epoch_j2000_s, table.effective_policy())
+            {
                 Ok(sample) => {
                     *out = space_weather_sample_to_c(sample);
                     SidereonStatus::Ok
@@ -563,7 +582,11 @@ pub unsafe extern "C" fn sidereon_space_weather_table_space_weather_at(
                 "sidereon_space_weather_table_space_weather_at",
                 "table"
             ));
-            match table.inner.space_weather_at(epoch_j2000_s) {
+            match table
+                .inner
+                .sample_at_with_policy(epoch_j2000_s, table.effective_policy())
+                .map(|sample| sample.space_weather)
+            {
                 Ok(weather) => {
                     *out = space_weather_to_c(weather);
                     SidereonStatus::Ok
@@ -599,7 +622,11 @@ pub unsafe extern "C" fn sidereon_space_weather_table_ap_array_at(
                 "sidereon_space_weather_table_ap_array_at",
                 "table"
             ));
-            match table.inner.ap_array_at(epoch_j2000_s) {
+            match table
+                .inner
+                .ap_history_at_with_policy(epoch_j2000_s, table.effective_policy())
+                .map(|sample| sample.ap)
+            {
                 Ok(ap) => {
                     ptr::copy_nonoverlapping(
                         ap.as_ptr(),
@@ -746,7 +773,89 @@ pub unsafe extern "C" fn sidereon_space_weather_policy_lenient(
     })
 }
 
-fn space_weather_policy_from_c(
+/// Create a new `SidereonSpaceWeatherTable` handle sharing the underlying parsed
+/// table data with an explicit `SidereonSpaceWeatherPolicy`. Passing NULL for
+/// `policy` selects `SpaceWeatherPolicy::default()`.
+///
+/// When passed to drag forces, decay estimation, state/covariance propagation
+/// environments, orbit fitting, or orbit parameter fitting, the returned handle
+/// supplies `SpaceWeatherSource::TableWithPolicy`. Direct sampling calls
+/// (`sidereon_space_weather_table_sample_at`, `*_space_weather_at`,
+/// `*_ap_array_at`) also honor the attached policy. Release the returned handle
+/// independently with `sidereon_space_weather_table_free`.
+///
+/// Safety: `table` must be a live handle; `policy` may be NULL or point to a
+/// readable `SidereonSpaceWeatherPolicy`; `out_table` must point to disjoint
+/// writable handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_space_weather_table_with_policy(
+    table: *const SidereonSpaceWeatherTable,
+    policy: *const SidereonSpaceWeatherPolicy,
+    out_table: *mut *mut SidereonSpaceWeatherTable,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_space_weather_table_with_policy";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_table, OP, "out_table"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_table",
+            table,
+            "table",
+        ));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_table",
+            policy,
+            "policy",
+        ));
+        *out = ptr::null_mut();
+        let table = c_try!(require_ref(table, OP, "table"));
+        let policy = space_weather_policy_from_c(policy);
+        write_boxed_handle(
+            out,
+            SidereonSpaceWeatherTable {
+                inner: table.inner.clone(),
+                policy: Some(policy),
+                skip_count: table.skip_count,
+                warning_count: table.warning_count,
+            },
+        );
+        SidereonStatus::Ok
+    })
+}
+
+/// Read the effective `SidereonSpaceWeatherPolicy` attached to a space-weather
+/// table handle (`SpaceWeatherPolicy::default()` when none was attached).
+///
+/// Safety: `table` must be a live handle; `out_policy` must point to disjoint
+/// writable `SidereonSpaceWeatherPolicy` storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_space_weather_table_policy(
+    table: *const SidereonSpaceWeatherTable,
+    out_policy: *mut SidereonSpaceWeatherPolicy,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_space_weather_table_policy";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_policy, OP, "out_policy"));
+        c_try!(reject_output_overlaps_handle(
+            OP,
+            out,
+            "out_policy",
+            table,
+            "table",
+        ));
+        *out = space_weather_policy_to_c(
+            sidereon_core::astro::space_weather::SpaceWeatherPolicy::default(),
+        );
+        let table = c_try!(require_ref(table, OP, "table"));
+        *out = space_weather_policy_to_c(table.effective_policy());
+        SidereonStatus::Ok
+    })
+}
+
+pub(crate) fn space_weather_policy_from_c(
     policy: *const SidereonSpaceWeatherPolicy,
 ) -> sidereon_core::astro::space_weather::SpaceWeatherPolicy {
     let Some(policy) = (unsafe { policy.as_ref() }) else {
@@ -834,6 +943,7 @@ fn space_weather_table_from_parsed(
 ) -> SidereonSpaceWeatherTable {
     SidereonSpaceWeatherTable {
         inner: Arc::new(parsed.value),
+        policy: None,
         skip_count: parsed.diagnostics.skips.len(),
         warning_count: parsed.diagnostics.warnings.len(),
     }
@@ -1365,6 +1475,182 @@ mod tests {
             );
             assert_eq!(info.family, SidereonEngineErrorFamily::None);
             assert_eq!(info.payload_len, 0);
+        }
+    }
+
+    const MONTHLY_CSV: &str = "DATE,BSRN,ND,KP1,KP2,KP3,KP4,KP5,KP6,KP7,KP8,KP_SUM,AP1,AP2,AP3,AP4,AP5,AP6,AP7,AP8,AP_AVG,CP,C9,ISN,F10.7_OBS,F10.7_ADJ,F10.7_DATA_TYPE,F10.7_OBS_CENTER81,F10.7_OBS_LAST81,F10.7_ADJ_CENTER81,F10.7_ADJ_LAST81\n\
+        2024-05-09,2556,1,23,27,30,33,40,50,47,37,287,9,12,15,18,27,48,39,22,24,1.2,5,120,165.1,162.0,OBS,150.1,149.8,147.0,146.6\n\
+        2024-05-10,2556,2,40,50,60,70,67,57,47,37,428,27,48,80,132,111,67,39,22,66,1.8,7,121,190.2,187.1,OBS,151.2,150.9,148.0,147.6\n\
+        2024-05-11,2556,3,33,30,27,23,20,17,13,10,173,18,15,12,9,7,6,5,4,10,0.8,3,119,176.3,173.0,OBS,152.3,151.1,149.0,148.2\n\
+        2024-06-01,2557,24,,,,,,,,,,,,,,,,,,,,,118,171.0,168.0,PRM,153.0,152.0,150.0,149.0\n";
+
+    #[test]
+    fn space_weather_table_with_policy_and_sampling_match_engine_bitwise() {
+        use sidereon_core::astro::space_weather::{parse_csv, SpaceWeatherPolicy};
+        use sidereon_core::astro::time::civil::j2000_seconds;
+
+        let core_table = parse_csv(MONTHLY_CSV).expect("valid CSV").value;
+        let monthly_epoch = j2000_seconds(2024, 6, 15, 13, 0, 0.0);
+        let expected_sample = core_table
+            .sample_at_with_policy(monthly_epoch, SpaceWeatherPolicy::lenient())
+            .expect("core lenient sample");
+        let expected_ap = core_table
+            .ap_history_at_with_policy(monthly_epoch, SpaceWeatherPolicy::lenient())
+            .expect("core lenient ap")
+            .ap;
+
+        unsafe {
+            let mut strict_table: *mut SidereonSpaceWeatherTable = ptr::null_mut();
+            assert_eq!(
+                sidereon_space_weather_table_parse_csv(
+                    MONTHLY_CSV.as_ptr(),
+                    MONTHLY_CSV.len(),
+                    &mut strict_table,
+                ),
+                SidereonStatus::Ok
+            );
+
+            let mut queried_policy: SidereonSpaceWeatherPolicy = std::mem::zeroed();
+            assert_eq!(
+                sidereon_space_weather_table_policy(strict_table, &mut queried_policy),
+                SidereonStatus::Ok
+            );
+            assert!(queried_policy.require_geomagnetic);
+            assert!(!queried_policy.allow_not_observed);
+
+            let mut sample: SidereonSpaceWeatherSample = std::mem::zeroed();
+            assert_eq!(
+                sidereon_space_weather_table_sample_at(strict_table, monthly_epoch, &mut sample),
+                SidereonStatus::InvalidArgument
+            );
+
+            let mut lenient_policy: SidereonSpaceWeatherPolicy = std::mem::zeroed();
+            assert_eq!(
+                sidereon_space_weather_policy_lenient(&mut lenient_policy),
+                SidereonStatus::Ok
+            );
+            let mut lenient_table: *mut SidereonSpaceWeatherTable = ptr::null_mut();
+            assert_eq!(
+                sidereon_space_weather_table_with_policy(
+                    strict_table,
+                    &lenient_policy,
+                    &mut lenient_table,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_space_weather_table_policy(lenient_table, &mut queried_policy),
+                SidereonStatus::Ok
+            );
+            assert!(!queried_policy.require_geomagnetic);
+            assert!(queried_policy.allow_not_observed);
+
+            assert_eq!(
+                sidereon_space_weather_table_sample_at(lenient_table, monthly_epoch, &mut sample),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sample.weather.f107.to_bits(),
+                expected_sample.space_weather.f107.to_bits()
+            );
+            assert_eq!(
+                sample.weather.f107a.to_bits(),
+                expected_sample.space_weather.f107a.to_bits()
+            );
+            assert_eq!(
+                sample.weather.ap.to_bits(),
+                expected_sample.space_weather.ap.to_bits()
+            );
+            assert_eq!(sample.ap_defaulted, expected_sample.ap_defaulted);
+            assert_eq!(
+                sample.class,
+                SidereonSpaceWeatherObservationClass::MonthlyPredicted as u32
+            );
+
+            let mut weather: SidereonSpaceWeather = std::mem::zeroed();
+            assert_eq!(
+                sidereon_space_weather_table_space_weather_at(
+                    lenient_table,
+                    monthly_epoch,
+                    &mut weather,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                weather.f107.to_bits(),
+                expected_sample.space_weather.f107.to_bits()
+            );
+            assert_eq!(
+                weather.f107a.to_bits(),
+                expected_sample.space_weather.f107a.to_bits()
+            );
+            assert_eq!(
+                weather.ap.to_bits(),
+                expected_sample.space_weather.ap.to_bits()
+            );
+
+            let mut ap_arr = [0.0_f64; SIDEREON_ATMOSPHERE_AP_ARRAY_LEN];
+            assert_eq!(
+                sidereon_space_weather_table_ap_array_at(
+                    lenient_table,
+                    monthly_epoch,
+                    ap_arr.as_mut_ptr(),
+                ),
+                SidereonStatus::Ok
+            );
+            for (actual, expected) in ap_arr.iter().zip(expected_ap.iter()) {
+                assert_eq!(actual.to_bits(), expected.to_bits());
+            }
+
+            // NULL policy selects default (strict) policy.
+            let mut default_from_lenient: *mut SidereonSpaceWeatherTable = ptr::null_mut();
+            assert_eq!(
+                sidereon_space_weather_table_with_policy(
+                    lenient_table,
+                    ptr::null(),
+                    &mut default_from_lenient,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_space_weather_table_sample_at(
+                    default_from_lenient,
+                    monthly_epoch,
+                    &mut sample,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+
+            // Pre-engine null refusal clears stale SpaceWeather engine error.
+            let mut info = SidereonEngineErrorInfo {
+                family: SidereonEngineErrorFamily::None,
+                payload_len: 0,
+            };
+            assert_eq!(
+                sidereon_last_engine_error_info(&mut info),
+                SidereonStatus::Ok
+            );
+            assert_eq!(info.family, SidereonEngineErrorFamily::SpaceWeather);
+
+            let mut null_out: *mut SidereonSpaceWeatherTable = ptr::null_mut();
+            assert_eq!(
+                sidereon_space_weather_table_with_policy(
+                    ptr::null(),
+                    &lenient_policy,
+                    &mut null_out,
+                ),
+                SidereonStatus::NullPointer
+            );
+            assert!(null_out.is_null());
+            assert_eq!(
+                sidereon_last_engine_error_info(&mut info),
+                SidereonStatus::Ok
+            );
+            assert_eq!(info.family, SidereonEngineErrorFamily::None);
+
+            sidereon_space_weather_table_free(default_from_lenient);
+            sidereon_space_weather_table_free(lenient_table);
+            sidereon_space_weather_table_free(strict_table);
         }
     }
 }

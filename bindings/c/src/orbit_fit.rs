@@ -3679,9 +3679,7 @@ unsafe fn orbit_fit_options_from_c(
             env.earth_radiation_pressure,
         )?;
         if let Some(table) = env.space_weather.as_ref() {
-            o.space_weather = Some(sidereon_core::astro::forces::SpaceWeatherSource::Table(
-                table.inner.clone(),
-            ));
+            o.space_weather = Some(table.to_space_weather_source());
         }
         o.propagation_context =
             crate::force_models::force_context_from_c(env.context, o.propagation_context);
@@ -5634,6 +5632,176 @@ mod tests {
             assert!(rejected.is_null());
 
             crate::sp3::sidereon_sp3_free(sp3);
+        }
+    }
+
+    #[test]
+    fn orbit_fit_v3_with_space_weather_table_policy_matches_core_bitwise() {
+        use crate::space_weather::{
+            sidereon_space_weather_policy_lenient, sidereon_space_weather_table_free,
+            sidereon_space_weather_table_parse_csv, sidereon_space_weather_table_with_policy,
+        };
+        use sidereon_core::astro::forces::SpaceWeatherSource;
+        use sidereon_core::astro::space_weather::{parse_csv, SpaceWeatherPolicy};
+        use sidereon_core::astro::time::civil::j2000_seconds;
+        use sidereon_core::astro::time::TimeScale;
+
+        const MONTHLY_CSV: &str = "DATE,BSRN,ND,KP1,KP2,KP3,KP4,KP5,KP6,KP7,KP8,KP_SUM,AP1,AP2,AP3,AP4,AP5,AP6,AP7,AP8,AP_AVG,CP,C9,ISN,F10.7_OBS,F10.7_ADJ,F10.7_DATA_TYPE,F10.7_OBS_CENTER81,F10.7_OBS_LAST81,F10.7_ADJ_CENTER81,F10.7_ADJ_LAST81\n\
+            2024-05-09,2556,1,23,27,30,33,40,50,47,37,287,9,12,15,18,27,48,39,22,24,1.2,5,120,165.1,162.0,OBS,150.1,149.8,147.0,146.6\n\
+            2024-05-10,2556,2,40,50,60,70,67,57,47,37,428,27,48,80,132,111,67,39,22,66,1.8,7,121,190.2,187.1,OBS,151.2,150.9,148.0,147.6\n\
+            2024-05-11,2556,3,33,30,27,23,20,17,13,10,173,18,15,12,9,7,6,5,4,10,0.8,3,119,176.3,173.0,OBS,152.3,151.1,149.0,148.2\n\
+            2024-06-01,2557,24,,,,,,,,,,,,,,,,,,,,,118,171.0,168.0,PRM,153.0,152.0,150.0,149.0\n";
+
+        let core_table = Arc::new(parse_csv(MONTHLY_CSV).expect("valid CSV").value);
+        let t0 = j2000_seconds(2024, 6, 15, 12, 0, 0.0);
+        let sat = GnssSatelliteId::from_str("G01").expect("G01");
+        let drag = DragParameters::from_bc_factor_m2_kg(
+            0.02,
+            SpaceWeather::default(),
+            DragForce::DEFAULT_REENTRY_ALTITUDE_KM,
+        )
+        .expect("valid drag");
+        let seed_state = CartesianState {
+            epoch_tdb_seconds: t0,
+            position_km: [6778.137, 0.0, 0.0].into(),
+            velocity_km_s: [0.0, 7.6686, 0.0].into(),
+        };
+        let prop = StatePropagator {
+            initial: seed_state,
+            force_model: ForceModelKind::TwoBody {
+                mu_km3_s2: MU_EARTH,
+            },
+            integrator: IntegratorKind::Dp54,
+            options: IntegratorOptions::default(),
+            drag: Some(drag),
+            space_weather: Some(SpaceWeatherSource::TableWithPolicy(
+                core_table.clone(),
+                SpaceWeatherPolicy::lenient(),
+            )),
+        };
+        let epochs: Vec<f64> = (0..=10).map(|i| t0 + (i as f64) * 60.0).collect();
+        let truth_states = prop.ephemeris(&epochs).expect("truth LEO arc");
+        let core_samples: Vec<sidereon_core::ephemeris::PreciseEphemerisSample> = truth_states
+            .iter()
+            .map(|st| {
+                sidereon_core::ephemeris::PreciseEphemerisSample::new(
+                    sat,
+                    instant_from_j2000_seconds("test", "epoch", TimeScale::Tdb, st.epoch_tdb_seconds)
+                        .expect("valid TDB instant"),
+                    [
+                        st.position_km.x * 1000.0,
+                        st.position_km.y * 1000.0,
+                        st.position_km.z * 1000.0,
+                    ],
+                    None,
+                )
+            })
+            .collect();
+        let c_samples: Vec<SidereonPreciseEphemerisSample> = core_samples
+            .iter()
+            .zip(truth_states.iter())
+            .map(|(s, st)| SidereonPreciseEphemerisSample {
+                sat: satellite_token_from_text("G01"),
+                time_scale: SidereonTimeScale::Tdb as u32,
+                epoch_j2000_s: st.epoch_tdb_seconds,
+                position_ecef_m: s.position_ecef_m,
+                has_clock_s: false,
+                clock_s: 0.0,
+                clock_event: false,
+            })
+            .collect();
+
+        let mut core_opts = sidereon::orbit_determination::OrbitFitOptions::default();
+        core_opts.force_model = ForceModelKind::TwoBody {
+            mu_km3_s2: MU_EARTH,
+        };
+        core_opts.drag = Some(drag);
+        core_opts.space_weather = Some(SpaceWeatherSource::TableWithPolicy(
+            core_table,
+            SpaceWeatherPolicy::lenient(),
+        ));
+        let expected = sidereon::orbit_determination::fit_precise_ephemeris_sample_orbit(
+            &core_samples,
+            sat,
+            &core_opts,
+        )
+        .expect("core lenient orbit fit");
+
+        unsafe {
+            let mut strict_table: *mut SidereonSpaceWeatherTable = ptr::null_mut();
+            assert_eq!(
+                sidereon_space_weather_table_parse_csv(
+                    MONTHLY_CSV.as_ptr(),
+                    MONTHLY_CSV.len(),
+                    &mut strict_table,
+                ),
+                SidereonStatus::Ok
+            );
+            let mut lenient_policy: SidereonSpaceWeatherPolicy = std::mem::zeroed();
+            assert_eq!(
+                sidereon_space_weather_policy_lenient(&mut lenient_policy),
+                SidereonStatus::Ok
+            );
+            let mut lenient_table: *mut SidereonSpaceWeatherTable = ptr::null_mut();
+            assert_eq!(
+                sidereon_space_weather_table_with_policy(
+                    strict_table,
+                    &lenient_policy,
+                    &mut lenient_table,
+                ),
+                SidereonStatus::Ok
+            );
+
+            let mut opts = std::mem::MaybeUninit::<SidereonOrbitFitOptionsV3>::uninit();
+            assert_eq!(
+                sidereon_orbit_fit_options_v3_init(opts.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut opts = opts.assume_init();
+            opts.base.base.force_model = SidereonPropagationForceModel::TwoBody as u32;
+            opts.base.base.has_drag = true;
+            opts.base.base.drag = drag_parameters_to_c(drag);
+
+            let strict_env = SidereonStatePropagationEnvironment {
+                gravity_tide_system: SidereonGravityTideSystem::TideFree as u32,
+                solar_shadow: ptr::null(),
+                earth_radiation_pressure: ptr::null(),
+                context: ptr::null(),
+                space_weather: strict_table,
+            };
+            let mut report: *mut SidereonOrbitFitReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_fit_precise_ephemeris_sample_orbit_v3(
+                    c_samples.as_ptr(),
+                    c_samples.len(),
+                    c"G01".as_ptr(),
+                    &opts,
+                    &strict_env,
+                    &mut report,
+                ),
+                SidereonStatus::Solve
+            );
+            assert!(report.is_null());
+
+            let lenient_env = SidereonStatePropagationEnvironment {
+                space_weather: lenient_table,
+                ..strict_env
+            };
+            assert_eq!(
+                sidereon_fit_precise_ephemeris_sample_orbit_v3(
+                    c_samples.as_ptr(),
+                    c_samples.len(),
+                    c"G01".as_ptr(),
+                    &opts,
+                    &lenient_env,
+                    &mut report,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_fit_report_matches_core(report, &expected);
+            sidereon_orbit_fit_report_free(report);
+            sidereon_space_weather_table_free(lenient_table);
+            sidereon_space_weather_table_free(strict_table);
         }
     }
 }
