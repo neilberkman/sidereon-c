@@ -780,16 +780,31 @@ position and velocity evaluation.
   (`sidereon_sp3_observables_batch_with_media`,
   `sidereon_broadcast_observables_batch_with_media`,
   `sidereon_ephemeris_source_observables_batch`,
-  `sidereon_ephemeris_source_observables_batch_with_media`), and IONEX and
+  `sidereon_ephemeris_source_observables_batch_with_media`,
+  `sidereon_sp3_emission_media_batch_at_j2000_s_v2`,
+  `sidereon_broadcast_emission_media_batch_at_j2000_s_v2`), and IONEX and
   troposphere delays accept full-precision `SidereonRtklibEpoch` epochs
-  (`sidereon_tropo_*_at_rtklib_epoch`, `sidereon_ionex_slant_delay*_at_rtklib_epoch`)
-  alongside optional receiver-height IONEX batches.
+  (`sidereon_tropo_*_at_rtklib_epoch`, `sidereon_ionex_slant_delay*_at_rtklib_epoch`),
+  explicit receiver heights on single-query and batch IONEX calls
+  (`sidereon_ionex_slant_delay*_v2`), altitude-scaled ZWD zenith and ECEF slant
+  troposphere models (`sidereon_tropo_zenith_delay_with_options`,
+  `sidereon_tropo_zwd_zenith_wet_delay`, `sidereon_tropo_zwd_delay_xyz`), and
+  split-Julian-date VMF1 mapping factors
+  (`sidereon_tropo_mapping_factors_with_options`,
+  `sidereon_tropo_mapping_factors_checked_with_options`).
 - **Events and optimization.** Full-precision satellite pass searches, instant
   look angles, and UTC pass-epoch conversion (`sidereon_tle_find_exact_passes*`,
   `sidereon_tle_batch_find_exact_passes`, `sidereon_satellite_constellation_exact_passes`,
   `sidereon_tle_look_angle*_at_instant*`, `sidereon_pass_instant_to_utc_epoch`),
   TEME-to-GCRS rotation and covariance helpers (`sidereon_frame_teme_to_gcrs_matrix`,
-  `sidereon_tca_teme_to_gcrs_position_covariance`), all-pairs catalog screening
+  `sidereon_tca_teme_to_gcrs_position_covariance`), per-side default covariance
+  and RTN acceleration process-noise TCA options (`SidereonTcaPcOptionsV2`,
+  `sidereon_tca_collision_probability_v2`,
+  `sidereon_find_tca_conjunctions_from_tles_v2`,
+  `sidereon_screen_tca_conjunctions_from_tle_catalog_v2`,
+  `SidereonTcaPropagatedCovariancePcOptionsV2`,
+  `sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_v2`),
+  all-pairs catalog screening
   for close approaches, split-Julian-date TT and TDB almanac events, bounded and
   nonnegative linear fits, dense quadratic programs, and configurable
   trust-region solves.
@@ -818,10 +833,23 @@ position and velocity evaluation.
   coverage grids, and batch least-squares orbit fitting against precise
   ephemerides (including terrestrial-frame SP3 through the Earth-orientation
   chain) with a per-satellite residual ledger.
-- **GNSS positioning.** Single-point positioning (SPP), public static-position
-  solves from SP3 or broadcast ephemeris with covariance, leave-one-out
+- **GNSS positioning.** Single-point positioning (SPP) with V3 input bundles
+  across batch SPP (`sidereon_solve_spp_batch_serial_v3`,
+  `sidereon_solve_spp_batch_parallel_v3`), exact-epoch SPP
+  (`sidereon_solve_spp_v3_at_exact_epoch`), DGNSS
+  (`sidereon_dgnss_position_solve_v3`), Doppler velocity
+  (`sidereon_solve_spp_with_doppler_velocity_v3`,
+  `sidereon_solve_broadcast_with_doppler_velocity_v3`), and static positioning
+  (`SidereonStaticPositionEpochV3`, `sidereon_solve_static_position_sp3_v3`,
+  `sidereon_solve_static_position_broadcast_v3`) with covariance, leave-one-out
   redundancy diagnostics, and robust weighting, RINEX NAV/OBS path loaders with
-  RINEX observation to SPP assembly and solve helpers, RTK float and fixed
+  RINEX and RTCM observation to SPP assembly and solve helpers including
+  per-constellation signal-priority overrides and satellite filtering
+  (`SidereonRinexSppOptionsV3`, `sidereon_spp_inputs_from_rinex_obs_v3`,
+  `sidereon_solve_spp_from_rinex_obs_v3`,
+  `sidereon_spp_inputs_from_rinex_obs_with_source_v3`,
+  `sidereon_solve_spp_from_rinex_obs_with_source_v3`,
+  `sidereon_spp_inputs_from_rtcm_msm_v2`), RTK float and fixed
   (static, kinematic, and moving baseline), PPP float and fixed, static PPP
   temporal-correlation covariance with calibrated day-length bounds, optional
   elevation cutoff, optional tropospheric-gradient estimation, DGNSS, velocity
