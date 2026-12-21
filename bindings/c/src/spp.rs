@@ -8264,7 +8264,7 @@ pub struct SidereonSppPlacementOptionsV1 {
     pub beidou_if_bias_corrected: u8,
 }
 
-fn reject_non_default_solve_policy(
+pub(crate) fn reject_non_default_solve_policy(
     op: &str,
     policy: &SidereonSppSolvePolicy,
     solve_kind: &str,

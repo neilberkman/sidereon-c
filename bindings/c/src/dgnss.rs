@@ -353,7 +353,8 @@ pub unsafe extern "C" fn sidereon_dgnss_position_solve(
 /// Solve differential GNSS position using the complete `SidereonSppInputsV3`
 /// input struct (exposing Galileo NeQuick-G, SBAS iono grid, QZSS clock model,
 /// troposphere model, BeiDou Klobuchar, GLONASS channels, and robust
-/// reweighting). Release the returned handle with
+/// reweighting). Non-default `inputs.base.policy` settings are refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`. Release the returned handle with
 /// `sidereon_dgnss_solution_free`.
 ///
 /// Safety: `sp3` is a live handle; `base_position_m` points to 3 doubles;
@@ -385,7 +386,11 @@ pub unsafe extern "C" fn sidereon_dgnss_position_solve_v3(
             rover_count
         ));
         let inputs = c_try!(require_ref(inputs, OP, "inputs"));
-        c_try!(reject_unusable_max_gdop(OP, &inputs.base.policy));
+        c_try!(crate::spp::reject_non_default_solve_policy(
+            OP,
+            &inputs.base.policy,
+            "DGNSS position solve",
+        ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
         match sidereon_core::dgnss::solve_position(
             &sp3.inner,
@@ -1410,6 +1415,50 @@ mod tests {
                 SidereonStatus::InvalidArgument
             );
             assert!(bad_sol.is_null());
+
+            // Non-default inputs.base.policy settings are refused with InvalidArgument.
+            let mut bad_pdop = v3;
+            bad_pdop.base.policy.use_validation_options = true;
+            bad_pdop.base.policy.validation.max_pdop_enabled = true;
+            bad_pdop.base.policy.validation.max_pdop = 6.0;
+
+            let mut bad_coarse = v3;
+            bad_coarse.base.policy.coarse_search_enabled = true;
+
+            let mut bad_rms = v3;
+            bad_rms.base.policy.use_validation_options = true;
+            bad_rms.base.policy.validation.max_converged_residual_rms_m = 250.0;
+
+            for bad_policy_v3 in [bad_pdop, bad_coarse, bad_rms] {
+                let mut rejected = ptr::null_mut();
+                assert_eq!(
+                    sidereon_dgnss_position_solve_v3(
+                        &sp3,
+                        base_pos.as_ptr(),
+                        c_base.as_ptr(),
+                        c_base.len(),
+                        c_rover.as_ptr(),
+                        c_rover.len(),
+                        &bad_policy_v3,
+                        &mut rejected,
+                    ),
+                    SidereonStatus::InvalidArgument
+                );
+                assert!(rejected.is_null());
+                let mut msg_buf = [0 as c_char; 256];
+                sidereon_last_error_message(msg_buf.as_mut_ptr(), msg_buf.len());
+                let msg = std::ffi::CStr::from_ptr(msg_buf.as_ptr()).to_string_lossy();
+                assert!(
+                    msg.starts_with("sidereon_dgnss_position_solve_v3:"),
+                    "unexpected error prefix: {msg}"
+                );
+                let mut info = std::mem::MaybeUninit::<SidereonEngineErrorInfo>::uninit();
+                assert_eq!(
+                    sidereon_last_engine_error_info(info.as_mut_ptr()),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(info.assume_init().family, SidereonEngineErrorFamily::None);
+            }
         }
     }
 }
