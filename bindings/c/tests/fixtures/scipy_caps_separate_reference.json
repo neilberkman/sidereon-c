@@ -3,11 +3,16 @@
     "libc": "glibc 2.44",
     "linear_algebra": {
       "artifact_sha256": {
-        "backend": "31e89798eeba569dbca9bdb285c8fec6339132e96a00cea585559c0c910cd64c",
-        "blas": "9e54cacbbbe77b0e91c5f4bde71ae1edbc2b069ffab5978c3de024184a9a1107",
-        "cblas": "72ae8a436cf082f251af3a2453b647ce9df0908fe6fe49f504840a289adacc4e",
+        "backend": "01f00ce51273f6a9629e7dc9e5cce8073db451a7348b70bc1264400393c2c77a",
+        "blas": "b13ea7bf4108349dcf0b81127f23beb78f1dac0d285fa2ff641e8e6a06f8f465",
+        "cblas": "5c50796584ee47f7419240e3a6d0b7311c5ac09f19ac1f78ba9925e939bd6e34",
         "dispatcher": "41682f8394f1fd0d0c4c78d8fcdd88812d5a9fbfe0c4a7bdac9d0b46a1e4b5de",
-        "lapack": "bc63287a692ed0ee5587e961b89616382d447ca46c204c62b5ccc7deb97bb46c"
+        "lapack": "2226d3cd41c4870542e6203b47a753985e73cbea5eb8cdc74d7ccc72fd2804f9"
+      },
+      "build": {
+        "fp_flags": "-ffp-contract=off -fno-fast-math",
+        "fused_multiply_add_instructions": 0,
+        "script": "build_netlib_reference.sh"
       },
       "contraction": false,
       "lapack": "3.12.1",
@@ -19,23 +24,11 @@
     "portable_math_shim": {
       "crate": "geometry-oracle-math",
       "libm_version": "0.2.16",
-      "source_sha256": "7bdb716915dc84dee6f0bb8d5714ac330caee18c29bd864cb5ef4d920886cf46"
+      "source_sha256": "f4e67452149846d0beab815f538a19b013063246505b69d686bfe46fd57ffb73"
     },
     "scipy": "1.18.0",
-    "shapiro_wilk": {
-      "algorithm": "AS R94",
-      "artifact_sha256": "bf0a6ffd113a332cced9cb7c30f97d4dba862b9ab041b8ec51028caa778b6f45",
-      "contraction": false,
-      "routine": "swilk",
-      "source_sha256": "09cebe2adbe24ad0871401ce2343d440cdd8d34304a97ba74e5692f1451dbbf6",
-      "source_version": "1.18.0"
-    },
     "solver": "SciPy least_squares, trf, 2-point, ftol=xtol=1e-8, gtol=1e-10"
   },
-  "shapiro_wilk": [
-    "3fed55107898e93b",
-    "3fd9cd3406114a25"
-  ],
   "trls_cost": [
     "0x39c5000000000000"
   ],
