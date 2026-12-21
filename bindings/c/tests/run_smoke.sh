@@ -813,3 +813,18 @@ echo "== running spk_segment_types_smoke program =="
     "${fixtures}/spk/galileo_type1.bsp" \
     "${fixtures}/spk/segment_types.bsp" \
     "${fixtures}/spk/segment_types_big.bsp"
+
+echo "== compiling request_options_smoke program =="
+request_options_out="${target_dir}/request_options_smoke"
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" \
+    "${here}/request_options_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${request_options_out}"
+echo "== running request_options_smoke program =="
+"${request_options_out}" \
+    "${fixtures}/rinex_nav_modern/beidou.rnx" \
+    "${ionex_path}" \
+    "${sp3_path}" \
+    "${nav_path}" \
+    "${esbc_rnx_path}"

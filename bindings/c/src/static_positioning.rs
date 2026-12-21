@@ -2254,7 +2254,8 @@ mod tests {
 
     #[test]
     fn static_position_v3_exposes_galileo_nequick_and_models_matching_engine_bitwise() {
-        let sp3_bytes = include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+        let sp3_bytes =
+            include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
         let sp3 = SidereonSp3 {
             inner: Sp3::parse(sp3_bytes)
                 .unwrap()
@@ -2301,7 +2302,9 @@ mod tests {
                 }
             }
         }
-        assert!(core_obs.iter().any(|o| o.satellite_id.system == GnssSystem::Galileo));
+        assert!(core_obs
+            .iter()
+            .any(|o| o.satellite_id.system == GnssSystem::Galileo));
         assert!(core_obs.len() >= 6);
 
         let sat_c: Vec<std::ffi::CString> = core_obs
@@ -2344,25 +2347,27 @@ mod tests {
                 SidereonStatus::Ok
             );
             let mut opts = opts.assume_init();
-            opts.base.initial_position_m = [rx_true[0] + 50.0, rx_true[1] - 50.0, rx_true[2], ];
+            opts.base.initial_position_m = [rx_true[0] + 50.0, rx_true[1] - 50.0, rx_true[2]];
             opts.base.with_geodetic = true;
             opts.models.troposphere_model = SidereonTroposphereModel::SaastamoinenNiell as u32;
             opts.models.qzss_clock = SidereonQzssClock::Separate as u32;
 
-            let mut core_si = SolveInputs::default();
-            core_si.observations = core_obs.clone();
-            core_si.t_rx_j2000_s = t_rx_sp3;
-            core_si.t_rx_second_of_day_s = 3600.0;
-            core_si.day_of_year = 176.0;
-            core_si.corrections = Corrections {
-                ionosphere: true,
-                troposphere: true,
+            let core_si = SolveInputs {
+                observations: core_obs.clone(),
+                t_rx_j2000_s: t_rx_sp3,
+                t_rx_second_of_day_s: 3600.0,
+                day_of_year: 176.0,
+                corrections: Corrections {
+                    ionosphere: true,
+                    troposphere: true,
+                },
+                galileo_nequick: Some(GalileoNequickCoeffs {
+                    ai0: 63.7,
+                    ai1: 0.0,
+                    ai2: 0.0,
+                }),
+                ..SolveInputs::default()
             };
-            core_si.galileo_nequick = Some(GalileoNequickCoeffs {
-                ai0: 63.7,
-                ai1: 0.0,
-                ai2: 0.0,
-            });
             let core_ep_nequick = CoreStaticEpoch::from_solve_inputs(core_si.clone());
             let mut core_si_no_nequick = core_si;
             core_si_no_nequick.galileo_nequick = None;
@@ -2377,8 +2382,7 @@ mod tests {
 
             let expected_nequick =
                 core_solve_static(&sp3.inner, &[core_ep_nequick], core_opts).unwrap();
-            let expected_klob =
-                core_solve_static(&sp3.inner, &[core_ep_klob], core_opts).unwrap();
+            let expected_klob = core_solve_static(&sp3.inner, &[core_ep_klob], core_opts).unwrap();
             assert_ne!(
                 expected_nequick.position.x_m.to_bits(),
                 expected_klob.position.x_m.to_bits()
@@ -2387,14 +2391,7 @@ mod tests {
             let mut err_kind = SidereonStaticPositionErrorKind::None;
             let mut sol = ptr::null_mut();
             assert_eq!(
-                sidereon_solve_static_position_sp3_v3(
-                    &sp3,
-                    &ep,
-                    1,
-                    &opts,
-                    &mut err_kind,
-                    &mut sol
-                ),
+                sidereon_solve_static_position_sp3_v3(&sp3, &ep, 1, &opts, &mut err_kind, &mut sol),
                 SidereonStatus::Ok
             );
             assert_eq!(err_kind, SidereonStaticPositionErrorKind::None);
@@ -2450,11 +2447,13 @@ mod tests {
             bc_ep.inputs.base.base.ionosphere = false;
             bc_ep.inputs.base.base.troposphere = false;
             bc_ep.inputs.galileo_nequick.present = false;
-            let mut core_bc_si = SolveInputs::default();
-            core_bc_si.observations = bc_obs;
-            core_bc_si.t_rx_j2000_s = t_rx_bc;
-            core_bc_si.t_rx_second_of_day_s = 3600.0;
-            core_bc_si.day_of_year = 176.0;
+            let core_bc_si = SolveInputs {
+                observations: bc_obs,
+                t_rx_j2000_s: t_rx_bc,
+                t_rx_second_of_day_s: 3600.0,
+                day_of_year: 176.0,
+                ..SolveInputs::default()
+            };
             let expected_bc = core_solve_static(
                 broadcast_ref.inner.as_ref(),
                 &[CoreStaticEpoch::from_solve_inputs(core_bc_si)],
@@ -2499,7 +2498,8 @@ mod tests {
             assert_eq!(err_kind, SidereonStaticPositionErrorKind::InvalidInput);
 
             let mut bad_model = ep;
-            bad_model.inputs.models.troposphere_model = SidereonTroposphereModel::SaastamoinenNiell as u32;
+            bad_model.inputs.models.troposphere_model =
+                SidereonTroposphereModel::SaastamoinenNiell as u32;
             assert_eq!(
                 sidereon_solve_static_position_sp3_v3(
                     &sp3,

@@ -1768,7 +1768,8 @@ mod tests {
             temperature_k: 280.0,
             relative_humidity: 0.65,
         };
-        let core_met = Met::new(met.pressure_hpa, met.temperature_k, met.relative_humidity).unwrap();
+        let core_met =
+            Met::new(met.pressure_hpa, met.temperature_k, met.relative_humidity).unwrap();
 
         // 1. TropoModel::ZwdAltitudeScaled with non-default ZwdProfile matches engine bit-for-bit.
         let mut zopts = std::mem::MaybeUninit::<SidereonTropoZenithOptionsV1>::uninit();
@@ -1794,16 +1795,22 @@ mod tests {
             sea_level_zenith_wet_delay_m: 0.31,
             wet_scale_height_m: 2200.0,
         };
-        let expected_zwd =
-            tropo_zenith(TropoModel::ZwdAltitudeScaled(core_profile), core_receiver, core_met)
-                .unwrap();
-        let expected_saas = tropo_zenith(TropoModel::Saastamoinen, core_receiver, core_met).unwrap();
+        let expected_zwd = tropo_zenith(
+            TropoModel::ZwdAltitudeScaled(core_profile),
+            core_receiver,
+            core_met,
+        )
+        .unwrap();
+        let expected_saas =
+            tropo_zenith(TropoModel::Saastamoinen, core_receiver, core_met).unwrap();
         let mut out_zwd = SidereonZenithDelay {
             dry_m: 0.0,
             wet_m: 0.0,
         };
         assert_eq!(
-            unsafe { sidereon_tropo_zenith_delay_with_options(receiver, &met, &zopts, &mut out_zwd) },
+            unsafe {
+                sidereon_tropo_zenith_delay_with_options(receiver, &met, &zopts, &mut out_zwd)
+            },
             SidereonStatus::Ok
         );
         assert_eq!(out_zwd.dry_m.to_bits(), expected_zwd.dry_m.to_bits());
@@ -1878,9 +1885,11 @@ mod tests {
         let sat_xyz = [15_000_000.0_f64, 11_000_000.0, 18_000_000.0];
         let rx_xyz = [4_280_000.0_f64, 830_000.0, 4_640_000.0];
         let custom_lla = [11.0_f64, 47.0, 1250.0];
-        let core_slant_opts =
-            ZwdSlantOptions::new(ZwdEpoch::new(1_700_000_000_000_000_000, 185).unwrap(), core_profile)
-                .unwrap();
+        let core_slant_opts = ZwdSlantOptions::new(
+            ZwdEpoch::new(1_700_000_000_000_000_000, 185).unwrap(),
+            core_profile,
+        )
+        .unwrap();
 
         let expected_custom =
             tropo_zwd_delay_xyz(core_slant_opts, &sat_xyz, &rx_xyz, |_| custom_lla).unwrap();
@@ -1933,7 +1942,10 @@ mod tests {
             },
             SidereonStatus::InvalidArgument
         );
-        assert_core_invalid_input_detail("sidereon_tropo_zwd_delay_xyz", "day_of_year out of range");
+        assert_core_invalid_input_detail(
+            "sidereon_tropo_zwd_delay_xyz",
+            "day_of_year out of range",
+        );
 
         let zero_sat = [0.0_f64; 3];
         assert_eq!(
@@ -1960,8 +1972,13 @@ mod tests {
         );
         let ah = 0.001_232_03_f64;
         let aw = 0.000_556_5_f64;
-        let expected_vmf1 =
-            tropo_mapping(MappingModel::Vmf1 { ah, aw }, el_rad, core_receiver, instant).unwrap();
+        let expected_vmf1 = tropo_mapping(
+            MappingModel::Vmf1 { ah, aw },
+            el_rad,
+            core_receiver,
+            instant,
+        )
+        .unwrap();
         let expected_niell =
             tropo_mapping(MappingModel::Niell, el_rad, core_receiver, instant).unwrap();
         assert_ne!(expected_vmf1.dry.to_bits(), expected_niell.dry.to_bits());

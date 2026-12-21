@@ -2825,7 +2825,8 @@ mod tests {
 
     #[test]
     fn emission_media_batch_v2_vmf1_broadcast_iono_and_custom_met_match_engine_bitwise() {
-        let sp3_bytes = include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+        let sp3_bytes =
+            include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
         let sp3 = Sp3::parse(sp3_bytes)
             .unwrap()
             .with_interpolation_options(Sp3InterpolationOptions::default());
@@ -3094,7 +3095,10 @@ mod tests {
             SidereonStatus::Ok
         );
         for i in 0..n {
-            assert_eq!(has_iono[i], expected_bc.ionosphere_slant_delays_m[i].is_some());
+            assert_eq!(
+                has_iono[i],
+                expected_bc.ionosphere_slant_delays_m[i].is_some()
+            );
             if let Some(d) = expected_bc.ionosphere_slant_delays_m[i] {
                 assert_eq!(iono[i].to_bits(), d.to_bits());
             }
@@ -3105,8 +3109,8 @@ mod tests {
         }
 
         // 5. Validation errors: bad ABI version, bad mapping/iono enum, null ionex, bad met.
-        let mut check_bad =
-            |bad_opts: &SidereonEmissionMediaOptionsV2, expected_status: SidereonStatus| {
+        let mut check_bad = |bad_opts: &SidereonEmissionMediaOptionsV2,
+                             expected_status: SidereonStatus| {
             assert_eq!(
                 unsafe {
                     sidereon_sp3_emission_media_batch_at_j2000_s_v2(

@@ -510,3 +510,14 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     "${here}/fixtures/spk/galileo_type1.bsp" \
     "${here}/fixtures/spk/segment_types.bsp" \
     "${here}/fixtures/spk/segment_types_big.bsp"
+
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" "${here}/request_options_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${target_dir}/request_options_smoke_ci"
+"${target_dir}/request_options_smoke_ci" \
+    "${here}/fixtures/rinex_nav_modern/beidou.rnx" \
+    "${here}/fixtures/ionex/synthetic_2map_7x7.20i" \
+    "${here}/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3" \
+    "${here}/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx" \
+    "${here}/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx"

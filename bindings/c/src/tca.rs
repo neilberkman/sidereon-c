@@ -1541,11 +1541,7 @@ pub unsafe extern "C" fn sidereon_screen_tca_conjunctions_from_tle_catalog_v2(
         let tca_options = c_try!(require_ref(tca_options, OP, "tca_options"));
         let pc_options = c_try!(require_ref(pc_options, OP, "pc_options"));
         let pc = c_try!(tca_pc_options_v2_from_c(OP, pc_options));
-        let secondary_lines = c_try!(tca_secondary_lines_from_c(
-            OP,
-            secondaries,
-            secondary_count
-        ));
+        let secondary_lines = c_try!(tca_secondary_lines_from_c(OP, secondaries, secondary_count));
         let secondary_tles: Vec<core_tca::TcaTle> = secondary_lines
             .iter()
             .map(|(l1, l2)| core_tca::TcaTle::new(l1.as_str(), l2.as_str()))
@@ -2904,11 +2900,12 @@ fn tca_propagated_covariance_v2_process_noise_matches_engine_bitwise() {
         core_cov0,
         core_cov0,
     );
-    core_opts_q.process_noise = sidereon_core::astro::propagator::ProcessNoise::RtnAccelerationPsd {
-        q_radial_km2_s3: 1.0e-10,
-        q_transverse_km2_s3: 1.0e-9,
-        q_normal_km2_s3: 1.0e-10,
-    };
+    core_opts_q.process_noise =
+        sidereon_core::astro::propagator::ProcessNoise::RtnAccelerationPsd {
+            q_radial_km2_s3: 1.0e-10,
+            q_transverse_km2_s3: 1.0e-9,
+            q_normal_km2_s3: 1.0e-10,
+        };
     let core_opts_none = core_tca::TcaPropagatedCovariancePcOptions::new(
         0.02,
         PcMethod::FosterEqualArea,
@@ -3128,9 +3125,30 @@ fn tca_pc_options_v2_independent_default_covariances_match_engine_bitwise() {
     let base_v2 = unsafe { base_v2.assume_init() };
 
     let cases = [
-        (false, diag(0.01), true, nan_mat, diag(0.01), core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2),
-        (false, diag(100.0), true, nan_mat, diag(100.0), core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2),
-        (true, nan_mat, false, diag(0.01), core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2, diag(0.01)),
+        (
+            false,
+            diag(0.01),
+            true,
+            nan_mat,
+            diag(0.01),
+            core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2,
+        ),
+        (
+            false,
+            diag(100.0),
+            true,
+            nan_mat,
+            diag(100.0),
+            core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2,
+        ),
+        (
+            true,
+            nan_mat,
+            false,
+            diag(0.01),
+            core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2,
+            diag(0.01),
+        ),
     ];
     let both_default = core_tca::tca_collision_probability(
         candidate.to_core(),
@@ -3148,7 +3166,12 @@ fn tca_pc_options_v2_independent_default_covariances_match_engine_bitwise() {
 
         let expected = core_tca::tca_collision_probability(
             candidate.to_core(),
-            core_tca::TcaPcOptions::with_covariances(0.010, PcMethod::FosterEqualArea, exp_p, exp_s),
+            core_tca::TcaPcOptions::with_covariances(
+                0.010,
+                PcMethod::FosterEqualArea,
+                exp_p,
+                exp_s,
+            ),
         )
         .unwrap();
         assert_ne!(
