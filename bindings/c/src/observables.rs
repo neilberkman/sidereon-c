@@ -87,6 +87,65 @@ pub struct SidereonEmissionMediaOptions {
     pub ionex_policy: SidereonIonexSlantPolicy,
 }
 
+/// ABI version for `SidereonEmissionMediaOptionsV2`.
+pub const SIDEREON_EMISSION_MEDIA_OPTIONS_V2_ABI: u32 = 1;
+
+/// Complete versioned options for emission-epoch state and media batches,
+/// mirroring every field of `sidereon_core::observables::EmissionMediaBatchOptions`
+/// and `ObservableMediaOptions` (including `MappingModel::Vmf1`, broadcast
+/// Klobuchar, broadcast Galileo NeQuick-G, `Ionex`, and `IonexWithPolicy`).
+/// Initialize with `sidereon_emission_media_options_v2_init`.
+///
+/// Fields belonging to an inactive troposphere or ionosphere mode are not read
+/// or validated.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonEmissionMediaOptionsV2 {
+    /// ABI version; must be `SIDEREON_EMISSION_MEDIA_OPTIONS_V2_ABI` (1).
+    pub abi_version: u32,
+    /// Carrier frequency used for ionospheric group delay, hertz.
+    pub carrier_hz: f64,
+    /// Whether `min_elevation_rad` is applied.
+    pub min_elevation_enabled: bool,
+    /// Optional minimum topocentric elevation, radians.
+    pub min_elevation_rad: f64,
+    /// Enable Saastamoinen slant troposphere correction.
+    pub troposphere_enabled: bool,
+    /// Surface meteorology; read only when `troposphere_enabled` is true.
+    pub met: SidereonMet,
+    /// `SidereonTropoMappingModel` code; read only when `troposphere_enabled` is true.
+    pub tropo_mapping_model: u32,
+    /// Site-wise VMF1 hydrostatic `a` coefficient; read only when
+    /// `troposphere_enabled` is true and `tropo_mapping_model == Vmf1`.
+    pub tropo_vmf1_ah: f64,
+    /// Site-wise VMF1 wet `a` coefficient; read only when
+    /// `troposphere_enabled` is true and `tropo_mapping_model == Vmf1`.
+    pub tropo_vmf1_aw: f64,
+    /// `SidereonObservableIonosphereKind` code.
+    pub ionosphere_kind: u32,
+    /// GPS Klobuchar alpha coefficients `a0..a3`; read only when
+    /// `ionosphere_kind == BroadcastKlobuchar`.
+    pub klobuchar_alpha: [f64; 4],
+    /// GPS Klobuchar beta coefficients `b0..b3`; read only when
+    /// `ionosphere_kind == BroadcastKlobuchar`.
+    pub klobuchar_beta: [f64; 4],
+    /// Galileo NeQuick-G `ai0` coefficient; read only when
+    /// `ionosphere_kind == BroadcastGalileoNequickG`.
+    pub galileo_nequick_ai0: f64,
+    /// Galileo NeQuick-G `ai1` coefficient; read only when
+    /// `ionosphere_kind == BroadcastGalileoNequickG`.
+    pub galileo_nequick_ai1: f64,
+    /// Galileo NeQuick-G `ai2` coefficient; read only when
+    /// `ionosphere_kind == BroadcastGalileoNequickG`.
+    pub galileo_nequick_ai2: f64,
+    /// Live `SidereonIonex` handle; read only when `ionosphere_kind` is
+    /// `Ionex` or `IonexWithPolicy`.
+    pub ionex: *const SidereonIonex,
+    /// Coverage, missing-node, and mapping policy; read only when
+    /// `ionosphere_kind == IonexWithPolicy`.
+    pub ionex_policy: SidereonIonexSlantPolicy,
+}
+
 /// Populate *out_options with the engine's default predictor options (L1
 /// carrier, light-time and Sagnac corrections on).
 ///
@@ -175,6 +234,156 @@ pub unsafe extern "C" fn sidereon_emission_media_options_init(
             SidereonStatus::Ok
         },
     )
+}
+
+/// Populate `*out_options` with engine defaults for V2 emission-epoch state
+/// and media batches (L1 carrier, elevation cutoff disabled, troposphere
+/// disabled with standard meteorology and Niell mapping, ionosphere disabled).
+///
+/// Safety: `out_options` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_emission_media_options_v2_init(
+    out_options: *mut SidereonEmissionMediaOptionsV2,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_emission_media_options_v2_init";
+    crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_options = c_try!(require_out(out_options, OP, "out_options"));
+        let met = SurfaceMet::default();
+        *out_options = SidereonEmissionMediaOptionsV2 {
+            abi_version: SIDEREON_EMISSION_MEDIA_OPTIONS_V2_ABI,
+            carrier_hz: PredictOptions::default().carrier_hz,
+            min_elevation_enabled: false,
+            min_elevation_rad: 0.0,
+            troposphere_enabled: false,
+            met: SidereonMet {
+                pressure_hpa: met.pressure_hpa,
+                temperature_k: met.temperature_k,
+                relative_humidity: met.relative_humidity,
+            },
+            tropo_mapping_model: SidereonTropoMappingModel::Niell as u32,
+            tropo_vmf1_ah: 0.0,
+            tropo_vmf1_aw: 0.0,
+            ionosphere_kind: SidereonObservableIonosphereKind::None as u32,
+            klobuchar_alpha: [0.0; 4],
+            klobuchar_beta: [0.0; 4],
+            galileo_nequick_ai0: 0.0,
+            galileo_nequick_ai1: 0.0,
+            galileo_nequick_ai2: 0.0,
+            ionex: ptr::null(),
+            ionex_policy: sidereon_ionex_slant_policy_default(),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Evaluate emission-epoch states, clocks, and media delays from a loaded SP3
+/// product in one call using `SidereonEmissionMediaOptionsV2` (exposing VMF1
+/// troposphere mapping, broadcast Klobuchar, broadcast Galileo NeQuick-G,
+/// IONEX, and IONEX with policy). Output arrays are index-aligned with
+/// `satellites`.
+///
+/// Safety: `sp3` must be a live handle; `satellites` and
+/// `emission_epochs_j2000_s` point to `count` entries; `receiver_ecef_m` points
+/// to three doubles; `options` may be NULL for engine defaults; output arrays
+/// point to `count` (`count * 3` for positions) writable entries.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_sp3_emission_media_batch_at_j2000_s_v2(
+    sp3: *const SidereonSp3,
+    satellites: *const *const c_char,
+    emission_epochs_j2000_s: *const f64,
+    count: usize,
+    receiver_ecef_m: *const f64,
+    options: *const SidereonEmissionMediaOptionsV2,
+    out_positions_ecef_m: *mut f64,
+    out_has_positions: *mut bool,
+    out_clocks_s: *mut f64,
+    out_has_clocks_s: *mut bool,
+    out_ionosphere_slant_delays_m: *mut f64,
+    out_has_ionosphere_slant_delays_m: *mut bool,
+    out_troposphere_delays_m: *mut f64,
+    out_has_troposphere_delays_m: *mut bool,
+    out_statuses: *mut SidereonEmissionMediaStatus,
+    out_result_statuses: *mut SidereonStatus,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_sp3_emission_media_batch_at_j2000_s_v2";
+    crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        emission_media_batch_v2_common(
+            OP,
+            &sp3.inner,
+            satellites,
+            emission_epochs_j2000_s,
+            count,
+            receiver_ecef_m,
+            options,
+            out_positions_ecef_m,
+            out_has_positions,
+            out_clocks_s,
+            out_has_clocks_s,
+            out_ionosphere_slant_delays_m,
+            out_has_ionosphere_slant_delays_m,
+            out_troposphere_delays_m,
+            out_has_troposphere_delays_m,
+            out_statuses,
+            out_result_statuses,
+        )
+    })
+}
+
+/// Evaluate emission-epoch states, clocks, and media delays from broadcast
+/// ephemeris in one call using `SidereonEmissionMediaOptionsV2` (exposing VMF1
+/// troposphere mapping, broadcast Klobuchar, broadcast Galileo NeQuick-G,
+/// IONEX, and IONEX with policy). Output arrays are index-aligned with
+/// `satellites`.
+///
+/// Safety: `broadcast` must be a live handle; `satellites` and
+/// `emission_epochs_j2000_s` point to `count` entries; `receiver_ecef_m` points
+/// to three doubles; `options` may be NULL for engine defaults; output arrays
+/// point to `count` (`count * 3` for positions) writable entries.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_broadcast_emission_media_batch_at_j2000_s_v2(
+    broadcast: *const SidereonBroadcastEphemeris,
+    satellites: *const *const c_char,
+    emission_epochs_j2000_s: *const f64,
+    count: usize,
+    receiver_ecef_m: *const f64,
+    options: *const SidereonEmissionMediaOptionsV2,
+    out_positions_ecef_m: *mut f64,
+    out_has_positions: *mut bool,
+    out_clocks_s: *mut f64,
+    out_has_clocks_s: *mut bool,
+    out_ionosphere_slant_delays_m: *mut f64,
+    out_has_ionosphere_slant_delays_m: *mut bool,
+    out_troposphere_delays_m: *mut f64,
+    out_has_troposphere_delays_m: *mut bool,
+    out_statuses: *mut SidereonEmissionMediaStatus,
+    out_result_statuses: *mut SidereonStatus,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_broadcast_emission_media_batch_at_j2000_s_v2";
+    crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
+        emission_media_batch_v2_common(
+            OP,
+            broadcast.inner.as_ref(),
+            satellites,
+            emission_epochs_j2000_s,
+            count,
+            receiver_ecef_m,
+            options,
+            out_positions_ecef_m,
+            out_has_positions,
+            out_clocks_s,
+            out_has_clocks_s,
+            out_ionosphere_slant_delays_m,
+            out_has_ionosphere_slant_delays_m,
+            out_troposphere_delays_m,
+            out_has_troposphere_delays_m,
+            out_statuses,
+            out_result_statuses,
+        )
+    })
 }
 
 /// Evaluate emission-epoch states, clocks, and media delays from a loaded SP3
@@ -409,6 +618,154 @@ unsafe fn emission_media_options_from_c<'a>(
     o.min_elevation_rad = options
         .min_elevation_enabled
         .then_some(options.min_elevation_rad);
+    Ok(o)
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn emission_media_batch_v2_common(
+    fn_name: &str,
+    source: &dyn ObservableEphemerisSource,
+    satellites: *const *const c_char,
+    emission_epochs_j2000_s: *const f64,
+    count: usize,
+    receiver_ecef_m: *const f64,
+    options: *const SidereonEmissionMediaOptionsV2,
+    out_positions_ecef_m: *mut f64,
+    out_has_positions: *mut bool,
+    out_clocks_s: *mut f64,
+    out_has_clocks_s: *mut bool,
+    out_ionosphere_slant_delays_m: *mut f64,
+    out_has_ionosphere_slant_delays_m: *mut bool,
+    out_troposphere_delays_m: *mut f64,
+    out_has_troposphere_delays_m: *mut bool,
+    out_statuses: *mut SidereonEmissionMediaStatus,
+    out_result_statuses: *mut SidereonStatus,
+) -> SidereonStatus {
+    let inputs_result = (|| {
+        let sats = satellites_from_c_tokens(fn_name, satellites, count)?;
+        let epochs = require_slice(
+            emission_epochs_j2000_s,
+            count,
+            fn_name,
+            "emission_epochs_j2000_s",
+        )?
+        .to_vec();
+        let receiver = read_vec3(fn_name, "receiver_ecef_m", receiver_ecef_m)?;
+        let options = emission_media_options_v2_from_c(fn_name, options)?;
+        Ok((sats, epochs, receiver, options))
+    })();
+    c_try!(initialize_emission_media_outputs(
+        fn_name,
+        count,
+        out_positions_ecef_m,
+        out_has_positions,
+        out_clocks_s,
+        out_has_clocks_s,
+        out_ionosphere_slant_delays_m,
+        out_has_ionosphere_slant_delays_m,
+        out_troposphere_delays_m,
+        out_has_troposphere_delays_m,
+        out_statuses,
+        out_result_statuses,
+    ));
+    let (sats, epochs, receiver, options) = c_try!(inputs_result);
+    let batch = match observables_emission_media_batch_at_j2000_s(
+        source, &sats, &epochs, receiver, options,
+    ) {
+        Ok(batch) => batch,
+        Err(err) => return map_observables_error(fn_name, err),
+    };
+    write_emission_media_batch(
+        fn_name,
+        &batch,
+        count,
+        out_positions_ecef_m,
+        out_has_positions,
+        out_clocks_s,
+        out_has_clocks_s,
+        out_ionosphere_slant_delays_m,
+        out_has_ionosphere_slant_delays_m,
+        out_troposphere_delays_m,
+        out_has_troposphere_delays_m,
+        out_statuses,
+        out_result_statuses,
+    )
+}
+
+unsafe fn emission_media_options_v2_from_c<'a>(
+    fn_name: &str,
+    options: *const SidereonEmissionMediaOptionsV2,
+) -> Result<EmissionMediaBatchOptions<'a>, SidereonStatus> {
+    let Some(opts) = options.as_ref() else {
+        return Ok(EmissionMediaBatchOptions::default());
+    };
+    if opts.abi_version != SIDEREON_EMISSION_MEDIA_OPTIONS_V2_ABI {
+        set_last_error(format!(
+            "{fn_name}: unsupported SidereonEmissionMediaOptionsV2 abi_version {}",
+            opts.abi_version
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    let troposphere = if opts.troposphere_enabled {
+        let met = emission_met_from_c(fn_name, &opts.met)?;
+        let mapping = crate::tropo::tropo_mapping_model_from_c(
+            fn_name,
+            opts.tropo_mapping_model,
+            opts.tropo_vmf1_ah,
+            opts.tropo_vmf1_aw,
+        )?;
+        Some(ObservableTroposphereCorrection { met, mapping })
+    } else {
+        None
+    };
+
+    let ionosphere = match opts.ionosphere_kind {
+        v if v == SidereonObservableIonosphereKind::None as u32 => None,
+        v if v == SidereonObservableIonosphereKind::BroadcastKlobuchar as u32 => {
+            Some(ObservableIonosphereCorrection::Broadcast(
+                sidereon_core::atmosphere::IonoModel::Klobuchar(KlobucharParams {
+                    alpha: opts.klobuchar_alpha,
+                    beta: opts.klobuchar_beta,
+                }),
+            ))
+        }
+        v if v == SidereonObservableIonosphereKind::BroadcastGalileoNequickG as u32 => {
+            Some(ObservableIonosphereCorrection::Broadcast(
+                sidereon_core::atmosphere::IonoModel::GalileoNequickG(GalileoNequickCoeffs {
+                    ai0: opts.galileo_nequick_ai0,
+                    ai1: opts.galileo_nequick_ai1,
+                    ai2: opts.galileo_nequick_ai2,
+                }),
+            ))
+        }
+        v if v == SidereonObservableIonosphereKind::Ionex as u32 => {
+            let ionex = require_ref(opts.ionex, fn_name, "options.ionex")?;
+            Some(ObservableIonosphereCorrection::Ionex(&ionex.inner))
+        }
+        v if v == SidereonObservableIonosphereKind::IonexWithPolicy as u32 => {
+            let ionex = require_ref(opts.ionex, fn_name, "options.ionex")?;
+            let policy = super::ionex::ionex_slant_policy_from_c(fn_name, opts.ionex_policy)?;
+            Some(ObservableIonosphereCorrection::IonexWithPolicy(
+                &ionex.inner,
+                policy,
+            ))
+        }
+        other => {
+            set_last_error(format!(
+                "{fn_name}: unknown SidereonObservableIonosphereKind {other}"
+            ));
+            return Err(SidereonStatus::InvalidArgument);
+        }
+    };
+
+    let mut media = ObservableMediaOptions::default();
+    media.troposphere = troposphere;
+    media.ionosphere = ionosphere;
+
+    let mut o = EmissionMediaBatchOptions::default();
+    o.carrier_hz = opts.carrier_hz;
+    o.media = media;
+    o.min_elevation_rad = opts.min_elevation_enabled.then_some(opts.min_elevation_rad);
     Ok(o)
 }
 
@@ -2463,6 +2820,336 @@ mod tests {
                 Err(_) => assert!(!ok[idx], "broadcast row {idx} expected err"),
             }
         }
+        unsafe { sidereon_broadcast_ephemeris_free(broadcast_handle) };
+    }
+
+    #[test]
+    fn emission_media_batch_v2_vmf1_broadcast_iono_and_custom_met_match_engine_bitwise() {
+        let sp3_bytes = include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+        let sp3 = Sp3::parse(sp3_bytes)
+            .unwrap()
+            .with_interpolation_options(Sp3InterpolationOptions::default());
+        let sp3_handle = SidereonSp3 { inner: sp3 };
+
+        let ionex_bytes = include_bytes!("../tests/fixtures/ionex/synthetic_2map_7x7.20i");
+        let ionex = Ionex::parse(ionex_bytes).unwrap();
+        let ionex_handle = SidereonIonex { inner: ionex };
+
+        let nav_bytes = include_bytes!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+        let mut broadcast_handle = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_broadcast_ephemeris_parse_nav(
+                    nav_bytes.as_ptr(),
+                    nav_bytes.len(),
+                    &mut broadcast_handle,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        let broadcast_ref = unsafe { &*broadcast_handle };
+
+        // Receiver at lat = 40 deg, lon = 10 deg, h = 2000 m (non-zero altitude
+        // so local Met(795 hPa, 275 K, 0.20 RH) differs substantially from standard Met).
+        let receiver_geo =
+            Wgs84Geodetic::new(40.0_f64.to_radians(), 10.0_f64.to_radians(), 2000.0).unwrap();
+        let receiver_ecef = geodetic_to_itrf(receiver_geo).unwrap().as_array();
+        let t_sp3 = 646_272_000.0 + 3600.0;
+        let visible_sats: Vec<GnssSatelliteId> = (1..=32)
+            .filter_map(|prn| {
+                let sat = GnssSatelliteId::new(GnssSystem::Gps, prn).unwrap();
+                let pred = observables_predict(
+                    &sp3_handle.inner,
+                    sat,
+                    receiver_ecef,
+                    t_sp3,
+                    PredictOptions::default(),
+                )
+                .ok()?;
+                (pred.elevation_deg > 15.0).then_some(sat)
+            })
+            .take(2)
+            .collect();
+        assert_eq!(visible_sats.len(), 2);
+        let core_sats = [
+            visible_sats[0],
+            visible_sats[1],
+            GnssSatelliteId::new(GnssSystem::Gps, 99).unwrap(),
+        ];
+        let sat_c: Vec<std::ffi::CString> = core_sats
+            .iter()
+            .map(|s| std::ffi::CString::new(s.to_string()).unwrap())
+            .collect();
+        let sat_ptrs: Vec<*const c_char> = sat_c.iter().map(|s| s.as_ptr()).collect();
+        let epochs_sp3 = [t_sp3; 3];
+
+        let run_sp3_v2_and_check =
+            |c_opts: &SidereonEmissionMediaOptionsV2, core_opts: EmissionMediaBatchOptions<'_>| {
+                let expected = observables_emission_media_batch_at_j2000_s(
+                    &sp3_handle.inner,
+                    &core_sats,
+                    &epochs_sp3,
+                    receiver_ecef,
+                    core_opts,
+                )
+                .unwrap();
+                let n = core_sats.len();
+                let mut pos = vec![0.0_f64; n * 3];
+                let mut has_pos = vec![false; n];
+                let mut clk = vec![0.0_f64; n];
+                let mut has_clk = vec![false; n];
+                let mut iono = vec![0.0_f64; n];
+                let mut has_iono = vec![false; n];
+                let mut tropo = vec![0.0_f64; n];
+                let mut has_tropo = vec![false; n];
+                let mut statuses = vec![SidereonEmissionMediaStatus::Error; n];
+                let mut result_statuses = vec![SidereonStatus::Panic; n];
+                assert_eq!(
+                    unsafe {
+                        sidereon_sp3_emission_media_batch_at_j2000_s_v2(
+                            &sp3_handle,
+                            sat_ptrs.as_ptr(),
+                            epochs_sp3.as_ptr(),
+                            n,
+                            receiver_ecef.as_ptr(),
+                            c_opts,
+                            pos.as_mut_ptr(),
+                            has_pos.as_mut_ptr(),
+                            clk.as_mut_ptr(),
+                            has_clk.as_mut_ptr(),
+                            iono.as_mut_ptr(),
+                            has_iono.as_mut_ptr(),
+                            tropo.as_mut_ptr(),
+                            has_tropo.as_mut_ptr(),
+                            statuses.as_mut_ptr(),
+                            result_statuses.as_mut_ptr(),
+                        )
+                    },
+                    SidereonStatus::Ok
+                );
+                let mut any_valid = false;
+                for i in 0..n {
+                    assert_eq!(has_pos[i], expected.positions_ecef_m[i].is_some());
+                    if let Some(p) = expected.positions_ecef_m[i] {
+                        for k in 0..3 {
+                            assert_eq!(pos[i * 3 + k].to_bits(), p[k].to_bits());
+                        }
+                    }
+                    assert_eq!(has_clk[i], expected.clocks_s[i].is_some());
+                    if let Some(c) = expected.clocks_s[i] {
+                        assert_eq!(clk[i].to_bits(), c.to_bits());
+                    }
+                    assert_eq!(has_iono[i], expected.ionosphere_slant_delays_m[i].is_some());
+                    if let Some(d) = expected.ionosphere_slant_delays_m[i] {
+                        assert_eq!(iono[i].to_bits(), d.to_bits());
+                    }
+                    assert_eq!(has_tropo[i], expected.troposphere_delays_m[i].is_some());
+                    if let Some(d) = expected.troposphere_delays_m[i] {
+                        assert_eq!(tropo[i].to_bits(), d.to_bits());
+                    }
+                    if statuses[i] == SidereonEmissionMediaStatus::Valid {
+                        any_valid = true;
+                    }
+                }
+                assert!(any_valid);
+                (tropo, iono, statuses)
+            };
+
+        let mut base_opts = MaybeUninit::<SidereonEmissionMediaOptionsV2>::uninit();
+        assert_eq!(
+            unsafe { sidereon_emission_media_options_v2_init(base_opts.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let base_opts = unsafe { base_opts.assume_init() };
+
+        // 1. VMF1 + Broadcast Klobuchar + local surface Met (795 hPa, 275 K, 0.20 RH).
+        let mut vmf1_klob = base_opts;
+        vmf1_klob.troposphere_enabled = true;
+        vmf1_klob.met = SidereonMet {
+            pressure_hpa: 795.0,
+            temperature_k: 275.0,
+            relative_humidity: 0.20,
+        };
+        vmf1_klob.tropo_mapping_model = SidereonTropoMappingModel::Vmf1 as u32;
+        vmf1_klob.tropo_vmf1_ah = 0.001_232_03;
+        vmf1_klob.tropo_vmf1_aw = 0.000_556_5;
+        vmf1_klob.ionosphere_kind = SidereonObservableIonosphereKind::BroadcastKlobuchar as u32;
+        vmf1_klob.klobuchar_alpha = [1.0e-8, 1.5e-8, -5.96e-8, -5.96e-8];
+        vmf1_klob.klobuchar_beta = [9.0e4, 1.31e5, -1.96e5, -1.96e5];
+        // Inactive NeQuick / IONEX fields left garbage to verify they are not checked.
+        vmf1_klob.galileo_nequick_ai0 = f64::NAN;
+        vmf1_klob.ionex = ptr::null();
+
+        let mut core_vmf1_klob = EmissionMediaBatchOptions::default();
+        core_vmf1_klob.media.troposphere = Some(ObservableTroposphereCorrection {
+            met: Met::new(795.0, 275.0, 0.20).unwrap(),
+            mapping: MappingModel::Vmf1 {
+                ah: 0.001_232_03,
+                aw: 0.000_556_5,
+            },
+        });
+        core_vmf1_klob.media.ionosphere = Some(ObservableIonosphereCorrection::Broadcast(
+            sidereon_core::atmosphere::IonoModel::Klobuchar(KlobucharParams {
+                alpha: vmf1_klob.klobuchar_alpha,
+                beta: vmf1_klob.klobuchar_beta,
+            }),
+        ));
+        let (tropo_local, iono_klob, _) = run_sp3_v2_and_check(&vmf1_klob, core_vmf1_klob);
+
+        // Compare against default Niell + standard Met: delays must differ.
+        let mut niell_std = base_opts;
+        niell_std.troposphere_enabled = true;
+        niell_std.tropo_vmf1_ah = f64::NAN; // inactive under Niell
+        let mut core_niell_std = EmissionMediaBatchOptions::default();
+        core_niell_std.media.troposphere = Some(ObservableTroposphereCorrection::default());
+        let (tropo_std, _, statuses_std) = run_sp3_v2_and_check(&niell_std, core_niell_std);
+        for i in 0..core_sats.len() {
+            if statuses_std[i] == SidereonEmissionMediaStatus::Valid {
+                assert_ne!(tropo_local[i].to_bits(), tropo_std[i].to_bits());
+                assert!(iono_klob[i] > 0.0);
+            }
+        }
+
+        // 2. VMF1 + Broadcast Galileo NeQuick-G.
+        let mut vmf1_nequick = vmf1_klob;
+        vmf1_nequick.ionosphere_kind =
+            SidereonObservableIonosphereKind::BroadcastGalileoNequickG as u32;
+        vmf1_nequick.galileo_nequick_ai0 = 63.7;
+        vmf1_nequick.galileo_nequick_ai1 = 0.0;
+        vmf1_nequick.galileo_nequick_ai2 = 0.0;
+        vmf1_nequick.klobuchar_alpha = [f64::NAN; 4]; // inactive under NeQuick-G
+        let mut core_nequick = core_vmf1_klob;
+        core_nequick.media.ionosphere = Some(ObservableIonosphereCorrection::Broadcast(
+            sidereon_core::atmosphere::IonoModel::GalileoNequickG(GalileoNequickCoeffs {
+                ai0: 63.7,
+                ai1: 0.0,
+                ai2: 0.0,
+            }),
+        ));
+        run_sp3_v2_and_check(&vmf1_nequick, core_nequick);
+
+        // 3. IonexWithPolicy (Hold).
+        let mut ionex_hold = base_opts;
+        ionex_hold.troposphere_enabled = true;
+        ionex_hold.ionosphere_kind = SidereonObservableIonosphereKind::IonexWithPolicy as u32;
+        ionex_hold.ionex = &ionex_handle;
+        ionex_hold.ionex_policy = SidereonIonexSlantPolicy {
+            coverage: SidereonIonexCoveragePolicy::Hold as u32,
+            missing_nodes: SidereonIonexMissingNodePolicy::Strict as u32,
+            mapping: SidereonIonexMappingPolicy::SingleLayer as u32,
+        };
+        let mut core_ionex_hold = EmissionMediaBatchOptions::default();
+        core_ionex_hold.media.troposphere = Some(ObservableTroposphereCorrection::default());
+        let mut hold_policy = IonexSlantPolicy::default();
+        hold_policy.coverage = IonexCoveragePolicy::Hold;
+        core_ionex_hold.media.ionosphere = Some(ObservableIonosphereCorrection::IonexWithPolicy(
+            &ionex_handle.inner,
+            hold_policy,
+        ));
+        run_sp3_v2_and_check(&ionex_hold, core_ionex_hold);
+
+        // 4. Broadcast V2 with VMF1 + Klobuchar matches engine bit-for-bit.
+        let t_bc = 646_358_400.0;
+        let epochs_bc = [t_bc; 3];
+        let expected_bc = observables_emission_media_batch_at_j2000_s(
+            broadcast_ref.inner.as_ref(),
+            &core_sats,
+            &epochs_bc,
+            receiver_ecef,
+            core_vmf1_klob,
+        )
+        .unwrap();
+        let n = core_sats.len();
+        let mut pos = vec![0.0_f64; n * 3];
+        let mut has_pos = vec![false; n];
+        let mut clk = vec![0.0_f64; n];
+        let mut has_clk = vec![false; n];
+        let mut iono = vec![0.0_f64; n];
+        let mut has_iono = vec![false; n];
+        let mut tropo = vec![0.0_f64; n];
+        let mut has_tropo = vec![false; n];
+        let mut statuses = vec![SidereonEmissionMediaStatus::Error; n];
+        let mut result_statuses = vec![SidereonStatus::Panic; n];
+        assert_eq!(
+            unsafe {
+                sidereon_broadcast_emission_media_batch_at_j2000_s_v2(
+                    broadcast_handle,
+                    sat_ptrs.as_ptr(),
+                    epochs_bc.as_ptr(),
+                    n,
+                    receiver_ecef.as_ptr(),
+                    &vmf1_klob,
+                    pos.as_mut_ptr(),
+                    has_pos.as_mut_ptr(),
+                    clk.as_mut_ptr(),
+                    has_clk.as_mut_ptr(),
+                    iono.as_mut_ptr(),
+                    has_iono.as_mut_ptr(),
+                    tropo.as_mut_ptr(),
+                    has_tropo.as_mut_ptr(),
+                    statuses.as_mut_ptr(),
+                    result_statuses.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        for i in 0..n {
+            assert_eq!(has_iono[i], expected_bc.ionosphere_slant_delays_m[i].is_some());
+            if let Some(d) = expected_bc.ionosphere_slant_delays_m[i] {
+                assert_eq!(iono[i].to_bits(), d.to_bits());
+            }
+            assert_eq!(has_tropo[i], expected_bc.troposphere_delays_m[i].is_some());
+            if let Some(d) = expected_bc.troposphere_delays_m[i] {
+                assert_eq!(tropo[i].to_bits(), d.to_bits());
+            }
+        }
+
+        // 5. Validation errors: bad ABI version, bad mapping/iono enum, null ionex, bad met.
+        let mut check_bad =
+            |bad_opts: &SidereonEmissionMediaOptionsV2, expected_status: SidereonStatus| {
+            assert_eq!(
+                unsafe {
+                    sidereon_sp3_emission_media_batch_at_j2000_s_v2(
+                        &sp3_handle,
+                        sat_ptrs.as_ptr(),
+                        epochs_sp3.as_ptr(),
+                        n,
+                        receiver_ecef.as_ptr(),
+                        bad_opts,
+                        pos.as_mut_ptr(),
+                        has_pos.as_mut_ptr(),
+                        clk.as_mut_ptr(),
+                        has_clk.as_mut_ptr(),
+                        iono.as_mut_ptr(),
+                        has_iono.as_mut_ptr(),
+                        tropo.as_mut_ptr(),
+                        has_tropo.as_mut_ptr(),
+                        statuses.as_mut_ptr(),
+                        result_statuses.as_mut_ptr(),
+                    )
+                },
+                expected_status
+            );
+        };
+        let mut bad = base_opts;
+        bad.abi_version = 99;
+        check_bad(&bad, SidereonStatus::InvalidArgument);
+        bad = base_opts;
+        bad.troposphere_enabled = true;
+        bad.tropo_mapping_model = 99;
+        check_bad(&bad, SidereonStatus::InvalidArgument);
+        bad = base_opts;
+        bad.ionosphere_kind = 99;
+        check_bad(&bad, SidereonStatus::InvalidArgument);
+        bad = base_opts;
+        bad.ionosphere_kind = SidereonObservableIonosphereKind::Ionex as u32;
+        bad.ionex = ptr::null();
+        check_bad(&bad, SidereonStatus::NullPointer);
+        bad = base_opts;
+        bad.troposphere_enabled = true;
+        bad.met.pressure_hpa = -5.0;
+        check_bad(&bad, SidereonStatus::InvalidArgument);
+
         unsafe { sidereon_broadcast_ephemeris_free(broadcast_handle) };
     }
 }
