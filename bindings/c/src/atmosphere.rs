@@ -103,13 +103,15 @@ pub struct SidereonAtmosphereOutput {
 /// Domain limits: `doy` in `1..=366`, `alt_km` in `[0, 1000]` km, `lat_deg` in
 /// `[-90, 90]` degrees, and `f107`, `f107a`, `ap`, and `ap_array` entries (when
 /// `has_ap_array` is true) finite and nonnegative. Violations, non-finite inputs,
-/// or evaluations yielding negative density or non-positive temperature return
+/// and evaluations with a result that is not finite return
 /// `SIDEREON_STATUS_INVALID_ARGUMENT` with
 /// `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE` (`out_of_domain` or
 /// `non_finite_input`). The `missing_ap_array` variant also belongs to the
 /// `SIDEREON_ENGINE_ERROR_FAMILY_ATMOSPHERE` error schema for completeness, but
 /// is not triggerable through `sidereon_atmosphere_nrlmsise00` because
 /// `has_ap_array` always pairs Ap-history mode selection with `ap_array`.
+///
+/// Every finite result of the model is returned, a negative density included.
 ///
 /// Safety: input must point to a SidereonAtmosphereInput; out must point to a
 /// SidereonAtmosphereOutput.
@@ -612,6 +614,58 @@ mod tests {
                 assert!(out.temperature_k > 0.0);
             }
         }
+    }
+
+    #[test]
+    fn atmosphere_returns_every_finite_result() {
+        let mut input = sidereon_atmosphere_input_default();
+        input.year = 2024;
+        input.doy = 172;
+        input.sec = 29000.0;
+        input.lat_deg = 60.0;
+        input.lon_deg = -70.0;
+        input.has_lst = true;
+        input.lst = 16.0;
+
+        let (mut returned, mut refused) = (0, 0);
+        for alt_km in [0.0, 30.0, 50.0, 62.0, 80.0, 100.0, 200.0, 400.0] {
+            for ap in [400.0, 600.0, 700.0, 1000.0, 5000.0] {
+                input.alt_km = alt_km;
+                input.ap = ap;
+                let core = NrlmsiseInput {
+                    year: input.year,
+                    doy: input.doy,
+                    sec: input.sec,
+                    alt: alt_km,
+                    g_lat: input.lat_deg,
+                    g_long: input.lon_deg,
+                    lst: input.lst,
+                    f107a: input.f107a,
+                    f107: input.f107,
+                    ap,
+                    ap_array: None,
+                };
+                let mut out = SidereonAtmosphereOutput {
+                    density_kg_m3: 0.0,
+                    temperature_k: 0.0,
+                };
+                let status = unsafe { sidereon_atmosphere_nrlmsise00(&input, &mut out) };
+                let label = format!("alt {alt_km} km, ap {ap}");
+                let Ok(expected) = gtd7d(&core, &Flags::metric()) else {
+                    assert_eq!(status, SidereonStatus::InvalidArgument, "{label}");
+                    refused += 1;
+                    continue;
+                };
+                assert_eq!(status, SidereonStatus::Ok, "{label}");
+                assert_eq!(out.density_kg_m3.to_bits(), expected.density().to_bits());
+                assert_eq!(
+                    out.temperature_k.to_bits(),
+                    expected.temperature_alt().to_bits()
+                );
+                returned += 1;
+            }
+        }
+        assert_eq!((returned, refused), (37, 3));
     }
 
     #[test]

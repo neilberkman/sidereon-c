@@ -513,7 +513,10 @@ pub struct SidereonTcaPropagatedCovariancePcOptions {
     pub max_steps: u32,
     /// Whether mu_km3_s2 overrides the engine default Earth value.
     pub mu_km3_s2_enabled: bool,
-    /// Gravitational parameter in km^3/s^2 when enabled.
+    /// Gravitational parameter in km^3/s^2 when enabled. `EarthPhaseA` and `EarthPhaseB`
+    /// have their own gravitational parameter; a value given here is ignored with
+    /// them. In a `Composite` it applies to two-body and zonal gravity; the other
+    /// components keep their own values.
     pub mu_km3_s2: f64,
 }
 

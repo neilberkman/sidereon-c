@@ -56,7 +56,10 @@ pub struct SidereonOrbitParameterFitOptions {
     pub solar_shadow: *const SidereonRadiationShadowOptions,
     /// Optional Earth albedo and infrared pressure component.
     pub earth_radiation_pressure: *const SidereonEarthRadiationPressureOptions,
-    /// Optional central gravity override in km³/s².
+    /// Optional central gravity override in km³/s². `EarthPhaseA` and `EarthPhaseB`
+    /// have their own gravitational parameter; a value given here is ignored with
+    /// them. In a `Composite` it applies to two-body and zonal gravity; the other
+    /// components keep their own values.
     pub mu_km3_s2: *const f64,
     /// Optional drag parameters.
     pub drag: *const SidereonDragParameters,
@@ -1249,7 +1252,10 @@ pub struct SidereonOrbitParameterFitOptionsV2 {
     pub solar_shadow: *const SidereonRadiationShadowOptions,
     /// Optional Earth albedo and infrared pressure component.
     pub earth_radiation_pressure: *const SidereonEarthRadiationPressureOptions,
-    /// Optional central gravity override in km³/s².
+    /// Optional central gravity override in km³/s². `EarthPhaseA` and `EarthPhaseB`
+    /// have their own gravitational parameter; a value given here is ignored with
+    /// them. In a `Composite` it applies to two-body and zonal gravity; the other
+    /// components keep their own values.
     pub mu_km3_s2: *const f64,
     /// Optional drag parameters.
     pub drag: *const SidereonDragParameters,
