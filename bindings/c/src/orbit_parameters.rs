@@ -124,13 +124,15 @@ pub extern "C" fn sidereon_orbit_parameter_fit_options_default() -> SidereonOrbi
 unsafe fn options_from_c(
     operation: &str,
     input: &SidereonOrbitParameterFitOptions,
+    mode: ValidityMode,
 ) -> Result<OrbitParameterFitOptions, SidereonStatus> {
-    options_v2_from_c(operation, &(*input).into())
+    options_v2_from_c(operation, &(*input).into(), mode)
 }
 
 unsafe fn options_v2_from_c(
     operation: &str,
     input: &SidereonOrbitParameterFitOptionsV2,
+    mode: ValidityMode,
 ) -> Result<OrbitParameterFitOptions, SidereonStatus> {
     let mut config = crate::ephemeris::default_state_propagation_config();
     config.force_model = input.force_model;
@@ -178,7 +180,7 @@ unsafe fn options_v2_from_c(
     options.estimator = estimator_from_c(operation, &input.estimator)?;
     options.propagation_context = force_context_from_c(
         input.propagation_context,
-        propagation_context_from_c(&config),
+        propagation_context_from_c(&config, mode),
     );
     options.observation_sigma_m = input.observation_sigma_m;
     options.max_iterations = input.max_iterations;
@@ -364,7 +366,11 @@ pub unsafe extern "C" fn sidereon_fit_inertial_orbit_parameters(
         || {
             let satellite = parse_satellite_token(OP, satellite)?;
             let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
-            let options = options_from_c(OP, require_ref(options, OP, "options")?)?;
+            let options = options_from_c(
+                OP,
+                require_ref(options, OP, "options")?,
+                ValidityMode::Strict,
+            )?;
 
             let rows = require_slice(samples, count, OP, "samples")?;
             let samples = rows
@@ -409,8 +415,8 @@ pub unsafe extern "C" fn sidereon_fit_inertial_orbit_parameters_with_validity(
         || {
             let satellite = parse_satellite_token(OP, satellite)?;
             let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
-            let options = options_from_c(OP, require_ref(options, OP, "options")?)?;
             let mode = validity_mode(permissive);
+            let options = options_from_c(OP, require_ref(options, OP, "options")?, mode)?;
             let rows = require_slice(samples, count, OP, "samples")?;
             let samples = rows
                 .iter()
@@ -461,8 +467,8 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_orbit_parameters(
         || {
             let satellite = parse_satellite_token(OP, satellite)?;
             let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
-            let options = options_from_c(OP, require_ref(options, OP, "options")?)?;
             let mode = ValidityMode::Strict;
+            let options = options_from_c(OP, require_ref(options, OP, "options")?, mode)?;
             let product = require_ref(product, OP, "product")?;
             let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
             let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider = provider
@@ -509,8 +515,8 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_orbit_parameters_with_validity(
         || {
             let satellite = parse_satellite_token(OP, satellite)?;
             let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
-            let options = options_from_c(OP, require_ref(options, OP, "options")?)?;
             let mode = validity_mode(permissive);
+            let options = options_from_c(OP, require_ref(options, OP, "options")?, mode)?;
             let product = require_ref(product, OP, "product")?;
             let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
             let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider = provider
@@ -1451,7 +1457,11 @@ pub unsafe extern "C" fn sidereon_fit_inertial_orbit_parameters_v2(
         || {
             let satellite = parse_satellite_token(OP, satellite)?;
             let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
-            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
+            let options = options_v2_from_c(
+                OP,
+                require_ref(options, OP, "options")?,
+                ValidityMode::Strict,
+            )?;
             let rows = require_slice(samples, count, OP, "samples")?;
             let samples = rows
                 .iter()
@@ -1498,8 +1508,8 @@ pub unsafe extern "C" fn sidereon_fit_inertial_orbit_parameters_with_validity_v2
         || {
             let satellite = parse_satellite_token(OP, satellite)?;
             let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
-            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
             let mode = validity_mode(permissive);
+            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?, mode)?;
             let rows = require_slice(samples, count, OP, "samples")?;
             let samples = rows
                 .iter()
@@ -1553,7 +1563,11 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_orbit_parameters_v2(
         || {
             let satellite = parse_satellite_token(OP, satellite)?;
             let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
-            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
+            let options = options_v2_from_c(
+                OP,
+                require_ref(options, OP, "options")?,
+                ValidityMode::Strict,
+            )?;
             let product = require_ref(product, OP, "product")?;
             let embedded = TdbEarthOrientationProvider::new().with_validity(ValidityMode::Strict);
             let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider = provider
@@ -1603,8 +1617,8 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_orbit_parameters_with_validity_v2
         || {
             let satellite = parse_satellite_token(OP, satellite)?;
             let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
-            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
             let mode = validity_mode(permissive);
+            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?, mode)?;
             let product = require_ref(product, OP, "product")?;
             let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
             let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider = provider
@@ -1651,7 +1665,11 @@ pub unsafe extern "C" fn sidereon_fit_inertial_orbit_parameters_with_formal_cova
         || {
             let satellite = parse_satellite_token(OP, satellite)?;
             let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
-            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
+            let options = options_v2_from_c(
+                OP,
+                require_ref(options, OP, "options")?,
+                ValidityMode::Strict,
+            )?;
             let rows = require_slice(samples, count, OP, "samples")?;
             let samples = rows
                 .iter()
@@ -1702,8 +1720,8 @@ pub unsafe extern "C" fn sidereon_fit_inertial_orbit_parameters_with_formal_cova
         || {
             let satellite = parse_satellite_token(OP, satellite)?;
             let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
-            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
             let mode = validity_mode(permissive);
+            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?, mode)?;
             let rows = require_slice(samples, count, OP, "samples")?;
             let samples = rows
                 .iter()
@@ -1757,7 +1775,11 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_orbit_parameters_with_formal_cova
         || {
             let satellite = parse_satellite_token(OP, satellite)?;
             let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
-            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
+            let options = options_v2_from_c(
+                OP,
+                require_ref(options, OP, "options")?,
+                ValidityMode::Strict,
+            )?;
             let product = require_ref(product, OP, "product")?;
             let embedded = TdbEarthOrientationProvider::new().with_validity(ValidityMode::Strict);
             let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider = provider
@@ -1807,8 +1829,8 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_orbit_parameters_with_formal_cova
         || {
             let satellite = parse_satellite_token(OP, satellite)?;
             let initial_state = initial_state.as_ref().map(cartesian_state_from_c);
-            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?)?;
             let mode = validity_mode(permissive);
+            let options = options_v2_from_c(OP, require_ref(options, OP, "options")?, mode)?;
             let product = require_ref(product, OP, "product")?;
             let embedded = TdbEarthOrientationProvider::new().with_validity(mode);
             let orientation: &dyn sidereon_core::astro::frames::EarthOrientationProvider = provider
@@ -2396,6 +2418,59 @@ mod error_tests {
             sidereon_orbit_parameter_fit_free(fit);
             sidereon_space_weather_table_free(lenient_table);
             sidereon_space_weather_table_free(strict_table);
+        }
+    }
+
+    /// With a UT1 policy in the call and no provider in the context, the
+    /// built-in Earth orientation of the force model has the policy of the call.
+    #[test]
+    fn built_in_orientation_has_the_ut1_policy_of_the_parameter_fit() {
+        let sat = GnssSatelliteId::from_str("G01").expect("G01");
+        let bytes =
+            include_bytes!("../tests/fixtures/sp3/IGS0OPSFIN_20261200945_02H30M_15M_ORB.SP3");
+        let mut options = sidereon_orbit_parameter_fit_options_v2_default();
+        options.force_model = SidereonPropagationForceModel::EarthPhaseB as u32;
+        unsafe {
+            let mut sp3 = ptr::null_mut();
+            assert_eq!(
+                crate::sp3::sidereon_sp3_load(bytes.as_ptr(), bytes.len(), &mut sp3),
+                SidereonStatus::Ok
+            );
+            for mode in [ValidityMode::Permissive, ValidityMode::Strict] {
+                let provider = TdbEarthOrientationProvider::new().with_validity(mode);
+                let mut core = options_v2_from_c("test", &options, mode).expect("valid options");
+                core.propagation_context =
+                    PropagationContext::new().with_body_fixed_frame_provider(Arc::new(provider));
+                let expected = od::fit_sp3_ecef_orbit_parameters_with_validity(
+                    &(*sp3).inner,
+                    sat,
+                    &provider,
+                    None,
+                    &core,
+                    mode,
+                )
+                .expect("engine fit");
+                let mut fit = ptr::null_mut();
+                assert_eq!(
+                    sidereon_fit_sp3_ecef_orbit_parameters_with_validity_v2(
+                        sp3,
+                        ptr::null(),
+                        c"G01".as_ptr(),
+                        ptr::null(),
+                        &options,
+                        mode == ValidityMode::Permissive,
+                        &mut fit,
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_eq!((*fit).inner, expected.value);
+                assert_eq!(
+                    (*fit).degraded,
+                    SidereonUt1Degradation::from_core(expected.degraded)
+                );
+                sidereon_orbit_parameter_fit_free(fit);
+            }
+            crate::sp3::sidereon_sp3_free(sp3);
         }
     }
 }

@@ -21392,8 +21392,8 @@ typedef struct SidereonGapFitOptions {
      * Custom orbit-fit options used when `use_custom_fit` is true.
      *
      * Options that no samples can be fitted with (such as a space-weather
-     * table without drag, or a tide without an Earth-orientation provider of
-     * the same UT1 policy) are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`
+     * table without drag, or an Earth-orientation provider in `environment`
+     * with another UT1 policy) are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`
      * and `gap_fit_options` in `SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS`,
      * also when the series has no gap.
      */
@@ -21404,9 +21404,9 @@ typedef struct SidereonGapFitOptions {
     const struct SidereonStatePropagationEnvironment *environment;
     /**
      * UT1 validity policy: true selects `ValidityMode::Permissive` (default),
-     * false selects `ValidityMode::Strict`. The Earth-orientation provider of
-     * the fit must have the same policy. The built-in provider, used by force
-     * models that need one when `environment` gives none, is strict.
+     * false selects `ValidityMode::Strict`. The built-in Earth-orientation
+     * provider, used by force models that need one when `environment` gives
+     * none, has this policy. A provider in `environment` must have it too.
      */
     bool permissive_ut1;
 } SidereonGapFitOptions;
@@ -21451,8 +21451,8 @@ typedef struct SidereonGapFitOptionsV2 {
      * `use_custom_fit` is true.
      *
      * Options that no samples can be fitted with (such as a space-weather
-     * table without drag, or a tide without an Earth-orientation provider of
-     * the same UT1 policy) are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`
+     * table without drag, or an Earth-orientation provider in `environment`
+     * with another UT1 policy) are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`
      * and `gap_fit_options` in `SIDEREON_ENGINE_ERROR_FAMILY_SATELLITE_EVENTS`,
      * also when the series has no gap.
      */
@@ -21463,9 +21463,9 @@ typedef struct SidereonGapFitOptionsV2 {
     const struct SidereonStatePropagationEnvironment *environment;
     /**
      * UT1 validity policy: true selects `ValidityMode::Permissive` (default),
-     * false selects `ValidityMode::Strict`. The Earth-orientation provider of
-     * the fit must have the same policy. The built-in provider, used by force
-     * models that need one when `environment` gives none, is strict.
+     * false selects `ValidityMode::Strict`. The built-in Earth-orientation
+     * provider, used by force models that need one when `environment` gives
+     * none, has this policy. A provider in `environment` must have it too.
      */
     bool permissive_ut1;
 } SidereonGapFitOptionsV2;

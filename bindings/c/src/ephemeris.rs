@@ -182,7 +182,7 @@ pub unsafe extern "C" fn sidereon_propagate_state(
         let config = c_try!(require_ref(config, FN, "config"));
         let times = c_try!(times_from_c(FN, times_s, time_count,));
         let propagator = c_try!(state_propagator_from_c(FN, config));
-        let context = propagation_context_from_c(config);
+        let context = propagation_context_from_c(config, ValidityMode::Strict);
         let states = match propagator.ephemeris_with_context(times, &context) {
             Ok(states) => states,
             Err(err) => {
@@ -220,7 +220,7 @@ pub unsafe extern "C" fn sidereon_propagate_state_with_tide_system(
             config,
             tide_system
         ));
-        let context = propagation_context_from_c(config);
+        let context = propagation_context_from_c(config, ValidityMode::Strict);
         let states = match propagator.ephemeris_with_context(times, &context) {
             Ok(states) => states,
             Err(err) => {
