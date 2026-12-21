@@ -2032,21 +2032,22 @@ fn default_solve_policy() -> SidereonSppSolvePolicy {
 }
 
 fn default_spp_inputs_v2() -> SidereonSppInputsV2 {
+    let defaults = SolveInputs::default();
     SidereonSppInputsV2 {
         base: SidereonSppInputs {
             observations: ptr::null(),
             observation_count: 0,
-            t_rx_j2000_s: 0.0,
-            t_rx_second_of_day_s: 0.0,
-            day_of_year: 0.0,
-            initial_guess: [0.0; 4],
-            ionosphere: false,
-            troposphere: false,
-            klobuchar_alpha: [0.0; 4],
-            klobuchar_beta: [0.0; 4],
-            pressure_hpa: 0.0,
-            temperature_k: 0.0,
-            relative_humidity: 0.0,
+            t_rx_j2000_s: defaults.t_rx_j2000_s,
+            t_rx_second_of_day_s: defaults.t_rx_second_of_day_s,
+            day_of_year: defaults.day_of_year,
+            initial_guess: defaults.initial_guess,
+            ionosphere: defaults.corrections.ionosphere,
+            troposphere: defaults.corrections.troposphere,
+            klobuchar_alpha: defaults.klobuchar.alpha,
+            klobuchar_beta: defaults.klobuchar.beta,
+            pressure_hpa: defaults.met.pressure_hpa,
+            temperature_k: defaults.met.temperature_k,
+            relative_humidity: defaults.met.relative_humidity,
             with_geodetic: false,
             pseudorange_code: SidereonPseudorangeCode::SingleFrequency as u32,
         },

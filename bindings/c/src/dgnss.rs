@@ -350,6 +350,64 @@ pub unsafe extern "C" fn sidereon_dgnss_position_solve(
     )
 }
 
+/// Solve differential GNSS position using the complete `SidereonSppInputsV3`
+/// input struct (exposing Galileo NeQuick-G, SBAS iono grid, QZSS clock model,
+/// troposphere model, BeiDou Klobuchar, GLONASS channels, and robust
+/// reweighting). Release the returned handle with
+/// `sidereon_dgnss_solution_free`.
+///
+/// Safety: `sp3` is a live handle; `base_position_m` points to 3 doubles;
+/// `base_observations` points to `base_count` entries; `rover_observations`
+/// points to `rover_count` entries; `inputs` points to a `SidereonSppInputsV3`;
+/// `out_solution` points to storage for a `SidereonDgnssSolution*`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_dgnss_position_solve_v3(
+    sp3: *const SidereonSp3,
+    base_position_m: *const f64,
+    base_observations: *const SidereonCodeObservation,
+    base_count: usize,
+    rover_observations: *const SidereonCodeObservation,
+    rover_count: usize,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    out_solution: *mut *mut SidereonDgnssSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_dgnss_position_solve_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+        *out_solution = ptr::null_mut();
+        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
+        let base_pos = c_try!(read_vec3(OP, "base_position_m", base_position_m));
+        let base_obs = c_try!(code_observations_from_c(
+            OP,
+            base_observations,
+            base_count
+        ));
+        let rover_obs = c_try!(code_observations_from_c(
+            OP,
+            rover_observations,
+            rover_count
+        ));
+        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
+        c_try!(reject_unusable_max_gdop(OP, &inputs.base.policy));
+        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
+        match sidereon_core::dgnss::solve_position(
+            &sp3.inner,
+            base_pos,
+            &base_obs,
+            &rover_obs,
+            solve_inputs,
+            inputs.base.base.with_geodetic,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out_solution, SidereonDgnssSolution { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_dgnss_error(OP, err),
+        }
+    })
+}
+
 /// Write the corrected-observation and dropped-satellite counts. Either out
 /// pointer may be NULL.
 ///
@@ -1189,5 +1247,171 @@ mod tests {
         assert!(payload.is_empty());
         unsafe { sidereon_dgnss_corrections_free(out_corr) };
         clear_engine_error();
+    }
+
+    #[test]
+    fn dgnss_position_solve_v3_matches_engine_with_models_and_robust() {
+        let sp3_bytes = include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+        let sp3 = SidereonSp3 {
+            inner: Sp3::parse(sp3_bytes)
+                .unwrap()
+                .with_interpolation_options(Sp3InterpolationOptions::default()),
+        };
+
+        let base_pos = [3_582_105.0_f64, 532_590.0, 5_232_754.0];
+        let rover_pos = [base_pos[0] + 500.0, base_pos[1] - 300.0, base_pos[2] + 200.0];
+        let t_rx = 646_272_000.0 + 3600.0;
+
+        let mut base_core = Vec::new();
+        let mut rover_core = Vec::new();
+        for prn in 1..=32 {
+            let sat = GnssSatelliteId::new(GnssSystem::Gps, prn).unwrap();
+            let (Ok(pb), Ok(pr)) = (
+                observables_predict(&sp3.inner, sat, base_pos, t_rx, PredictOptions::default()),
+                observables_predict(&sp3.inner, sat, rover_pos, t_rx, PredictOptions::default()),
+            ) else {
+                continue;
+            };
+            if pb.elevation_deg > 12.0 && pr.elevation_deg > 12.0 {
+                let sat_clk_m =
+                    pb.sat_clock_s.unwrap_or(0.0) * sidereon_core::constants::C_M_S;
+                let common_bias_m = 6.5;
+                base_core.push(sidereon_core::dgnss::CodeObservation {
+                    satellite_id: sat.to_string(),
+                    pseudorange_m: pb.geometric_range_m - sat_clk_m + common_bias_m,
+                });
+                let fault = if rover_core.is_empty() { 300.0 } else { 0.0 };
+                rover_core.push(sidereon_core::dgnss::CodeObservation {
+                    satellite_id: sat.to_string(),
+                    pseudorange_m: pr.geometric_range_m - sat_clk_m + common_bias_m + 12.0 + fault,
+                });
+            }
+        }
+        assert!(base_core.len() >= 6);
+
+        let sat_c: Vec<CString> = base_core
+            .iter()
+            .map(|o| CString::new(o.satellite_id.as_str()).unwrap())
+            .collect();
+        let c_base: Vec<SidereonCodeObservation> = base_core
+            .iter()
+            .zip(&sat_c)
+            .map(|(o, s)| SidereonCodeObservation {
+                sat_id: s.as_ptr(),
+                pseudorange_m: o.pseudorange_m,
+            })
+            .collect();
+        let c_rover: Vec<SidereonCodeObservation> = rover_core
+            .iter()
+            .zip(&sat_c)
+            .map(|(o, s)| SidereonCodeObservation {
+                sat_id: s.as_ptr(),
+                pseudorange_m: o.pseudorange_m,
+            })
+            .collect();
+
+        unsafe {
+            let mut v3 = std::mem::MaybeUninit::<crate::spp::SidereonSppInputsV3>::uninit();
+            assert_eq!(
+                crate::spp::sidereon_spp_inputs_v3_init(v3.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut v3 = v3.assume_init();
+            v3.base.base.t_rx_j2000_s = t_rx;
+            v3.base.base.t_rx_second_of_day_s = 3600.0;
+            v3.base.base.initial_guess =
+                [rover_pos[0] + 15.0, rover_pos[1] - 10.0, rover_pos[2], 0.0];
+            v3.base.base.troposphere = true;
+            v3.base.base.with_geodetic = true;
+            v3.base.robust_enabled = true;
+            v3.models.troposphere_model = SidereonTroposphereModel::SaastamoinenNiell as u32;
+            v3.models.qzss_clock = SidereonQzssClock::Separate as u32;
+            v3.galileo_nequick = SidereonGalileoNequickCoeffs {
+                present: true,
+                ai0: 63.7,
+                ai1: 0.0,
+                ai2: 0.0,
+            };
+
+            let mut core_inputs = SolveInputs::default();
+            core_inputs.t_rx_j2000_s = t_rx;
+            core_inputs.t_rx_second_of_day_s = 3600.0;
+            core_inputs.initial_guess = v3.base.base.initial_guess;
+            core_inputs.corrections = Corrections {
+                ionosphere: false,
+                troposphere: true,
+            };
+            core_inputs.robust = Some(RobustConfig::default());
+            core_inputs.troposphere_model =
+                sidereon_core::positioning::TroposphereModel::SaastamoinenNiell;
+            core_inputs.qzss_clock = sidereon_core::positioning::QzssClock::Separate;
+            core_inputs.galileo_nequick = Some(GalileoNequickCoeffs {
+                ai0: 63.7,
+                ai1: 0.0,
+                ai2: 0.0,
+            });
+            let expected = sidereon_core::dgnss::solve_position(
+                &sp3.inner,
+                base_pos,
+                &base_core,
+                &rover_core,
+                core_inputs,
+                true,
+            )
+            .unwrap();
+
+            let mut out_sol = ptr::null_mut();
+            assert_eq!(
+                sidereon_dgnss_position_solve_v3(
+                    &sp3,
+                    base_pos.as_ptr(),
+                    c_base.as_ptr(),
+                    c_base.len(),
+                    c_rover.as_ptr(),
+                    c_rover.len(),
+                    &v3,
+                    &mut out_sol,
+                ),
+                SidereonStatus::Ok
+            );
+            let mut baseline_vec = [0.0_f64; 3];
+            let mut baseline_m = 0.0_f64;
+            assert_eq!(
+                sidereon_dgnss_solution_baseline(
+                    out_sol,
+                    baseline_vec.as_mut_ptr(),
+                    3,
+                    &mut baseline_m
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(baseline_m.to_bits(), expected.baseline_m.to_bits());
+            for i in 0..3 {
+                assert_eq!(
+                    baseline_vec[i].to_bits(),
+                    expected.baseline_vector_m[i].to_bits()
+                );
+            }
+            sidereon_dgnss_solution_free(out_sol);
+
+            // Invalid ABI version rejected cleanly.
+            let mut bad_v3 = v3;
+            bad_v3.abi_version = 42;
+            let mut bad_sol = ptr::null_mut();
+            assert_eq!(
+                sidereon_dgnss_position_solve_v3(
+                    &sp3,
+                    base_pos.as_ptr(),
+                    c_base.as_ptr(),
+                    c_base.len(),
+                    c_rover.as_ptr(),
+                    c_rover.len(),
+                    &bad_v3,
+                    &mut bad_sol,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(bad_sol.is_null());
+        }
     }
 }

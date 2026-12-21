@@ -1888,6 +1888,74 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_parallel(
     )
 }
 
+/// Solve a batch of independent SPP epochs serially over a shared ephemeris
+/// using `SidereonSppInputsV3` (exposing Galileo NeQuick-G, SBAS iono grid,
+/// QZSS clock model, and troposphere model per epoch). On success writes a
+/// newly owned batch handle to `*out_batch`. Release with
+/// `sidereon_spp_batch_free`.
+///
+/// Safety: `sp3` is a live handle; `inputs` points to `input_count`
+/// `SidereonSppInputsV3` (or NULL when 0); `policy` points to a
+/// `SidereonSppSolvePolicy`; `out_batch` points to storage for a
+/// `SidereonSppBatch*`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_spp_batch_serial_v3(
+    sp3: *const SidereonSp3,
+    inputs: *const SidereonSppInputsV3,
+    input_count: usize,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    out_batch: *mut *mut SidereonSppBatch,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_spp_batch_serial_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        solve_spp_batch_v3_impl(
+            OP,
+            sp3,
+            inputs,
+            input_count,
+            with_geodetic,
+            policy,
+            out_batch,
+            false,
+        )
+    })
+}
+
+/// Solve a batch of independent SPP epochs in parallel over a shared ephemeris
+/// using `SidereonSppInputsV3` (exposing Galileo NeQuick-G, SBAS iono grid,
+/// QZSS clock model, and troposphere model per epoch). Element i is
+/// byte-for-byte identical to the serial element i. Release with
+/// `sidereon_spp_batch_free`.
+///
+/// Safety: `sp3` is a live handle; `inputs` points to `input_count`
+/// `SidereonSppInputsV3` (or NULL when 0); `policy` points to a
+/// `SidereonSppSolvePolicy`; `out_batch` points to storage for a
+/// `SidereonSppBatch*`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_spp_batch_parallel_v3(
+    sp3: *const SidereonSp3,
+    inputs: *const SidereonSppInputsV3,
+    input_count: usize,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    out_batch: *mut *mut SidereonSppBatch,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_spp_batch_parallel_v3";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        solve_spp_batch_v3_impl(
+            OP,
+            sp3,
+            inputs,
+            input_count,
+            with_geodetic,
+            policy,
+            out_batch,
+            true,
+        )
+    })
+}
+
 /// Solve a data-driven least-squares problem, transferring a solution handle to
 /// `*out_solution`. Delegates to the core `solve_data_problem` (native backend)
 /// or `solve_data_problem_with` (host-LAPACK backend). The trust-region loop
@@ -2681,6 +2749,57 @@ unsafe fn solve_spp_batch_impl(
                 robust_config_from_c(row),
                 glonass,
             )?;
+            epochs.push(solve_inputs);
+        }
+        Ok((sp3, core_policy, epochs))
+    })();
+    *out_batch = ptr::null_mut();
+    let (sp3, core_policy, epochs) = c_try!(input_result);
+    let results = if parallel {
+        sidereon::solve_spp_batch(&sp3.inner, &epochs, with_geodetic, core_policy)
+    } else {
+        sidereon::solve_spp_batch_serial(&sp3.inner, &epochs, with_geodetic, core_policy)
+    };
+    let inner = results
+        .into_iter()
+        .enumerate()
+        .map(|(index, r)| {
+            let row_fn = format!("{fn_name} epoch {index}");
+            r.map_err(|err| crate::spp::spp_batch_row_error_from_facade(&row_fn, err))
+        })
+        .collect();
+    write_boxed_handle(out_batch, SidereonSppBatch { inner });
+    SidereonStatus::Ok
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_spp_batch_v3_impl(
+    fn_name: &str,
+    sp3: *const SidereonSp3,
+    inputs: *const SidereonSppInputsV3,
+    input_count: usize,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    out_batch: *mut *mut SidereonSppBatch,
+    parallel: bool,
+) -> SidereonStatus {
+    let out_batch = c_try!(require_out(out_batch, fn_name, "out_batch"));
+    c_try!(reject_output_overlaps_handle(
+        fn_name,
+        out_batch,
+        "out_batch",
+        sp3,
+        "sp3"
+    ));
+    let input_result = (|| {
+        let sp3 = require_ref(sp3, fn_name, "sp3")?;
+        let policy = require_ref(policy, fn_name, "policy")?;
+        let core_policy = solve_policy_from_c(fn_name, policy)?;
+        let rows = require_slice(inputs, input_count, fn_name, "inputs")?;
+        let mut epochs = Vec::with_capacity(rows.len());
+        for row in rows {
+            reject_unusable_max_gdop(fn_name, &row.base.policy)?;
+            let solve_inputs = crate::spp::build_spp_solve_inputs_v3(fn_name, row)?;
             epochs.push(solve_inputs);
         }
         Ok((sp3, core_policy, epochs))
@@ -5064,5 +5183,192 @@ fn trls_drop_one_with_options_matches_engine() {
             );
         }
         sidereon_trls_drop_one_free(handle);
+    }
+}
+
+#[test]
+fn spp_batch_v3_serial_and_parallel_match_engine_with_models_and_defaults() {
+    let sp3_bytes = include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+    let sp3 = Sp3::parse(sp3_bytes)
+        .unwrap()
+        .with_interpolation_options(Sp3InterpolationOptions::default());
+    let sp3_handle = SidereonSp3 { inner: sp3 };
+
+    let rx_true = [3_582_105.0_f64, 532_590.0, 5_232_754.0];
+    let t_rx = 646_272_000.0 + 3600.0;
+    let mut core_obs = Vec::new();
+    for prn in 1..=32 {
+        let sat = GnssSatelliteId::new(GnssSystem::Gps, prn).unwrap();
+        if let Ok(pred) = observables_predict(
+            &sp3_handle.inner,
+            sat,
+            rx_true,
+            t_rx,
+            PredictOptions::default(),
+        ) {
+            if pred.elevation_deg > 10.0 {
+                let pr = pred.geometric_range_m
+                    - pred.sat_clock_s.unwrap_or(0.0) * sidereon_core::constants::C_M_S
+                    + 15.0;
+                core_obs.push(Observation {
+                    satellite_id: sat,
+                    pseudorange_m: pr,
+                });
+            }
+        }
+    }
+    assert!(core_obs.len() >= 6);
+
+    let sat_c: Vec<std::ffi::CString> = core_obs
+        .iter()
+        .map(|o| std::ffi::CString::new(o.satellite_id.to_string()).unwrap())
+        .collect();
+    let c_obs: Vec<SidereonObservation> = core_obs
+        .iter()
+        .zip(&sat_c)
+        .map(|(o, s)| SidereonObservation {
+            sat_id: s.as_ptr(),
+            pseudorange_m: o.pseudorange_m,
+        })
+        .collect();
+
+    unsafe {
+        // 1. Default-initialized SidereonSppInputsV3 has valid day_of_year (1.0) and SurfaceMet
+        //    so enabling troposphere + SaastamoinenNiell succeeds without setting day_of_year or met.
+        let mut row0 = std::mem::MaybeUninit::<SidereonSppInputsV3>::uninit();
+        assert_eq!(
+            sidereon_spp_inputs_v3_init(row0.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let mut row0 = row0.assume_init();
+        assert_eq!(
+            row0.base.base.day_of_year.to_bits(),
+            SolveInputs::default().day_of_year.to_bits()
+        );
+        assert_eq!(
+            row0.base.base.pressure_hpa.to_bits(),
+            SurfaceMet::default().pressure_hpa.to_bits()
+        );
+        assert_eq!(
+            row0.base.base.temperature_k.to_bits(),
+            SurfaceMet::default().temperature_k.to_bits()
+        );
+        assert_eq!(
+            row0.base.base.relative_humidity.to_bits(),
+            SurfaceMet::default().relative_humidity.to_bits()
+        );
+
+        row0.base.base.observations = c_obs.as_ptr();
+        row0.base.base.observation_count = c_obs.len();
+        row0.base.base.t_rx_j2000_s = t_rx;
+        row0.base.base.t_rx_second_of_day_s = 3600.0;
+        row0.base.base.initial_guess = [rx_true[0] + 100.0, rx_true[1] - 50.0, rx_true[2], 0.0];
+        row0.base.base.troposphere = true;
+        row0.models.troposphere_model = SidereonTroposphereModel::SaastamoinenNiell as u32;
+        row0.models.qzss_clock = SidereonQzssClock::Separate as u32;
+        row0.galileo_nequick = SidereonGalileoNequickCoeffs {
+            present: true,
+            ai0: 63.7,
+            ai1: 0.0,
+            ai2: 0.0,
+        };
+
+        // Row 1 uses RTKLIB troposphere to verify per-row model selection differs.
+        let mut row1 = row0;
+        row1.models.troposphere_model = SidereonTroposphereModel::Rtklib as u32;
+
+        let rows = [row0, row1];
+        let mut core_row0 = SolveInputs::default();
+        core_row0.observations = core_obs.clone();
+        core_row0.t_rx_j2000_s = t_rx;
+        core_row0.t_rx_second_of_day_s = 3600.0;
+        core_row0.initial_guess = row0.base.base.initial_guess;
+        core_row0.corrections = Corrections {
+            ionosphere: false,
+            troposphere: true,
+        };
+        core_row0.troposphere_model = sidereon_core::positioning::TroposphereModel::SaastamoinenNiell;
+        core_row0.qzss_clock = sidereon_core::positioning::QzssClock::Separate;
+        core_row0.galileo_nequick = Some(GalileoNequickCoeffs {
+            ai0: 63.7,
+            ai1: 0.0,
+            ai2: 0.0,
+        });
+        let mut core_row1 = core_row0.clone();
+        core_row1.troposphere_model = sidereon_core::positioning::TroposphereModel::Rtklib;
+        let core_epochs = [core_row0, core_row1];
+
+        let expected = sidereon::solve_spp_batch_serial(
+            &sp3_handle.inner,
+            &core_epochs,
+            true,
+            SolvePolicy::default(),
+        );
+        let exp0 = expected[0].as_ref().unwrap();
+        let exp1 = expected[1].as_ref().unwrap();
+        assert_ne!(exp0.position.x_m.to_bits(), exp1.position.x_m.to_bits());
+
+        let policy = default_solve_policy();
+        let mut batch_serial = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_batch_serial_v3(
+                &sp3_handle,
+                rows.as_ptr(),
+                rows.len(),
+                true,
+                &policy,
+                &mut batch_serial,
+            ),
+            SidereonStatus::Ok
+        );
+        let mut batch_parallel = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_batch_parallel_v3(
+                &sp3_handle,
+                rows.as_ptr(),
+                rows.len(),
+                true,
+                &policy,
+                &mut batch_parallel,
+            ),
+            SidereonStatus::Ok
+        );
+        for batch in [batch_serial, batch_parallel] {
+            for (i, exp) in [exp0, exp1].iter().enumerate() {
+                let mut sol = ptr::null_mut();
+                assert_eq!(
+                    sidereon_spp_batch_solution(batch, i, &mut sol),
+                    SidereonStatus::Ok
+                );
+                let mut pos = [0.0_f64; 3];
+                assert_eq!(
+                    sidereon_spp_solution_position(sol, pos.as_mut_ptr(), 3),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(pos[0].to_bits(), exp.position.x_m.to_bits());
+                assert_eq!(pos[1].to_bits(), exp.position.y_m.to_bits());
+                assert_eq!(pos[2].to_bits(), exp.position.z_m.to_bits());
+                sidereon_spp_solution_free(sol);
+            }
+        }
+        sidereon_spp_batch_free(batch_serial);
+        sidereon_spp_batch_free(batch_parallel);
+
+        // Bad ABI version rejected cleanly.
+        let mut bad_row = row0;
+        bad_row.abi_version = 99;
+        let mut bad_batch = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_batch_serial_v3(
+                &sp3_handle,
+                &bad_row,
+                1,
+                false,
+                &policy,
+                &mut bad_batch,
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(bad_batch.is_null());
     }
 }

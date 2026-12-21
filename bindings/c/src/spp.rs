@@ -328,6 +328,53 @@ pub unsafe extern "C" fn sidereon_solve_spp_v3(
     })
 }
 
+/// Solve a single SPP epoch at an exact receive epoch against any ephemeris
+/// source described by `SidereonEphemerisSourceRef` using `SidereonSppInputsV3`.
+///
+/// Safety: `source`, `inputs`, and `receive_epoch` must point to live/readable
+/// values; `out_solution` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_spp_v3_at_exact_epoch(
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    inputs: *const SidereonSppInputsV3,
+    receive_epoch: *const SidereonExactEpoch,
+    out_solution: *mut *mut SidereonSppSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_spp_v3_at_exact_epoch";
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_ptr = out_solution;
+        let out_ref = c_try!(require_out(out_ptr, OP, "out_solution"));
+        *out_ref = ptr::null_mut();
+        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
+        let receive_epoch = c_try!(require_ref(receive_epoch, OP, "receive_epoch"));
+        let mut solve_inputs = c_try!(build_spp_solve_inputs_v3(OP, inputs));
+        solve_inputs.t_rx_j2000_s = receive_epoch.inner.j2000_seconds();
+        let exact_inputs = sidereon_core::positioning::ExactSolveInputs {
+            inputs: solve_inputs,
+            receive_epoch: receive_epoch.inner,
+        };
+        let policy = c_try!(crate::solve::solve_policy_from_c(OP, &inputs.base.policy));
+        let with_geodetic = inputs.base.base.with_geodetic;
+        let solve_res = crate::ephemeris_source::with_ephemeris_source(OP, source, |eph| {
+            guard_result(OP, SidereonStatus::Solve, || {
+                sidereon_core::positioning::solve_with_exact_epoch_and_policy(
+                    eph,
+                    &exact_inputs,
+                    with_geodetic,
+                    policy,
+                )
+            })
+        });
+        match solve_res {
+            Ok(Ok(inner)) => {
+                write_boxed_handle(out_ptr, SidereonSppSolution { inner });
+                SidereonStatus::Ok
+            }
+            Ok(Err(status)) | Err(status) => status,
+        }
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_spp_model_options_init(
     out_options: *mut SidereonSppModelOptions,
@@ -2398,6 +2445,119 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_with_source_v2(
     })
 }
 
+/// Assemble every usable RINEX OBS epoch into SPP inputs against any
+/// `SidereonEphemerisSourceRef` using `SidereonRinexSppOptionsV3` (exposing
+/// per-constellation `signal_policy` overrides and `satellites` allow-list).
+/// Release the result with `sidereon_rinex_spp_inputs_free`.
+///
+/// Safety: handles must be live, `source` and `options` readable (`options`
+/// may be NULL for defaults), and `out_inputs` writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_spp_inputs_from_rinex_obs_with_source_v3(
+    obs: *const SidereonRinexObs,
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    options: *const SidereonRinexSppOptionsV3,
+    out_inputs: *mut *mut SidereonRinexSppInputs,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_spp_inputs_from_rinex_obs_with_source_v3";
+    struct Visitor<'a> {
+        obs: &'a RinexObs,
+        options: &'a sidereon::RinexSppOptions,
+    }
+    impl
+        crate::ephemeris_source::RinexSppSourceVisitor<
+            Result<Vec<RinexSppEpochInputs>, sidereon::RinexSppError>,
+        > for Visitor<'_>
+    {
+        fn visit<S: EphemerisSource + sidereon_core::positioning::RinexSppAssemblySource>(
+            self,
+            source: &S,
+        ) -> Result<Vec<RinexSppEpochInputs>, sidereon::RinexSppError> {
+            sidereon::spp_inputs_from_rinex_obs(self.obs, source, self.options)
+        }
+    }
+    spp_handle(OP, out_inputs, "out_inputs", || {
+        let obs = require_ref(obs, OP, "obs")?;
+        let opts = spp_assembly_options_v3(OP, Some(obs), options)?;
+        let result = crate::ephemeris_source::with_rinex_spp_assembly_source(
+            OP,
+            source,
+            Visitor {
+                obs: &obs.inner,
+                options: &opts,
+            },
+        )?;
+        result
+            .map(SidereonRinexSppInputs::from_core)
+            .map_err(|err| map_rinex_spp_error(OP, err))
+    })
+}
+
+/// Solve every usable RINEX OBS epoch serially against any
+/// `SidereonEphemerisSourceRef` using `SidereonRinexSppOptionsV3` (exposing
+/// per-constellation `signal_policy` overrides and `satellites` allow-list).
+/// Release the result with `sidereon_rinex_spp_solutions_free`.
+///
+/// Safety: handles must be live, `source`, `options`, and `policy` readable
+/// (`options` and `policy` may be NULL for defaults), and `out_solutions`
+/// writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_with_source_v3(
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    obs: *const SidereonRinexObs,
+    options: *const SidereonRinexSppOptionsV3,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    out_solutions: *mut *mut SidereonRinexSppSolutions,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_spp_from_rinex_obs_with_source_v3";
+    struct Visitor<'a> {
+        obs: &'a RinexObs,
+        options: &'a sidereon::RinexSppOptions,
+        with_geodetic: bool,
+        policy: SolvePolicy,
+    }
+    impl
+        crate::ephemeris_source::RinexSppSourceVisitor<
+            Result<Vec<RinexSppEpochSolution>, sidereon::RinexSppError>,
+        > for Visitor<'_>
+    {
+        fn visit<S: EphemerisSource + sidereon_core::positioning::RinexSppAssemblySource>(
+            self,
+            source: &S,
+        ) -> Result<Vec<RinexSppEpochSolution>, sidereon::RinexSppError> {
+            sidereon::solve_spp_from_rinex_obs(
+                source,
+                self.obs,
+                self.options,
+                self.with_geodetic,
+                self.policy,
+            )
+        }
+    }
+    spp_handle(OP, out_solutions, "out_solutions", || {
+        let obs = require_ref(obs, OP, "obs")?;
+        let opts = spp_assembly_options_v3(OP, Some(obs), options)?;
+        let policy = match policy.as_ref() {
+            None => SolvePolicy::default(),
+            Some(raw) => crate::solve::solve_policy_from_c(OP, raw)?,
+        };
+        let result = crate::ephemeris_source::with_rinex_spp_assembly_source(
+            OP,
+            source,
+            Visitor {
+                obs: &obs.inner,
+                options: &opts,
+                with_geodetic,
+                policy,
+            },
+        )?;
+        result
+            .map(|inner| SidereonRinexSppSolutions { inner })
+            .map_err(|err| map_rinex_spp_error(OP, err))
+    })
+}
+
 /// Write the number of assembled RINEX-SPP epochs to *out_count.
 ///
 /// Safety: inputs is a live handle; out_count points to a size_t.
@@ -3444,6 +3604,63 @@ where
         &solve_inputs,
         &doppler,
         inputs.base.with_geodetic,
+        options,
+    ) {
+        Ok(solution) => {
+            let velocity_error_detail = solution.velocity_error.as_ref().map(|error| {
+                spp_batch_row_error_from_facade(fn_name, sidereon::Error::Velocity(*error))
+            });
+            write_boxed_handle(
+                out_solution,
+                SidereonSppDopplerSolution {
+                    receiver: solution.receiver,
+                    velocity: solution.velocity,
+                    velocity_error: solution.velocity_error,
+                    velocity_error_detail,
+                },
+            );
+            SidereonStatus::Ok
+        }
+        Err(err) => {
+            set_last_error(format!("{fn_name}: {err}"));
+            crate::engine_error::RecordEngineError::record_engine_error(fn_name, &err);
+            SidereonStatus::Solve
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_spp_with_doppler_v3_common<E>(
+    fn_name: &str,
+    source: &E,
+    inputs: *const SidereonSppInputsV3,
+    doppler_observations: *const SidereonSppDopplerObservation,
+    doppler_count: usize,
+    out_solution: *mut *mut SidereonSppDopplerSolution,
+    options: DopplerVelocityOptions,
+) -> SidereonStatus
+where
+    E: EphemerisSource + ObservableEphemerisSource,
+{
+    let out_solution = c_try!(require_out(out_solution, fn_name, "out_solution"));
+    *out_solution = ptr::null_mut();
+    let inputs = c_try!(require_ref(inputs, fn_name, "inputs"));
+    c_try!(reject_non_default_solve_policy(
+        fn_name,
+        &inputs.base.policy,
+        "Doppler velocity solve",
+    ));
+    let solve_inputs = c_try!(build_spp_solve_inputs_v3(fn_name, inputs));
+    let doppler = c_try!(spp_doppler_observations_from_c(
+        fn_name,
+        doppler_observations,
+        doppler_count
+    ));
+    match solve_with_doppler_velocity_with_options(
+        source,
+        &solve_inputs,
+        &doppler,
+        inputs.base.base.with_geodetic,
         options,
     ) {
         Ok(solution) => {
@@ -6429,6 +6646,169 @@ pub struct SidereonRinexSppOptionsV2 {
     pub galileo_ionosphere: u32,
 }
 
+/// Per-constellation ordered observation-code priority list for
+/// `SidereonRinexSppOptionsV3`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonSignalPolicyEntry {
+    /// `SidereonGnssSystem` code.
+    pub system: u32,
+    /// Array of NUL-terminated RINEX observation code strings (e.g. `"C1W"`,
+    /// `"C1C"`, `"C1"`, `"P1"`). May be NULL when `code_count == 0`.
+    pub codes: *const *const c_char,
+    /// Number of entries in `codes`.
+    pub code_count: usize,
+}
+
+/// ABI version for `SidereonRinexSppOptionsV3`.
+pub const SIDEREON_RINEX_SPP_OPTIONS_V3_ABI_VERSION: u32 = 1;
+
+/// Complete RINEX and RTCM SPP assembly options mirroring every field of
+/// `sidereon_core::positioning::RinexSppOptions`, including per-constellation
+/// `signal_policy` code priorities and optional `satellites` allow-list.
+/// Initialize with `sidereon_rinex_spp_options_v3_init`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonRinexSppOptionsV3 {
+    /// Must equal `SIDEREON_RINEX_SPP_OPTIONS_V3_ABI_VERSION` (1).
+    pub abi_version: u32,
+    /// V2 options (corrections, initial guess, met, robust, QZSS/tropo models, Galileo iono).
+    pub base: SidereonRinexSppOptionsV2,
+    /// When false, `signal_policy_entries` override systems on top of
+    /// `SignalPolicy::default_for(version)`. When true, `signal_policy_entries`
+    /// replace the entire per-system code table.
+    pub replace_default_signal_policy: bool,
+    /// Optional array of per-constellation code priority lists. May be NULL
+    /// when `signal_policy_entry_count == 0`.
+    pub signal_policy_entries: *const SidereonSignalPolicyEntry,
+    /// Number of entries in `signal_policy_entries`.
+    pub signal_policy_entry_count: usize,
+    /// Whether `satellites` restricts assembly to an explicit satellite allow-list.
+    /// When false, `satellites` and `satellite_count` are not read and all
+    /// satellites participate.
+    pub satellites_enabled: bool,
+    /// Array of NUL-terminated satellite tokens (e.g. `"G01"`, `"E05"`) when
+    /// `satellites_enabled` is true. May be NULL when `satellite_count == 0`.
+    pub satellites: *const *const c_char,
+    /// Number of entries in `satellites` when `satellites_enabled` is true.
+    pub satellite_count: usize,
+}
+
+/// Initialize a `SidereonRinexSppOptionsV3` struct with engine defaults.
+///
+/// Safety: `out_options` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rinex_spp_options_v3_init(
+    out_options: *mut SidereonRinexSppOptionsV3,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_rinex_spp_options_v3_init";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_uninit_out(out_options, OP, "out_options"));
+        out.write(SidereonRinexSppOptionsV3 {
+            abi_version: SIDEREON_RINEX_SPP_OPTIONS_V3_ABI_VERSION,
+            base: sidereon_rinex_spp_options_v2_default(),
+            replace_default_signal_policy: false,
+            signal_policy_entries: ptr::null(),
+            signal_policy_entry_count: 0,
+            satellites_enabled: false,
+            satellites: ptr::null(),
+            satellite_count: 0,
+        });
+        SidereonStatus::Ok
+    })
+}
+
+fn validate_rinex_obs_code(op: &str, code: &str) -> Result<(), SidereonStatus> {
+    let bytes = code.as_bytes();
+    if matches!(bytes.len(), 2 | 3)
+        && bytes[0].is_ascii_uppercase()
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+    {
+        Ok(())
+    } else {
+        Err(extra_invalid_arg(
+            op,
+            format!("invalid RINEX observation code: {code:?}"),
+        ))
+    }
+}
+
+unsafe fn spp_assembly_options_v3(
+    op: &str,
+    obs: Option<&SidereonRinexObs>,
+    options: *const SidereonRinexSppOptionsV3,
+) -> Result<RinexSppOptions, SidereonStatus> {
+    let Some(raw) = options.as_ref() else {
+        return spp_assembly_options(op, obs, ptr::null());
+    };
+    if raw.abi_version != SIDEREON_RINEX_SPP_OPTIONS_V3_ABI_VERSION {
+        return Err(extra_invalid_arg(
+            op,
+            format!(
+                "unsupported SidereonRinexSppOptionsV3 abi_version {}",
+                raw.abi_version
+            ),
+        ));
+    }
+    let mut opts = spp_assembly_options(op, obs, &raw.base)?;
+    if raw.replace_default_signal_policy {
+        opts.signal_policy.codes.clear();
+    }
+    let entries = require_slice(
+        raw.signal_policy_entries,
+        raw.signal_policy_entry_count,
+        op,
+        "signal_policy_entries",
+    )?;
+    let mut seen_systems = std::collections::BTreeSet::new();
+    for (entry_idx, entry) in entries.iter().enumerate() {
+        let system = gnss_system_from_c_code(op, "signal_policy_entries.system", entry.system)?;
+        if !seen_systems.insert(system) {
+            return Err(extra_invalid_arg(
+                op,
+                format!("duplicate signal_policy system at index {entry_idx}"),
+            ));
+        }
+        let code_ptrs = require_slice(
+            entry.codes,
+            entry.code_count,
+            op,
+            "signal_policy_entries.codes",
+        )?;
+        let mut codes = Vec::with_capacity(code_ptrs.len());
+        let mut seen_codes = std::collections::BTreeSet::new();
+        for &code_ptr in code_ptrs {
+            let code = parse_c_string(op, "signal_policy_entries.codes", code_ptr)?;
+            validate_rinex_obs_code(op, &code)?;
+            if !seen_codes.insert(code.clone()) {
+                return Err(extra_invalid_arg(
+                    op,
+                    format!("duplicate observation code {code:?} in signal_policy"),
+                ));
+            }
+            codes.push(code);
+        }
+        opts.signal_policy.codes.insert(system, codes);
+    }
+    if raw.satellites_enabled {
+        let sat_ptrs = require_slice(raw.satellites, raw.satellite_count, op, "satellites")?;
+        let mut sat_set = std::collections::BTreeSet::new();
+        for &sat_ptr in sat_ptrs {
+            let sat = parse_satellite_token(op, sat_ptr)?;
+            if !sat_set.insert(sat) {
+                return Err(extra_invalid_arg(
+                    op,
+                    format!("duplicate satellite {sat} in satellites allow-list"),
+                ));
+            }
+        }
+        opts.satellites = Some(sat_set);
+    }
+    Ok(opts)
+}
+
 #[no_mangle]
 pub extern "C" fn sidereon_rinex_spp_options_v2_default() -> SidereonRinexSppOptionsV2 {
     SidereonRinexSppOptionsV2 {
@@ -6550,6 +6930,66 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_v2(
     })
 }
 
+/// Assemble RINEX epochs with full `SidereonRinexSppOptionsV3` (signal policy
+/// overrides and satellite allow-list). Release the result with
+/// `sidereon_rinex_spp_inputs_free`.
+///
+/// Safety: handles must be live, `options` readable or NULL, and `out_inputs`
+/// writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_spp_inputs_from_rinex_obs_v3(
+    obs: *const SidereonRinexObs,
+    broadcast: *const SidereonBroadcastEphemeris,
+    options: *const SidereonRinexSppOptionsV3,
+    out_inputs: *mut *mut SidereonRinexSppInputs,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_spp_inputs_from_rinex_obs_v3";
+    spp_handle(OP, out_inputs, "out_inputs", || {
+        let obs = require_ref(obs, OP, "obs")?;
+        let nav = require_ref(broadcast, OP, "broadcast")?;
+        let opts = spp_assembly_options_v3(OP, Some(obs), options)?;
+        sidereon::spp_inputs_from_rinex_obs(&obs.inner, nav.inner.as_ref(), &opts)
+            .map(SidereonRinexSppInputs::from_core)
+            .map_err(|err| map_rinex_spp_error(OP, err))
+    })
+}
+
+/// Solve RINEX epochs with full `SidereonRinexSppOptionsV3` (signal policy
+/// overrides and satellite allow-list). Release the result with
+/// `sidereon_rinex_spp_solutions_free`.
+///
+/// Safety: handles must be live, `options` and `policy` readable or NULL, and
+/// `out_solutions` writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_v3(
+    broadcast: *const SidereonBroadcastEphemeris,
+    obs: *const SidereonRinexObs,
+    options: *const SidereonRinexSppOptionsV3,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    out_solutions: *mut *mut SidereonRinexSppSolutions,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_spp_from_rinex_obs_v3";
+    spp_handle(OP, out_solutions, "out_solutions", || {
+        let obs = require_ref(obs, OP, "obs")?;
+        let nav = require_ref(broadcast, OP, "broadcast")?;
+        let opts = spp_assembly_options_v3(OP, Some(obs), options)?;
+        let policy = match policy.as_ref() {
+            None => SolvePolicy::default(),
+            Some(raw) => crate::solve::solve_policy_from_c(OP, raw)?,
+        };
+        sidereon::solve_spp_from_rinex_obs(
+            nav.inner.as_ref(),
+            &obs.inner,
+            &opts,
+            with_geodetic,
+            policy,
+        )
+        .map(|inner| SidereonRinexSppSolutions { inner })
+        .map_err(|err| map_rinex_spp_error(OP, err))
+    })
+}
+
 /// Map one MSM constellation and raw epoch tag to a UTC label and receive time.
 #[repr(C)]
 #[non_exhaustive]
@@ -6584,6 +7024,81 @@ pub unsafe extern "C" fn sidereon_spp_inputs_from_rtcm_msm(
         let nav = require_ref(broadcast, OP, "broadcast")?;
         let messages = require_ref(messages, OP, "messages")?;
         let opts = spp_assembly_options(OP, None, options)?;
+        let mut epochs = BTreeMap::new();
+        for row in require_slice(times, time_count, OP, "times")? {
+            let system = gnss_system_from_c_code(OP, "system", row.system)?;
+            let e = row.epoch;
+            if !row.t_rx_j2000_s.is_finite() {
+                return Err(extra_invalid_arg(OP, "invalid MSM receive time"));
+            }
+            CoreTimeScales::from_utc(e.year, e.month, e.day, e.hour, e.minute, e.second).map_err(
+                |err| {
+                    map_rinex_spp_error(
+                        OP,
+                        RinexSppError::Observation(CoreError::InvalidInput(err.to_string())),
+                    )
+                },
+            )?;
+            let civil = ObsEpochTime {
+                year: e.year,
+                month: e.month as u8,
+                day: e.day as u8,
+                hour: e.hour as u8,
+                minute: e.minute as u8,
+                second: e.second,
+            };
+            if epochs
+                .insert((system, row.epoch_time), (row.t_rx_j2000_s, civil))
+                .is_some()
+            {
+                return Err(extra_invalid_arg(OP, "duplicate MSM epoch mapping"));
+            }
+        }
+        let msm: Vec<_> = messages
+            .messages
+            .iter()
+            .filter_map(|m| match m {
+                RtcmMessage::Msm(msg) => Some(msg.clone()),
+                _ => None,
+            })
+            .collect();
+        let rows = sidereon::spp_inputs_from_rtcm_msm(&msm, nav.inner.as_ref(), &opts, |s, t| {
+            epochs.get(&(s, t)).copied()
+        })
+        .map_err(|err| map_rinex_spp_error(OP, err))?;
+        let inner = rows
+            .into_iter()
+            .map(|r| RinexSppEpochInputs {
+                epoch_index: r.epoch_index,
+                epoch: r.epoch,
+                inputs: r.inputs,
+            })
+            .collect();
+        Ok(SidereonRinexSppInputs::from_core(inner))
+    })
+}
+
+/// Assemble MSM messages using `SidereonRinexSppOptionsV3` (supporting custom
+/// signal-policy overrides and satellite allow-lists). Release with
+/// `sidereon_rinex_spp_inputs_free`.
+///
+/// Safety: supply live handles, `time_count` readable mappings, readable
+/// `options` or NULL for defaults, and writable output.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_spp_inputs_from_rtcm_msm_v2(
+    messages: *const SidereonRtcmMessages,
+    broadcast: *const SidereonBroadcastEphemeris,
+    options: *const SidereonRinexSppOptionsV3,
+    times: *const SidereonRtcmSppEpochTime,
+    time_count: usize,
+    out_inputs: *mut *mut SidereonRinexSppInputs,
+) -> SidereonStatus {
+    use sidereon::rinex::observations::ObsEpochTime;
+    const OP: &str = "sidereon_spp_inputs_from_rtcm_msm_v2";
+    spp_handle(OP, out_inputs, "out_inputs", || {
+        let nav = require_ref(broadcast, OP, "broadcast")?;
+        let messages = require_ref(messages, OP, "messages")?;
+        let opts = spp_assembly_options_v3(OP, None, options)?;
         let mut epochs = BTreeMap::new();
         for row in require_slice(times, time_count, OP, "times")? {
             let system = gnss_system_from_c_code(OP, "system", row.system)?;
@@ -7666,6 +8181,70 @@ pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity_v2(
     })
 }
 
+/// Solve SPP and Doppler velocity from an SP3 source using `SidereonSppInputsV3`
+/// (exposing Galileo NeQuick-G, SBAS iono grid, QZSS clock model, and
+/// troposphere model) and explicit Doppler Earth-rotation options. NULL options
+/// select RTKLIB resdop. Non-default `inputs.base.policy` settings are refused
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity_v3(
+    sp3: *const SidereonSp3,
+    inputs: *const SidereonSppInputsV3,
+    doppler_observations: *const SidereonSppDopplerObservation,
+    doppler_count: usize,
+    options: *const SidereonDopplerVelocityOptionsV1,
+    out_solution: *mut *mut SidereonSppDopplerSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_spp_with_doppler_velocity_v3";
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+        *out_solution = ptr::null_mut();
+        let config = c_try!(doppler_options_from_c(OP, options.as_ref()));
+        let source = c_try!(require_ref(sp3, OP, "sp3"));
+        solve_spp_with_doppler_v3_common(
+            OP,
+            &source.inner,
+            inputs,
+            doppler_observations,
+            doppler_count,
+            out_solution,
+            config,
+        )
+    })
+}
+
+/// Solve SPP and Doppler velocity from broadcast ephemeris using
+/// `SidereonSppInputsV3` (exposing Galileo NeQuick-G, SBAS iono grid, QZSS
+/// clock model, and troposphere model) and explicit Doppler Earth-rotation
+/// options. NULL options select RTKLIB resdop. Non-default `inputs.base.policy`
+/// settings are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity_v3(
+    broadcast: *const SidereonBroadcastEphemeris,
+    inputs: *const SidereonSppInputsV3,
+    doppler_observations: *const SidereonSppDopplerObservation,
+    doppler_count: usize,
+    options: *const SidereonDopplerVelocityOptionsV1,
+    out_solution: *mut *mut SidereonSppDopplerSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solve_broadcast_with_doppler_velocity_v3";
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+        *out_solution = ptr::null_mut();
+        let config = c_try!(doppler_options_from_c(OP, options.as_ref()));
+        let source = c_try!(require_ref(broadcast, OP, "broadcast"));
+        solve_spp_with_doppler_v3_common(
+            OP,
+            source.inner.as_ref(),
+            inputs,
+            doppler_observations,
+            doppler_count,
+            out_solution,
+            config,
+        )
+    })
+}
+
 #[repr(C)]
 #[non_exhaustive]
 #[derive(Clone, Copy)]
@@ -7718,7 +8297,8 @@ fn reject_non_default_solve_policy(
 }
 
 /// Solve SPP with raw code for satellite placement and the observations in
-/// inputs for fitting. The first supplied raw code per satellite is used.
+/// inputs for fitting. Duplicate satellites in `placement->pseudoranges` are
+/// refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 /// The reference placement solver uses its built-in solve policy and refuses
 /// non-default `inputs.base.policy` settings with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 #[no_mangle]
@@ -7749,9 +8329,14 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_placement_pseudoranges(
             "pseudoranges"
         ));
         let mut pseudoranges = BTreeMap::new();
-        for row in rows {
+        for (idx, row) in rows.iter().enumerate() {
             let satellite = c_try!(parse_satellite_token(OP, row.satellite));
-            pseudoranges.entry(satellite).or_insert(row.pseudorange_m);
+            if pseudoranges.insert(satellite, row.pseudorange_m).is_some() {
+                return extra_invalid_arg(
+                    OP,
+                    format!("duplicate placement satellite {satellite} at index {idx}"),
+                );
+            }
         }
         let solve_inputs = c_try!(build_spp_solve_inputs_v3(OP, inputs));
         let mut options = SppPlacementOptions::new(&pseudoranges);
@@ -8445,5 +9030,692 @@ fn spp_and_broadcast_doppler_velocity_v2_refuse_non_default_policy() {
         assert!(sol_v1_sp3.is_null());
 
         crate::broadcast::sidereon_broadcast_ephemeris_free(nav_handle);
+    }
+}
+
+#[test]
+fn doppler_velocity_v3_and_exact_epoch_v3_match_engine_with_models() {
+    let sp3_bytes = include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
+    let sp3 = Sp3::parse(sp3_bytes)
+        .unwrap()
+        .with_interpolation_options(Sp3InterpolationOptions::default());
+    let sp3_handle = SidereonSp3 { inner: sp3 };
+    let nav_text = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+    let broadcast = BroadcastEphemeris::from_nav(nav_text).unwrap();
+
+    let rx_true = [3_582_105.0_f64, 532_590.0, 5_232_754.0];
+    let t_sp3 = 646_272_000.0 + 3600.0;
+    let mut core_obs = Vec::new();
+    let mut core_doppler = Vec::new();
+    for sys in [GnssSystem::Gps, GnssSystem::Galileo] {
+        for prn in 1..=36 {
+            let Ok(sat) = GnssSatelliteId::new(sys, prn) else {
+                continue;
+            };
+            if let Ok(pred) = observables_predict(
+                &sp3_handle.inner,
+                sat,
+                rx_true,
+                t_sp3,
+                PredictOptions::default(),
+            ) {
+                if pred.elevation_deg > 12.0 {
+                    let pr = pred.geometric_range_m
+                        - pred.sat_clock_s.unwrap_or(0.0) * sidereon_core::constants::C_M_S
+                        + 8.0;
+                    core_obs.push(Observation {
+                        satellite_id: sat,
+                        pseudorange_m: pr,
+                    });
+                    core_doppler.push(sidereon_core::positioning::DopplerObservation {
+                        satellite_id: sat,
+                        doppler_hz: pred.doppler_hz,
+                        carrier_hz: PredictOptions::default().carrier_hz,
+                        sat_clock_drift_s_s: 0.0,
+                    });
+                }
+            }
+        }
+    }
+    assert!(core_obs.len() >= 6);
+
+    let sat_c: Vec<std::ffi::CString> = core_obs
+        .iter()
+        .map(|o| std::ffi::CString::new(o.satellite_id.to_string()).unwrap())
+        .collect();
+    let c_obs: Vec<SidereonObservation> = core_obs
+        .iter()
+        .zip(&sat_c)
+        .map(|(o, s)| SidereonObservation {
+            sat_id: s.as_ptr(),
+            pseudorange_m: o.pseudorange_m,
+        })
+        .collect();
+    let c_doppler: Vec<SidereonSppDopplerObservation> = core_doppler
+        .iter()
+        .zip(&sat_c)
+        .map(|(d, s)| SidereonSppDopplerObservation {
+            sat_id: s.as_ptr(),
+            doppler_hz: d.doppler_hz,
+            carrier_hz: d.carrier_hz,
+            sat_clock_drift_s_s: d.sat_clock_drift_s_s,
+        })
+        .collect();
+
+    unsafe {
+        let mut v3 = std::mem::MaybeUninit::<SidereonSppInputsV3>::uninit();
+        assert_eq!(
+            sidereon_spp_inputs_v3_init(v3.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let mut v3 = v3.assume_init();
+        v3.base.base.observations = c_obs.as_ptr();
+        v3.base.base.observation_count = c_obs.len();
+        v3.base.base.t_rx_j2000_s = t_sp3;
+        v3.base.base.t_rx_second_of_day_s = 3600.0;
+        v3.base.base.initial_guess = [rx_true[0] + 40.0, rx_true[1] - 30.0, rx_true[2], 0.0];
+        v3.base.base.ionosphere = true;
+        v3.base.base.troposphere = true;
+        v3.base.base.with_geodetic = true;
+        v3.models.troposphere_model = SidereonTroposphereModel::SaastamoinenNiell as u32;
+        v3.models.qzss_clock = SidereonQzssClock::Separate as u32;
+        v3.galileo_nequick = SidereonGalileoNequickCoeffs {
+            present: true,
+            ai0: 63.7,
+            ai1: 0.0,
+            ai2: 0.0,
+        };
+
+        let core_inputs = build_spp_solve_inputs_v3("test", &v3).unwrap();
+        let dop_opts_c = SidereonDopplerVelocityOptionsV1 {
+            earth_rotation: SidereonDopplerEarthRotation::RangeDerivative as u32,
+        };
+        let dop_opts_core = DopplerVelocityOptions::default().with_earth_rotation(
+            sidereon_core::positioning::DopplerEarthRotation::RangeDerivative,
+        );
+
+        let exp_sp3 = solve_with_doppler_velocity_with_options(
+            &sp3_handle.inner,
+            &core_inputs,
+            &core_doppler,
+            true,
+            dop_opts_core,
+        )
+        .unwrap();
+        let mut sol_sp3 = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_with_doppler_velocity_v3(
+                &sp3_handle,
+                &v3,
+                c_doppler.as_ptr(),
+                c_doppler.len(),
+                &dop_opts_c,
+                &mut sol_sp3,
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            (*sol_sp3).receiver.position.as_array().map(f64::to_bits),
+            exp_sp3.receiver.position.as_array().map(f64::to_bits)
+        );
+        assert_eq!(
+            (*sol_sp3)
+                .velocity
+                .as_ref()
+                .unwrap()
+                .velocity_m_s
+                .map(f64::to_bits),
+            exp_sp3
+                .velocity
+                .as_ref()
+                .unwrap()
+                .velocity_m_s
+                .map(f64::to_bits)
+        );
+        sidereon_spp_doppler_solution_free(sol_sp3);
+
+        // Broadcast V3 Doppler-SPP matches engine bit-for-bit.
+        let mut nav_handle = ptr::null_mut();
+        assert_eq!(
+            crate::broadcast::sidereon_broadcast_ephemeris_parse_nav(
+                nav_text.as_ptr(),
+                nav_text.len(),
+                &mut nav_handle,
+            ),
+            SidereonStatus::Ok
+        );
+        let t_bc = 646_358_400.0;
+        let mut bc_obs = Vec::new();
+        let mut bc_dop = Vec::new();
+        for prn in 1..=32 {
+            let sat = GnssSatelliteId::new(GnssSystem::Gps, prn).unwrap();
+            if let Ok(pred) = observables_predict(
+                &broadcast,
+                sat,
+                rx_true,
+                t_bc,
+                PredictOptions::default(),
+            ) {
+                if pred.elevation_deg > 12.0 {
+                    bc_obs.push(Observation {
+                        satellite_id: sat,
+                        pseudorange_m: pred.geometric_range_m
+                            - pred.sat_clock_s.unwrap_or(0.0) * sidereon_core::constants::C_M_S,
+                    });
+                    bc_dop.push(sidereon_core::positioning::DopplerObservation {
+                        satellite_id: sat,
+                        doppler_hz: pred.doppler_hz,
+                        carrier_hz: PredictOptions::default().carrier_hz,
+                        sat_clock_drift_s_s: 0.0,
+                    });
+                }
+            }
+        }
+        let bc_sat_c: Vec<std::ffi::CString> = bc_obs
+            .iter()
+            .map(|o| std::ffi::CString::new(o.satellite_id.to_string()).unwrap())
+            .collect();
+        let bc_c_obs: Vec<SidereonObservation> = bc_obs
+            .iter()
+            .zip(&bc_sat_c)
+            .map(|(o, s)| SidereonObservation {
+                sat_id: s.as_ptr(),
+                pseudorange_m: o.pseudorange_m,
+            })
+            .collect();
+        let bc_c_dop: Vec<SidereonSppDopplerObservation> = bc_dop
+            .iter()
+            .zip(&bc_sat_c)
+            .map(|(d, s)| SidereonSppDopplerObservation {
+                sat_id: s.as_ptr(),
+                doppler_hz: d.doppler_hz,
+                carrier_hz: d.carrier_hz,
+                sat_clock_drift_s_s: d.sat_clock_drift_s_s,
+            })
+            .collect();
+        let mut v3_bc = v3;
+        v3_bc.base.base.observations = bc_c_obs.as_ptr();
+        v3_bc.base.base.observation_count = bc_c_obs.len();
+        v3_bc.base.base.t_rx_j2000_s = t_bc;
+        v3_bc.base.base.ionosphere = false;
+        v3_bc.galileo_nequick.present = false;
+        let core_bc = build_spp_solve_inputs_v3("test", &v3_bc).unwrap();
+        let exp_bc = solve_with_doppler_velocity_with_options(
+            &broadcast,
+            &core_bc,
+            &bc_dop,
+            true,
+            dop_opts_core,
+        )
+        .unwrap();
+        let mut sol_bc = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_broadcast_with_doppler_velocity_v3(
+                nav_handle,
+                &v3_bc,
+                bc_c_dop.as_ptr(),
+                bc_c_dop.len(),
+                &dop_opts_c,
+                &mut sol_bc,
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            (*sol_bc).receiver.position.as_array().map(f64::to_bits),
+            exp_bc.receiver.position.as_array().map(f64::to_bits)
+        );
+        sidereon_spp_doppler_solution_free(sol_bc);
+
+        // Exact-epoch V3 matches solve_with_exact_epoch_and_policy bit-for-bit.
+        let mut src_ref = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            crate::ephemeris_source::sidereon_ephemeris_source_ref_sp3(
+                &sp3_handle,
+                src_ref.as_mut_ptr()
+            ),
+            SidereonStatus::Ok
+        );
+        let src_ref = src_ref.assume_init();
+        let mut exact_epoch = ptr::null_mut();
+        assert_eq!(
+            sidereon_exact_epoch_from_j2000_seconds(t_sp3, &mut exact_epoch),
+            SidereonStatus::Ok
+        );
+        let mut core_exact = core_inputs.clone();
+        core_exact.t_rx_j2000_s = (*exact_epoch).inner.j2000_seconds();
+        let exp_exact = sidereon_core::positioning::solve_with_exact_epoch_and_policy(
+            &sp3_handle.inner,
+            &sidereon_core::positioning::ExactSolveInputs {
+                inputs: core_exact,
+                receive_epoch: (*exact_epoch).inner,
+            },
+            true,
+            SolvePolicy::default(),
+        )
+        .unwrap();
+        let mut exact_sol = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_v3_at_exact_epoch(&src_ref, &v3, exact_epoch, &mut exact_sol),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            (*exact_sol).inner.position.as_array().map(f64::to_bits),
+            exp_exact.position.as_array().map(f64::to_bits)
+        );
+        sidereon_spp_solution_free(exact_sol);
+        sidereon_exact_epoch_free(exact_epoch);
+        crate::broadcast::sidereon_broadcast_ephemeris_free(nav_handle);
+    }
+}
+
+#[test]
+fn rinex_spp_options_v3_signal_policy_and_satellites_match_engine_bitwise() {
+    let nav_text = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+    let obs_text =
+        include_str!("../tests/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx");
+    let broadcast = BroadcastEphemeris::from_nav(nav_text).unwrap();
+    let rinex_obs = sidereon::parse_rinex_obs(obs_text).unwrap();
+
+    let mut obs_handle = ptr::null_mut();
+    let mut nav_handle = ptr::null_mut();
+    unsafe {
+        assert_eq!(
+            crate::rinex::sidereon_rinex_obs_parse(obs_text.as_ptr(), obs_text.len(), &mut obs_handle),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            crate::broadcast::sidereon_broadcast_ephemeris_parse_nav(
+                nav_text.as_ptr(),
+                nav_text.len(),
+                &mut nav_handle
+            ),
+            SidereonStatus::Ok
+        );
+        let mut src_ref = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            crate::ephemeris_source::sidereon_ephemeris_source_ref_broadcast(
+                nav_handle,
+                src_ref.as_mut_ptr()
+            ),
+            SidereonStatus::Ok
+        );
+        let src_ref = src_ref.assume_init();
+
+        // 1. Non-default signal policy (GPS C1W before C1C) + satellite allow-list.
+        let c1w = std::ffi::CString::new("C1W").unwrap();
+        let c1c = std::ffi::CString::new("C1C").unwrap();
+        let gps_codes = [c1w.as_ptr(), c1c.as_ptr()];
+        let policy_entries = [SidereonSignalPolicyEntry {
+            system: SidereonGnssSystem::Gps as u32,
+            codes: gps_codes.as_ptr(),
+            code_count: gps_codes.len(),
+        }];
+
+        // Pick the GPS satellites present at epoch 0 as an explicit allow-list.
+        let default_opts = sidereon::RinexSppOptions::default_for(&rinex_obs).unwrap();
+        let default_rows =
+            sidereon::spp_inputs_from_rinex_obs(&rinex_obs, &broadcast, &default_opts).unwrap();
+        let gps_sats: Vec<GnssSatelliteId> = default_rows[0]
+            .inputs
+            .observations
+            .iter()
+            .map(|o| o.satellite_id)
+            .filter(|s| s.system == GnssSystem::Gps)
+            .collect();
+        assert!(gps_sats.len() >= 5);
+        assert!(gps_sats.len() < default_rows[0].inputs.observations.len());
+
+        let sat_cstrings: Vec<std::ffi::CString> = gps_sats
+            .iter()
+            .map(|s| std::ffi::CString::new(s.to_string()).unwrap())
+            .collect();
+        let sat_ptrs: Vec<*const c_char> = sat_cstrings.iter().map(|s| s.as_ptr()).collect();
+
+        let mut c_opts = std::mem::MaybeUninit::<SidereonRinexSppOptionsV3>::uninit();
+        assert_eq!(
+            sidereon_rinex_spp_options_v3_init(c_opts.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let mut c_opts = c_opts.assume_init();
+        c_opts.signal_policy_entries = policy_entries.as_ptr();
+        c_opts.signal_policy_entry_count = policy_entries.len();
+        c_opts.satellites_enabled = true;
+        c_opts.satellites = sat_ptrs.as_ptr();
+        c_opts.satellite_count = sat_ptrs.len();
+
+        let mut core_opts = sidereon::RinexSppOptions::default_for(&rinex_obs)
+            .unwrap()
+            .with_satellites(gps_sats.iter().copied());
+        core_opts.signal_policy = core_opts
+            .signal_policy
+            .with_override(GnssSystem::Gps, vec!["C1W".to_string(), "C1C".to_string()]);
+
+        let exp_inputs =
+            sidereon::spp_inputs_from_rinex_obs(&rinex_obs, &broadcast, &core_opts).unwrap();
+        let exp_solutions = sidereon::solve_spp_from_rinex_obs(
+            &broadcast,
+            &rinex_obs,
+            &core_opts,
+            true,
+            SolvePolicy::default(),
+        )
+        .unwrap();
+        let default_solutions = sidereon::solve_spp_from_rinex_obs(
+            &broadcast,
+            &rinex_obs,
+            &default_opts,
+            true,
+            SolvePolicy::default(),
+        )
+        .unwrap();
+        // Verify the custom signal policy + satellite filter actually changed the solved position.
+        assert_ne!(
+            exp_solutions[0].solution.as_ref().unwrap().position.x_m.to_bits(),
+            default_solutions[0]
+                .solution
+                .as_ref()
+                .unwrap()
+                .position
+                .x_m
+                .to_bits()
+        );
+
+        let mut out_in = ptr::null_mut();
+        assert_eq!(
+            sidereon_spp_inputs_from_rinex_obs_v3(obs_handle, nav_handle, &c_opts, &mut out_in),
+            SidereonStatus::Ok
+        );
+        assert_eq!((*out_in).inner.len(), exp_inputs.len());
+        for (got, exp) in (*out_in).inner.iter().zip(&exp_inputs) {
+            assert_eq!(got.inputs.observations.len(), exp.inputs.observations.len());
+            for (go, eo) in got
+                .inputs
+                .observations
+                .iter()
+                .zip(&exp.inputs.observations)
+            {
+                assert_eq!(go.satellite_id, eo.satellite_id);
+                assert_eq!(go.pseudorange_m.to_bits(), eo.pseudorange_m.to_bits());
+            }
+        }
+        sidereon_rinex_spp_inputs_free(out_in);
+
+        let mut out_in_src = ptr::null_mut();
+        assert_eq!(
+            sidereon_spp_inputs_from_rinex_obs_with_source_v3(
+                obs_handle,
+                &src_ref,
+                &c_opts,
+                &mut out_in_src
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!((*out_in_src).inner.len(), exp_inputs.len());
+        sidereon_rinex_spp_inputs_free(out_in_src);
+
+        let mut out_sols = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_from_rinex_obs_v3(
+                nav_handle,
+                obs_handle,
+                &c_opts,
+                true,
+                ptr::null(),
+                &mut out_sols
+            ),
+            SidereonStatus::Ok
+        );
+        let mut out_sols_src = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_from_rinex_obs_with_source_v3(
+                &src_ref,
+                obs_handle,
+                &c_opts,
+                true,
+                ptr::null(),
+                &mut out_sols_src
+            ),
+            SidereonStatus::Ok
+        );
+        for handle in [out_sols, out_sols_src] {
+            assert_eq!((*handle).inner.len(), exp_solutions.len());
+            for (got, exp) in (*handle).inner.iter().zip(&exp_solutions) {
+                let g = got.solution.as_ref().unwrap();
+                let e = exp.solution.as_ref().unwrap();
+                assert_eq!(
+                    g.position.as_array().map(f64::to_bits),
+                    e.position.as_array().map(f64::to_bits)
+                );
+                assert_eq!(g.rx_clock_s.to_bits(), e.rx_clock_s.to_bits());
+            }
+        }
+        sidereon_rinex_spp_solutions_free(out_sols);
+        sidereon_rinex_spp_solutions_free(out_sols_src);
+
+        // 2. replace_default_signal_policy = true drops unlisted systems (only GPS remains).
+        let mut replace_opts = c_opts;
+        replace_opts.satellites_enabled = false;
+        replace_opts.replace_default_signal_policy = true;
+        let mut replaced_in = ptr::null_mut();
+        assert_eq!(
+            sidereon_spp_inputs_from_rinex_obs_v3(
+                obs_handle,
+                nav_handle,
+                &replace_opts,
+                &mut replaced_in
+            ),
+            SidereonStatus::Ok
+        );
+        let replaced = &*replaced_in;
+        assert!(replaced.inner[0]
+            .inputs
+            .observations
+            .iter()
+            .all(|o| o.satellite_id.system == GnssSystem::Gps));
+        sidereon_rinex_spp_inputs_free(replaced_in);
+
+        // 3. Empty allow-list (satellites_enabled = true, satellite_count = 0) yields 0 epochs.
+        let mut empty_allow = c_opts;
+        empty_allow.satellites = ptr::null();
+        empty_allow.satellite_count = 0;
+        let mut empty_in = ptr::null_mut();
+        assert_eq!(
+            sidereon_spp_inputs_from_rinex_obs_v3(
+                obs_handle,
+                nav_handle,
+                &empty_allow,
+                &mut empty_in
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!((*empty_in).inner.len(), 0);
+        sidereon_rinex_spp_inputs_free(empty_in);
+
+        // 4. Typed validation refusals: bad ABI, duplicate system, bad code, duplicate code,
+        //    invalid satellite token, duplicate satellite.
+        let check_err = |opts: &SidereonRinexSppOptionsV3, expected: SidereonStatus| {
+            let mut h = ptr::null_mut();
+            assert_eq!(
+                sidereon_spp_inputs_from_rinex_obs_v3(obs_handle, nav_handle, opts, &mut h),
+                expected
+            );
+            assert!(h.is_null());
+        };
+        let mut bad_abi = c_opts;
+        bad_abi.abi_version = 7;
+        check_err(&bad_abi, SidereonStatus::InvalidArgument);
+
+        let dup_sys_entries = [policy_entries[0], policy_entries[0]];
+        let mut dup_sys = c_opts;
+        dup_sys.signal_policy_entries = dup_sys_entries.as_ptr();
+        dup_sys.signal_policy_entry_count = dup_sys_entries.len();
+        check_err(&dup_sys, SidereonStatus::InvalidArgument);
+
+        let bad_code_str = std::ffi::CString::new("c1c").unwrap();
+        let bad_codes = [bad_code_str.as_ptr()];
+        let bad_code_entry = [SidereonSignalPolicyEntry {
+            system: SidereonGnssSystem::Gps as u32,
+            codes: bad_codes.as_ptr(),
+            code_count: 1,
+        }];
+        let mut bad_code = c_opts;
+        bad_code.signal_policy_entries = bad_code_entry.as_ptr();
+        bad_code.signal_policy_entry_count = 1;
+        check_err(&bad_code, SidereonStatus::InvalidArgument);
+
+        let dup_codes = [c1w.as_ptr(), c1w.as_ptr()];
+        let dup_code_entry = [SidereonSignalPolicyEntry {
+            system: SidereonGnssSystem::Gps as u32,
+            codes: dup_codes.as_ptr(),
+            code_count: 2,
+        }];
+        let mut dup_code = c_opts;
+        dup_code.signal_policy_entries = dup_code_entry.as_ptr();
+        dup_code.signal_policy_entry_count = 1;
+        check_err(&dup_code, SidereonStatus::InvalidArgument);
+
+        let bad_sat_str = std::ffi::CString::new("Z99").unwrap();
+        let bad_sats = [bad_sat_str.as_ptr()];
+        let mut bad_sat = c_opts;
+        bad_sat.satellites = bad_sats.as_ptr();
+        bad_sat.satellite_count = 1;
+        check_err(&bad_sat, SidereonStatus::InvalidToken);
+
+        let dup_sats = [sat_ptrs[0], sat_ptrs[0]];
+        let mut dup_sat = c_opts;
+        dup_sat.satellites = dup_sats.as_ptr();
+        dup_sat.satellite_count = 2;
+        check_err(&dup_sat, SidereonStatus::InvalidArgument);
+
+        // 5. RTCM MSM V2 respects V3 options (empty message set validates and succeeds cleanly; bad ABI rejected).
+        let empty_rtcm = SidereonRtcmMessages {
+            messages: Vec::new(),
+        };
+        let mut rtcm_out = ptr::null_mut();
+        assert_eq!(
+            sidereon_spp_inputs_from_rtcm_msm_v2(
+                &empty_rtcm,
+                nav_handle,
+                &c_opts,
+                ptr::null(),
+                0,
+                &mut rtcm_out,
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!((*rtcm_out).inner.len(), 0);
+        sidereon_rinex_spp_inputs_free(rtcm_out);
+
+        assert_eq!(
+            sidereon_spp_inputs_from_rtcm_msm_v2(
+                &empty_rtcm,
+                nav_handle,
+                &dup_sat,
+                ptr::null(),
+                0,
+                &mut rtcm_out,
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(rtcm_out.is_null());
+
+        crate::rinex::sidereon_rinex_obs_free(obs_handle);
+        crate::broadcast::sidereon_broadcast_ephemeris_free(nav_handle);
+    }
+}
+
+#[test]
+fn spp_placement_pseudoranges_refuses_duplicate_satellites() {
+    let nav_text = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+    let obs_text =
+        include_str!("../tests/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx");
+    let broadcast = BroadcastEphemeris::from_nav(nav_text).unwrap();
+    let rinex_obs = sidereon::parse_rinex_obs(obs_text).unwrap();
+    let opts = sidereon_core::positioning::RinexSppOptions::default_for(&rinex_obs).unwrap();
+    let epoch_inputs = sidereon::spp_inputs_from_rinex_obs(&rinex_obs, &broadcast, &opts).unwrap();
+    let mut sample = epoch_inputs[0].inputs.clone();
+    sample.corrections.ionosphere = false;
+    sample.corrections.troposphere = false;
+
+    let sat_names: Vec<std::ffi::CString> = sample
+        .observations
+        .iter()
+        .map(|o| std::ffi::CString::new(o.satellite_id.to_string()).unwrap())
+        .collect();
+    let c_obs: Vec<SidereonObservation> = sample
+        .observations
+        .iter()
+        .zip(&sat_names)
+        .map(|(o, n)| SidereonObservation {
+            sat_id: n.as_ptr(),
+            pseudorange_m: o.pseudorange_m,
+        })
+        .collect();
+    let mut dup_rows: Vec<SidereonSppPlacementPseudorange> = sample
+        .observations
+        .iter()
+        .zip(&sat_names)
+        .map(|(o, n)| SidereonSppPlacementPseudorange {
+            satellite: n.as_ptr(),
+            pseudorange_m: o.pseudorange_m + 3.5,
+        })
+        .collect();
+    // Duplicate the first satellite with a distinct pseudorange.
+    dup_rows.push(SidereonSppPlacementPseudorange {
+        satellite: sat_names[0].as_ptr(),
+        pseudorange_m: sample.observations[0].pseudorange_m + 103.5,
+    });
+
+    unsafe {
+        let mut b_handle = ptr::null_mut();
+        assert_eq!(
+            crate::broadcast::sidereon_broadcast_ephemeris_parse_nav(
+                nav_text.as_ptr(),
+                nav_text.len(),
+                &mut b_handle
+            ),
+            SidereonStatus::Ok
+        );
+        let mut src_ref = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            crate::ephemeris_source::sidereon_ephemeris_source_ref_broadcast(
+                b_handle,
+                src_ref.as_mut_ptr()
+            ),
+            SidereonStatus::Ok
+        );
+        let src_ref = src_ref.assume_init();
+
+        let mut v3 = std::mem::MaybeUninit::<SidereonSppInputsV3>::uninit();
+        assert_eq!(
+            sidereon_spp_inputs_v3_init(v3.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let mut v3 = v3.assume_init();
+        v3.base.base.observations = c_obs.as_ptr();
+        v3.base.base.observation_count = c_obs.len();
+        v3.base.base.t_rx_j2000_s = sample.t_rx_j2000_s;
+        v3.base.base.t_rx_second_of_day_s = sample.t_rx_second_of_day_s;
+        v3.base.base.day_of_year = sample.day_of_year;
+        v3.base.base.initial_guess = sample.initial_guess;
+
+        let dup_placement = SidereonSppPlacementOptionsV1 {
+            pseudoranges: dup_rows.as_ptr(),
+            count: dup_rows.len(),
+            beidou_if_bias_corrected: 0,
+        };
+        let mut sol = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_with_placement_pseudoranges(
+                &src_ref,
+                &v3,
+                &dup_placement,
+                &mut sol
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(sol.is_null());
+
+        crate::broadcast::sidereon_broadcast_ephemeris_free(b_handle);
     }
 }
