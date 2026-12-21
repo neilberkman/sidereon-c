@@ -1461,9 +1461,11 @@ or NeQuick-G for the V2 RINEX assembly and solve functions and
 time per MSM constellation and epoch tag. Valid positive leap seconds are
 accepted. Skipped UTC labels return `SIDEREON_STATUS_INVALID_ARGUMENT`.
 Assembly groups messages by
-reference station, constellation and tag in stream order. Use
-`sidereon_rinex_spp_inputs_galileo_nequick` to read the retained coefficients
-and `sidereon_rinex_spp_inputs_solve` to apply them.
+reference station, constellation and tag in stream order. Use `sidereon_rinex_spp_inputs_galileo_nequick` to read the retained
+coefficients, `sidereon_rinex_spp_inputs_epoch_inputs_v3` to extract a complete
+`SidereonSppInputsV3` row (including Galileo NeQuick-G coefficients and
+QZSS/troposphere model selectors), and `sidereon_rinex_spp_inputs_solve` to
+apply them.
 
 `sidereon_rtcm_glonass_ephemeris_to_broadcast_record` combines a decoded RTCM
 1020 message and its GPST reception epoch in seconds since J2000. It returns
@@ -1524,8 +1526,8 @@ with Reference BLAS/LAPACK 3.12.1.
 | Broadcast ephemeris fitting | `sidereon_fit_broadcast_ephemeris`, `sidereon_broadcast_record_fit_accuracy`, and `sidereon_quantize_broadcast_record` fit and quantize GPS LNAV and CNAV parameter sets against any `SidereonEphemerisSourceRef`. |
 | Eclipse and yaw-turn seasons | `sidereon_eclipse_seasons`, `sidereon_eclipse_season_gnss_turn_seasons`, `sidereon_eclipse_season_geometry`, `sidereon_eclipse_season_gnss_turn_limits`, and `sidereon_eclipse_season_constellation_{serial,parallel}` compute eclipse seasons, shadow passes, and GNSS yaw-turn seasons. |
 | Prediction quality | `sidereon_prediction_quality_assess`, `sidereon_prediction_quality_continuity`, `sidereon_prediction_span_*`, and `sidereon_receiver_grid_*` evaluate orbit, clock, SISRE, and line-of-sight errors over an Earth-fixed receiver grid. |
-| Satellite events | `sidereon_sp3_orbit_events`, `sidereon_sp3_clock_events`, `sidereon_clock_series_jumps`, `sidereon_broadcast_events`, `sidereon_satellite_event_report_*`, `sidereon_satellite_timeline_*`, `sidereon_satellite_event_*`, and `sidereon_post_event_broadcast_seed` detect maneuvers, clock jumps, and broadcast outages, split event-free fit arcs, combine reports, and seed post-event broadcast states. |
-| Polymorphic ephemeris & GNSS solvers | `SidereonEphemerisSourceRef`, `sidereon_*_position_optional_clock_selected_at_j2000_s`, `sidereon_geometry_quality_classify`, `SidereonSbasIonoGrid` (`SidereonSbasIgpV2`), `SidereonSppInputsV3`, `sidereon_solve_spp_v3`, `sidereon_{fde,robust_fde}_solve_*_v2`/`_with_source`, `sidereon_solve_ppp_auto_init_{float,fixed}_with_source{,_and_strategy}`, `sidereon_{spp_inputs,solve_spp}_from_rinex_obs_with_source{,_and_models,_v2}`, and `sidereon_solve_wide_lane_fixed_rtk_arc{,_v2}` (Static and Sequential branches). |
+| Satellite events | `sidereon_sp3_orbit_events`, `sidereon_sp3_orbit_events_v2` (`SidereonGapFitOptionsV2`, `SidereonSp3OrbitEventOptionsV2`), `sidereon_sp3_clock_events`, `sidereon_clock_series_jumps`, `sidereon_broadcast_events`, `sidereon_satellite_event_report_*`, `sidereon_satellite_timeline_*`, `sidereon_satellite_event_*`, and `sidereon_post_event_broadcast_seed` detect maneuvers, clock jumps, and broadcast outages, split event-free fit arcs, combine reports, and seed post-event broadcast states. |
+| Polymorphic ephemeris & GNSS solvers | `SidereonEphemerisSourceRef`, `sidereon_*_position_optional_clock_selected_at_j2000_s`, `sidereon_geometry_quality_classify`, `SidereonSbasIonoGrid` (`SidereonSbasIgpV2`), `SidereonSppInputsV3`, `sidereon_solve_spp_v3`, `SidereonSppBatchInputV3`, `sidereon_spp_batch_input_v3_init`, `sidereon_solve_spp_batch_v3_serial`, `sidereon_rinex_spp_inputs_epoch_inputs_v3`, `sidereon_{fde,robust_fde}_solve_*_v2`/`_with_source`, `sidereon_solve_ppp_auto_init_{float,fixed}_with_source{,_and_strategy}`, `sidereon_{spp_inputs,solve_spp}_from_rinex_obs_with_source{,_and_models,_v2,_v3}`, and `sidereon_solve_wide_lane_fixed_rtk_arc{,_v2}` (Static and Sequential branches). |
 | Galileo HAS, integrity, frame, tolerances, orbit fit | `sidereon_has_*`, `sidereon_ssr_store_ingest_has_mt1{,_with_report}`, `sidereon_integrity_*`, `sidereon_frame_geocentric_{up,east,neu_basis}`, `sidereon_tolerances`, and the remaining `sidereon_fit_*` precise-orbit entry points. |
 
 ## 4.2.0 API
