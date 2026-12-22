@@ -153,6 +153,7 @@ include = [
     "SidereonDiffStep",
     "SidereonFiniteDiffScaling",
     "SidereonDenseQpValues",
+    "SidereonDenseQpStatus",
     "SIDEREON_MAX_LAMBDA_SEARCH_ITERATIONS",
     "SidereonRelposStatus",
     "SidereonGalileoIonosphereModel",

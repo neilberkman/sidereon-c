@@ -2578,6 +2578,8 @@ pub unsafe extern "C" fn sidereon_smoothed_track_free(smoothed: *mut SidereonSmo
 }
 
 /// Median absolute deviation spread estimate with Gaussian consistency scaling.
+/// A spread beyond the range of binary64 is refused with
+/// SIDEREON_STATUS_INVALID_ARGUMENT.
 ///
 /// Safety: values must point to count doubles or be NULL when count is 0; out
 /// must point to a double.

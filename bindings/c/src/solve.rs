@@ -2083,6 +2083,12 @@ unsafe fn solve_spp_batch_parallel_v3_impl(
 /// sidereon_trls_solution_* accessors and release it with
 /// sidereon_trls_solution_free.
 ///
+/// A cost, the gradient, a sum of squared parameters or another number inside a
+/// step beyond the range of binary64 can end a solve with SIDEREON_STATUS_SOLVE.
+/// The error message and the engine error then name the number. Residuals or
+/// parameters above about 1e154 have squares beyond that range, and higher powers
+/// inside a step can leave it earlier. Scale such a problem.
+///
 /// Safety: problem must point to a SidereonDataProblem whose data pointers are
 /// valid for their stated lengths; out_solution must point to storage for a
 /// SidereonTrlsSolution*.
@@ -2126,7 +2132,8 @@ pub unsafe extern "C" fn sidereon_solve_data_problem(
 /// transferring a report handle to *out_report. Delegates to the core
 /// `solve_data_problem_drop_one` (native) or `_with` (host-LAPACK). The report
 /// carries the base solve, one re-solve per masked residual row, and the cost
-/// delta for each masked row.
+/// delta for each masked row. Numbers beyond the range of binary64 are reported as
+/// by sidereon_solve_data_problem.
 ///
 /// Safety: problem must point to a SidereonDataProblem whose data pointers are
 /// valid for their stated lengths; out_report must point to storage for a
@@ -5031,6 +5038,9 @@ unsafe fn solve_data_with_options<T>(
 }
 
 /// Solve a data problem with configurable trust-region and finite difference options.
+/// Every number of the solution is finite: a final cost beyond the range of binary64
+/// returns SIDEREON_STATUS_SOLVE, where sidereon_solve_data_problem can report it as
+/// infinity. Other numbers beyond the range are reported as by that call.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_data_problem_with_options(
     problem: *const SidereonDataProblem,
@@ -5063,7 +5073,8 @@ impl ResidualModel for DataProblemWithoutRow<'_> {
 }
 
 /// Solve a data problem and each leave-one-out problem with the same solver
-/// options. Re-solves run in residual row order.
+/// options. Re-solves run in residual row order. Numbers beyond the range of
+/// binary64 are reported as by sidereon_solve_data_problem_with_options.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_data_problem_drop_one_with_options(
     problem: *const SidereonDataProblem,
@@ -5596,4 +5607,75 @@ fn spp_batch_v3_serial_and_parallel_match_engine_with_models_and_defaults() {
             }
         }
     }
+}
+
+#[test]
+fn a_cost_beyond_binary64_is_named_in_the_error() {
+    use trust_region_least_squares::trf::OutOfRange;
+    let solve = |a: [f64; 3], b: [f64; 3], options: Option<&SidereonTrlsSolveOptionsV1>| {
+        let x0 = [0.1];
+        let mut input = std::mem::MaybeUninit::uninit();
+        let mut handle: *mut SidereonTrlsSolution = ptr::null_mut();
+        unsafe {
+            assert_eq!(
+                sidereon_data_problem_init(SidereonTrlsKind::Linear as u32, input.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut input = input.assume_init();
+            input.a = a.as_ptr();
+            input.a_len = a.len();
+            input.b = b.as_ptr();
+            input.b_len = b.len();
+            input.m = 3;
+            input.n = 1;
+            input.x0 = x0.as_ptr();
+            input.x0_len = x0.len();
+            let parsed = data_problem_from_c("test", &input).unwrap();
+            let (status, expected) = match options {
+                Some(options) => (
+                    sidereon_solve_data_problem_with_options(&input, options, &mut handle),
+                    solve_model_with_host_and_options(
+                        &parsed.kind,
+                        &parsed.x0,
+                        &NetlibNumerics,
+                        &parsed.options().into(),
+                    ),
+                ),
+                None => (
+                    sidereon_solve_data_problem(&input, &mut handle),
+                    core_solve_data_problem(&parsed),
+                ),
+            };
+            match expected {
+                Ok(expected) => {
+                    assert_eq!(status, SidereonStatus::Ok);
+                    let cost = (*handle).inner.cost;
+                    assert_eq!(cost.to_bits(), expected.cost.to_bits());
+                    sidereon_trls_solution_free(handle);
+                    Some(cost)
+                }
+                Err(error) => {
+                    assert_eq!(status, SidereonStatus::Solve);
+                    assert!(handle.is_null());
+                    assert_eq!(error.out_of_range(), Some(OutOfRange::InitialCost));
+                    let (_, payload) =
+                        crate::engine_error::snapshot_engine_error_for_test().unwrap();
+                    let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                    assert_eq!(detail["error"]["kind"], "backend");
+                    let reason = &detail["error"]["fields"]["cause"]["fields"]["reason"];
+                    assert_eq!(reason, &serde_json::json!(error.to_string()));
+                    None
+                }
+            }
+        }
+    };
+    let options = sidereon_trls_solve_options_v1_default();
+    // Every finite difference is zero, so the solve ends where it starts.
+    let (a, b) = ([1.0, 2.0, 3.0], [1e160; 3]);
+    assert_eq!(solve(a, b, None), Some(f64::INFINITY));
+    assert_eq!(solve(a, b, Some(&options)), None);
+    // The minimum has a cost within binary64, the start has none.
+    let (a, b) = ([1e160, 2e160, 3e160], [4e159, 8e159, 1.2e160]);
+    assert_eq!(solve(a, b, None), None);
+    assert!(solve(a, b, Some(&options)).unwrap().is_finite());
 }

@@ -1,4 +1,4 @@
-/* sidereon-core revision 4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7 */
+/* sidereon-core revision 2ecfac99122e3fc3381824cc646612e76f2bc5a4 */
 #ifndef SIDEREON_ORBIT_MODELS_PINS_H
 #define SIDEREON_ORBIT_MODELS_PINS_H
 #include <stdint.h>

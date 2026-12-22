@@ -1,4 +1,4 @@
-/* sidereon-core revision 4ffa8c41f4f44da4548cddd043e8d7d4dcff51f7 */
+/* sidereon-core revision 2ecfac99122e3fc3381824cc646612e76f2bc5a4 */
 /* SciPy references and sidereon-core C API expectations. */
 #ifndef SIDEREON_W5_CAPS_EXTRA_PINS_H
 #define SIDEREON_W5_CAPS_EXTRA_PINS_H
@@ -79,8 +79,8 @@ static const uint64_t W5_CAPS_EXTRA_JARQUE_BERA_P_VALUE_BITS = UINT64_C(0x3fe7d2
 
 /* sidereon_core::quality::normality::shapiro_wilk on {2, 4, 4, 4, 5, 5, 7, 9}.
  */
-static const uint64_t W5_CAPS_EXTRA_SHAPIRO_WILK_W_BITS = UINT64_C(0x3fed551078a75c0a);
-static const uint64_t W5_CAPS_EXTRA_SHAPIRO_WILK_P_VALUE_BITS = UINT64_C(0x3fd9cd3406f20234);
+static const uint64_t W5_CAPS_EXTRA_SHAPIRO_WILK_W_BITS = UINT64_C(0x3fed551078a75c0b);
+static const uint64_t W5_CAPS_EXTRA_SHAPIRO_WILK_P_VALUE_BITS = UINT64_C(0x3fd9cd3406f20242);
 #define W5_CAPS_EXTRA_SHAPIRO_WILK_TWO_SAMPLES_OK (false)
 static const char W5_CAPS_EXTRA_SHAPIRO_WILK_TWO_SAMPLES_ERROR_VARIANT[] = "InsufficientData";
 #define W5_CAPS_EXTRA_SHAPIRO_WILK_TWO_SAMPLES_ERROR_VARIANT_LEN ((size_t)16)

@@ -7,7 +7,9 @@ use trust_region_least_squares::lsq_linear::{
     lsq_linear_bvls, BvlsOptions, BvlsResult, LeastSquaresStart, LinearLeastSquaresError,
 };
 use trust_region_least_squares::nnls::{nnls_with_options, NnlsOptions, NnlsResult};
-use trust_region_least_squares::qp::{solve_dense_qp, QpConstraint, QpError, QpOptions, QpResult};
+use trust_region_least_squares::qp::{
+    solve_dense_qp, QpConstraint, QpError, QpOptions, QpResult, QpStatus,
+};
 
 /// Row-major design matrix and right-hand side for a dense linear fit.
 #[repr(C)]
@@ -24,9 +26,11 @@ pub struct SidereonDenseLinearProblem {
 #[non_exhaustive]
 #[derive(Clone, Copy)]
 pub struct SidereonLinearLeastSquaresOptionsV1 {
-    /// BVLS optimality and relative cost tolerance.
+    /// Optimality and relative cost tolerance of the steps in binary64. It does
+    /// not change the minimum.
     pub tolerance: f64,
-    /// Zero selects the solver's default iteration budget.
+    /// Zero sets no limit: steps with exact decisions follow where the default
+    /// number of iterations does not suffice.
     pub max_iterations: u64,
     /// Optional warm-start parameters of length columns.
     pub start_parameters: *const f64,
@@ -129,7 +133,8 @@ fn checked_limit_with_cap(
 #[non_exhaustive]
 #[derive(Clone, Copy)]
 pub struct SidereonNnlsOptionsV1 {
-    /// Zero selects the solver's default iteration budget.
+    /// Zero sets no limit: steps with exact decisions follow where the default
+    /// number of iterations does not suffice.
     pub max_iterations: u64,
     /// Optional warm-start parameters of length columns.
     pub start_parameters: *const f64,
@@ -202,6 +207,21 @@ unsafe fn dense_linear_problem_from_c<'a>(
 
 /// Solve bounded-variable least squares. Bounds each contain columns values.
 /// Infinite bounds omit that side. Equal finite bounds fix a parameter.
+///
+/// Parameters, residuals and cost are those of the exact minimizer for the given
+/// doubles, each rounded once to the nearest double. If dependent columns leave
+/// more than one minimizer, it is the one with the least sum of squares. The
+/// result is not the minimum if a max_iterations other than zero ends the solve;
+/// the status is then 0. A start changes only the work, and whether
+/// max_iterations or the limit of work is reached.
+///
+/// A result beyond the range of binary64, or a solve beyond a fixed limit of work,
+/// returns `SIDEREON_STATUS_SOLVE`. On one core, a design with independent columns
+/// takes about 0.02 s for 100 parameters and 1 to 3 s for 500. If columns depend
+/// on others up to rounding errors and the bounds leave both free, 200 parameters
+/// can take 2 s and 400 can take 30 s. Such designs, and numbers that differ in
+/// size by hundreds of orders of magnitude, can reach the limit of work. The solve
+/// needs up to 8 times the memory of a large design.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_lsq_linear_bvls(
     problem: *const SidereonDenseLinearProblem,
@@ -245,6 +265,11 @@ pub unsafe extern "C" fn sidereon_lsq_linear_bvls(
 }
 
 /// Solve nonnegative least squares with an optional warm start.
+///
+/// Parameters and residual norm are exact and rounded once as in
+/// `sidereon_lsq_linear_bvls`, whose limits, times and memory apply here too. A
+/// max_iterations other than zero that is reached is an error. A start changes
+/// only the work, and whether max_iterations or the limit of work is reached.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_nnls(
     problem: *const SidereonDenseLinearProblem,
@@ -419,7 +444,15 @@ pub struct SidereonDenseQpProblem {
 #[non_exhaustive]
 #[derive(Clone, Copy)]
 pub struct SidereonDenseQpOptionsV1 {
+    /// If the equalities, inequalities and bounds have no common point, the
+    /// right-hand sides of all equalities and inequalities are relaxed by this
+    /// tolerance, relative to the size of their numbers. Bounds stay as they are.
+    /// It is at least 0 and below 1, and 2^-46 by default. Zero refuses every
+    /// contradiction. It changes no result of a feasible problem.
     pub tolerance: f64,
+    /// Maximum number of active-set changes across all phases, 10000 by default.
+    /// Nearly singular Hessians with hundreds of variables can take more, which
+    /// returns `SIDEREON_STATUS_SOLVE` (`step_limit`).
     pub max_steps: u64,
 }
 
@@ -496,6 +529,36 @@ unsafe fn qp_block<'a>(
 }
 
 /// Minimize 0.5 x^T H x + c^T x subject to supplied constraints and bounds.
+///
+/// Solution, objective and multipliers are those of the exact minimizer for the
+/// given doubles, each rounded once to the nearest double. Multipliers that are
+/// not unique are those with the least sum of squares. Infeasible, unbounded and
+/// nonconvex problems are decided on the exact problem, or on the relaxed one if
+/// the constraints contradict each other.
+///
+/// Constraints can contradict each other because their numbers are rounded:
+/// x = 0.1, y = 0.2 and x + y = 0.3 have no common point. If the equalities,
+/// inequalities and bounds have no common point and the tolerance is not zero, the
+/// right-hand sides b of all equalities and inequalities are relaxed by
+/// tolerance * (|b| + max |a_j| + sum |a_j| m_j), where a is the row and m_j the
+/// least size that the bounds of x_j admit: zero if they admit zero, and the size
+/// of the value of a fixed variable. Bounds stay as they are. The result is the
+/// exact one of this problem, and `sidereon_dense_qp_status` gives
+/// `SIDEREON_DENSE_QP_STATUS_RELAXED`. Constraints that still contradict each other
+/// return `SIDEREON_STATUS_SOLVE`. A feasible problem is never relaxed.
+///
+/// A result beyond the range of binary64, or a solve beyond a fixed limit of work,
+/// returns `SIDEREON_STATUS_SOLVE`. The limit can be reached for numbers that
+/// differ in size by hundreds of orders of magnitude, for hundreds of active
+/// constraints that nearly depend on each other, for nearly singular matrices, and
+/// for programs with hundreds of variables and thousands of rows whose equalities
+/// depend on each other or whose constraints are relaxed.
+///
+/// On one core, a program with 100 variables and 200 rows takes about 0.02 s, and
+/// one with 500 variables and 1000 rows about 2 s. Exact steps take longer: with
+/// one equality that follows from others up to rounding, about 5 s for 300
+/// variables and 40 s for 500. The limit of work ends a solve after one to two
+/// minutes.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_dense_qp(
     problem: *const SidereonDenseQpProblem,
@@ -539,6 +602,8 @@ pub unsafe extern "C" fn sidereon_solve_dense_qp(
 #[derive(Clone, Copy)]
 pub struct SidereonDenseQpSummary {
     pub objective: f64,
+    /// Active-set changes, including those of attempts in binary64 or with fewer
+    /// bits that had to be continued with exact decisions.
     pub steps: u64,
 }
 
@@ -555,6 +620,44 @@ pub unsafe extern "C" fn sidereon_dense_qp_summary(
         *out = SidereonDenseQpSummary {
             objective: fit.objective,
             steps: fit.steps as u64,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// What the solution of a dense quadratic program is optimal for.
+#[repr(u32)]
+#[non_exhaustive]
+#[derive(Clone, Copy)]
+pub enum SidereonDenseQpStatus {
+    /// No solution was read. A refused `sidereon_dense_qp_status` writes this
+    /// value; no solution has it.
+    None = 0,
+    /// The given problem.
+    Optimal = 1,
+    /// The given problem with all equalities and inequalities relaxed by the
+    /// tolerance, because its constraints have no common point.
+    Relaxed = 2,
+}
+
+/// Write the `SidereonDenseQpStatus` of a solution. A refused call writes
+/// `SIDEREON_DENSE_QP_STATUS_NONE`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_dense_qp_status(
+    solution: *const SidereonDenseQp,
+    out: *mut u32,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_dense_qp_status";
+    clear_outputs!([out], [solution]);
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let fit = &c_try!(require_ref(solution, OP, "solution")).inner;
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = match fit.status {
+            QpStatus::Optimal => SidereonDenseQpStatus::Optimal as u32,
+            QpStatus::Relaxed => SidereonDenseQpStatus::Relaxed as u32,
+            _ => {
+                return extra_invalid_arg(OP, "the engine returned an unknown solution status");
+            }
         };
         SidereonStatus::Ok
     })
@@ -990,6 +1093,163 @@ fn dense_optimization_qp_summary_values_active_set_and_errors_match_engine() {
         let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
         assert_eq!(detail["error"]["kind"], "infeasible");
     }
+}
+
+#[test]
+fn contradictions_by_rounding_are_relaxed_and_reported() {
+    // 0.1 + 0.2 differs from 0.3.
+    let h = [2.0, 0.5, 0.5, 1.0];
+    let c = [-1.0, 3.0];
+    let rows = [1.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+    let (lb, ub) = ([f64::NEG_INFINITY; 2], [f64::INFINITY; 2]);
+    let none = SidereonDenseQpConstraintBlock {
+        matrix: ptr::null(),
+        rhs: ptr::null(),
+        rows: 0,
+    };
+    let solve = |rhs: &[f64; 3], tolerance: f64, handle: &mut *mut SidereonDenseQp| {
+        let problem = SidereonDenseQpProblem {
+            hessian: h.as_ptr(),
+            linear: c.as_ptr(),
+            lower_bounds: lb.as_ptr(),
+            upper_bounds: ub.as_ptr(),
+            variables: 2,
+            equalities: SidereonDenseQpConstraintBlock {
+                matrix: rows.as_ptr(),
+                rhs: rhs.as_ptr(),
+                rows: 3,
+            },
+            inequalities: none,
+        };
+        let options = SidereonDenseQpOptionsV1 {
+            tolerance,
+            max_steps: 100,
+        };
+        unsafe { sidereon_solve_dense_qp(&problem, &options, handle) }
+    };
+    let status = |handle: *const SidereonDenseQp| {
+        let mut status = u32::MAX;
+        assert_eq!(
+            unsafe { sidereon_dense_qp_status(handle, &mut status) },
+            SidereonStatus::Ok
+        );
+        status
+    };
+    let tolerance = sidereon_dense_qp_options_v1_default().tolerance;
+    let mut handle = ptr::null_mut();
+
+    let rounded = [0.1, 0.2, 0.3];
+    assert_eq!(solve(&rounded, 0.0, &mut handle), SidereonStatus::Solve);
+    assert!(handle.is_null());
+    let (_, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+    let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    assert_eq!(detail["error"]["kind"], "infeasible");
+
+    assert_eq!(solve(&rounded, tolerance, &mut handle), SidereonStatus::Ok);
+    assert_eq!(status(handle), SidereonDenseQpStatus::Relaxed as u32);
+    let mut x = [0.0; 2];
+    let (mut written, mut required) = (0, 0);
+    assert_eq!(
+        unsafe {
+            sidereon_dense_qp_values(
+                handle,
+                SidereonDenseQpValues::Parameters as u32,
+                x.as_mut_ptr(),
+                2,
+                &mut written,
+                &mut required,
+            )
+        },
+        SidereonStatus::Ok
+    );
+    let expected = solve_dense_qp(
+        &h,
+        &c,
+        Some((&rows, &rounded)),
+        None,
+        &lb,
+        &ub,
+        &QpOptions::new(tolerance, 100),
+    )
+    .unwrap();
+    assert_eq!(
+        x.map(f64::to_bits)[..],
+        [expected.x[0].to_bits(), expected.x[1].to_bits()]
+    );
+    unsafe { sidereon_dense_qp_free(handle) };
+
+    // The same rows without a contradiction are not relaxed.
+    assert_eq!(
+        solve(&[0.25, 0.5, 0.75], tolerance, &mut handle),
+        SidereonStatus::Ok
+    );
+    assert_eq!(status(handle), SidereonDenseQpStatus::Optimal as u32);
+    unsafe { sidereon_dense_qp_free(handle) };
+
+    // A contradiction beyond the tolerance stays an error.
+    assert_eq!(
+        solve(&[0.1, 0.2, 0.4], tolerance, &mut handle),
+        SidereonStatus::Solve
+    );
+
+    // A refused call does not say that a solution is optimal.
+    let mut value = u32::MAX;
+    assert_eq!(
+        unsafe { sidereon_dense_qp_status(ptr::null(), &mut value) },
+        SidereonStatus::NullPointer
+    );
+    assert_eq!(value, SidereonDenseQpStatus::None as u32);
+    assert_ne!(value, SidereonDenseQpStatus::Optimal as u32);
+}
+
+#[test]
+fn a_row_that_contradicts_fixed_variables_by_rounding_is_relaxed() {
+    // The doubles nearest to 1000.1, 2000.2 and 3000.3 miss the row by 1.1e-13.
+    // That is more than tolerance * (|b| + max |a_j|), so the sizes of the fixed
+    // variables count.
+    let h = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let fixed = [1000.1, 2000.2, 3000.3];
+    let (linear, row, rhs) = ([0.0; 3], [1.0, 1.0, -1.0], [0.0]);
+    let none = SidereonDenseQpConstraintBlock {
+        matrix: ptr::null(),
+        rhs: ptr::null(),
+        rows: 0,
+    };
+    let problem = SidereonDenseQpProblem {
+        hessian: h.as_ptr(),
+        linear: linear.as_ptr(),
+        lower_bounds: fixed.as_ptr(),
+        upper_bounds: fixed.as_ptr(),
+        variables: 3,
+        equalities: SidereonDenseQpConstraintBlock {
+            matrix: row.as_ptr(),
+            rhs: rhs.as_ptr(),
+            rows: 1,
+        },
+        inequalities: none,
+    };
+    let mut options = sidereon_dense_qp_options_v1_default();
+    assert!(options.tolerance < 1e-13);
+    let mut handle = ptr::null_mut();
+    let mut status = u32::MAX;
+    unsafe {
+        assert_eq!(
+            sidereon_solve_dense_qp(&problem, &options, &mut handle),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_dense_qp_status(handle, &mut status),
+            SidereonStatus::Ok
+        );
+        sidereon_dense_qp_free(handle);
+    }
+    assert_eq!(status, SidereonDenseQpStatus::Relaxed as u32);
+    options.tolerance = 0.0;
+    assert_eq!(
+        unsafe { sidereon_solve_dense_qp(&problem, &options, &mut handle) },
+        SidereonStatus::Solve
+    );
+    assert!(handle.is_null());
 }
 
 #[test]

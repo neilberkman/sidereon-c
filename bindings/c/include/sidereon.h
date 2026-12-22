@@ -5406,6 +5406,37 @@ typedef uint32_t SidereonDenseQpValues;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
 
+/**
+ * What the solution of a dense quadratic program is optimal for.
+ */
+enum SidereonDenseQpStatus
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * No solution was read. A refused `sidereon_dense_qp_status` writes this
+     * value; no solution has it.
+     */
+    SIDEREON_DENSE_QP_STATUS_NONE = 0,
+    /**
+     * The given problem.
+     */
+    SIDEREON_DENSE_QP_STATUS_OPTIMAL = 1,
+    /**
+     * The given problem with all equalities and inequalities relaxed by the
+     * tolerance, because its constraints have no common point.
+     */
+    SIDEREON_DENSE_QP_STATUS_RELAXED = 2,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonDenseQpStatus SidereonDenseQpStatus;
+#else
+typedef uint32_t SidereonDenseQpStatus;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
 typedef enum SidereonRelposStatus {
     SIDEREON_RELPOS_STATUS_NONE = 0,
     SIDEREON_RELPOS_STATUS_FIXED = 1,
@@ -17262,12 +17293,28 @@ typedef struct SidereonDenseQpConstraint {
 } SidereonDenseQpConstraint;
 
 typedef struct SidereonDenseQpOptionsV1 {
+    /**
+     * If the equalities, inequalities and bounds have no common point, the
+     * right-hand sides of all equalities and inequalities are relaxed by this
+     * tolerance, relative to the size of their numbers. Bounds stay as they are.
+     * It is at least 0 and below 1, and 2^-46 by default. Zero refuses every
+     * contradiction. It changes no result of a feasible problem.
+     */
     double tolerance;
+    /**
+     * Maximum number of active-set changes across all phases, 10000 by default.
+     * Nearly singular Hessians with hundreds of variables can take more, which
+     * returns `SIDEREON_STATUS_SOLVE` (`step_limit`).
+     */
     uint64_t max_steps;
 } SidereonDenseQpOptionsV1;
 
 typedef struct SidereonDenseQpSummary {
     double objective;
+    /**
+     * Active-set changes, including those of attempts in binary64 or with fewer
+     * bits that had to be continued with exact decisions.
+     */
     uint64_t steps;
 } SidereonDenseQpSummary;
 
@@ -24322,11 +24369,13 @@ typedef struct SidereonLeapSecondTableInfo {
 
 typedef struct SidereonLinearLeastSquaresOptionsV1 {
     /**
-     * BVLS optimality and relative cost tolerance.
+     * Optimality and relative cost tolerance of the steps in binary64. It does
+     * not change the minimum.
      */
     double tolerance;
     /**
-     * Zero selects the solver's default iteration budget.
+     * Zero sets no limit: steps with exact decisions follow where the default
+     * number of iterations does not suffice.
      */
     uint64_t max_iterations;
     /**
@@ -25371,7 +25420,8 @@ typedef struct SidereonNmeaVtgOptionsV1 {
 
 typedef struct SidereonNnlsOptionsV1 {
     /**
-     * Zero selects the solver's default iteration budget.
+     * Zero sets no limit: steps with exact decisions follow where the default
+     * number of iterations does not suffice.
      */
     uint64_t max_iterations;
     /**
@@ -45491,6 +45541,12 @@ void sidereon_dense_qp_free(struct SidereonDenseQp *solution);
 
 struct SidereonDenseQpOptionsV1 sidereon_dense_qp_options_v1_default(void);
 
+/**
+ * Write the `SidereonDenseQpStatus` of a solution. A refused call writes
+ * `SIDEREON_DENSE_QP_STATUS_NONE`.
+ */
+enum SidereonStatus sidereon_dense_qp_status(const struct SidereonDenseQp *solution, uint32_t *out);
+
 enum SidereonStatus sidereon_dense_qp_summary(const struct SidereonDenseQp *solution,
                                               struct SidereonDenseQpSummary *out);
 
@@ -56210,6 +56266,21 @@ enum SidereonStatus sidereon_look_angles_values(const struct SidereonLookAngles 
 /**
  * Solve bounded-variable least squares. Bounds each contain columns values.
  * Infinite bounds omit that side. Equal finite bounds fix a parameter.
+ *
+ * Parameters, residuals and cost are those of the exact minimizer for the given
+ * doubles, each rounded once to the nearest double. If dependent columns leave
+ * more than one minimizer, it is the one with the least sum of squares. The
+ * result is not the minimum if a max_iterations other than zero ends the solve;
+ * the status is then 0. A start changes only the work, and whether
+ * max_iterations or the limit of work is reached.
+ *
+ * A result beyond the range of binary64, or a solve beyond a fixed limit of work,
+ * returns `SIDEREON_STATUS_SOLVE`. On one core, a design with independent columns
+ * takes about 0.02 s for 100 parameters and 1 to 3 s for 500. If columns depend
+ * on others up to rounding errors and the bounds leave both free, 200 parameters
+ * can take 2 s and 400 can take 30 s. Such designs, and numbers that differ in
+ * size by hundreds of orders of magnitude, can reach the limit of work. The solve
+ * needs up to 8 times the memory of a large design.
  */
 enum SidereonStatus sidereon_lsq_linear_bvls(const struct SidereonDenseLinearProblem *problem,
                                              const double *lb,
@@ -56226,6 +56297,8 @@ enum SidereonStatus sidereon_mad_gaussian_consistency(double *out);
 
 /**
  * Median absolute deviation spread estimate with Gaussian consistency scaling.
+ * A spread beyond the range of binary64 is refused with
+ * SIDEREON_STATUS_INVALID_ARGUMENT.
  *
  * Safety: values must point to count doubles or be NULL when count is 0; out
  * must point to a double.
@@ -57561,6 +57634,11 @@ enum SidereonStatus sidereon_nmea_write_vtg(const struct SidereonNmeaVtgOptionsV
 
 /**
  * Solve nonnegative least squares with an optional warm start.
+ *
+ * Parameters and residual norm are exact and rounded once as in
+ * `sidereon_lsq_linear_bvls`, whose limits, times and memory apply here too. A
+ * max_iterations other than zero that is reached is an error. A start changes
+ * only the work, and whether max_iterations or the limit of work is reached.
  */
 enum SidereonStatus sidereon_nnls(const struct SidereonDenseLinearProblem *problem,
                                   const struct SidereonNnlsOptionsV1 *options,
@@ -69225,7 +69303,10 @@ enum SidereonStatus sidereon_sbas_iono_grid_slant_delay_m(const struct SidereonS
 
 /**
  * Evaluate slant delay variance using a SidereonSbasIonoVarianceModel.
- * has_value is 0 when the grid did not supply a variance.
+ * has_value is 0 when the grid did not supply a variance, where
+ * sidereon_sbas_iono_grid_slant_delay_m gives no delay for another reason than
+ * its size, for an epoch that is not finite, and where the variance is beyond the
+ * range of binary64.
  */
 enum SidereonStatus sidereon_sbas_iono_grid_slant_variance_m2_with_model(const struct SidereonSbasIonoGrid *grid,
                                                                          struct SidereonGeodetic receiver,
@@ -70101,10 +70182,12 @@ enum SidereonStatus sidereon_sgp4_tle_fit_statistics(const struct SidereonSgp4Tl
  * success writes a handle to *out_output; release it with
  * sidereon_sidereal_filter_output_free.
  *
- * The output holds one template, count and flag per phase bin. A period of more
- * than 2^32 sample intervals, or one for whose bins the system refuses memory, is
- * refused with SIDEREON_STATUS_INVALID_ARGUMENT, as is a series with a filtered
- * sample beyond the range of binary64.
+ * The output holds one template, count and flag per phase bin, 17 bytes on a
+ * 64-bit target. A period of more than 2^32 sample intervals, or one for whose
+ * bins the system refuses memory, is refused with
+ * SIDEREON_STATUS_INVALID_ARGUMENT, as is a series with a filtered sample beyond
+ * the range of binary64. A system can grant more memory than it can provide; a
+ * long period below the limit can then still end the process.
  *
  * Safety: series points to count doubles, options may be NULL for defaults,
  * and out_output must point to SidereonSiderealFilterOutput* storage.
@@ -71191,6 +71274,12 @@ enum SidereonStatus sidereon_solve_broadcast_with_models_at_exact_epoch(const st
  * sidereon_trls_solution_* accessors and release it with
  * sidereon_trls_solution_free.
  *
+ * A cost, the gradient, a sum of squared parameters or another number inside a
+ * step beyond the range of binary64 can end a solve with SIDEREON_STATUS_SOLVE.
+ * The error message and the engine error then name the number. Residuals or
+ * parameters above about 1e154 have squares beyond that range, and higher powers
+ * inside a step can leave it earlier. Scale such a problem.
+ *
  * Safety: problem must point to a SidereonDataProblem whose data pointers are
  * valid for their stated lengths; out_solution must point to storage for a
  * SidereonTrlsSolution*.
@@ -71203,7 +71292,8 @@ enum SidereonStatus sidereon_solve_data_problem(const struct SidereonDataProblem
  * transferring a report handle to *out_report. Delegates to the core
  * `solve_data_problem_drop_one` (native) or `_with` (host-LAPACK). The report
  * carries the base solve, one re-solve per masked residual row, and the cost
- * delta for each masked row.
+ * delta for each masked row. Numbers beyond the range of binary64 are reported as
+ * by sidereon_solve_data_problem.
  *
  * Safety: problem must point to a SidereonDataProblem whose data pointers are
  * valid for their stated lengths; out_report must point to storage for a
@@ -71214,7 +71304,8 @@ enum SidereonStatus sidereon_solve_data_problem_drop_one(const struct SidereonDa
 
 /**
  * Solve a data problem and each leave-one-out problem with the same solver
- * options. Re-solves run in residual row order.
+ * options. Re-solves run in residual row order. Numbers beyond the range of
+ * binary64 are reported as by sidereon_solve_data_problem_with_options.
  */
 enum SidereonStatus sidereon_solve_data_problem_drop_one_with_options(const struct SidereonDataProblem *problem,
                                                                       const struct SidereonTrlsSolveOptionsV1 *options,
@@ -71222,6 +71313,9 @@ enum SidereonStatus sidereon_solve_data_problem_drop_one_with_options(const stru
 
 /**
  * Solve a data problem with configurable trust-region and finite difference options.
+ * Every number of the solution is finite: a final cost beyond the range of binary64
+ * returns SIDEREON_STATUS_SOLVE, where sidereon_solve_data_problem can report it as
+ * infinity. Other numbers beyond the range are reported as by that call.
  */
 enum SidereonStatus sidereon_solve_data_problem_with_options(const struct SidereonDataProblem *problem,
                                                              const struct SidereonTrlsSolveOptionsV1 *options,
@@ -71229,6 +71323,36 @@ enum SidereonStatus sidereon_solve_data_problem_with_options(const struct Sidere
 
 /**
  * Minimize 0.5 x^T H x + c^T x subject to supplied constraints and bounds.
+ *
+ * Solution, objective and multipliers are those of the exact minimizer for the
+ * given doubles, each rounded once to the nearest double. Multipliers that are
+ * not unique are those with the least sum of squares. Infeasible, unbounded and
+ * nonconvex problems are decided on the exact problem, or on the relaxed one if
+ * the constraints contradict each other.
+ *
+ * Constraints can contradict each other because their numbers are rounded:
+ * x = 0.1, y = 0.2 and x + y = 0.3 have no common point. If the equalities,
+ * inequalities and bounds have no common point and the tolerance is not zero, the
+ * right-hand sides b of all equalities and inequalities are relaxed by
+ * tolerance * (|b| + max |a_j| + sum |a_j| m_j), where a is the row and m_j the
+ * least size that the bounds of x_j admit: zero if they admit zero, and the size
+ * of the value of a fixed variable. Bounds stay as they are. The result is the
+ * exact one of this problem, and `sidereon_dense_qp_status` gives
+ * `SIDEREON_DENSE_QP_STATUS_RELAXED`. Constraints that still contradict each other
+ * return `SIDEREON_STATUS_SOLVE`. A feasible problem is never relaxed.
+ *
+ * A result beyond the range of binary64, or a solve beyond a fixed limit of work,
+ * returns `SIDEREON_STATUS_SOLVE`. The limit can be reached for numbers that
+ * differ in size by hundreds of orders of magnitude, for hundreds of active
+ * constraints that nearly depend on each other, for nearly singular matrices, and
+ * for programs with hundreds of variables and thousands of rows whose equalities
+ * depend on each other or whose constraints are relaxed.
+ *
+ * On one core, a program with 100 variables and 200 rows takes about 0.02 s, and
+ * one with 500 variables and 1000 rows about 2 s. Exact steps take longer: with
+ * one equality that follows from others up to rounding, about 5 s for 300
+ * variables and 40 s for 500. The limit of work ends a solve after one to two
+ * minutes.
  */
 enum SidereonStatus sidereon_solve_dense_qp(const struct SidereonDenseQpProblem *problem,
                                             const struct SidereonDenseQpOptionsV1 *options,
