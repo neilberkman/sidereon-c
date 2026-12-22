@@ -127,7 +127,11 @@ pub unsafe extern "C" fn sidereon_broadcast_transmit_epoch_clock_at_epoch_querie
     const FN_NAME: &str = "sidereon_broadcast_transmit_epoch_clock_at_epoch_queries";
     clear_outputs!(
         [out_has_clock, out_clock_s, out_degraded],
-        [broadcast, transmit_epoch, selection_epoch]
+        [broadcast, transmit_epoch, selection_epoch],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
     );
     crate::engine_error::engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_has_clock.is_null() && !out_clock_s.is_null() && !out_degraded.is_null() {
@@ -197,7 +201,11 @@ pub unsafe extern "C" fn sidereon_broadcast_clock_relativity_at_epoch_query(
     out_term_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_broadcast_clock_relativity_at_epoch_query";
-    clear_outputs!([out_kind, out_term_s], [broadcast, epoch, position_ecef_m => 3]);
+    clear_outputs!(
+        [out_kind, out_term_s],
+        [broadcast, epoch, position_ecef_m => 3],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])]
+    );
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_kind.is_null() && !out_term_s.is_null() {
             let outputs = [
@@ -327,7 +335,11 @@ pub unsafe extern "C" fn sidereon_broadcast_velocity_selected_at_epoch_query(
     out_velocity_ecef_m_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_broadcast_velocity_selected_at_epoch_query";
-    clear_outputs!([out_velocity_ecef_m_s => 3], [broadcast, epoch]);
+    clear_outputs!(
+        [out_velocity_ecef_m_s => 3],
+        [broadcast, epoch],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])]
+    );
     crate::engine_error::observables_error_operation_boundary(
         FN_NAME,
         SidereonStatus::Panic,
@@ -571,7 +583,11 @@ pub unsafe extern "C" fn sidereon_broadcast_observables(
     options: *const SidereonObservablesOptions,
     out: *mut SidereonPredictedObservables,
 ) -> SidereonStatus {
-    clear_outputs!([out], [broadcast, receiver_ecef_m => 3, options]);
+    clear_outputs!(
+        [out],
+        [broadcast, receiver_ecef_m => 3, options],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])]
+    );
     crate::engine_error::observables_error_operation_boundary(
         "sidereon_broadcast_observables",
         SidereonStatus::Panic,
@@ -704,7 +720,11 @@ pub unsafe extern "C" fn sidereon_broadcast_observable_state(
     out_clock_s: *mut f64,
     out_has_clock: *mut bool,
 ) -> SidereonStatus {
-    clear_outputs!([out_position_ecef_m => 3, out_clock_s, out_has_clock], [eph]);
+    clear_outputs!(
+        [out_position_ecef_m => 3, out_clock_s, out_has_clock],
+        [eph],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [satellite_id])]
+    );
     crate::engine_error::observables_error_operation_boundary(
         "sidereon_broadcast_observable_state",
         SidereonStatus::Panic,
@@ -1413,7 +1433,7 @@ pub unsafe extern "C" fn sidereon_lnav_parity(
     out_parity: *mut u8,
     parity_len: usize,
 ) -> SidereonStatus {
-    clear_outputs!([out_parity => parity_len], [data24 => data24_len]);
+    clear_outputs!([out_parity => parity_len.min(6)], [data24 => data24_len]);
     ffi_boundary("sidereon_lnav_parity", SidereonStatus::Panic, || {
         if parity_len != 6 {
             set_last_error(format!(
@@ -1504,7 +1524,11 @@ pub unsafe extern "C" fn sidereon_lnav_encode(
     subframe_len: usize,
 ) -> SidereonStatus {
     clear_outputs!(
-        [out_sf1 => subframe_len, out_sf2 => subframe_len, out_sf3 => subframe_len],
+        [
+            out_sf1 => subframe_len.min(SIDEREON_LNAV_SUBFRAME_LENGTH),
+            out_sf2 => subframe_len.min(SIDEREON_LNAV_SUBFRAME_LENGTH),
+            out_sf3 => subframe_len.min(SIDEREON_LNAV_SUBFRAME_LENGTH),
+        ],
         [params, opts]
     );
     ffi_boundary("sidereon_lnav_encode", SidereonStatus::Panic, || {
@@ -2824,7 +2848,14 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_select_by_issue(
     out_record: *mut SidereonBroadcastRecordInfo,
     out_present: *mut bool,
 ) -> SidereonStatus {
-    clear_outputs!([out_record, out_present], [broadcast]);
+    clear_outputs!(
+        [out_record, out_present],
+        [broadcast],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
+    );
     ffi_boundary(
         "sidereon_broadcast_ephemeris_select_by_issue",
         SidereonStatus::Panic,
@@ -4192,7 +4223,14 @@ pub unsafe extern "C" fn sidereon_broadcast_beidou_ionosphere_free_code_at(
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_beidou_ionosphere_free_code_at";
-    clear_outputs!([out], [broadcast]);
+    clear_outputs!(
+        [out],
+        [broadcast],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [satellite]
+        )]
+    );
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
         let satellite = c_try!(parse_satellite_token(OP, satellite));

@@ -1191,7 +1191,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_metadata(
             *out_metadata = SidereonPppFloatMetadata {
                 iterations: 0,
                 converged: false,
-                status: SidereonPppSolveStatus::StateTolerance,
+                status: SidereonPppSolveStatus::MaxIterations,
                 has_ztd_residual_m: false,
                 ztd_residual_m: 0.0,
                 code_rms_m: 0.0,
@@ -1555,7 +1555,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_solution_metadata(
             *out_metadata = SidereonPppFixedMetadata {
                 iterations: 0,
                 converged: false,
-                status: SidereonPppSolveStatus::StateTolerance,
+                status: SidereonPppSolveStatus::MaxIterations,
                 has_ztd_residual_m: false,
                 ztd_residual_m: 0.0,
                 code_rms_m: 0.0,

@@ -3883,7 +3883,10 @@ pub unsafe extern "C" fn sidereon_observable_row_errors_info(
     out: *mut SidereonObservableRowErrorInfo,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_observable_row_errors_info";
-    clear_outputs!([out], [errors]);
+    let cleared = clear_outputs!([out], [errors]);
+    crate::mark_refused(cleared, out, |out| {
+        out.status = SidereonStatus::InvalidArgument
+    });
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let errors = match crate::require_ref(errors, FN_NAME, "errors") {
             Ok(errors) => errors,

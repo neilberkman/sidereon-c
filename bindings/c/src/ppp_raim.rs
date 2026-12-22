@@ -711,7 +711,10 @@ pub unsafe extern "C" fn sidereon_ppp_raim_result_info(
     result: *const SidereonPppRaimResult,
     out: *mut SidereonPppRaimResultInfo,
 ) -> SidereonStatus {
-    clear_outputs!([out], [result]);
+    let cleared = clear_outputs!([out], [result]);
+    mark_refused(cleared, out, |out| {
+        out.status = SidereonPppRaimStatus::NotEnoughRedundancy
+    });
     let fn_name = "sidereon_ppp_raim_result_info";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let result = c_try!(require_ref(result, fn_name, "result"));
@@ -1072,7 +1075,10 @@ pub unsafe extern "C" fn sidereon_ppp_raim_fde_result_info(
     result: *const SidereonPppRaimFdeResult,
     out: *mut SidereonPppRaimFdeInfo,
 ) -> SidereonStatus {
-    clear_outputs!([out], [result]);
+    let cleared = clear_outputs!([out], [result]);
+    mark_refused(cleared, out, |out| {
+        out.status = SidereonPppRaimFdeStatus::Untested
+    });
     let fn_name = "sidereon_ppp_raim_fde_result_info";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let result = c_try!(require_ref(result, fn_name, "result"));

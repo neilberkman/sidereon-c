@@ -1138,7 +1138,14 @@ pub unsafe extern "C" fn sidereon_rinex_obs_observation(
     out_lli: *mut i32,
     out_ssi: *mut i32,
 ) -> SidereonStatus {
-    clear_outputs!([out_value, out_present, out_lli, out_ssi], [obs]);
+    clear_outputs!(
+        [out_value, out_present, out_lli, out_ssi],
+        [obs],
+        [
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id]),
+            crate::text_ranges(crate::MAX_ANTEX_FREQUENCY_BYTES, [code])
+        ]
+    );
     ffi_boundary(
         "sidereon_rinex_obs_observation",
         SidereonStatus::Panic,

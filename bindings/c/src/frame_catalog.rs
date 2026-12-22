@@ -1175,7 +1175,7 @@ pub unsafe extern "C" fn sidereon_frame_catalog_plate_displacement(
     to_epoch_year: f64,
     out: *mut SidereonTerrestrialPosition,
 ) -> SidereonStatus {
-    clear_outputs!([out], [position]);
+    clear_outputs!([out], [position], [crate::text_ranges(usize::MAX, [plate])]);
     pmm_vector(
         "sidereon_frame_catalog_plate_displacement",
         position,
@@ -1199,7 +1199,7 @@ pub unsafe extern "C" fn sidereon_frame_catalog_propagate_position_on_plate(
     to_epoch_year: f64,
     out: *mut SidereonTerrestrialPosition,
 ) -> SidereonStatus {
-    clear_outputs!([out], [position]);
+    clear_outputs!([out], [position], [crate::text_ranges(usize::MAX, [plate])]);
     pmm_vector(
         "sidereon_frame_catalog_propagate_position_on_plate",
         position,
@@ -1224,7 +1224,7 @@ pub unsafe extern "C" fn sidereon_frame_catalog_plate_velocity(
     out: *mut SidereonTerrestrialVelocity,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_frame_catalog_plate_velocity";
-    clear_outputs!([out], [position]);
+    clear_outputs!([out], [position], [crate::text_ranges(usize::MAX, [plate])]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let position = c_try!(terrestrial_position_from_c(OP, position));
         let plate = c_try!(pmm_plate(OP, plate));
@@ -1259,7 +1259,7 @@ pub unsafe extern "C" fn sidereon_frame_catalog_transform_between_epochs(
     out: *mut SidereonTerrestrialState,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_frame_catalog_transform_between_epochs";
-    clear_outputs!([out], [position]);
+    clear_outputs!([out], [position], [crate::text_ranges(usize::MAX, [plate])]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let position = c_try!(terrestrial_position_from_c(OP, position));
         let from = c_try!(terrestrial_frame_from_c(OP, "from", from));

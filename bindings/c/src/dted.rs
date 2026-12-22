@@ -404,6 +404,15 @@ pub unsafe extern "C" fn sidereon_dted_terrain_height_m_with_options(
     )
 }
 
+fn refused_dted_height() -> SidereonDtedHeightResult {
+    SidereonDtedHeightResult {
+        status: SidereonStatus::InvalidArgument,
+        has_height_m: false,
+        height_m: 0.0,
+        error: no_terrain_lookup_error(),
+    }
+}
+
 /// Query many terrain points using the same mutable DTED tile cache. Points are
 /// longitude-first `(lon_deg, lat_deg)` pairs. Each successful result carries an
 /// orthometric height in meters. Per-point lookup failures are written into
@@ -422,7 +431,8 @@ pub unsafe extern "C" fn sidereon_dted_terrain_height_batch_m(
     options: *const SidereonDtedLookupOptions,
     out: *mut SidereonDtedHeightResult,
 ) -> SidereonStatus {
-    clear_outputs!([out => count], [terrain, points => count, options]);
+    let cleared = clear_outputs!([out => count], [terrain, points => count, options]);
+    write_refused_rows(cleared, out, count, refused_dted_height);
     ffi_boundary(
         "sidereon_dted_terrain_height_batch_m",
         SidereonStatus::Panic,
@@ -457,12 +467,7 @@ pub unsafe extern "C" fn sidereon_dted_terrain_height_batch_m(
                 count
             ));
             for idx in 0..count {
-                out.add(idx).write(SidereonDtedHeightResult {
-                    status: SidereonStatus::InvalidArgument,
-                    has_height_m: false,
-                    height_m: 0.0,
-                    error: no_terrain_lookup_error(),
-                });
+                out.add(idx).write(refused_dted_height());
             }
             let points: Vec<(f64, f64)> = raw_points
                 .iter()
@@ -675,7 +680,11 @@ pub unsafe extern "C" fn sidereon_dted_tree_to_mmap_store(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
-    clear_outputs!([out_written, out_required; out => len], []);
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [],
+        [crate::text_ranges(usize::MAX, [root])]
+    );
     terrain_store_operation_boundary(
         "sidereon_dted_tree_to_mmap_store",
         SidereonStatus::Panic,

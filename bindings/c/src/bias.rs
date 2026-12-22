@@ -1457,10 +1457,17 @@ pub unsafe extern "C" fn sidereon_bias_set_code_osb_seconds(
     out_overridden: *mut usize,
     overridden_len: usize,
 ) -> SidereonStatus {
-    clear_outputs!(
+    let cleared = clear_outputs!(
         [out_lookup; out_records => records_len, out_overridden => overridden_len],
-        [set]
+        [set],
+        [
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id]),
+            crate::text_ranges(MAX_BIAS_OBS_BYTES, [obs])
+        ]
     );
+    mark_refused(cleared, out_lookup, |out| {
+        out.status = SidereonBiasLookupStatus::Unknown
+    });
     let fn_name = "sidereon_bias_set_code_osb_seconds";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         clear_last_bias_error();
@@ -1515,10 +1522,17 @@ pub unsafe extern "C" fn sidereon_bias_set_phase_osb_cycles(
     out_overridden: *mut usize,
     overridden_len: usize,
 ) -> SidereonStatus {
-    clear_outputs!(
+    let cleared = clear_outputs!(
         [out_lookup; out_records => records_len, out_overridden => overridden_len],
-        [set]
+        [set],
+        [
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id]),
+            crate::text_ranges(MAX_BIAS_OBS_BYTES, [obs])
+        ]
     );
+    mark_refused(cleared, out_lookup, |out| {
+        out.status = SidereonBiasLookupStatus::Unknown
+    });
     let fn_name = "sidereon_bias_set_phase_osb_cycles";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         clear_last_bias_error();
@@ -1571,10 +1585,17 @@ pub unsafe extern "C" fn sidereon_bias_set_code_dsb_seconds(
     out_overridden: *mut usize,
     overridden_len: usize,
 ) -> SidereonStatus {
-    clear_outputs!(
+    let cleared = clear_outputs!(
         [out_lookup; out_records => records_len, out_overridden => overridden_len],
-        [set]
+        [set],
+        [
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id]),
+            crate::text_ranges(MAX_BIAS_OBS_BYTES, [obs1, obs2])
+        ]
     );
+    mark_refused(cleared, out_lookup, |out| {
+        out.status = SidereonBiasLookupStatus::Unknown
+    });
     let fn_name = "sidereon_bias_set_code_dsb_seconds";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         clear_last_bias_error();

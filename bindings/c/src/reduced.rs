@@ -358,7 +358,14 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_fit_sp3_source(
     out_elements: *mut SidereonReducedOrbitElements,
     out_stats: *mut SidereonReducedOrbitSourceFitStats,
 ) -> SidereonStatus {
-    clear_outputs!([out_elements, out_stats], [sp3, options]);
+    clear_outputs!(
+        [out_elements, out_stats],
+        [sp3, options],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
+    );
     engine_error_operation_boundary(
         "sidereon_reduced_orbit_fit_sp3_source",
         SidereonStatus::Panic,
@@ -1618,7 +1625,14 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_fit_piecewise_sp3_source(
     out_piecewise: *mut *mut SidereonReducedOrbitPiecewise,
     out_stats: *mut SidereonReducedOrbitPiecewiseSourceFitStats,
 ) -> SidereonStatus {
-    clear_outputs!([out_piecewise, out_stats], [sp3, options]);
+    clear_outputs!(
+        [out_piecewise, out_stats],
+        [sp3, options],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
+    );
     engine_error_operation_boundary(
         "sidereon_reduced_orbit_fit_piecewise_sp3_source",
         SidereonStatus::Panic,

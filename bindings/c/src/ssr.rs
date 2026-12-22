@@ -1162,7 +1162,14 @@ pub unsafe extern "C" fn sidereon_ssr_store_orbit(
     out_present: *mut bool,
     out_orbit: *mut SidereonSsrOrbitCorrection,
 ) -> SidereonStatus {
-    clear_outputs!([out_present, out_orbit], [store]);
+    clear_outputs!(
+        [out_present, out_orbit],
+        [store],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
+    );
     ssr_operation_boundary("sidereon_ssr_store_orbit", SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(
             out_present,
@@ -1220,7 +1227,14 @@ pub unsafe extern "C" fn sidereon_ssr_store_orbit_full(
     out_orbit: *mut SidereonSsrOrbitCorrection,
     out_metadata: *mut SidereonSsrOrbitMetadata,
 ) -> SidereonStatus {
-    clear_outputs!([out_present, out_orbit, out_metadata], [store]);
+    clear_outputs!(
+        [out_present, out_orbit, out_metadata],
+        [store],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
+    );
     ssr_operation_boundary(
         "sidereon_ssr_store_orbit_full",
         SidereonStatus::Panic,
@@ -1297,7 +1311,14 @@ pub unsafe extern "C" fn sidereon_ssr_store_clock(
     out_present: *mut bool,
     out_clock: *mut SidereonSsrClockCorrection,
 ) -> SidereonStatus {
-    clear_outputs!([out_present, out_clock], [store]);
+    clear_outputs!(
+        [out_present, out_clock],
+        [store],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
+    );
     ssr_operation_boundary("sidereon_ssr_store_clock", SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(
             out_present,
@@ -1344,7 +1365,14 @@ pub unsafe extern "C" fn sidereon_ssr_store_ura_index(
     out_present: *mut bool,
     out_ura_index: *mut u8,
 ) -> SidereonStatus {
-    clear_outputs!([out_present, out_ura_index], [store]);
+    clear_outputs!(
+        [out_present, out_ura_index],
+        [store],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
+    );
     ssr_operation_boundary(
         "sidereon_ssr_store_ura_index",
         SidereonStatus::Panic,
@@ -1391,7 +1419,14 @@ pub unsafe extern "C" fn sidereon_ssr_store_clock_full(
     out_clock: *mut SidereonSsrClockCorrection,
     out_metadata: *mut SidereonSsrClockMetadata,
 ) -> SidereonStatus {
-    clear_outputs!([out_present, out_clock, out_metadata], [store]);
+    clear_outputs!(
+        [out_present, out_clock, out_metadata],
+        [store],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
+    );
     ssr_operation_boundary(
         "sidereon_ssr_store_clock_full",
         SidereonStatus::Panic,
@@ -1475,7 +1510,14 @@ pub unsafe extern "C" fn sidereon_ssr_store_code_bias_m(
     out_present: *mut bool,
     out_bias_m: *mut f64,
 ) -> SidereonStatus {
-    clear_outputs!([out_present, out_bias_m], [store]);
+    clear_outputs!(
+        [out_present, out_bias_m],
+        [store],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
+    );
     ssr_operation_boundary(
         "sidereon_ssr_store_code_bias_m",
         SidereonStatus::Panic,
@@ -1525,7 +1567,14 @@ pub unsafe extern "C" fn sidereon_ssr_store_phase_bias_m(
     out_present: *mut bool,
     out_bias_m: *mut f64,
 ) -> SidereonStatus {
-    clear_outputs!([out_present, out_bias_m], [store]);
+    clear_outputs!(
+        [out_present, out_bias_m],
+        [store],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
+    );
     ssr_operation_boundary(
         "sidereon_ssr_store_phase_bias_m",
         SidereonStatus::Panic,
@@ -1576,7 +1625,11 @@ pub unsafe extern "C" fn sidereon_ssr_corrected_state(
     out_position_ecef_m: *mut f64,
     out_clock_s: *mut f64,
 ) -> SidereonStatus {
-    clear_outputs!([out_present, out_position_ecef_m => 3, out_clock_s], [broadcast, store]);
+    clear_outputs!(
+        [out_present, out_position_ecef_m => 3, out_clock_s],
+        [broadcast, store],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])]
+    );
     ssr_operation_boundary(
         "sidereon_ssr_corrected_state",
         SidereonStatus::Panic,
@@ -1814,7 +1867,11 @@ pub unsafe extern "C" fn sidereon_ssr_transmit_epoch_clock_at_epoch_queries(
     const FN_NAME: &str = "sidereon_ssr_transmit_epoch_clock_at_epoch_queries";
     clear_outputs!(
         [out_has_clock, out_clock_s, out_degraded, out_policy_result],
-        [broadcast, store, transmit_epoch, selection_epoch]
+        [broadcast, store, transmit_epoch, selection_epoch],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
     );
     ssr_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_has_clock.is_null()
@@ -1935,7 +1992,8 @@ pub unsafe extern "C" fn sidereon_ssr_clock_relativity_at_epoch_query(
     const FN_NAME: &str = "sidereon_ssr_clock_relativity_at_epoch_query";
     clear_outputs!(
         [out_kind, out_term_s, out_policy_result],
-        [broadcast, store, epoch, position_ecef_m => 3]
+        [broadcast, store, epoch, position_ecef_m => 3],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])]
     );
     ssr_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_kind.is_null() && !out_term_s.is_null() && !out_policy_result.is_null() {
@@ -2042,7 +2100,11 @@ pub unsafe extern "C" fn sidereon_ssr_ephemeris_variance_at_epoch_queries(
     const FN_NAME: &str = "sidereon_ssr_ephemeris_variance_at_epoch_queries";
     clear_outputs!(
         [out_variance_m2, out_policy_result],
-        [broadcast, store, state_epoch, selection_epoch]
+        [broadcast, store, state_epoch, selection_epoch],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
     );
     ssr_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_variance_m2 = c_try!(require_out(out_variance_m2, FN_NAME, "out_variance_m2"));
@@ -2145,7 +2207,11 @@ pub unsafe extern "C" fn sidereon_ssr_velocity_selected_at_epoch_query(
     out_policy_result: *mut SidereonSsrCorrectedStateResult,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_ssr_velocity_selected_at_epoch_query";
-    clear_outputs!([out_velocity_ecef_m_s => 3, out_policy_result], [broadcast, store, epoch]);
+    clear_outputs!(
+        [out_velocity_ecef_m_s => 3, out_policy_result],
+        [broadcast, store, epoch],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])]
+    );
     crate::rtcm::clear_rtcm_typed_error();
     crate::engine_error::observables_error_operation_boundary(
         FN_NAME,

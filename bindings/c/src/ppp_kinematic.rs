@@ -1008,7 +1008,10 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_result_epoch_info(
     index: usize,
     out: *mut SidereonPppKinematicEpochSolutionInfo,
 ) -> SidereonStatus {
-    clear_outputs!([out], [result]);
+    let cleared = clear_outputs!([out], [result]);
+    mark_refused(cleared, out, |out| {
+        out.status = SidereonPppKinematicEpochStatus::PredictedOnly
+    });
     let f = "sidereon_ppp_kinematic_result_epoch_info";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(

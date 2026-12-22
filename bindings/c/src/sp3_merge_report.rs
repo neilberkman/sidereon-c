@@ -1014,7 +1014,11 @@ pub unsafe extern "C" fn sidereon_sp3_selected_nodes(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_selected_nodes";
-    clear_outputs!([out_written, out_required; out => len], [sp3]);
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [sp3],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])]
+    );
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
@@ -1056,7 +1060,11 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_continuity_selected_nodes(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_report_continuity_selected_nodes";
-    clear_outputs!([out_verified, out_written, out_required; out => len], [report]);
+    clear_outputs!(
+        [out_verified, out_written, out_required; out => len],
+        [report],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])]
+    );
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_verified.is_null() {
             *out_verified = false;

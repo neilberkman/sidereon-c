@@ -617,6 +617,23 @@ unsafe fn geodesic_ring(
     )
 }
 
+unsafe fn ring_ranges(
+    exterior: &SidereonGeodesicRing,
+    holes: *const SidereonGeodesicRing,
+    hole_count: usize,
+) -> Vec<crate::ByteRange> {
+    let vertices = |ring: &SidereonGeodesicRing| crate::byte_range(ring.vertices_deg, ring.count);
+    let mut ranges = vec![vertices(exterior)];
+    if !holes.is_null() && hole_count <= isize::MAX as usize / size_of::<SidereonGeodesicRing>() {
+        ranges.extend(
+            std::slice::from_raw_parts(holes, hole_count)
+                .iter()
+                .map(vertices),
+        );
+    }
+    ranges
+}
+
 /// Measure a polygon with an exterior ring and zero or more hole rings.
 /// NULL ellipsoid selects WGS84. NULL options use signed exterior area.
 #[no_mangle]
@@ -629,7 +646,11 @@ pub unsafe extern "C" fn sidereon_geodesic_polygon_with_holes_area_perimeter(
     out: *mut SidereonGeodesicPolygonWithHolesResult,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geodesic_polygon_with_holes_area_perimeter";
-    clear_outputs!([out], [ellipsoid, holes => hole_count, options]);
+    clear_outputs!(
+        [out],
+        [ellipsoid, holes => hole_count, options],
+        [ring_ranges(&exterior, holes, hole_count)]
+    );
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let exterior = c_try!(geodesic_ring(OP, exterior));

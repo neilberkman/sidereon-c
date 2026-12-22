@@ -887,6 +887,7 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_ground_tracks_values(
 /// options may be NULL for defaults. A satellite that fails to scan contributes
 /// no passes. On success writes a newly owned handle to *out_passes. Release it
 /// with sidereon_satellite_constellation_passes_free.
+/// A satellite whose search takes more than `1e8` sampling steps fails.
 ///
 /// Safety: constellation must be a live handle; station must point to a
 /// SidereonGroundStation; out_passes must point to handle storage.
@@ -1210,6 +1211,7 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_passes_free(
 /// records its typed error payload for
 /// `sidereon_satellite_constellation_exact_passes_error_payload`. Release the
 /// handle with `sidereon_satellite_constellation_exact_passes_free`.
+/// A satellite whose search takes more than `1e8` sampling steps fails.
 ///
 /// Safety: `constellation` must be a live handle; `station` must point to a
 /// `SidereonGroundStation`; `out_passes` must point to handle storage.

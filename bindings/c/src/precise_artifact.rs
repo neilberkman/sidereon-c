@@ -63,7 +63,11 @@ pub unsafe extern "C" fn sidereon_precise_artifact_source_transmit_epoch_clock_a
     const FN_NAME: &str = "sidereon_precise_artifact_source_transmit_epoch_clock_at_epoch_queries";
     clear_outputs!(
         [out_has_clock, out_clock_s, out_degraded],
-        [artifact, transmit_epoch, selection_epoch]
+        [artifact, transmit_epoch, selection_epoch],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
     );
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_has_clock = c_try!(require_out(out_has_clock, FN_NAME, "out_has_clock"));
@@ -106,7 +110,11 @@ pub unsafe extern "C" fn sidereon_precise_artifact_source_clock_relativity_at_ep
     out_term_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_artifact_source_clock_relativity_at_epoch_query";
-    clear_outputs!([out_kind, out_term_s], [artifact, epoch, position_ecef_m => 3]);
+    clear_outputs!(
+        [out_kind, out_term_s],
+        [artifact, epoch, position_ecef_m => 3],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])]
+    );
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_kind = c_try!(require_out(out_kind, FN_NAME, "out_kind"));
         let out_term_s = c_try!(require_out(out_term_s, FN_NAME, "out_term_s"));
@@ -202,7 +210,11 @@ pub unsafe extern "C" fn sidereon_precise_artifact_source_velocity_selected_at_e
     out_velocity_ecef_m_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_artifact_source_velocity_selected_at_epoch_query";
-    clear_outputs!([out_velocity_ecef_m_s => 3], [artifact, epoch]);
+    clear_outputs!(
+        [out_velocity_ecef_m_s => 3],
+        [artifact, epoch],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])]
+    );
     crate::engine_error::observables_error_operation_boundary(
         FN_NAME,
         SidereonStatus::Panic,
@@ -510,7 +522,11 @@ pub unsafe extern "C" fn sidereon_precise_interpolant_artifact_from_path(
     out_error: *mut SidereonPreciseInterpolantArtifactErrorKind,
     out_artifact: *mut *mut SidereonPreciseInterpolantArtifact,
 ) -> SidereonStatus {
-    clear_outputs!([out_error, out_artifact], []);
+    clear_outputs!(
+        [out_error, out_artifact],
+        [],
+        [crate::text_ranges(usize::MAX, [path])]
+    );
     ffi_boundary(
         "sidereon_precise_interpolant_artifact_from_path",
         SidereonStatus::Panic,
@@ -564,7 +580,11 @@ pub unsafe extern "C" fn sidereon_precise_interpolant_artifact_from_path_atteste
     out_error: *mut SidereonPreciseInterpolantArtifactErrorKind,
     out_artifact: *mut *mut SidereonPreciseInterpolantArtifact,
 ) -> SidereonStatus {
-    clear_outputs!([out_error, out_artifact], []);
+    clear_outputs!(
+        [out_error, out_artifact],
+        [],
+        [crate::text_ranges(usize::MAX, [path])]
+    );
     ffi_boundary(
         "sidereon_precise_interpolant_artifact_from_path_attested",
         SidereonStatus::Panic,

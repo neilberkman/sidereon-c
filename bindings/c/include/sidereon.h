@@ -16469,7 +16469,8 @@ typedef struct SidereonClassicalElements {
      */
     double p;
     /**
-     * Semi-major axis a (km); INFINITY for a parabolic orbit.
+     * Semi-major axis a (km), negative for a hyperbolic orbit. `sidereon_rv2coe`
+     * writes INFINITY only for an orbital energy of exactly zero.
      */
     double a;
     /**
@@ -39791,6 +39792,8 @@ enum SidereonStatus sidereon_almanac_lunar_solar_eclipses(const struct SidereonS
 
 /**
  * Search a split Julian date interval. Results use the input dynamical scale.
+ * Without a kernel (`spk` NULL) only dates from TT Julian date 2378495.0 to
+ * 2524595.0 are accepted, two centuries around J2000.0.
  */
 enum SidereonStatus sidereon_almanac_lunar_solar_eclipses_jd(const struct SidereonSpk *spk,
                                                              const struct SidereonAlmanacJdWindowV1 *window,
@@ -39814,6 +39817,8 @@ enum SidereonStatus sidereon_almanac_meridian_transits(const struct SidereonSpk 
 
 /**
  * Compute the lunar phase angle in degrees at a split TT or TDB Julian date.
+ * Without a kernel (`spk` NULL) only dates from TT Julian date 2378495.0 to
+ * 2524595.0 are accepted, two centuries around J2000.0.
  */
 enum SidereonStatus sidereon_almanac_moon_phase_deg_jd(const struct SidereonSpk *spk,
                                                        struct SidereonAlmanacJulianDate at,
@@ -39832,6 +39837,8 @@ enum SidereonStatus sidereon_almanac_moon_phases(const struct SidereonSpk *spk,
 
 /**
  * Search a split Julian date interval. Results use the input dynamical scale.
+ * Without a kernel (`spk` NULL) only dates from TT Julian date 2378495.0 to
+ * 2524595.0 are accepted, two centuries around J2000.0.
  */
 enum SidereonStatus sidereon_almanac_moon_phases_jd(const struct SidereonSpk *spk,
                                                     const struct SidereonAlmanacJdWindowV1 *window,
@@ -39864,6 +39871,8 @@ enum SidereonStatus sidereon_almanac_seasons(const struct SidereonSpk *spk,
 
 /**
  * Search a split Julian date interval. Results use the input dynamical scale.
+ * Without a kernel (`spk` NULL) only dates from TT Julian date 2378495.0 to
+ * 2524595.0 are accepted, two centuries around J2000.0.
  */
 enum SidereonStatus sidereon_almanac_seasons_jd(const struct SidereonSpk *spk,
                                                 const struct SidereonAlmanacJdWindowV1 *window,
@@ -43908,8 +43917,8 @@ enum SidereonStatus sidereon_coe2eq(const struct SidereonClassicalElements *coe,
  * Convert classical elements to modified equinoctial elements.
  *
  * Input range: `p` in `[1e-9, 1e15]` km, eccentricity in `[0, 1e6]`, inclination
- * in `[0, pi]`, angles up to `1e9` rad, and an open-orbit true anomaly as
- * `sidereon_true_to_eccentric_anomaly`. A circular orbit type needs an
+ * in `[0, pi]`, and angles up to `1e9` rad. With an eccentricity of 1 or more the
+ * true anomaly must lie short of the asymptote. A circular orbit type needs an
  * eccentricity below `1e-10`.
  * The inclination pole of the retrograde factor is refused with
  * `retrograde_pole`. Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT`.
@@ -43925,11 +43934,10 @@ enum SidereonStatus sidereon_coe2mee(const struct SidereonClassicalElements *coe
  * (km/s) to out_v_km_s. Delegates to sidereon_core::astro::elements::coe2rv.
  *
  * Input range: `p` in `[1e-9, 1e15]` km, `mu_km3_s2` in `[1e-9, 1e15]`
- * km^3/s^2, eccentricity in `[0, 1e6]`, and angles up to `1e9` rad. A parabolic
- * or hyperbolic true anomaly must keep `1 + e cos(nu)` at `1e-9` or more, which
- * excludes the asymptote. A circular orbit type needs an eccentricity below
- * `1e-10`. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
- * `SIDEREON_ENGINE_ERROR_FAMILY_ELEMENTS`.
+ * km^3/s^2, eccentricity in `[0, 1e6]`, and angles up to `1e9` rad. With an
+ * eccentricity of 1 or more the true anomaly must lie short of the asymptote. A
+ * circular orbit type needs an eccentricity below `1e-10`. Anything else returns
+ * `SIDEREON_STATUS_INVALID_ARGUMENT` with `SIDEREON_ENGINE_ERROR_FAMILY_ELEMENTS`.
  *
  * Safety: coe points to a SidereonClassicalElements; out_r_km and out_v_km_s
  * point to 3 doubles each.
@@ -44592,10 +44600,9 @@ enum SidereonStatus sidereon_covariance6_rtn_to_eci(const struct SidereonCovaria
                                                     struct SidereonCovarianceMatrix6 *out);
 
 /**
- * Validate a row-major six-by-six covariance matrix. The output holds the
- * matrix once `Covariance6::try_from_matrix` accepts it. An invalid matrix
- * returns the engine error through the normal invalid-argument status and
- * leaves the output zero, or unchanged where it is the input itself.
+ * Validate a row-major six-by-six covariance matrix. Writes whether the matrix
+ * is symmetric and positive semidefinite. An invalid matrix returns the engine
+ * error through the normal invalid-argument status and leaves both flags false.
  * Delegates to `sidereon_core::astro::covariance::Covariance6::try_from_matrix`.
  *
  * Safety: covariance points to a SidereonCovarianceMatrix6 and out points to a
@@ -47466,7 +47473,7 @@ enum SidereonStatus sidereon_ephemeris_times_s(const struct SidereonEphemeris *e
 /**
  * Convert equinoctial elements to classical elements.
  *
- * Input range: semi-major axis of magnitude `[1e-9, 1e15]` km, eccentricity up to
+ * Input range: semi-major axis of magnitude `[1e-21, 1e25]` km, eccentricity up to
  * `1e6` and not parabolic, and mean longitude up to `1e9` rad for an ellipse or
  * `1e24` for a hyperbola.
  * Parabolic orbits are refused with `parabolic_equinoctial`, and the inclination
@@ -47479,7 +47486,7 @@ enum SidereonStatus sidereon_eq2coe(const struct SidereonEquinoctialElements *eq
 /**
  * Convert equinoctial elements to an inertial Cartesian state.
  *
- * Input range: semi-major axis of magnitude `[1e-9, 1e15]` km, eccentricity up to
+ * Input range: semi-major axis of magnitude `[1e-21, 1e25]` km, eccentricity up to
  * `1e6` and not parabolic, and mean longitude up to `1e9` rad for an ellipse or
  * `1e24` for a hyperbola, with `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2.
  * Parabolic orbits are refused with `parabolic_equinoctial`, and the inclination
@@ -56226,8 +56233,7 @@ enum SidereonStatus sidereon_media_predict_options_v1_init(struct SidereonMediaP
  * Convert modified equinoctial elements to classical elements.
  *
  * Input range: `p` in `[1e-9, 1e15]` km, eccentricity up to `1e6`, true longitude
- * up to `1e9` rad, and for an open orbit `1 + f cos(l) + g sin(l)` of `1e-9` or
- * more.
+ * up to `1e9` rad, and with an eccentricity of 1 or more short of the asymptote.
  * The inclination pole of the retrograde factor is refused with
  * `retrograde_pole`. Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT`.
  */
@@ -56238,8 +56244,8 @@ enum SidereonStatus sidereon_mee2coe(const struct SidereonModifiedEquinoctialEle
  * Convert modified equinoctial elements to an inertial Cartesian state.
  *
  * Input range: `p` in `[1e-9, 1e15]` km, eccentricity up to `1e6`, true longitude
- * up to `1e9` rad, and for an open orbit `1 + f cos(l) + g sin(l)` of `1e-9` or
- * more, with `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2.
+ * up to `1e9` rad, and with an eccentricity of 1 or more short of the asymptote,
+ * with `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2.
  * The inclination pole of the retrograde factor is refused with
  * `retrograde_pole`. Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT`.
  */
@@ -62488,12 +62494,12 @@ enum SidereonStatus sidereon_propagate_covariance_with_tide_system(const struct 
 /**
  * Propagate classical elements along their two-body orbit by `dt_s` seconds.
  *
- * Input range: `p` and the magnitude of the semi-major axis in `[1e-9, 1e15]` km,
- * `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2, `dt_s` zero or of magnitude
- * `[1e-9, 1e15]` s, eccentricity in `[0, 1e6]`, inclination in `[0, pi]`, and
- * angles up to `1e9` rad. The mean anomaly swept by an ellipse must not exceed
- * `1e9` rad, and that reached on an open orbit must not exceed `1e24`. Anything
- * else returns `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * Input range: `p` in `[1e-9, 1e15]` km, the magnitude of the semi-major axis in
+ * `[1e-21, 1e25]` km, `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2, `dt_s` zero or of
+ * magnitude `[1e-9, 1e15]` s, eccentricity in `[0, 1e6]`, inclination in
+ * `[0, pi]`, and angles up to `1e9` rad. The mean anomaly swept by an ellipse
+ * must not exceed `1e9` rad, and that reached on an open orbit must not exceed
+ * `1e24`. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT`.
  */
 enum SidereonStatus sidereon_propagate_kepler(const struct SidereonClassicalElements *coe,
                                               double mu_km3_s2,
@@ -67832,6 +67838,7 @@ enum SidereonStatus sidereon_satellite_constellation_catalog_number(const struct
  * records its typed error payload for
  * `sidereon_satellite_constellation_exact_passes_error_payload`. Release the
  * handle with `sidereon_satellite_constellation_exact_passes_free`.
+ * A satellite whose search takes more than `1e8` sampling steps fails.
  *
  * Safety: `constellation` must be a live handle; `station` must point to a
  * `SidereonGroundStation`; `out_passes` must point to handle storage.
@@ -68126,6 +68133,7 @@ enum SidereonStatus sidereon_satellite_constellation_look_angles_values(const st
  * options may be NULL for defaults. A satellite that fails to scan contributes
  * no passes. On success writes a newly owned handle to *out_passes. Release it
  * with sidereon_satellite_constellation_passes_free.
+ * A satellite whose search takes more than `1e8` sampling steps fails.
  *
  * Safety: constellation must be a live handle; station must point to a
  * SidereonGroundStation; out_passes must point to handle storage.
@@ -77640,6 +77648,7 @@ enum SidereonStatus sidereon_tle_batch_exact_passes_values(const struct Sidereon
  * otherwise delegates to `find_exact_passes_batch_serial_with_validity`.
  * `options` may be NULL for strict defaults. Release the returned handle with
  * `sidereon_tle_batch_exact_passes_free`.
+ * A satellite whose search takes more than `1e8` sampling steps fails.
  *
  * Safety: `tles` must point to `tle_count` line pairs (or be NULL when
  * `tle_count` is 0); `station` must point to a `SidereonGroundStation`;
@@ -77974,6 +77983,7 @@ enum SidereonStatus sidereon_tle_file_skipped(const struct SidereonTleFile *file
  * `options` may be NULL for engine defaults. Delegates to
  * `sidereon::passes::find_exact_passes_for_satellite`. Release the returned
  * handle with `sidereon_exact_pass_list_free`.
+ * A search of more than `1e8` sampling steps is refused.
  *
  * Safety: `tle` must be a live handle; `station` must point to a
  * `SidereonGroundStation`; `out_passes` must point to handle storage.
@@ -77991,6 +78001,7 @@ enum SidereonStatus sidereon_tle_find_exact_passes(const struct SidereonTle *tle
  * Delegates to `sidereon::passes::find_exact_passes_for_satellite_with_validity`.
  * Query any UT1 departure with `sidereon_exact_pass_list_ut1_degraded`, and
  * release the handle with `sidereon_exact_pass_list_free`.
+ * A search of more than `1e8` sampling steps is refused.
  *
  * Safety: `tle` must be a live handle; `station` must point to a
  * `SidereonGroundStation`; `out_passes` must point to handle storage.
@@ -78006,6 +78017,7 @@ enum SidereonStatus sidereon_tle_find_exact_passes_with_validity(const struct Si
  * Find dense passes over a ground station within [start_unix_us, end_unix_us).
  * options may be NULL for defaults. On success writes a newly owned pass-list
  * handle to *out_passes. Release it with sidereon_pass_list_free.
+ * A search of more than `1e8` sampling steps is refused.
  *
  * Safety: tle must be a live handle; station must point to a
  * SidereonGroundStation; out_passes must point to handle storage.

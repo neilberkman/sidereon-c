@@ -535,6 +535,23 @@ pub unsafe extern "C" fn sidereon_station_tide_displacement(
     })
 }
 
+fn refused_station_tide_row() -> SidereonStationTideBatchRow {
+    SidereonStationTideBatchRow {
+        status: SidereonStatus::InvalidArgument,
+        displacement: SidereonStationTideDisplacement {
+            ecef_m: [0.0; 3],
+            has_solid_earth_tide: false,
+            solid_earth_tide_ecef_m: [0.0; 3],
+            has_pole_tide: false,
+            pole_tide_ecef_m: [0.0; 3],
+            has_ocean_loading: false,
+            ocean_loading_ecef_m: [0.0; 3],
+            degrade_reason: SidereonStationTideDegradeReason::None,
+        },
+        error: empty_station_tide_error(),
+    }
+}
+
 /// Evaluate station displacement for each epoch. Per-row failures are returned
 /// in `out_rows`; text fields for a failed row remain available through
 /// `sidereon_station_tide_batch_error_text` until the next batch call on this
@@ -553,7 +570,8 @@ pub unsafe extern "C" fn sidereon_station_tide_displacement_batch(
     out_rows: *mut SidereonStationTideBatchRow,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_station_tide_displacement_batch";
-    clear_outputs!([out_rows => count], [position => 3, epochs => count, options]);
+    let cleared = clear_outputs!([out_rows => count], [position => 3, epochs => count, options]);
+    write_refused_rows(cleared, out_rows, count, refused_station_tide_row);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         LAST_STATION_TIDE_BATCH_ERRORS.with(|slot| slot.borrow_mut().clear());
         let position = *c_try!(require_f64_array::<3>(position, FN, "position"));
@@ -569,20 +587,7 @@ pub unsafe extern "C" fn sidereon_station_tide_displacement_batch(
         // uninitialized C memory. Only form the mutable slice after every row
         // contains valid Rust enum and bool values.
         for index in 0..count {
-            output.add(index).write(SidereonStationTideBatchRow {
-                status: SidereonStatus::Ok,
-                displacement: SidereonStationTideDisplacement {
-                    ecef_m: [0.0; 3],
-                    has_solid_earth_tide: false,
-                    solid_earth_tide_ecef_m: [0.0; 3],
-                    has_pole_tide: false,
-                    pole_tide_ecef_m: [0.0; 3],
-                    has_ocean_loading: false,
-                    ocean_loading_ecef_m: [0.0; 3],
-                    degrade_reason: SidereonStationTideDegradeReason::None,
-                },
-                error: empty_station_tide_error(),
-            });
+            output.add(index).write(refused_station_tide_row());
         }
         let output_rows = std::slice::from_raw_parts_mut(output, count);
         let position =
@@ -642,6 +647,7 @@ pub unsafe extern "C" fn sidereon_station_tide_displacement_batch(
             match result {
                 Ok(value) => {
                     let displacement = value.value;
+                    output.status = SidereonStatus::Ok;
                     output.displacement = station_displacement_to_c(displacement, value.degraded);
                     batch_errors.push(None);
                 }

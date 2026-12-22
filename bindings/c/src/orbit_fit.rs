@@ -1800,7 +1800,10 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_validity(
     clear_outputs!(
         [out_report, out_degraded],
         [sp3, options, environment],
-        [crate::environment_ranges(environment)]
+        [
+            crate::environment_ranges(environment),
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])
+        ]
     );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
@@ -1880,7 +1883,10 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_initial_state_with_
     clear_outputs!(
         [out_report, out_degraded],
         [sp3, initial_state, options, environment],
-        [crate::environment_ranges(environment)]
+        [
+            crate::environment_ranges(environment),
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])
+        ]
     );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
@@ -2074,7 +2080,10 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbit_with_validity(
     clear_outputs!(
         [out_report, out_degraded],
         [sp3, orientation_provider, options, environment],
-        [crate::environment_ranges(environment)]
+        [
+            crate::environment_ranges(environment),
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])
+        ]
     );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
@@ -2231,7 +2240,10 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_validi
     clear_outputs!(
         [out_report, out_degraded],
         [samples => count, options, environment],
-        [crate::environment_ranges(environment)]
+        [
+            crate::environment_ranges(environment),
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])
+        ]
     );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
@@ -2320,7 +2332,10 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_initia
     clear_outputs!(
         [out_report, out_degraded],
         [samples => count, initial_state, options, environment],
-        [crate::environment_ranges(environment)]
+        [
+            crate::environment_ranges(environment),
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])
+        ]
     );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
@@ -2494,7 +2509,10 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbit_with_
     clear_outputs!(
         [out_report, out_degraded],
         [samples => count, options, environment],
-        [crate::environment_ranges(environment)]
+        [
+            crate::environment_ranges(environment),
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])
+        ]
     );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
@@ -2767,7 +2785,10 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_validity_v3(
     clear_outputs!(
         [out_report, out_degraded],
         [sp3, options, environment],
-        [crate::environment_ranges(environment)]
+        [
+            crate::environment_ranges(environment),
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])
+        ]
     );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
@@ -2880,7 +2901,10 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_initial_state_with_
     clear_outputs!(
         [out_report, out_degraded],
         [sp3, initial_state, options, environment],
-        [crate::environment_ranges(environment)]
+        [
+            crate::environment_ranges(environment),
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])
+        ]
     );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
@@ -3199,7 +3223,10 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbit_with_validity_v3(
     clear_outputs!(
         [out_report, out_degraded],
         [sp3, orientation_provider, options, environment],
-        [crate::environment_ranges(environment)]
+        [
+            crate::environment_ranges(environment),
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])
+        ]
     );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
@@ -3564,7 +3591,10 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_validi
     clear_outputs!(
         [out_report, out_degraded],
         [samples => count, options, environment],
-        [crate::environment_ranges(environment)]
+        [
+            crate::environment_ranges(environment),
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])
+        ]
     );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
@@ -3676,7 +3706,10 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_initia
     clear_outputs!(
         [out_report, out_degraded],
         [samples => count, initial_state, options, environment],
-        [crate::environment_ranges(environment)]
+        [
+            crate::environment_ranges(environment),
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])
+        ]
     );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
@@ -3885,7 +3918,10 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbit_with_
     clear_outputs!(
         [out_report, out_degraded],
         [samples => count, options, environment],
-        [crate::environment_ranges(environment)]
+        [
+            crate::environment_ranges(environment),
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])
+        ]
     );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(

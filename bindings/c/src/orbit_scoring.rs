@@ -806,7 +806,14 @@ pub unsafe extern "C" fn sidereon_orbit_source_state_at_j2000_s(
     out: *mut SidereonOrbitSourceState,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_source_state_at_j2000_s";
-    clear_outputs!([out], [source]);
+    clear_outputs!(
+        [out],
+        [source],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [satellite]
+        )]
+    );
     write_score_value(OP, out, || {
         reject_output_overlaps_handle(OP, out, "out", source, "source")?;
         let source = require_ref(source, OP, "source")?.source();
@@ -829,7 +836,14 @@ pub unsafe extern "C" fn sidereon_orbit_source_prediction_origin_j2000_s(
     out: *mut SidereonOptionalOrbitScalar,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_source_prediction_origin_j2000_s";
-    clear_outputs!([out], [source]);
+    clear_outputs!(
+        [out],
+        [source],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [satellite]
+        )]
+    );
     write_score_value(OP, out, || {
         reject_output_overlaps_handle(OP, out, "out", source, "source")?;
         let source = require_ref(source, OP, "source")?.source();

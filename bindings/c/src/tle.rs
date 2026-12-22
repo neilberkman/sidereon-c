@@ -1718,6 +1718,7 @@ pub unsafe extern "C" fn sidereon_look_angles_values(
 /// Find dense passes over a ground station within [start_unix_us, end_unix_us).
 /// options may be NULL for defaults. On success writes a newly owned pass-list
 /// handle to *out_passes. Release it with sidereon_pass_list_free.
+/// A search of more than `1e8` sampling steps is refused.
 ///
 /// Safety: tle must be a live handle; station must point to a
 /// SidereonGroundStation; out_passes must point to handle storage.
@@ -1808,6 +1809,7 @@ pub unsafe extern "C" fn sidereon_look_angle_options_v1_init(
 /// `options` may be NULL for engine defaults. Delegates to
 /// `sidereon::passes::find_exact_passes_for_satellite`. Release the returned
 /// handle with `sidereon_exact_pass_list_free`.
+/// A search of more than `1e8` sampling steps is refused.
 ///
 /// Safety: `tle` must be a live handle; `station` must point to a
 /// `SidereonGroundStation`; `out_passes` must point to handle storage.
@@ -1860,6 +1862,7 @@ pub unsafe extern "C" fn sidereon_tle_find_exact_passes(
 /// Delegates to `sidereon::passes::find_exact_passes_for_satellite_with_validity`.
 /// Query any UT1 departure with `sidereon_exact_pass_list_ut1_degraded`, and
 /// release the handle with `sidereon_exact_pass_list_free`.
+/// A search of more than `1e8` sampling steps is refused.
 ///
 /// Safety: `tle` must be a live handle; `station` must point to a
 /// `SidereonGroundStation`; `out_passes` must point to handle storage.
@@ -2034,6 +2037,7 @@ pub unsafe extern "C" fn sidereon_exact_pass_list_free(passes: *mut SidereonExac
 /// otherwise delegates to `find_exact_passes_batch_serial_with_validity`.
 /// `options` may be NULL for strict defaults. Release the returned handle with
 /// `sidereon_tle_batch_exact_passes_free`.
+/// A satellite whose search takes more than `1e8` sampling steps fails.
 ///
 /// Safety: `tles` must point to `tle_count` line pairs (or be NULL when
 /// `tle_count` is 0); `station` must point to a `SidereonGroundStation`;
