@@ -46057,8 +46057,8 @@ enum SidereonStatus sidereon_earth_radiation_pressure_with_moon_eclipse(const st
  * Convert eccentric, parabolic (Barker) or hyperbolic anomaly to mean anomaly.
  *
  * Input range: eccentricity in `[0, 1e6]` and, in magnitude, eccentric anomaly up
- * to `1e9` rad, parabolic (Barker) anomaly up to `1e12`, and hyperbolic anomaly up
- * to `56`. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * to `1e9` rad, parabolic (Barker) anomaly up to `1e20`, and hyperbolic anomaly up
+ * to `140`. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
  * `SIDEREON_ENGINE_ERROR_FAMILY_ANOMALY`.
  */
 enum SidereonStatus sidereon_eccentric_to_mean_anomaly(double eccentric_anomaly_rad,
@@ -46070,8 +46070,8 @@ enum SidereonStatus sidereon_eccentric_to_mean_anomaly(double eccentric_anomaly_
  * `[0, 2*pi)`.
  *
  * Input range: eccentricity in `[0, 1e6]` and, in magnitude, eccentric anomaly up
- * to `1e9` rad, parabolic (Barker) anomaly up to `1e12`, and hyperbolic anomaly up
- * to `56`. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * to `1e9` rad, parabolic (Barker) anomaly up to `1e20`, and hyperbolic anomaly up
+ * to `140`. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
  * `SIDEREON_ENGINE_ERROR_FAMILY_ANOMALY`.
  */
 enum SidereonStatus sidereon_eccentric_to_true_anomaly(double eccentric_anomaly_rad,
@@ -47475,7 +47475,7 @@ enum SidereonStatus sidereon_ephemeris_times_s(const struct SidereonEphemeris *e
  *
  * Input range: semi-major axis of magnitude `[1e-21, 1e25]` km, eccentricity up to
  * `1e6` and not parabolic, and mean longitude up to `1e9` rad for an ellipse or
- * `1e24` for a hyperbola.
+ * `1e60` for a hyperbola.
  * Parabolic orbits are refused with `parabolic_equinoctial`, and the inclination
  * pole of the retrograde factor with `retrograde_pole`. Refusals return
  * `SIDEREON_STATUS_INVALID_ARGUMENT`.
@@ -47488,7 +47488,7 @@ enum SidereonStatus sidereon_eq2coe(const struct SidereonEquinoctialElements *eq
  *
  * Input range: semi-major axis of magnitude `[1e-21, 1e25]` km, eccentricity up to
  * `1e6` and not parabolic, and mean longitude up to `1e9` rad for an ellipse or
- * `1e24` for a hyperbola, with `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2.
+ * `1e60` for a hyperbola, with `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2.
  * Parabolic orbits are refused with `parabolic_equinoctial`, and the inclination
  * pole of the retrograde factor with `retrograde_pole`. Refusals return
  * `SIDEREON_STATUS_INVALID_ARGUMENT`.
@@ -56200,7 +56200,7 @@ struct SidereonMeanConversionOptions sidereon_mean_conversion_options_eckstein_h
  * Convert mean anomaly to eccentric, parabolic (Barker) or hyperbolic anomaly.
  *
  * Input range: eccentricity in `[0, 1e6]`, elliptic mean anomaly up to `1e9` rad,
- * and parabolic or hyperbolic mean anomaly up to `1e24` in magnitude. Anything
+ * and parabolic or hyperbolic mean anomaly up to `1e60` in magnitude. Anything
  * else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
  * `SIDEREON_ENGINE_ERROR_FAMILY_ANOMALY`.
  */
@@ -56212,7 +56212,7 @@ enum SidereonStatus sidereon_mean_to_eccentric_anomaly(double mean_anomaly_rad,
  * Convert mean anomaly to true anomaly in `[0, 2*pi)`.
  *
  * Input range: eccentricity in `[0, 1e6]`, elliptic mean anomaly up to `1e9` rad,
- * and parabolic or hyperbolic mean anomaly up to `1e24` in magnitude. Anything
+ * and parabolic or hyperbolic mean anomaly up to `1e60` in magnitude. Anything
  * else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
  * `SIDEREON_ENGINE_ERROR_FAMILY_ANOMALY`.
  */
@@ -62498,8 +62498,8 @@ enum SidereonStatus sidereon_propagate_covariance_with_tide_system(const struct 
  * `[1e-21, 1e25]` km, `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2, `dt_s` zero or of
  * magnitude `[1e-9, 1e15]` s, eccentricity in `[0, 1e6]`, inclination in
  * `[0, pi]`, and angles up to `1e9` rad. The mean anomaly swept by an ellipse
- * must not exceed `1e9` rad, and that reached on an open orbit must not exceed
- * `1e24`. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * must not exceed `1e9` rad, and the true anomaly of an open orbit must lie short
+ * of the asymptote. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT`.
  */
 enum SidereonStatus sidereon_propagate_kepler(const struct SidereonClassicalElements *coe,
                                               double mu_km3_s2,
@@ -71175,7 +71175,7 @@ enum SidereonStatus sidereon_solve_dense_qp(const struct SidereonDenseQpProblem 
  * orbits.
  *
  * Input range: eccentricity in `[0, 1e6]`, elliptic mean anomaly up to `1e9` rad,
- * and parabolic or hyperbolic mean anomaly up to `1e24` in magnitude. Anything
+ * and parabolic or hyperbolic mean anomaly up to `1e60` in magnitude. Anything
  * else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
  * `SIDEREON_ENGINE_ERROR_FAMILY_ANOMALY`.
  */
@@ -77648,7 +77648,8 @@ enum SidereonStatus sidereon_tle_batch_exact_passes_values(const struct Sidereon
  * otherwise delegates to `find_exact_passes_batch_serial_with_validity`.
  * `options` may be NULL for strict defaults. Release the returned handle with
  * `sidereon_tle_batch_exact_passes_free`.
- * A satellite whose search takes more than `1e8` sampling steps fails.
+ * When the search of one satellite takes more than `1e8` sampling steps, the
+ * whole call returns `SIDEREON_STATUS_INVALID_ARGUMENT` and a NULL handle.
  *
  * Safety: `tles` must point to `tle_count` line pairs (or be NULL when
  * `tle_count` is 0); `station` must point to a `SidereonGroundStation`;
@@ -78986,10 +78987,10 @@ enum SidereonStatus sidereon_tropo_zwd_zenith_wet_delay(const struct SidereonZwd
  * Convert true anomaly to eccentric, parabolic (Barker) or hyperbolic anomaly.
  *
  * Input range: eccentricity in `[0, 1e6]` and true anomaly up to `1e9` rad in
- * magnitude. A parabolic or hyperbolic true anomaly must keep `1 + e cos(nu)` at
- * `1e-9` or more. At or beyond the asymptote the call returns
- * `SIDEREON_STATUS_INVALID_ARGUMENT` with `beyond_asymptote`, and otherwise
- * outside the range with `inconsistent_elements`.
+ * magnitude. A hyperbolic true anomaly must lie short of the asymptote. At or
+ * beyond it the call returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `beyond_asymptote`, and otherwise outside the range with
+ * `inconsistent_elements`.
  */
 enum SidereonStatus sidereon_true_to_eccentric_anomaly(double true_anomaly_rad,
                                                        double eccentricity,
@@ -78999,10 +79000,10 @@ enum SidereonStatus sidereon_true_to_eccentric_anomaly(double true_anomaly_rad,
  * Convert true anomaly to mean anomaly.
  *
  * Input range: eccentricity in `[0, 1e6]` and true anomaly up to `1e9` rad in
- * magnitude. A parabolic or hyperbolic true anomaly must keep `1 + e cos(nu)` at
- * `1e-9` or more. At or beyond the asymptote the call returns
- * `SIDEREON_STATUS_INVALID_ARGUMENT` with `beyond_asymptote`, and otherwise
- * outside the range with `inconsistent_elements`.
+ * magnitude. A hyperbolic true anomaly must lie short of the asymptote. At or
+ * beyond it the call returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `beyond_asymptote`, and otherwise outside the range with
+ * `inconsistent_elements`.
  */
 enum SidereonStatus sidereon_true_to_mean_anomaly(double true_anomaly_rad,
                                                   double eccentricity,
