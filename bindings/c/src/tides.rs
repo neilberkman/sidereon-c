@@ -357,6 +357,7 @@ pub unsafe extern "C" fn sidereon_station_tide_last_error(
     out_error: *mut SidereonStationTideError,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_station_tide_last_error";
+    clear_outputs!([out_error], []);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_error, FN, "out_error"));
         *out = LAST_STATION_TIDE_ERROR.with(|slot| {
@@ -392,6 +393,7 @@ pub unsafe extern "C" fn sidereon_station_tide_last_error_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_station_tide_last_error_text";
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN, out_written, out_required));
         if part > SidereonStationTideErrorText::Reason as u32 {
@@ -551,6 +553,7 @@ pub unsafe extern "C" fn sidereon_station_tide_displacement_batch(
     out_rows: *mut SidereonStationTideBatchRow,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_station_tide_displacement_batch";
+    clear_outputs!([out_rows => count], [position => 3, epochs => count, options]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         LAST_STATION_TIDE_BATCH_ERRORS.with(|slot| slot.borrow_mut().clear());
         let position = *c_try!(require_f64_array::<3>(position, FN, "position"));
@@ -672,6 +675,7 @@ pub unsafe extern "C" fn sidereon_station_tide_batch_error_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_station_tide_batch_error_text";
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN, out_written, out_required));
         if part > SidereonStationTideErrorText::Reason as u32 {

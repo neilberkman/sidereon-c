@@ -2481,6 +2481,7 @@ pub unsafe extern "C" fn sidereon_ppp_auto_init_options_equal(
     out_equal: *mut bool,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_auto_init_options_equal";
+    clear_outputs!([out_equal], [left, right]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_equal_overlap(FN, left, right, out_equal));
         let left = c_try!(require_ref(left, FN, "left"));
@@ -2502,6 +2503,7 @@ pub unsafe extern "C" fn sidereon_ppp_observation_equal(
     out_equal: *mut bool,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_observation_equal";
+    clear_outputs!([out_equal], [left, right]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_equal_overlap(FN, left, right, out_equal));
         let left = c_try!(require_ref(left, FN, "left"));
@@ -2523,6 +2525,7 @@ pub unsafe extern "C" fn sidereon_ppp_epoch_equal(
     out_equal: *mut bool,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_epoch_equal";
+    clear_outputs!([out_equal], [left, right]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_equal_overlap(FN, left, right, out_equal));
         let left = c_try!(require_ref(left, FN, "left"));
@@ -2541,6 +2544,7 @@ pub unsafe extern "C" fn sidereon_ppp_measurement_weights_equal(
     out_equal: *mut bool,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_measurement_weights_equal";
+    clear_outputs!([out_equal], [left, right]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_equal_overlap(FN, left, right, out_equal));
         let left = c_try!(require_ref(left, FN, "left"));
@@ -2562,6 +2566,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_options_equal(
     out_equal: *mut bool,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_float_options_equal";
+    clear_outputs!([out_equal], [left, right]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_equal_overlap(FN, left, right, out_equal));
         let left = c_try!(require_ref(left, FN, "left"));
@@ -2583,6 +2588,7 @@ pub unsafe extern "C" fn sidereon_ppp_troposphere_options_equal(
     out_equal: *mut bool,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_troposphere_options_equal";
+    clear_outputs!([out_equal], [left, right]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_equal_overlap(FN, left, right, out_equal));
         let left = c_try!(require_ref(left, FN, "left"));
@@ -2604,6 +2610,7 @@ pub unsafe extern "C" fn sidereon_ppp_range_corrections_equal(
     out_equal: *mut bool,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_range_corrections_equal";
+    clear_outputs!([out_equal], [left, right]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_equal_overlap(FN, left, right, out_equal));
         let left = c_try!(require_ref(left, FN, "left"));
@@ -2625,6 +2632,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_config_v2_equal(
     out_equal: *mut bool,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_float_config_v2_equal";
+    clear_outputs!([out_equal], [left, right]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_equal_overlap(FN, left, right, out_equal));
         let left = c_try!(require_ref(left, FN, "left"));
@@ -2645,6 +2653,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_ambiguity_options_equal(
     out_equal: *mut bool,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_fixed_ambiguity_options_equal";
+    clear_outputs!([out_equal], [left, right]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_equal_overlap(FN, left, right, out_equal));
         let left = c_try!(require_ref(left, FN, "left"));
@@ -2673,6 +2682,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_config_v2_equal(
     out_equal: *mut bool,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_fixed_config_v2_equal";
+    clear_outputs!([out_equal], [left, right]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_equal_overlap(FN, left, right, out_equal));
         let left = c_try!(require_ref(left, FN, "left"));

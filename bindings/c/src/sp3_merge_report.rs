@@ -696,6 +696,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_omitted_epochs(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_report_omitted_epochs";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let report = c_try!(require_ref(report, FN_NAME, "report"));
@@ -730,6 +731,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_clock_omissions(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_report_clock_omissions";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let report = c_try!(require_ref(report, FN_NAME, "report"));
@@ -758,6 +760,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_dropped_input_epochs(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_report_dropped_input_epochs";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let report = c_try!(require_ref(report, FN_NAME, "report"));
@@ -787,6 +790,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_agreement_metrics(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_report_agreement_metrics";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let report = c_try!(require_ref(report, FN_NAME, "report"));
@@ -840,6 +844,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_provenance_cells(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_report_provenance_cells";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let report = c_try!(require_ref(report, FN_NAME, "report"));
@@ -872,6 +877,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_provenance_cell_members(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_report_provenance_cell_members";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let report = c_try!(require_ref(report, FN_NAME, "report"));
@@ -914,6 +920,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_provenance_transitions(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_report_provenance_transitions";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let report = c_try!(require_ref(report, FN_NAME, "report"));
@@ -943,6 +950,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_provenance_coverage(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_report_provenance_coverage";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let report = c_try!(require_ref(report, FN_NAME, "report"));
@@ -1006,6 +1014,7 @@ pub unsafe extern "C" fn sidereon_sp3_selected_nodes(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_selected_nodes";
+    clear_outputs!([out_written, out_required; out => len], [sp3]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
@@ -1047,6 +1056,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_continuity_selected_nodes(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_report_continuity_selected_nodes";
+    clear_outputs!([out_verified, out_written, out_required; out => len], [report]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_verified.is_null() {
             *out_verified = false;
@@ -1165,6 +1175,7 @@ pub unsafe extern "C" fn sidereon_sp3_coverage_grid_out_of_order(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_coverage_grid_out_of_order";
+    clear_outputs!([out_written, out_required; out => len], [coverage]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let coverage = c_try!(require_ref(coverage, FN_NAME, "coverage"));
@@ -1194,6 +1205,7 @@ pub unsafe extern "C" fn sidereon_sp3_coverage_grid_unplaced(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_coverage_grid_unplaced";
+    clear_outputs!([out_written, out_required; out => len], [coverage]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let coverage = c_try!(require_ref(coverage, FN_NAME, "coverage"));
@@ -1224,6 +1236,7 @@ pub unsafe extern "C" fn sidereon_sp3_coverage_satellites(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_coverage_satellites";
+    clear_outputs!([out_written, out_required; out => len], [coverage]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let coverage = c_try!(require_ref(coverage, FN_NAME, "coverage"));
@@ -1280,6 +1293,7 @@ pub unsafe extern "C" fn sidereon_sp3_coverage_spans(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_coverage_spans";
+    clear_outputs!([out_written, out_required; out => len], [coverage]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let channel = c_try!(coverage_channel(
@@ -1311,6 +1325,7 @@ pub unsafe extern "C" fn sidereon_sp3_coverage_gaps(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_coverage_gaps";
+    clear_outputs!([out_written, out_required; out => len], [coverage]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let channel = c_try!(coverage_channel(

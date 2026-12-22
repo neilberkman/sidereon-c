@@ -120,6 +120,7 @@ pub unsafe extern "C" fn sidereon_atmosphere_nrlmsise00(
     input: *const SidereonAtmosphereInput,
     out: *mut SidereonAtmosphereOutput,
 ) -> SidereonStatus {
+    clear_outputs!([out], [input]);
     engine_error_operation_boundary(
         "sidereon_atmosphere_nrlmsise00",
         SidereonStatus::Panic,

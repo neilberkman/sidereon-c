@@ -54,6 +54,7 @@ pub unsafe extern "C" fn sidereon_lambda_ils_search(
     out_fixed: *mut i64,
     out_result: *mut SidereonIlsResult,
 ) -> SidereonStatus {
+    clear_outputs!([out_fixed => n, out_result], [float_cycles => n, covariance => covariance_len]);
     engine_error_operation_boundary("sidereon_lambda_ils_search", SidereonStatus::Panic, || {
         let floats = c_try!(require_slice(
             float_cycles,
@@ -107,6 +108,7 @@ pub unsafe extern "C" fn sidereon_bounded_ils_search(
     out_fixed: *mut i64,
     out_result: *mut SidereonIlsResult,
 ) -> SidereonStatus {
+    clear_outputs!([out_fixed => n, out_result], [float_cycles => n, covariance => covariance_len]);
     engine_error_operation_boundary("sidereon_bounded_ils_search", SidereonStatus::Panic, || {
         let floats = c_try!(require_slice(
             float_cycles,
@@ -933,6 +935,10 @@ pub unsafe extern "C" fn sidereon_lambda_ils_search_with_options(
     out_result: *mut SidereonIlsResult,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_lambda_ils_search_with_options";
+    clear_outputs!(
+        [out_fixed => n, out_result],
+        [float_cycles => n, covariance => covariance_len, options]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let floats = c_try!(require_slice(float_cycles, n, OP, "float_cycles"));
         let covariance = c_try!(ils_covariance_from_c(OP, n, covariance, covariance_len));

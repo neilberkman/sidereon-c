@@ -329,6 +329,7 @@ fn ipp(value: core::IonosphericPiercePoint) -> SidereonTecIonosphericPiercePoint
 pub unsafe extern "C" fn sidereon_tec_config_default(
     out: *mut SidereonTecConfig,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary("sidereon_tec_config_default", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_tec_config_default", "out"));
         let value = core::TecConfig::default();
@@ -450,6 +451,7 @@ pub unsafe extern "C" fn sidereon_tec_ionospheric_pierce_point(
     config: SidereonTecConfig,
     out: *mut SidereonTecIonosphericPiercePoint,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     let fn_name = "sidereon_tec_ionospheric_pierce_point";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, fn_name, "out"));
@@ -475,6 +477,7 @@ pub unsafe extern "C" fn sidereon_tec_estimate_code_slant(
     observation: *const SidereonPppDualFrequencyObservation,
     out: *mut *mut SidereonTecCodeSlantEstimate,
 ) -> SidereonStatus {
+    clear_outputs!([out], [observation]);
     let fn_name = "sidereon_tec_estimate_code_slant";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let raw = c_try!(require_ref(observation, fn_name, "observation"));
@@ -495,6 +498,7 @@ pub unsafe extern "C" fn sidereon_tec_estimate_phase_slant(
     observation: *const SidereonPppDualFrequencyObservation,
     out: *mut *mut SidereonTecPhaseSlantEstimate,
 ) -> SidereonStatus {
+    clear_outputs!([out], [observation]);
     let fn_name = "sidereon_tec_estimate_phase_slant";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let raw = c_try!(require_ref(observation, fn_name, "observation"));
@@ -515,6 +519,7 @@ pub unsafe extern "C" fn sidereon_tec_code_geometry_free_m(
     observation: *const SidereonPppDualFrequencyObservation,
     out: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out], [observation]);
     tec_observation_scalar(
         "sidereon_tec_code_geometry_free_m",
         observation,
@@ -529,6 +534,7 @@ pub unsafe extern "C" fn sidereon_tec_phase_geometry_free_m(
     observation: *const SidereonPppDualFrequencyObservation,
     out: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out], [observation]);
     tec_observation_scalar(
         "sidereon_tec_phase_geometry_free_m",
         observation,
@@ -586,6 +592,7 @@ pub unsafe extern "C" fn sidereon_tec_code_slant_estimate_info(
     estimate: *const SidereonTecCodeSlantEstimate,
     out: *mut SidereonTecCodeSlantEstimateInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], [estimate]);
     let fn_name = "sidereon_tec_code_slant_estimate_info";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let value = c_try!(require_ref(estimate, fn_name, "estimate"));
@@ -606,6 +613,7 @@ pub unsafe extern "C" fn sidereon_tec_code_slant_estimate_satellite_id(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [estimate]);
     let fn_name = "sidereon_tec_code_slant_estimate_satellite_id";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let value = c_try!(require_ref(estimate, fn_name, "estimate"));
@@ -629,6 +637,7 @@ pub unsafe extern "C" fn sidereon_tec_code_slant_estimate_ambiguity_id(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [estimate]);
     let fn_name = "sidereon_tec_code_slant_estimate_ambiguity_id";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let value = c_try!(require_ref(estimate, fn_name, "estimate"));
@@ -650,6 +659,7 @@ pub unsafe extern "C" fn sidereon_tec_code_slant_estimate_equal(
     right: *const SidereonTecCodeSlantEstimate,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_tec_code_slant_estimate_equal";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(require_ref(left, fn_name, "left"));
@@ -677,6 +687,7 @@ pub unsafe extern "C" fn sidereon_tec_phase_slant_estimate_info(
     estimate: *const SidereonTecPhaseSlantEstimate,
     out: *mut SidereonTecPhaseSlantEstimateInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], [estimate]);
     let fn_name = "sidereon_tec_phase_slant_estimate_info";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let value = c_try!(require_ref(estimate, fn_name, "estimate"));
@@ -697,6 +708,7 @@ pub unsafe extern "C" fn sidereon_tec_phase_slant_estimate_satellite_id(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [estimate]);
     let fn_name = "sidereon_tec_phase_slant_estimate_satellite_id";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let value = c_try!(require_ref(estimate, fn_name, "estimate"));
@@ -720,6 +732,7 @@ pub unsafe extern "C" fn sidereon_tec_phase_slant_estimate_ambiguity_id(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [estimate]);
     let fn_name = "sidereon_tec_phase_slant_estimate_ambiguity_id";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let value = c_try!(require_ref(estimate, fn_name, "estimate"));
@@ -741,6 +754,7 @@ pub unsafe extern "C" fn sidereon_tec_phase_slant_estimate_equal(
     right: *const SidereonTecPhaseSlantEstimate,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_tec_phase_slant_estimate_equal";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(require_ref(left, fn_name, "left"));
@@ -771,6 +785,7 @@ pub unsafe extern "C" fn sidereon_tec_error_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     let fn_name = "sidereon_tec_error_text";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         copy_tec_text(
@@ -791,6 +806,7 @@ pub unsafe extern "C" fn sidereon_tec_observation_equal(
     right: *const SidereonTecObservation,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_tec_observation_equal";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(require_ref(left, fn_name, "left"));
@@ -818,6 +834,7 @@ pub unsafe extern "C" fn sidereon_tec_level_slant_arc(
     config: SidereonTecConfig,
     out: *mut *mut SidereonTecLevelingResult,
 ) -> SidereonStatus {
+    clear_outputs!([out], [samples => sample_count]);
     let fn_name = "sidereon_tec_level_slant_arc";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let values = c_try!(require_slice(samples, sample_count, fn_name, "samples"));
@@ -844,6 +861,7 @@ pub unsafe extern "C" fn sidereon_tec_leveling_result_info(
     out_phase_bias_tecu: *mut f64,
     out_sample_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_phase_bias_tecu, out_sample_count], [result]);
     let fn_name = "sidereon_tec_leveling_result_info";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let result = c_try!(require_ref(result, fn_name, "result"));
@@ -867,6 +885,7 @@ pub unsafe extern "C" fn sidereon_tec_leveling_result_samples(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let fn_name = "sidereon_tec_leveling_result_samples";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let result = c_try!(require_ref(result, fn_name, "result"));
@@ -902,6 +921,7 @@ pub unsafe extern "C" fn sidereon_tec_leveling_result_equal(
     right: *const SidereonTecLevelingResult,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_tec_leveling_result_equal";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(require_ref(left, fn_name, "left"));
@@ -961,6 +981,7 @@ pub unsafe extern "C" fn sidereon_tec_epoch_equal(
     right: *const SidereonTecEpoch,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_tec_epoch_equal";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(tec_epochs_from_c(fn_name, left, 1)).remove(0);
@@ -1002,6 +1023,7 @@ pub unsafe extern "C" fn sidereon_tec_estimate_arc_count(
     estimate: *const SidereonTecEstimate,
     out: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out], [estimate]);
     let fn_name = "sidereon_tec_estimate_arc_count";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let estimate = c_try!(require_ref(estimate, fn_name, "estimate"));
@@ -1020,6 +1042,7 @@ pub unsafe extern "C" fn sidereon_tec_estimate_arc_satellite_id(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [estimate]);
     let fn_name = "sidereon_tec_estimate_arc_satellite_id";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let estimate = c_try!(require_ref(estimate, fn_name, "estimate"));
@@ -1048,6 +1071,7 @@ pub unsafe extern "C" fn sidereon_tec_estimate_arc_ambiguity_id(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [estimate]);
     let fn_name = "sidereon_tec_estimate_arc_ambiguity_id";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let estimate = c_try!(require_ref(estimate, fn_name, "estimate"));
@@ -1074,6 +1098,7 @@ pub unsafe extern "C" fn sidereon_tec_estimate_arc_info(
     out_phase_bias_tecu: *mut f64,
     out_sample_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_phase_bias_tecu, out_sample_count], [estimate]);
     let fn_name = "sidereon_tec_estimate_arc_info";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let estimate = c_try!(require_ref(estimate, fn_name, "estimate"));
@@ -1099,6 +1124,7 @@ pub unsafe extern "C" fn sidereon_tec_estimate_sample(
     sample_index: usize,
     out: *mut SidereonTecEstimateSample,
 ) -> SidereonStatus {
+    clear_outputs!([out], [estimate]);
     let fn_name = "sidereon_tec_estimate_sample";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let estimate = c_try!(require_ref(estimate, fn_name, "estimate"));
@@ -1135,6 +1161,7 @@ pub unsafe extern "C" fn sidereon_tec_estimate_equal(
     right: *const SidereonTecEstimate,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_tec_estimate_equal";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(require_ref(left, fn_name, "left"));

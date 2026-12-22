@@ -687,6 +687,7 @@ pub unsafe extern "C" fn sidereon_orbit_fit_options_v2_trust_region(
     out_options: *mut SidereonOrbitFitOptionsV2,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_fit_options_v2_trust_region";
+    clear_outputs!([out_options], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_options, OP, "out_options"));
         let linear_solve = c_try!(trust_region_solve_from_c(OP, linear_solve));
@@ -737,6 +738,7 @@ pub unsafe extern "C" fn sidereon_orbit_fit_options_v3_trust_region(
     out_options: *mut SidereonOrbitFitOptionsV3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_fit_options_v3_trust_region";
+    clear_outputs!([out_options], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_options, OP, "out_options"));
         let linear_solve = c_try!(trust_region_solve_from_c(OP, linear_solve));
@@ -1459,6 +1461,7 @@ pub unsafe extern "C" fn sidereon_orbit_fit_report_fits(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_orbit_fit_report_fits",
         SidereonStatus::Panic,
@@ -1505,6 +1508,7 @@ pub unsafe extern "C" fn sidereon_orbit_fit_report_satellite_ledger(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_orbit_fit_report_satellite_ledger",
         SidereonStatus::Panic,
@@ -1555,6 +1559,7 @@ pub unsafe extern "C" fn sidereon_orbit_fit_report_constellation_ledger(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_orbit_fit_report_constellation_ledger",
         SidereonStatus::Panic,
@@ -1792,6 +1797,11 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_validity(
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_sp3_precise_orbit_with_validity";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [sp3, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
         *out = ptr::null_mut();
@@ -1867,6 +1877,11 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_initial_state_with_
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_sp3_precise_orbit_with_initial_state_with_validity";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [sp3, initial_state, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
         *out = ptr::null_mut();
@@ -1942,6 +1957,11 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbits_with_validity(
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_sp3_precise_orbits_with_validity";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [sp3, satellites => satellite_count, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
         *out = ptr::null_mut();
@@ -2009,6 +2029,11 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_precise_orbits_with_validity(
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_all_sp3_precise_orbits_with_validity";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [sp3, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
         *out = ptr::null_mut();
@@ -2046,6 +2071,11 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbit_with_validity(
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_sp3_ecef_precise_orbit_with_validity";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [sp3, orientation_provider, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
         *out = ptr::null_mut();
@@ -2095,6 +2125,11 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbits_with_validity(
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_sp3_ecef_precise_orbits_with_validity";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [sp3, satellites => satellite_count, orientation_provider, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
         *out = ptr::null_mut();
@@ -2142,6 +2177,11 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_ecef_precise_orbits_with_validity(
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_all_sp3_ecef_precise_orbits_with_validity";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [sp3, orientation_provider, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
         *out = ptr::null_mut();
@@ -2188,6 +2228,11 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_validi
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_precise_ephemeris_sample_orbit_with_validity";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [samples => count, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
         *out = ptr::null_mut();
@@ -2272,6 +2317,11 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_initia
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [samples => count, initial_state, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
         *out = ptr::null_mut();
@@ -2357,6 +2407,11 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbits_with_valid
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_precise_ephemeris_sample_orbits_with_validity";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [samples => count, satellites => satellite_count, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
         *out = ptr::null_mut();
@@ -2436,6 +2491,11 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbit_with_
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_precise_ephemeris_state_sample_orbit_with_validity";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [samples => count, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
         *out = ptr::null_mut();
@@ -2513,6 +2573,11 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbits_with
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_precise_ephemeris_state_sample_orbits_with_validity";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [samples => count, satellites => satellite_count, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_report, OP, "out_report"));
         *out = ptr::null_mut();
@@ -2699,6 +2764,11 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_validity_v3(
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_sp3_precise_orbit_with_validity_v3";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [sp3, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
             OP,
@@ -2807,6 +2877,11 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbit_with_initial_state_with_
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_sp3_precise_orbit_with_initial_state_with_validity_v3";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [sp3, initial_state, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
             OP,
@@ -2916,6 +2991,11 @@ pub unsafe extern "C" fn sidereon_fit_sp3_precise_orbits_with_validity_v3(
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_sp3_precise_orbits_with_validity_v3";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [sp3, satellites => satellite_count, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
             OP,
@@ -3008,6 +3088,11 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_precise_orbits_with_validity_v3(
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_all_sp3_precise_orbits_with_validity_v3";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [sp3, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
             OP,
@@ -3111,6 +3196,11 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbit_with_validity_v3(
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_sp3_ecef_precise_orbit_with_validity_v3";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [sp3, orientation_provider, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
             OP,
@@ -3234,6 +3324,11 @@ pub unsafe extern "C" fn sidereon_fit_sp3_ecef_precise_orbits_with_validity_v3(
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_sp3_ecef_precise_orbits_with_validity_v3";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [sp3, satellites => satellite_count, orientation_provider, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
             OP,
@@ -3350,6 +3445,11 @@ pub unsafe extern "C" fn sidereon_fit_all_sp3_ecef_precise_orbits_with_validity_
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_all_sp3_ecef_precise_orbits_with_validity_v3";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [sp3, orientation_provider, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
             OP,
@@ -3461,6 +3561,11 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_validi
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_precise_ephemeris_sample_orbit_with_validity_v3";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [samples => count, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
             OP,
@@ -3568,6 +3673,11 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbit_with_initia
 ) -> SidereonStatus {
     const OP: &str =
         "sidereon_fit_precise_ephemeris_sample_orbit_with_initial_state_with_validity_v3";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [samples => count, initial_state, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
             OP,
@@ -3674,6 +3784,11 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_sample_orbits_with_valid
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_precise_ephemeris_sample_orbits_with_validity_v3";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [samples => count, satellites => satellite_count, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
             OP,
@@ -3767,6 +3882,11 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbit_with_
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_precise_ephemeris_state_sample_orbit_with_validity_v3";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [samples => count, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
             OP,
@@ -3857,6 +3977,11 @@ pub unsafe extern "C" fn sidereon_fit_precise_ephemeris_state_sample_orbits_with
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_fit_precise_ephemeris_state_sample_orbits_with_validity_v3";
+    clear_outputs!(
+        [out_report, out_degraded],
+        [samples => count, satellites => satellite_count, options, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(prepare_v3_report_outputs(
             OP,

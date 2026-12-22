@@ -22,6 +22,7 @@ pub struct SidereonSpaceWeather {
 pub unsafe extern "C" fn sidereon_space_weather_default(
     out_weather: *mut SidereonSpaceWeather,
 ) -> SidereonStatus {
+    clear_outputs!([out_weather], []);
     ffi_boundary(
         "sidereon_space_weather_default",
         SidereonStatus::Panic,
@@ -256,6 +257,7 @@ pub unsafe extern "C" fn sidereon_space_weather_table_summary(
     table: *const SidereonSpaceWeatherTable,
     out_summary: *mut SidereonSpaceWeatherTableSummary,
 ) -> SidereonStatus {
+    clear_outputs!([out_summary], [table]);
     ffi_boundary(
         "sidereon_space_weather_table_summary",
         SidereonStatus::Panic,
@@ -281,6 +283,7 @@ pub unsafe extern "C" fn sidereon_space_weather_table_coverage(
     table: *const SidereonSpaceWeatherTable,
     out_coverage: *mut SidereonSpaceWeatherCoverage,
 ) -> SidereonStatus {
+    clear_outputs!([out_coverage], [table]);
     ffi_boundary(
         "sidereon_space_weather_table_coverage",
         SidereonStatus::Panic,
@@ -317,6 +320,7 @@ pub unsafe extern "C" fn sidereon_space_weather_table_days(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [table]);
     ffi_boundary(
         "sidereon_space_weather_table_days",
         SidereonStatus::Panic,
@@ -359,6 +363,7 @@ pub unsafe extern "C" fn sidereon_space_weather_table_monthly(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [table]);
     ffi_boundary(
         "sidereon_space_weather_table_monthly",
         SidereonStatus::Panic,
@@ -402,6 +407,7 @@ pub unsafe extern "C" fn sidereon_space_weather_table_day(
     out_present: *mut bool,
     out_day: *mut SidereonSpaceWeatherDay,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_day], [table]);
     ffi_boundary(
         "sidereon_space_weather_table_day",
         SidereonStatus::Panic,
@@ -651,6 +657,7 @@ pub unsafe extern "C" fn sidereon_space_weather_table_to_csv(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [table]);
     ffi_boundary(
         "sidereon_space_weather_table_to_csv",
         SidereonStatus::Panic,
@@ -688,6 +695,7 @@ pub unsafe extern "C" fn sidereon_space_weather_table_to_txt(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [table]);
     ffi_boundary(
         "sidereon_space_weather_table_to_txt",
         SidereonStatus::Panic,
@@ -743,6 +751,7 @@ fn space_weather_policy_to_c(
 pub unsafe extern "C" fn sidereon_space_weather_policy_default(
     out_policy: *mut SidereonSpaceWeatherPolicy,
 ) -> SidereonStatus {
+    clear_outputs!([out_policy], []);
     let fn_name = "sidereon_space_weather_policy_default";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_policy, fn_name, "out_policy"));
@@ -763,6 +772,7 @@ pub unsafe extern "C" fn sidereon_space_weather_policy_default(
 pub unsafe extern "C" fn sidereon_space_weather_policy_lenient(
     out_policy: *mut SidereonSpaceWeatherPolicy,
 ) -> SidereonStatus {
+    clear_outputs!([out_policy], []);
     let fn_name = "sidereon_space_weather_policy_lenient";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_policy, fn_name, "out_policy"));

@@ -72,6 +72,7 @@ pub unsafe extern "C" fn sidereon_araim_satellite_ism_model_add_v3_0(
     out: *mut SidereonAraimSatelliteIsmModel,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_araim_satellite_ism_model_add_v3_0";
+    clear_outputs!([out], []);
     engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, FN, "out"));
         let system = c_try!(gnss_system_from_c_code(FN, "system", system));
@@ -234,6 +235,7 @@ pub struct SidereonAraimResult {
 pub unsafe extern "C" fn sidereon_araim_allocation_lpv_200(
     out_allocation: *mut SidereonAraimIntegrityAllocation,
 ) -> SidereonStatus {
+    clear_outputs!([out_allocation], []);
     ffi_boundary(
         "sidereon_araim_allocation_lpv_200",
         SidereonStatus::Panic,
@@ -353,6 +355,7 @@ pub unsafe extern "C" fn sidereon_araim_result_fault_modes(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(
         "sidereon_araim_result_fault_modes",
         SidereonStatus::Panic,
@@ -402,6 +405,7 @@ pub unsafe extern "C" fn sidereon_araim_result_fault_mode_excluded_sats(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(
         "sidereon_araim_result_fault_mode_excluded_sats",
         SidereonStatus::Panic,
@@ -458,6 +462,7 @@ pub unsafe extern "C" fn sidereon_araim_result_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_araim_result_equal";
+    clear_outputs!([out], [left, right]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(OP, out, "out", left, "left"));
@@ -688,6 +693,7 @@ pub unsafe extern "C" fn sidereon_araim_detailed_result_mode_statuses(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_araim_detailed_result_mode_statuses";
+    clear_outputs!([out_written, out_required; out => capacity], [detailed]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -729,6 +735,7 @@ pub unsafe extern "C" fn sidereon_araim_detailed_result_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_araim_detailed_result_equal";
+    clear_outputs!([out], [left, right]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(OP, out, "out", left, "left"));

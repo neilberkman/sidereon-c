@@ -100,6 +100,7 @@ pub unsafe extern "C" fn sidereon_iers2010_earth_orientation_provider_new(
     out: *mut *mut SidereonIers2010EarthOrientationProvider,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_iers2010_earth_orientation_provider_new";
+    clear_outputs!([out], [samples => count]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         out.write(ptr::null_mut());
@@ -157,6 +158,7 @@ pub unsafe extern "C" fn sidereon_iers2010_earth_orientation_provider_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_iers2010_earth_orientation_provider_equal";
+    clear_outputs!([out], [left, right]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(OP, out, "out", left, "left"));
@@ -181,6 +183,7 @@ pub unsafe extern "C" fn sidereon_iers2010_earth_orientation_provider_orientatio
     out: *mut SidereonEarthOrientation,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_iers2010_earth_orientation_provider_orientation_at_utc_mjd";
+    clear_outputs!([out], [provider]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(
@@ -219,6 +222,7 @@ pub unsafe extern "C" fn sidereon_iers2010_earth_orientation_provider_orientatio
     epoch_tdb_seconds: f64,
     out: *mut SidereonEarthOrientation,
 ) -> SidereonStatus {
+    clear_outputs!([out], [provider]);
     use sidereon_core::astro::frames::EarthOrientationProvider;
     const OP: &str = "sidereon_iers2010_earth_orientation_provider_orientation_at_tdb_seconds";
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {

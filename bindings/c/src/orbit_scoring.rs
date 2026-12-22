@@ -310,6 +310,7 @@ pub unsafe extern "C" fn sidereon_rtn_components(
     out: *mut SidereonRtnComponents,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtn_components";
+    clear_outputs!([out], []);
     write_score_value(OP, out, || {
         let result = scoring::rtn_components(difference_m.xyz, position_m.xyz, velocity_m_s.xyz)
             .map_err(|err| map_score_error(OP, err))?;
@@ -333,6 +334,7 @@ pub unsafe extern "C" fn sidereon_tnw_components(
     out: *mut SidereonVector3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tnw_components";
+    clear_outputs!([out], []);
     write_score_value(OP, out, || {
         scoring::tnw_components(difference_m.xyz, position_m.xyz, velocity_m_s.xyz)
             .map(|xyz| SidereonVector3 { xyz })
@@ -350,6 +352,7 @@ pub unsafe extern "C" fn sidereon_inertial_velocity_from_earth_fixed(
     out: *mut SidereonVector3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_inertial_velocity_from_earth_fixed";
+    clear_outputs!([out], []);
     write_score_value(OP, out, || {
         scoring::inertial_velocity_from_earth_fixed(position_ecef_m.xyz, velocity_ecef_m_s.xyz)
             .map(|xyz| SidereonVector3 { xyz })
@@ -369,6 +372,7 @@ pub unsafe extern "C" fn sidereon_orbit_regime_from_inertial_state(
     out: *mut SidereonOrbitRegime,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_regime_from_inertial_state";
+    clear_outputs!([out, present], []);
     write_score_value(OP, out, || {
         let present = require_out(present, OP, "present")?;
         let regime = OrbitRegime::from_inertial_state(position_m.xyz, inertial_velocity_m_s.xyz);
@@ -388,6 +392,7 @@ pub unsafe extern "C" fn sidereon_sisre_weights_montenbruck_2018(
     out: *mut SidereonSisreWeights,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sisre_weights_montenbruck_2018";
+    clear_outputs!([out, present], []);
     write_score_value(OP, out, || {
         let system = gnss_system_from_c_code(OP, "system", system)?;
         let regime = regime_from_c(OP, regime)?;
@@ -546,6 +551,7 @@ pub unsafe extern "C" fn sidereon_trajectory_sample_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_trajectory_sample_equal";
+    clear_outputs!([out], []);
     write_score_value(OP, out, || {
         Ok(trajectory_sample_from_c(OP, left)? == trajectory_sample_from_c(OP, right)?)
     })
@@ -655,6 +661,7 @@ pub unsafe extern "C" fn sidereon_sisre_weights_orbit_only_m(
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sisre_weights_orbit_only_m";
+    clear_outputs!([out], []);
     write_score_value(OP, out, || {
         weights_from_c(OP, weights)?
             .orbit_only_m(components.into())
@@ -673,6 +680,7 @@ pub unsafe extern "C" fn sidereon_sisre_weights_with_clock_m(
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sisre_weights_with_clock_m";
+    clear_outputs!([out], []);
     write_score_value(OP, out, || {
         weights_from_c(OP, weights)?
             .with_clock_m(components.into(), clock_m)
@@ -723,6 +731,7 @@ pub unsafe extern "C" fn sidereon_orbit_trajectory_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_trajectory_equal";
+    clear_outputs!([out], [left, right]);
     write_score_value(OP, out, || {
         reject_output_overlaps_handle(OP, out, "out", left, "left")?;
         reject_output_overlaps_handle(OP, out, "out", right, "right")?;
@@ -767,6 +776,7 @@ pub unsafe extern "C" fn sidereon_orbit_source_info(
     out: *mut SidereonOrbitSourceInfo,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_source_info";
+    clear_outputs!([out], [source]);
     write_score_value(OP, out, || {
         reject_output_overlaps_handle(OP, out, "out", source, "source")?;
         let source = require_ref(source, OP, "source")?.source();
@@ -796,6 +806,7 @@ pub unsafe extern "C" fn sidereon_orbit_source_state_at_j2000_s(
     out: *mut SidereonOrbitSourceState,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_source_state_at_j2000_s";
+    clear_outputs!([out], [source]);
     write_score_value(OP, out, || {
         reject_output_overlaps_handle(OP, out, "out", source, "source")?;
         let source = require_ref(source, OP, "source")?.source();
@@ -818,6 +829,7 @@ pub unsafe extern "C" fn sidereon_orbit_source_prediction_origin_j2000_s(
     out: *mut SidereonOptionalOrbitScalar,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_source_prediction_origin_j2000_s";
+    clear_outputs!([out], [source]);
     write_score_value(OP, out, || {
         reject_output_overlaps_handle(OP, out, "out", source, "source")?;
         let source = require_ref(source, OP, "source")?.source();
@@ -982,6 +994,7 @@ pub unsafe extern "C" fn sidereon_score_epochs_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_score_epochs_equal";
+    clear_outputs!([out], []);
     write_score_value(OP, out, || {
         Ok(score_epochs_from_c(OP, left)? == score_epochs_from_c(OP, right)?)
     })
@@ -998,6 +1011,7 @@ pub unsafe extern "C" fn sidereon_sp3_frame_reconciliation_options_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sp3_frame_reconciliation_options_equal";
+    clear_outputs!([out], []);
     write_score_value(OP, out, || {
         Ok(frame_reconciliation_options_from_c(OP, left)?
             == frame_reconciliation_options_from_c(OP, right)?)
@@ -1015,6 +1029,7 @@ pub unsafe extern "C" fn sidereon_orbit_score_options_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_score_options_equal";
+    clear_outputs!([out], []);
     write_score_value(OP, out, || {
         Ok(score_options_from_c(OP, &left)? == score_options_from_c(OP, &right)?)
     })
@@ -1490,6 +1505,7 @@ pub unsafe extern "C" fn sidereon_orbit_score_report_summary(
     out: *mut SidereonOrbitScoreSummary,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_score_report_summary";
+    clear_outputs!([out], [report]);
     write_score_value(OP, out, || {
         reject_output_overlaps_handle(OP, out, "out", report, "report")?;
         Ok((&require_ref(report, OP, "report")?.inner).into())
@@ -1510,6 +1526,7 @@ pub unsafe extern "C" fn sidereon_orbit_score_report_horizon_bin_edges_s(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_score_report_horizon_bin_edges_s";
+    clear_outputs!([out_written, out_required; out => capacity], [report]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -1549,6 +1566,7 @@ pub unsafe extern "C" fn sidereon_orbit_score_report_per_satellite(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_score_report_per_satellite";
+    clear_outputs!([out_written, out_required; out => capacity], [report]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -1593,6 +1611,7 @@ pub unsafe extern "C" fn sidereon_orbit_score_report_per_system(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_score_report_per_system";
+    clear_outputs!([out_written, out_required; out => capacity], [report]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -1638,6 +1657,7 @@ pub unsafe extern "C" fn sidereon_orbit_score_report_satellite_bins(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_score_report_satellite_bins";
+    clear_outputs!([out_written, out_required; out => capacity], [report]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -1680,6 +1700,7 @@ pub unsafe extern "C" fn sidereon_orbit_score_report_system_bins(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_score_report_system_bins";
+    clear_outputs!([out_written, out_required; out => capacity], [report]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -1721,6 +1742,7 @@ pub unsafe extern "C" fn sidereon_orbit_trajectory_epochs(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_trajectory_epochs";
+    clear_outputs!([out_written, out_required; out => capacity], [source]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -1764,6 +1786,7 @@ pub unsafe extern "C" fn sidereon_orbit_trajectory_satellites(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_trajectory_satellites";
+    clear_outputs!([out_written, out_required; out => capacity], [source]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -1806,6 +1829,7 @@ pub unsafe extern "C" fn sidereon_orbit_source_frame_label(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_source_frame_label";
+    clear_outputs!([out_written, out_required; out => capacity], [source]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -1848,6 +1872,7 @@ pub unsafe extern "C" fn sidereon_orbit_source_sp3_time_system(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_source_sp3_time_system";
+    clear_outputs!([out_written, out_required; out => capacity], [source]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -1916,6 +1941,7 @@ pub unsafe extern "C" fn sidereon_orbit_score_report_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_score_report_equal";
+    clear_outputs!([out], [left, right]);
     write_score_value(OP, out, || {
         reject_output_overlaps_handle(OP, out, "out", left, "left")?;
         reject_output_overlaps_handle(OP, out, "out", right, "right")?;
@@ -1934,6 +1960,7 @@ pub unsafe extern "C" fn sidereon_sisre_weight_selection_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sisre_weight_selection_equal";
+    clear_outputs!([out], [left, right]);
     write_score_value(OP, out, || {
         let selection = |value: *const SidereonSisreWeights| {
             value
@@ -1959,6 +1986,7 @@ pub unsafe extern "C" fn sidereon_scored_product_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_scored_product_text";
+    clear_outputs!([out_written, out_required; out_text => capacity], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let text = c_try!(match value {
@@ -1995,6 +2023,7 @@ pub unsafe extern "C" fn sidereon_orbit_regime_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_regime_text";
+    clear_outputs!([out_written, out_required; out_text => capacity], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let text = c_try!(regime_from_c(OP, value).map(|value| value.to_string()));

@@ -348,6 +348,11 @@ pub unsafe extern "C" fn sidereon_estimate_decay_with_context(
     out: *mut SidereonDecayEstimate,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_estimate_decay_with_context";
+    clear_outputs!(
+        [out],
+        [initial, config, context],
+        [crate::context_ranges(context)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let initial = c_try!(require_ref(initial, OP, "initial"));
@@ -384,6 +389,11 @@ pub unsafe extern "C" fn sidereon_estimate_decay_with_source_and_context(
     out: *mut SidereonDecayEstimate,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_estimate_decay_with_source_and_context";
+    clear_outputs!(
+        [out],
+        [initial, config, table, context],
+        [crate::context_ranges(context)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let initial = c_try!(require_ref(initial, OP, "initial"));

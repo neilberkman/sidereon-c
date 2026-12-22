@@ -532,6 +532,7 @@ pub unsafe extern "C" fn sidereon_ssr_message_info(
     message: *const SidereonSsrMessage,
     out_info: *mut SidereonRtcmSsrInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out_info], [message]);
     ffi_boundary("sidereon_ssr_message_info", SidereonStatus::Panic, || {
         let out = c_try!(require_out(
             out_info,
@@ -558,6 +559,7 @@ pub unsafe extern "C" fn sidereon_ssr_message_orbits(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [message]);
     ffi_boundary("sidereon_ssr_message_orbits", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_ssr_message_orbits",
@@ -595,6 +597,7 @@ pub unsafe extern "C" fn sidereon_ssr_message_clocks(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [message]);
     ffi_boundary("sidereon_ssr_message_clocks", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_ssr_message_clocks",
@@ -633,6 +636,7 @@ pub unsafe extern "C" fn sidereon_ssr_message_code_biases(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [message]);
     ffi_boundary(
         "sidereon_ssr_message_code_biases",
         SidereonStatus::Panic,
@@ -675,6 +679,7 @@ pub unsafe extern "C" fn sidereon_ssr_message_code_bias_signals(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [message]);
     ffi_boundary(
         "sidereon_ssr_message_code_bias_signals",
         SidereonStatus::Panic,
@@ -718,6 +723,7 @@ pub unsafe extern "C" fn sidereon_ssr_message_phase_biases(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [message]);
     ffi_boundary(
         "sidereon_ssr_message_phase_biases",
         SidereonStatus::Panic,
@@ -760,6 +766,7 @@ pub unsafe extern "C" fn sidereon_ssr_message_phase_bias_signals(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [message]);
     ffi_boundary(
         "sidereon_ssr_message_phase_bias_signals",
         SidereonStatus::Panic,
@@ -802,6 +809,7 @@ pub unsafe extern "C" fn sidereon_ssr_message_ura(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [message]);
     ffi_boundary("sidereon_ssr_message_ura", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_ssr_message_ura",
@@ -952,6 +960,13 @@ pub unsafe extern "C" fn sidereon_ssr_store_set_vtec_max_age(
     })
 }
 
+/// Evaluate the stored SSR VTEC model for one ray. Every output is the exact value
+/// of the equations of IGS SSR Format Version 1.00, section 4.5.1, for the given
+/// doubles, rounded once to the nearest double. Layers use variable-length output.
+///
+/// Safety: `store` must be a live handle; the positions point to 3 doubles each;
+/// `query_time` must be readable; `out_result` and the counts must be writable;
+/// `out_layers` points to `layer_len` entries or is NULL when `layer_len` is 0.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_ssr_store_evaluate_vtec(
     store: *const SidereonSsrCorrectionStore,
@@ -960,19 +975,16 @@ pub unsafe extern "C" fn sidereon_ssr_store_evaluate_vtec(
     query_time: *const SidereonGnssWeekTow,
     frequency_hz: f64,
     out_result: *mut SidereonSsrVtecQueryResult,
-/// Evaluate the stored SSR VTEC model for one ray. Every output is the exact value
-/// of the equations of IGS SSR Format Version 1.00, section 4.5.1, for the given
-/// doubles, rounded once to the nearest double. Layers use variable-length output.
-///
-/// Safety: `store` must be a live handle; the positions point to 3 doubles each;
-/// `query_time` must be readable; `out_result` and the counts must be writable;
-/// `out_layers` points to `layer_len` entries or is NULL when `layer_len` is 0.
     out_layers: *mut SidereonSsrVtecLayerEvaluation,
     layer_len: usize,
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_ssr_store_evaluate_vtec";
+    clear_outputs!(
+        [out_result, out_written, out_required; out_layers => layer_len],
+        [store, receiver_ecef_m => 3, satellite_transmit_ecef_m => 3, query_time]
+    );
     ssr_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let out_result = c_try!(require_out(out_result, FN_NAME, "out_result"));
@@ -1150,6 +1162,7 @@ pub unsafe extern "C" fn sidereon_ssr_store_orbit(
     out_present: *mut bool,
     out_orbit: *mut SidereonSsrOrbitCorrection,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_orbit], [store]);
     ssr_operation_boundary("sidereon_ssr_store_orbit", SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(
             out_present,
@@ -1207,6 +1220,7 @@ pub unsafe extern "C" fn sidereon_ssr_store_orbit_full(
     out_orbit: *mut SidereonSsrOrbitCorrection,
     out_metadata: *mut SidereonSsrOrbitMetadata,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_orbit, out_metadata], [store]);
     ssr_operation_boundary(
         "sidereon_ssr_store_orbit_full",
         SidereonStatus::Panic,
@@ -1283,6 +1297,7 @@ pub unsafe extern "C" fn sidereon_ssr_store_clock(
     out_present: *mut bool,
     out_clock: *mut SidereonSsrClockCorrection,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_clock], [store]);
     ssr_operation_boundary("sidereon_ssr_store_clock", SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(
             out_present,
@@ -1329,6 +1344,7 @@ pub unsafe extern "C" fn sidereon_ssr_store_ura_index(
     out_present: *mut bool,
     out_ura_index: *mut u8,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_ura_index], [store]);
     ssr_operation_boundary(
         "sidereon_ssr_store_ura_index",
         SidereonStatus::Panic,
@@ -1375,6 +1391,7 @@ pub unsafe extern "C" fn sidereon_ssr_store_clock_full(
     out_clock: *mut SidereonSsrClockCorrection,
     out_metadata: *mut SidereonSsrClockMetadata,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_clock, out_metadata], [store]);
     ssr_operation_boundary(
         "sidereon_ssr_store_clock_full",
         SidereonStatus::Panic,
@@ -1458,6 +1475,7 @@ pub unsafe extern "C" fn sidereon_ssr_store_code_bias_m(
     out_present: *mut bool,
     out_bias_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_bias_m], [store]);
     ssr_operation_boundary(
         "sidereon_ssr_store_code_bias_m",
         SidereonStatus::Panic,
@@ -1507,6 +1525,7 @@ pub unsafe extern "C" fn sidereon_ssr_store_phase_bias_m(
     out_present: *mut bool,
     out_bias_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_bias_m], [store]);
     ssr_operation_boundary(
         "sidereon_ssr_store_phase_bias_m",
         SidereonStatus::Panic,
@@ -1557,6 +1576,7 @@ pub unsafe extern "C" fn sidereon_ssr_corrected_state(
     out_position_ecef_m: *mut f64,
     out_clock_s: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_position_ecef_m => 3, out_clock_s], [broadcast, store]);
     ssr_operation_boundary(
         "sidereon_ssr_corrected_state",
         SidereonStatus::Panic,
@@ -1792,6 +1812,10 @@ pub unsafe extern "C" fn sidereon_ssr_transmit_epoch_clock_at_epoch_queries(
     out_policy_result: *mut SidereonSsrCorrectedStateResult,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_ssr_transmit_epoch_clock_at_epoch_queries";
+    clear_outputs!(
+        [out_has_clock, out_clock_s, out_degraded, out_policy_result],
+        [broadcast, store, transmit_epoch, selection_epoch]
+    );
     ssr_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_has_clock.is_null()
             && !out_clock_s.is_null()
@@ -1909,6 +1933,10 @@ pub unsafe extern "C" fn sidereon_ssr_clock_relativity_at_epoch_query(
     out_policy_result: *mut SidereonSsrCorrectedStateResult,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_ssr_clock_relativity_at_epoch_query";
+    clear_outputs!(
+        [out_kind, out_term_s, out_policy_result],
+        [broadcast, store, epoch, position_ecef_m => 3]
+    );
     ssr_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_kind.is_null() && !out_term_s.is_null() && !out_policy_result.is_null() {
             let outputs = [
@@ -2012,6 +2040,10 @@ pub unsafe extern "C" fn sidereon_ssr_ephemeris_variance_at_epoch_queries(
     out_policy_result: *mut SidereonSsrCorrectedStateResult,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_ssr_ephemeris_variance_at_epoch_queries";
+    clear_outputs!(
+        [out_variance_m2, out_policy_result],
+        [broadcast, store, state_epoch, selection_epoch]
+    );
     ssr_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_variance_m2 = c_try!(require_out(out_variance_m2, FN_NAME, "out_variance_m2"));
         let out_policy_result =
@@ -2071,6 +2103,7 @@ pub unsafe extern "C" fn sidereon_ssr_query_time_scale(
     out_time_scale: *mut u32,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_ssr_query_time_scale";
+    clear_outputs!([out_has_time_scale, out_time_scale], [broadcast, store]);
     write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
         let broadcast = require_ref(broadcast, FN_NAME, "broadcast")?;
         let store = require_ref(store, FN_NAME, "store")?;
@@ -2112,6 +2145,7 @@ pub unsafe extern "C" fn sidereon_ssr_velocity_selected_at_epoch_query(
     out_policy_result: *mut SidereonSsrCorrectedStateResult,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_ssr_velocity_selected_at_epoch_query";
+    clear_outputs!([out_velocity_ecef_m_s => 3, out_policy_result], [broadcast, store, epoch]);
     crate::rtcm::clear_rtcm_typed_error();
     crate::engine_error::observables_error_operation_boundary(
         FN_NAME,
@@ -2396,6 +2430,10 @@ pub unsafe extern "C" fn sidereon_ssr_ephemeris_sample(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [broadcast, store, satellites => satellite_count]
+    );
     ssr_operation_boundary(
         "sidereon_ssr_ephemeris_sample",
         SidereonStatus::Panic,
@@ -2724,6 +2762,15 @@ pub unsafe extern "C" fn sidereon_ssr_store_from_rtcm_reading(
     out_trailing_partial_frame_len: *mut usize,
     out_refusals: *mut *mut SidereonSsrIngestRefusals,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [
+            out_store,
+            out_diagnostics,
+            out_trailing_partial_frame_len,
+            out_refusals
+        ],
+        [bytes, epoch]
+    );
     let fn_name = "sidereon_ssr_store_from_rtcm_reading";
     ssr_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let out_store = c_try!(require_out(out_store, fn_name, "out_store"));
@@ -2800,6 +2847,7 @@ pub unsafe extern "C" fn sidereon_ssr_ingest_refusal(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_message_number, out_written, out_required; out => len], [refusals]);
     let fn_name = "sidereon_ssr_ingest_refusal";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));

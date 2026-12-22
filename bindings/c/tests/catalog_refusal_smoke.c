@@ -60,8 +60,8 @@ BUFFER_CASES(sidereon_omm_to_xml_lenient, sidereon_omm_to_xml_lenient(omm,out,n,
 
 #define EQUAL_CASES(name, type, left, right, args) \
 static int name##_cases(void) { bool out = true; \
-    EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,name(NULL,right,args &out)); CHECK(out); \
-    EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,name(left,NULL,args &out)); CHECK(out); \
+    EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,name(NULL,right,args &out)); CHECK(!out); out = true; \
+    EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,name(left,NULL,args &out)); CHECK(!out); \
     EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,name(left,right,args NULL)); \
     EXPECT(OVERLAP,SIDEREON_STATUS_INVALID_ARGUMENT,name(left,right,args (bool *)(left))); \
     EXPECT(OVERLAP,SIDEREON_STATUS_INVALID_ARGUMENT,name(left,right,args (bool *)(right))); \
@@ -89,9 +89,9 @@ static int sidereon_parse_celestrak_gp_response_cases(void) {
 static int sidereon_celestrak_gp_response_free_cases(void) { sidereon_celestrak_gp_response_free(NULL); counts[FREE_CASE]++; return 0; }
 static int sidereon_celestrak_gp_response_counts_cases(void) {
     size_t a=99,b=99;
-    EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_celestrak_gp_response_counts(NULL,&a,&b)); CHECK(a==99 && b==99);
-    EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_celestrak_gp_response_counts(gp,NULL,&b)); CHECK(b==99);
-    EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_celestrak_gp_response_counts(gp,&a,NULL)); CHECK(a==99);
+    EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_celestrak_gp_response_counts(NULL,&a,&b)); CHECK(a==0 && b==0); a=b=99;
+    EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_celestrak_gp_response_counts(gp,NULL,&b)); CHECK(b==0);
+    EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_celestrak_gp_response_counts(gp,&a,NULL)); CHECK(a==0);
     EXPECT(OVERLAP,SIDEREON_STATUS_INVALID_ARGUMENT,sidereon_celestrak_gp_response_counts(gp,&a,&a));
     EXPECT(OVERLAP,SIDEREON_STATUS_INVALID_ARGUMENT,sidereon_celestrak_gp_response_counts(gp,(size_t *)gp,&b));
     EXPECT(OVERLAP,SIDEREON_STATUS_INVALID_ARGUMENT,sidereon_celestrak_gp_response_counts(gp,&a,(size_t *)gp)); return 0;
@@ -106,11 +106,12 @@ HANDLE_CASES(sidereon_celestrak_gp_record_to_omm, SidereonOmm, NO_ARGS)
 #define OPS_ARGS 0,0,
 HANDLE_CASES(sidereon_celestrak_gp_record_tle, SidereonTle, OPS_ARGS)
 static int sidereon_celestrak_gp_record_to_element_set_cases(void) {
-    SidereonOmmElementSet out; memset(&out,0x55,sizeof out); SidereonOmmElementSet before=out;
-    EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_celestrak_gp_record_to_element_set(NULL,0,&out)); CHECK(memcmp(&out,&before,sizeof out)==0);
+    SidereonOmmElementSet out, cleared; memset(&out,0x55,sizeof out); memset(&cleared,0,sizeof cleared);
+    EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_celestrak_gp_record_to_element_set(NULL,0,&out)); CHECK(memcmp(&out,&cleared,sizeof out)==0);
+    memset(&out,0x55,sizeof out);
     EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_celestrak_gp_record_to_element_set(gp,0,NULL));
     EXPECT(OVERLAP,SIDEREON_STATUS_INVALID_ARGUMENT,sidereon_celestrak_gp_record_to_element_set(gp,0,(SidereonOmmElementSet *)gp));
-    EXPECT(INDEX,SIDEREON_STATUS_INVALID_ARGUMENT,sidereon_celestrak_gp_record_to_element_set(gp,1,&out)); CHECK(memcmp(&out,&before,sizeof out)==0); return 0;
+    EXPECT(INDEX,SIDEREON_STATUS_INVALID_ARGUMENT,sidereon_celestrak_gp_record_to_element_set(gp,1,&out)); CHECK(memcmp(&out,&cleared,sizeof out)==0); return 0;
 }
 static int sidereon_omm_from_tle_cases(void) {
     SidereonOmm *out=(void *)(uintptr_t)1;
@@ -140,16 +141,17 @@ static int sidereon_omm_with_ccsds_header_cases(void) {
     return 0;
 }
 static int sidereon_omm_array_span_count_cases(void) {
-    size_t out=99; EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_omm_array_span_count(NULL,&out)); CHECK(out==99);
+    size_t out=99; EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_omm_array_span_count(NULL,&out)); CHECK(out==0);
     EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_omm_array_span_count(array,NULL));
     EXPECT(OVERLAP,SIDEREON_STATUS_INVALID_ARGUMENT,sidereon_omm_array_span_count(array,(size_t *)array)); return 0;
 }
 static int sidereon_omm_array_span_cases(void) {
-    SidereonOmmRecordSpan out; memset(&out,0x55,sizeof out); SidereonOmmRecordSpan before=out;
-    EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_omm_array_span(NULL,0,&out)); CHECK(!memcmp(&out,&before,sizeof out));
+    SidereonOmmRecordSpan out, cleared; memset(&out,0x55,sizeof out); memset(&cleared,0,sizeof cleared);
+    EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_omm_array_span(NULL,0,&out)); CHECK(!memcmp(&out,&cleared,sizeof out));
+    memset(&out,0x55,sizeof out);
     EXPECT(NULL_CASE,SIDEREON_STATUS_NULL_POINTER,sidereon_omm_array_span(array,0,NULL));
     EXPECT(OVERLAP,SIDEREON_STATUS_INVALID_ARGUMENT,sidereon_omm_array_span(array,0,(SidereonOmmRecordSpan *)array));
-    EXPECT(INDEX,SIDEREON_STATUS_INVALID_ARGUMENT,sidereon_omm_array_span(array,1,&out)); CHECK(!memcmp(&out,&before,sizeof out)); return 0;
+    EXPECT(INDEX,SIDEREON_STATUS_INVALID_ARGUMENT,sidereon_omm_array_span(array,1,&out)); CHECK(!memcmp(&out,&cleared,sizeof out)); return 0;
 }
 static int sidereon_sgp4_fit_tle_with_omm_header_cases(void) {
     SidereonSgp4FitConfig config; CHECK(sidereon_sgp4_fit_config_init(&config)==SIDEREON_STATUS_OK);

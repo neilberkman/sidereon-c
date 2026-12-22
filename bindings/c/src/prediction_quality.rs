@@ -469,6 +469,7 @@ pub unsafe extern "C" fn sidereon_prediction_span_new(
     out: *mut SidereonPredictionSpan,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_prediction_span_new";
+    clear_outputs!([out], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         match CorePredictionSpan::new(start_j2000_s, end_j2000_s, step_s) {
@@ -492,6 +493,7 @@ pub unsafe extern "C" fn sidereon_prediction_span_instant(
     out: *mut SidereonPredictionSpan,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_prediction_span_instant";
+    clear_outputs!([out], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         match CorePredictionSpan::instant(t_j2000_s) {
@@ -519,6 +521,7 @@ pub unsafe extern "C" fn sidereon_prediction_span_epochs(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_prediction_span_epochs";
+    clear_outputs!([out_written, out_required; out => len], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let span = match CorePredictionSpan::new(span.start_j2000_s, span.end_j2000_s, span.step_s)
@@ -547,6 +550,7 @@ pub unsafe extern "C" fn sidereon_receiver_grid_default(
     out_grid: *mut *mut SidereonReceiverGrid,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_receiver_grid_default";
+    clear_outputs!([out_grid], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_grid, OP, "out_grid"));
         *out = ptr::null_mut();
@@ -643,6 +647,7 @@ pub unsafe extern "C" fn sidereon_receiver_grid_positions_ecef_m(
     out_required_doubles: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_receiver_grid_positions_ecef_m";
+    clear_outputs!([out_written_doubles, out_required_doubles; out_xyz_m => len_doubles], [grid]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             OP,
@@ -682,6 +687,7 @@ pub unsafe extern "C" fn sidereon_prediction_quality_options_default(
     out: *mut SidereonPredictionQualityOptions,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_prediction_quality_options_default";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         let d = CorePredictionQualityOptions::default();
@@ -802,6 +808,7 @@ pub unsafe extern "C" fn sidereon_prediction_quality_report_epochs(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_prediction_quality_report_epochs";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let report = c_try!(require_ref(report, OP, "report"));
@@ -842,6 +849,7 @@ pub unsafe extern "C" fn sidereon_prediction_quality_report_satellite_summary(
     out_summary: *mut SidereonSatellitePredictionSummary,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_prediction_quality_report_satellite_summary";
+    clear_outputs!([out_summary], [report]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out_summary, OP, "out_summary"));
         let report = c_try!(require_ref(report, OP, "report"));
@@ -866,6 +874,7 @@ pub unsafe extern "C" fn sidereon_prediction_quality_report_satellite_epochs(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_prediction_quality_report_satellite_epochs";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let report = c_try!(require_ref(report, OP, "report"));
@@ -908,6 +917,7 @@ pub unsafe extern "C" fn sidereon_prediction_continuity_report_epochs(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_prediction_continuity_report_epochs";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let report = c_try!(require_ref(report, OP, "report"));
@@ -934,6 +944,7 @@ pub unsafe extern "C" fn sidereon_prediction_continuity_report_satellites(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_prediction_continuity_report_satellites";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let report = c_try!(require_ref(report, OP, "report"));

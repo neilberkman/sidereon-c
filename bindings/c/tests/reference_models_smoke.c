@@ -1448,7 +1448,7 @@ static void test_fits_and_reduced_orbit(const char *sp3_path) {
     assert(sidereon_propagate_state_with_dense_output_and_method(
                &cfg, SIDEREON_INTEGRATION_METHOD_DORMAND_PRINCE853, 300.0, NULL, NULL, 0, &st,
                &dense) == SIDEREON_STATUS_INVALID_ARGUMENT);
-    assert(dense == NULL && st.epoch_s == -1.0);
+    assert(dense == NULL && st.epoch_s == 0.0);
     expect_error(SIDEREON_ENGINE_ERROR_FAMILY_PROPAGATION, "propagation",
                  "sidereon_propagate_state_with_dense_output_and_method", "invalid_input",
                  "{\"message\":\"Dormand–Prince 8(5,3) does not provide a PropagationResult dense interpolant\","

@@ -1047,6 +1047,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_position(
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [sol]);
     ffi_boundary(
         "sidereon_ppp_float_solution_position",
         SidereonStatus::Panic,
@@ -1233,6 +1234,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_ambiguities(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_ppp_float_solution_ambiguities",
         SidereonStatus::Panic,
@@ -1277,6 +1279,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_used_ids(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_ppp_float_solution_used_ids",
         SidereonStatus::Panic,
@@ -1326,6 +1329,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_used_sat_ids(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_ppp_float_solution_used_sat_ids",
         SidereonStatus::Panic,
@@ -1368,6 +1372,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_solution_position(
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [sol]);
     ffi_boundary(
         "sidereon_ppp_fixed_solution_position",
         SidereonStatus::Panic,
@@ -1501,6 +1506,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_solution_float_position(
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [sol]);
     ffi_boundary(
         "sidereon_ppp_fixed_solution_float_position",
         SidereonStatus::Panic,
@@ -1593,6 +1599,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_solution_fixed_ambiguities(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_ppp_fixed_solution_fixed_ambiguities",
         SidereonStatus::Panic,
@@ -1640,6 +1647,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_solution_used_ids(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_ppp_fixed_solution_used_ids",
         SidereonStatus::Panic,
@@ -1689,6 +1697,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_solution_used_sat_ids(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_ppp_fixed_solution_used_sat_ids",
         SidereonStatus::Panic,
@@ -1737,6 +1746,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_solved_epochs(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     let fn_name = "sidereon_ppp_float_solution_solved_epochs";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));
@@ -1770,6 +1780,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_epoch_clocks(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     let fn_name = "sidereon_ppp_float_solution_epoch_clocks";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));
@@ -1803,6 +1814,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_ssr_bias_exclusions(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     let fn_name = "sidereon_ppp_float_solution_ssr_bias_exclusions";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));
@@ -1842,6 +1854,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_solution_solved_epochs(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     let fn_name = "sidereon_ppp_fixed_solution_solved_epochs";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));
@@ -1875,6 +1888,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_solution_epoch_clocks(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     let fn_name = "sidereon_ppp_fixed_solution_epoch_clocks";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));
@@ -1908,6 +1922,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_solution_ssr_bias_exclusions(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     let fn_name = "sidereon_ppp_fixed_solution_ssr_bias_exclusions";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));
@@ -1946,6 +1961,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_unplaced_observations(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     let fn_name = "sidereon_ppp_float_solution_unplaced_observations";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));
@@ -1982,6 +1998,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_unplaced_observations_v2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_float_solution_unplaced_observations_v2";
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN, out_written, out_required));
         let sol = c_try!(require_ref(sol, FN, "solution"));
@@ -2017,6 +2034,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_solution_unplaced_observations(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     let fn_name = "sidereon_ppp_fixed_solution_unplaced_observations";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));
@@ -2053,6 +2071,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_solution_unplaced_observations_v2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_fixed_solution_unplaced_observations_v2";
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN, out_written, out_required));
         let sol = c_try!(require_ref(sol, FN, "solution"));
@@ -2089,6 +2108,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_ssr_bias_exclusion_error_te
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     let fn_name = "sidereon_ppp_float_solution_ssr_bias_exclusion_error_text";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));
@@ -2136,6 +2156,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_solution_ssr_bias_exclusion_error_te
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     let fn_name = "sidereon_ppp_fixed_solution_ssr_bias_exclusion_error_text";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));
@@ -2182,6 +2203,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_residual_screen_removals(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     let fn_name = "sidereon_ppp_float_solution_residual_screen_removals";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));
@@ -2558,6 +2580,11 @@ pub unsafe extern "C" fn sidereon_ppp_corrections_build_with_validity_and_tide_c
     out: *mut *mut SidereonPppCorrections,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_corrections_build_with_validity_and_tide_constants";
+    clear_outputs!(
+        [out_error_kind, out],
+        [sp3, epochs => epoch_count, receiver_ecef_m => 3, options],
+        [crate::ppp_corrections_ranges(options)]
+    );
     ffi_boundary(FN, SidereonStatus::Panic, || {
         let out_error_kind = c_try!(require_out(out_error_kind, FN, "out_error_kind"));
         *out_error_kind = SidereonPppCorrectionsErrorKind::None;
@@ -2640,6 +2667,7 @@ pub unsafe extern "C" fn sidereon_ppp_correction_lookup_default(
     out_lookup: *mut *mut SidereonPppCorrectionLookup,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_correction_lookup_default";
+    clear_outputs!([out_lookup], []);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_lookup, FN, "out_lookup"));
         *out = ptr::null_mut();
@@ -2834,6 +2862,7 @@ pub unsafe extern "C" fn sidereon_ppp_correction_lookup_info(
     out_flags: *mut SidereonPppCorrectionLookupFlags,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_correction_lookup_info";
+    clear_outputs!([out_degraded, out_flags], [lookup]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             FN,
@@ -3017,6 +3046,7 @@ pub unsafe extern "C" fn sidereon_ppp_correction_lookup_tide(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_correction_lookup_tide";
+    clear_outputs!([out_written, out_required; out => len], [lookup]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         ppp_lookup_vector_access(FN, lookup, 0, out, len, out_written, out_required)
     })
@@ -3032,6 +3062,7 @@ pub unsafe extern "C" fn sidereon_ppp_correction_lookup_pole_tide(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_correction_lookup_pole_tide";
+    clear_outputs!([out_written, out_required; out => len], [lookup]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         ppp_lookup_vector_access(FN, lookup, 1, out, len, out_written, out_required)
     })
@@ -3047,6 +3078,7 @@ pub unsafe extern "C" fn sidereon_ppp_correction_lookup_ocean_loading(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_correction_lookup_ocean_loading";
+    clear_outputs!([out_written, out_required; out => len], [lookup]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         ppp_lookup_vector_access(FN, lookup, 2, out, len, out_written, out_required)
     })
@@ -3089,6 +3121,7 @@ pub unsafe extern "C" fn sidereon_ppp_correction_lookup_windup(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_correction_lookup_windup";
+    clear_outputs!([out_written, out_required; out => len], [lookup]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         ppp_lookup_scalar_access(FN, lookup, 0, out, len, out_written, out_required)
     })
@@ -3104,6 +3137,7 @@ pub unsafe extern "C" fn sidereon_ppp_correction_lookup_sat_pcv(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_correction_lookup_sat_pcv";
+    clear_outputs!([out_written, out_required; out => len], [lookup]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         ppp_lookup_scalar_access(FN, lookup, 1, out, len, out_written, out_required)
     })
@@ -3119,6 +3153,7 @@ pub unsafe extern "C" fn sidereon_ppp_correction_lookup_code_bias(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_correction_lookup_code_bias";
+    clear_outputs!([out_written, out_required; out => len], [lookup]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         ppp_lookup_scalar_access(FN, lookup, 2, out, len, out_written, out_required)
     })
@@ -3134,6 +3169,7 @@ pub unsafe extern "C" fn sidereon_ppp_correction_lookup_sat_pco_ecef(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_correction_lookup_sat_pco_ecef";
+    clear_outputs!([out_written, out_required; out => len], [lookup]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_copy_outputs_overlap_handle(
             FN,
@@ -3209,6 +3245,7 @@ pub unsafe extern "C" fn sidereon_ppp_corrections_tide(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [corrections]);
     ffi_boundary(
         "sidereon_ppp_corrections_tide",
         SidereonStatus::Panic,
@@ -3244,6 +3281,7 @@ pub unsafe extern "C" fn sidereon_ppp_corrections_pole_tide(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [corrections]);
     ffi_boundary(
         "sidereon_ppp_corrections_pole_tide",
         SidereonStatus::Panic,
@@ -3279,6 +3317,7 @@ pub unsafe extern "C" fn sidereon_ppp_corrections_ocean_loading(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [corrections]);
     ffi_boundary(
         "sidereon_ppp_corrections_ocean_loading",
         SidereonStatus::Panic,
@@ -3314,6 +3353,7 @@ pub unsafe extern "C" fn sidereon_ppp_corrections_windup(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [corrections]);
     ffi_boundary(
         "sidereon_ppp_corrections_windup",
         SidereonStatus::Panic,
@@ -3349,6 +3389,7 @@ pub unsafe extern "C" fn sidereon_ppp_corrections_sat_pcv(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [corrections]);
     ffi_boundary(
         "sidereon_ppp_corrections_sat_pcv",
         SidereonStatus::Panic,
@@ -3384,6 +3425,7 @@ pub unsafe extern "C" fn sidereon_ppp_corrections_code_bias(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [corrections]);
     ffi_boundary(
         "sidereon_ppp_corrections_code_bias",
         SidereonStatus::Panic,
@@ -3419,6 +3461,7 @@ pub unsafe extern "C" fn sidereon_ppp_corrections_sat_pco_ecef(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [corrections]);
     ffi_boundary(
         "sidereon_ppp_corrections_sat_pco_ecef",
         SidereonStatus::Panic,
@@ -3649,6 +3692,7 @@ pub unsafe extern "C" fn sidereon_ppp_ambiguity_search_float_cycles(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_ambiguity_search_float_cycles";
+    clear_outputs!([out_written, out_required; out => len], [search]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_copy_outputs_overlap_handle(
             FN,
@@ -3740,6 +3784,7 @@ pub unsafe extern "C" fn sidereon_ppp_ambiguity_search_covariance_cycles(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [search]);
     ffi_boundary(
         "sidereon_ppp_ambiguity_search_covariance_cycles",
         SidereonStatus::Panic,
@@ -3766,6 +3811,7 @@ pub unsafe extern "C" fn sidereon_ppp_ambiguity_search_covariance_inverse_cycles
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [search]);
     ffi_boundary(
         "sidereon_ppp_ambiguity_search_covariance_inverse_cycles",
         SidereonStatus::Panic,
@@ -3846,6 +3892,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_residuals(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_float_solution_residuals";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_copy_outputs_overlap_handle(
             FN,
@@ -3896,6 +3943,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_residual_ionosphere(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_float_solution_residual_ionosphere";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_copy_outputs_overlap_handle(
             FN,
@@ -3934,6 +3982,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_solution_residual_ionosphere(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_fixed_solution_residual_ionosphere";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_copy_outputs_overlap_handle(
             FN,
@@ -4008,6 +4057,7 @@ pub unsafe extern "C" fn sidereon_ppp_auto_init_strategy_default(
     out_strategy: *mut SidereonPppAutoInitStrategy,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_auto_init_strategy_default";
+    clear_outputs!([out_strategy], []);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_strategy, FN, "out_strategy"));
         *out = match PppAutoInitStrategy::default() {

@@ -317,6 +317,7 @@ pub unsafe extern "C" fn sidereon_geodesic_ellipsoid_direct(
     out: *mut SidereonGeodesicDirectDetailedResult,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geodesic_ellipsoid_direct";
+    clear_outputs!([out], [ellipsoid]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let result = selected_ellipsoid(ellipsoid.as_ref()).direct(
@@ -341,6 +342,7 @@ pub unsafe extern "C" fn sidereon_geodesic_ellipsoid_inverse(
     out: *mut SidereonGeodesicInverseDetailedResult,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geodesic_ellipsoid_inverse";
+    clear_outputs!([out], [ellipsoid]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let result =
@@ -475,6 +477,7 @@ pub unsafe extern "C" fn sidereon_geodesic_polygon_compute(
     options: *const SidereonGeodesicPolygonOptionsV1,
     out: *mut SidereonGeodesicPolygonResult,
 ) -> SidereonStatus {
+    clear_outputs!([out], [polygon, options]);
     polygon_result(
         "sidereon_geodesic_polygon_compute",
         polygon,
@@ -493,6 +496,7 @@ pub unsafe extern "C" fn sidereon_geodesic_polygon_test_point(
     options: *const SidereonGeodesicPolygonOptionsV1,
     out: *mut SidereonGeodesicPolygonResult,
 ) -> SidereonStatus {
+    clear_outputs!([out], [polygon, options]);
     polygon_result(
         "sidereon_geodesic_polygon_test_point",
         polygon,
@@ -511,6 +515,7 @@ pub unsafe extern "C" fn sidereon_geodesic_polygon_test_edge(
     options: *const SidereonGeodesicPolygonOptionsV1,
     out: *mut SidereonGeodesicPolygonResult,
 ) -> SidereonStatus {
+    clear_outputs!([out], [polygon, options]);
     polygon_result(
         "sidereon_geodesic_polygon_test_edge",
         polygon,
@@ -624,6 +629,7 @@ pub unsafe extern "C" fn sidereon_geodesic_polygon_with_holes_area_perimeter(
     out: *mut SidereonGeodesicPolygonWithHolesResult,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geodesic_polygon_with_holes_area_perimeter";
+    clear_outputs!([out], [ellipsoid, holes => hole_count, options]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let exterior = c_try!(geodesic_ring(OP, exterior));

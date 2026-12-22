@@ -578,6 +578,7 @@ pub unsafe extern "C" fn sidereon_orbit_parameter_fit_summary(
     out: *mut SidereonOrbitParameterFitSummary,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_parameter_fit_summary";
+    clear_outputs!([out], [fit]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(OP, out, "out", fit, "fit"));
@@ -626,6 +627,7 @@ pub unsafe extern "C" fn sidereon_orbit_parameter_fit_residuals(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_parameter_fit_residuals";
+    clear_outputs!([out_written, out_required; out => capacity], [fit]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -684,6 +686,7 @@ pub unsafe extern "C" fn sidereon_orbit_parameter_fit_covariance(
     out: *mut SidereonOrbitParameterCovariance,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_parameter_fit_covariance";
+    clear_outputs!([out], [fit]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(OP, out, "out", fit, "fit"));
@@ -721,6 +724,7 @@ pub unsafe extern "C" fn sidereon_orbit_parameter_fit_covariance_matrix(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_parameter_fit_covariance_matrix";
+    clear_outputs!([out_written, out_required; out => capacity], [fit]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -796,6 +800,7 @@ pub unsafe extern "C" fn sidereon_orbit_parameter_fit_force_parameter(
     out: *mut SidereonEstimatedForceParameter,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_parameter_fit_force_parameter";
+    clear_outputs!([out], [fit]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(OP, out, "out", fit, "fit"));
@@ -827,6 +832,7 @@ pub unsafe extern "C" fn sidereon_orbit_parameter_fit_force_parameter_at(
     out_parameter: *mut SidereonEstimatedForceParameter,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_parameter_fit_force_parameter_at";
+    clear_outputs!([out_written, out_required, out_parameter; out_name => capacity], [fit]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_parameter = c_try!(require_out(out_parameter, OP, "out_parameter"));
         c_try!(reject_output_overlaps_handle(
@@ -893,6 +899,7 @@ pub unsafe extern "C" fn sidereon_orbit_parameter_fit_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_parameter_fit_equal";
+    clear_outputs!([out], [left, right]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(OP, out, "out", left, "left"));
@@ -921,6 +928,7 @@ pub unsafe extern "C" fn sidereon_orbit_parameter_fit_parameter_name(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_parameter_fit_parameter_name";
+    clear_outputs!([out_written, out_required; out_name => capacity], [fit]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -967,6 +975,7 @@ pub unsafe extern "C" fn sidereon_state_parameter_name(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_state_parameter_name";
+    clear_outputs!([out_written, out_required; out_name => capacity], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let Some(name) = od::STATE_PARAMETER_NAMES.get(index) else {
@@ -998,6 +1007,7 @@ pub unsafe extern "C" fn sidereon_orbit_parameter_fit_sigma(
     out: *mut SidereonOptionalOrbitScalar,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_parameter_fit_sigma";
+    clear_outputs!([out], [fit]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(OP, out, "out", fit, "fit"));
@@ -1019,6 +1029,7 @@ pub unsafe extern "C" fn sidereon_orbit_parameter_fit_correlation(
     out: *mut SidereonOptionalOrbitScalar,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_parameter_fit_correlation";
+    clear_outputs!([out], [fit]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(OP, out, "out", fit, "fit"));
@@ -1124,6 +1135,7 @@ pub unsafe extern "C" fn sidereon_normalized_qr_options_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_normalized_qr_options_equal";
+    clear_outputs!([out], [left, right]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let left = c_try!(normalized_qr_options_from_c(
@@ -1231,6 +1243,7 @@ pub unsafe extern "C" fn sidereon_orbit_parameter_estimator_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orbit_parameter_estimator_equal";
+    clear_outputs!([out], [left, right]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let left = c_try!(estimator_from_c(OP, c_try!(require_ref(left, OP, "left"))));
@@ -1875,6 +1888,7 @@ pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_formal_orbit_parameter_fit_equal";
+    clear_outputs!([out], [left, right]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(OP, out, "out", left, "left"));
@@ -1923,6 +1937,7 @@ pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_evaluations(
     out: *mut SidereonOptionalOrbitCount,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_formal_orbit_parameter_fit_evaluations";
+    clear_outputs!([out], [formal]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(
@@ -1947,6 +1962,7 @@ pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_covariance(
     out: *mut SidereonFormalOrbitParameterCovarianceSummary,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_formal_orbit_parameter_fit_covariance";
+    clear_outputs!([out], [formal]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(
@@ -1983,6 +1999,7 @@ pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_covariance_matrix(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_formal_orbit_parameter_fit_covariance_matrix";
+    clear_outputs!([out_written, out_required; out => capacity], [formal]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -2041,6 +2058,7 @@ pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_sigma(
     out: *mut SidereonOptionalOrbitScalar,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_formal_orbit_parameter_fit_sigma";
+    clear_outputs!([out], [formal]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(
@@ -2064,6 +2082,7 @@ pub unsafe extern "C" fn sidereon_formal_orbit_parameter_fit_correlation(
     out: *mut SidereonOptionalOrbitScalar,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_formal_orbit_parameter_fit_correlation";
+    clear_outputs!([out], [formal]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(

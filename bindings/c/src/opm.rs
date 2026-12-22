@@ -97,6 +97,7 @@ pub unsafe extern "C" fn sidereon_opm_to_kvn(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [opm]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_opm_to_kvn",
         SidereonStatus::Panic,
@@ -151,6 +152,7 @@ pub unsafe extern "C" fn sidereon_opm_to_xml(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [opm]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_opm_to_xml",
         SidereonStatus::Panic,

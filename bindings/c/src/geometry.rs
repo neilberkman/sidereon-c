@@ -56,6 +56,7 @@ pub unsafe extern "C" fn sidereon_observability_tier_label(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(
         "sidereon_observability_tier_label",
         SidereonStatus::Panic,
@@ -197,6 +198,7 @@ pub unsafe extern "C" fn sidereon_geometry_quality_classify(
     out_quality: *mut SidereonGeometryQuality,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geometry_quality_classify";
+    clear_outputs!([out_quality], [thresholds]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out_quality, OP, "out_quality"));
         let core_thresholds = if thresholds.is_null() {

@@ -19,6 +19,7 @@ pub unsafe extern "C" fn sidereon_sourced_solution_broadcast_reason_detail(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sourced_solution_broadcast_reason_detail";
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let sol = c_try!(require_ref(sol, FN_NAME, "sol"));
@@ -207,6 +208,7 @@ pub unsafe extern "C" fn sidereon_sourced_solution_staleness(
     out_metadata: *mut SidereonStalenessMetadata,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_metadata, out_present], [sol]);
     ffi_boundary(
         "sidereon_sourced_solution_staleness",
         SidereonStatus::Panic,
@@ -282,6 +284,15 @@ pub unsafe extern "C" fn sidereon_sourced_solution_broadcast_reason(
     out_attempted_staleness: *mut SidereonStalenessMetadata,
     out_has_attempted_staleness: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [
+            out_kind,
+            out_precise_unavailable_reason,
+            out_attempted_staleness,
+            out_has_attempted_staleness
+        ],
+        [sol]
+    );
     ffi_boundary(
         "sidereon_sourced_solution_broadcast_reason",
         SidereonStatus::Panic,

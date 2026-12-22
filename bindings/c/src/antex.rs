@@ -310,6 +310,7 @@ pub unsafe extern "C" fn sidereon_last_antex_error(
     out_error: *mut SidereonAntexError,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_last_antex_error";
+    clear_outputs!([out_error], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_error, FN_NAME, "out_error"));
         *out = LAST_ANTEX_ERROR.with(|slot| {
@@ -337,6 +338,7 @@ pub unsafe extern "C" fn sidereon_last_antex_error_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_last_antex_error_text";
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         if part > SidereonAntexErrorText::Reason as u32 {
@@ -392,6 +394,7 @@ pub unsafe extern "C" fn sidereon_antex_parse(
     out_antex: *mut *mut SidereonAntex,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_antex_parse";
+    clear_outputs!([out_antex], [data => len]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_antex = c_try!(require_out(out_antex, FN_NAME, "out_antex"));
         *out_antex = ptr::null_mut();
@@ -424,6 +427,7 @@ pub unsafe extern "C" fn sidereon_antex_parse_result(
     out_result: *mut *mut SidereonAntexResult,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_antex_parse_result";
+    clear_outputs!([out_antex, out_result], [data => len]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_antex.is_null() && !out_result.is_null() {
             let antex_range = c_try!(super::checked_output_range(
@@ -842,6 +846,7 @@ pub unsafe extern "C" fn sidereon_antex_header_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_antex_header_text";
+    clear_outputs!([out_written, out_required; out => len], [antex]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let header = &c_try!(require_ref(antex, FN_NAME, "antex")).inner.header;
@@ -890,6 +895,7 @@ pub unsafe extern "C" fn sidereon_antex_header_comment(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_antex_header_comment";
+    clear_outputs!([out_written, out_required; out => len], [antex]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let header = &c_try!(require_ref(antex, FN_NAME, "antex")).inner.header;
@@ -947,6 +953,7 @@ pub unsafe extern "C" fn sidereon_antex_outer_comment(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_antex_outer_comment";
+    clear_outputs!([out_blocks_before, out_written, out_required; out => len], [antex]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_blocks_before.is_null() {
             *out_blocks_before = 0;
@@ -1253,6 +1260,7 @@ pub unsafe extern "C" fn sidereon_antenna_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_antenna_text";
+    clear_outputs!([out_written, out_required; out => len], [antenna]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let antenna = c_try!(antenna_ref(FN_NAME, antenna));
@@ -1301,6 +1309,7 @@ pub unsafe extern "C" fn sidereon_antenna_comment(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_antenna_comment";
+    clear_outputs!([out_written, out_required; out => len], [antenna]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let antenna = c_try!(antenna_ref(FN_NAME, antenna));
@@ -1386,6 +1395,7 @@ pub unsafe extern "C" fn sidereon_antenna_calibration_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_antenna_calibration_text";
+    clear_outputs!([out_written, out_required; out => len], [antenna]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let antenna = c_try!(antenna_ref(FN_NAME, antenna));
@@ -1465,6 +1475,7 @@ pub unsafe extern "C" fn sidereon_antenna_frequency_label(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_antenna_frequency_label";
+    clear_outputs!([out_written, out_required; out => len], [antenna]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let antenna = c_try!(antenna_ref(FN_NAME, antenna));
@@ -1500,6 +1511,7 @@ pub unsafe extern "C" fn sidereon_antenna_frequency_pcv_samples(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_antenna_frequency_pcv_samples";
+    clear_outputs!([out_written, out_required; out => len], [antenna]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let antenna = c_try!(antenna_ref(FN_NAME, antenna));
@@ -1581,6 +1593,7 @@ pub unsafe extern "C" fn sidereon_antex_encode(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_antex_encode";
+    clear_outputs!([out_written, out_required; out => len], [antex]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let antex = c_try!(require_ref(antex, FN_NAME, "antex"));
@@ -1714,6 +1727,7 @@ pub unsafe extern "C" fn sidereon_antex_result_get_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_antex_result_get_text";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let result = c_try!(require_ref(result, FN_NAME, "result"));
@@ -1751,6 +1765,7 @@ pub unsafe extern "C" fn sidereon_antex_result_error_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_antex_result_error_text";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let result = c_try!(require_ref(result, FN_NAME, "result"));

@@ -339,6 +339,7 @@ pub unsafe extern "C" fn sidereon_omm_parse_epoch(
 /// Safety: out points to writable handle storage.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_omm_array_new(out: *mut *mut SidereonOmmArray) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary("sidereon_omm_array_new", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_omm_array_new", "out"));
         *out = ptr::null_mut();
@@ -488,6 +489,7 @@ pub unsafe extern "C" fn sidereon_omm_array_skipped(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_index, out_written, out_required; out => len], [array]);
     ffi_boundary("sidereon_omm_array_skipped", SidereonStatus::Panic, || {
         c_try!(validate_array_copy_outputs(
             "sidereon_omm_array_skipped",
@@ -638,6 +640,7 @@ pub unsafe extern "C" fn sidereon_omm_array_to_json(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [array]);
     ffi_boundary("sidereon_omm_array_to_json", SidereonStatus::Panic, || {
         encode_array(
             "sidereon_omm_array_to_json",
@@ -663,6 +666,7 @@ pub unsafe extern "C" fn sidereon_omm_array_to_json_discarding_comments(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [array]);
     ffi_boundary(
         "sidereon_omm_array_to_json_discarding_comments",
         SidereonStatus::Panic,
@@ -692,6 +696,7 @@ pub unsafe extern "C" fn sidereon_omm_array_to_csv(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [array]);
     ffi_boundary("sidereon_omm_array_to_csv", SidereonStatus::Panic, || {
         encode_array(
             "sidereon_omm_array_to_csv",
@@ -717,6 +722,7 @@ pub unsafe extern "C" fn sidereon_omm_array_to_csv_discarding_comments(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [array]);
     ffi_boundary(
         "sidereon_omm_array_to_csv_discarding_comments",
         SidereonStatus::Panic,
@@ -762,6 +768,7 @@ pub unsafe extern "C" fn sidereon_omm_array_span_count(
     array: *const SidereonOmmArray,
     out: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out], [array]);
     ffi_boundary(
         "sidereon_omm_array_span_count",
         SidereonStatus::Panic,
@@ -790,6 +797,7 @@ pub unsafe extern "C" fn sidereon_omm_array_span(
     index: usize,
     out: *mut SidereonOmmRecordSpan,
 ) -> SidereonStatus {
+    clear_outputs!([out], [array]);
     ffi_boundary("sidereon_omm_array_span", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_omm_array_span", "out"));
         c_try!(reject_output_overlaps_handle(
@@ -826,6 +834,7 @@ pub unsafe extern "C" fn sidereon_omm_array_equal(
     right: *const SidereonOmmArray,
     out: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out], [left, right]);
     ffi_boundary("sidereon_omm_array_equal", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_omm_array_equal",

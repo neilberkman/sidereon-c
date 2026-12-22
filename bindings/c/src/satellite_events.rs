@@ -1594,6 +1594,7 @@ pub unsafe extern "C" fn sidereon_satellite_event_report_satellites(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_event_report_satellites";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let report = c_try!(require_ref(report, OP, "report"));
@@ -1627,6 +1628,7 @@ pub unsafe extern "C" fn sidereon_satellite_event_report_timeline_summary(
     out_summary: *mut SidereonSatelliteTimelineSummary,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_event_report_timeline_summary";
+    clear_outputs!([out_present, out_summary], [report]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_present.is_null() && !out_summary.is_null() {
             let outputs = [
@@ -1666,6 +1668,7 @@ pub unsafe extern "C" fn sidereon_satellite_event_report_timeline(
     out_timeline: *mut *mut SidereonSatelliteTimeline,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_event_report_timeline";
+    clear_outputs!([out_present, out_timeline], [report]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_present.is_null() && !out_timeline.is_null() {
             let outputs = [
@@ -1726,6 +1729,7 @@ pub unsafe extern "C" fn sidereon_satellite_event_report_events(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_event_report_events";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let report = c_try!(require_ref(report, OP, "report"));
@@ -1784,6 +1788,7 @@ pub unsafe extern "C" fn sidereon_satellite_event_report_event_evidence(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_event_report_event_evidence";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let report = c_try!(require_ref(report, OP, "report"));
@@ -1820,6 +1825,7 @@ pub unsafe extern "C" fn sidereon_satellite_event_report_event_free_arcs(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_event_report_event_free_arcs";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let report = c_try!(require_ref(report, OP, "report"));
@@ -1911,6 +1917,7 @@ pub unsafe extern "C" fn sidereon_satellite_timeline_events(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_timeline_events";
+    clear_outputs!([out_written, out_required; out => len], [timeline]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let timeline = c_try!(require_ref(timeline, OP, "timeline"));
@@ -1945,6 +1952,7 @@ pub unsafe extern "C" fn sidereon_satellite_timeline_events_of(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_timeline_events_of";
+    clear_outputs!([out_written, out_required; out => len], [timeline]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let timeline = c_try!(require_ref(timeline, OP, "timeline"));
@@ -2005,6 +2013,7 @@ pub unsafe extern "C" fn sidereon_satellite_timeline_event_evidence(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_timeline_event_evidence";
+    clear_outputs!([out_written, out_required; out => len], [timeline]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let timeline = c_try!(require_ref(timeline, OP, "timeline"));
@@ -2037,6 +2046,7 @@ pub unsafe extern "C" fn sidereon_satellite_timeline_untested(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_timeline_untested";
+    clear_outputs!([out_written, out_required; out => len], [timeline]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let timeline = c_try!(require_ref(timeline, OP, "timeline"));
@@ -2067,6 +2077,7 @@ pub unsafe extern "C" fn sidereon_satellite_timeline_clean_history_after_s(
     out_history_s: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_timeline_clean_history_after_s";
+    clear_outputs!([out_present, out_history_s], [timeline]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_present.is_null() && !out_history_s.is_null() {
             let outputs = [
@@ -2106,6 +2117,7 @@ pub unsafe extern "C" fn sidereon_satellite_timeline_event_free_arcs(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_timeline_event_free_arcs";
+    clear_outputs!([out_written, out_required; out => len], [timeline]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let timeline = c_try!(require_ref(timeline, OP, "timeline"));
@@ -2180,6 +2192,7 @@ pub unsafe extern "C" fn sidereon_satellite_event_evidence(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_event_evidence";
+    clear_outputs!([out_written, out_required; out => len], [event]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let event = c_try!(require_ref(event, OP, "event"));

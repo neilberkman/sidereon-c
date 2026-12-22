@@ -132,6 +132,7 @@ pub unsafe extern "C" fn sidereon_nmea_parse(
     len: usize,
     out_log: *mut *mut SidereonNmeaLog,
 ) -> SidereonStatus {
+    clear_outputs!([out_log], [data => len]);
     ffi_boundary("sidereon_nmea_parse", SidereonStatus::Panic, || {
         let out_log = c_try!(require_out(out_log, "sidereon_nmea_parse", "out_log"));
         *out_log = ptr::null_mut();
@@ -147,6 +148,7 @@ pub unsafe extern "C" fn sidereon_nmea_log_summary(
     log: *const SidereonNmeaLog,
     out_summary: *mut SidereonNmeaSummary,
 ) -> SidereonStatus {
+    clear_outputs!([out_summary], [log]);
     ffi_boundary("sidereon_nmea_log_summary", SidereonStatus::Panic, || {
         let out = c_try!(require_out(
             out_summary,
@@ -172,6 +174,7 @@ pub unsafe extern "C" fn sidereon_nmea_log_epochs(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [log]);
     ffi_boundary("sidereon_nmea_log_epochs", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_nmea_log_epochs",
@@ -327,6 +330,7 @@ pub unsafe extern "C" fn sidereon_nmea_record_list_get_payload(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_nmea_record_list_get_payload";
+    clear_outputs!([out_written, out_required; out => len], [list]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN, out_written, out_required));
         let list = c_try!(require_ref(list, FN, "list"));
@@ -484,6 +488,7 @@ pub unsafe extern "C" fn sidereon_nmea_diagnostic_list_count(
     out_count: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_nmea_diagnostic_list_count";
+    clear_outputs!([out_count], [list]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_count, FN, "out_count"));
         let list = c_try!(require_ref(list, FN, "list"));
@@ -499,6 +504,7 @@ pub unsafe extern "C" fn sidereon_nmea_diagnostic_list_get_info(
     out_info: *mut SidereonNmeaDiagnosticInfo,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_nmea_diagnostic_list_get_info";
+    clear_outputs!([out_info], [list]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         let list = c_try!(require_ref(list, FN, "list"));
         let out = c_try!(require_out(out_info, FN, "out_info"));
@@ -521,6 +527,7 @@ pub unsafe extern "C" fn sidereon_nmea_diagnostic_list_get_payload(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_nmea_diagnostic_list_get_payload";
+    clear_outputs!([out_written, out_required; out => len], [list]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN, out_written, out_required));
         let list = c_try!(require_ref(list, FN, "list"));
@@ -555,6 +562,7 @@ pub unsafe extern "C" fn sidereon_nmea_log_free(log: *mut SidereonNmeaLog) {
 pub unsafe extern "C" fn sidereon_nmea_accumulator_new(
     out_accumulator: *mut *mut SidereonNmeaAccumulator,
 ) -> SidereonStatus {
+    clear_outputs!([out_accumulator], []);
     ffi_boundary(
         "sidereon_nmea_accumulator_new",
         SidereonStatus::Panic,
@@ -721,6 +729,7 @@ pub unsafe extern "C" fn sidereon_nmea_accumulator_summary(
     accumulator: *const SidereonNmeaAccumulator,
     out_summary: *mut SidereonNmeaSummary,
 ) -> SidereonStatus {
+    clear_outputs!([out_summary], [accumulator]);
     ffi_boundary(
         "sidereon_nmea_accumulator_summary",
         SidereonStatus::Panic,
@@ -754,6 +763,7 @@ pub unsafe extern "C" fn sidereon_nmea_accumulator_epochs(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [accumulator]);
     ffi_boundary(
         "sidereon_nmea_accumulator_epochs",
         SidereonStatus::Panic,
@@ -792,6 +802,7 @@ pub unsafe extern "C" fn sidereon_nmea_accumulator_retained_len(
     accumulator: *const SidereonNmeaAccumulator,
     out_len: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_len], [accumulator]);
     ffi_boundary(
         "sidereon_nmea_accumulator_retained_len",
         SidereonStatus::Panic,
@@ -826,6 +837,7 @@ pub unsafe extern "C" fn sidereon_nmea_write_gga(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_nmea_write_gga";
+    clear_outputs!([out_written, out_required; out => len], [options]);
     engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN, out_written, out_required));
         let options = c_try!(require_ref(options, FN, "options"));
@@ -1877,7 +1889,7 @@ mod tests {
             assert_eq!(short, [0xa5; 2]);
             assert_eq!(written, 0);
             assert!(required > short.len());
-            let mut untouched = SidereonNmeaDiagnosticInfo {
+            let mut refused = SidereonNmeaDiagnosticInfo {
                 source: SidereonNmeaDiagnosticSource::Parser,
                 kind: SidereonNmeaDiagnosticKind::Warning,
                 has_epoch_index: true,
@@ -1885,10 +1897,12 @@ mod tests {
                 payload_len: 999,
             };
             assert_eq!(
-                sidereon_nmea_diagnostic_list_get_info(list, usize::MAX, &mut untouched,),
+                sidereon_nmea_diagnostic_list_get_info(list, usize::MAX, &mut refused),
                 SidereonStatus::InvalidArgument
             );
-            assert_eq!(untouched.epoch_index, 999);
+            assert!(!refused.has_epoch_index);
+            assert_eq!(refused.epoch_index, 0);
+            assert_eq!(refused.payload_len, 0);
             assert!(diagnostic_payload(list, 0).contains("no NMEA start delimiter"));
 
             assert_eq!(
@@ -2208,6 +2222,7 @@ pub unsafe extern "C" fn sidereon_nmea_parse_message(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_nmea_parse_message";
+    clear_outputs!([out_written, out_required; out => len], [line => line_len, options]);
     nmea_copy_result(
         OP,
         NmeaOutput {
@@ -2244,6 +2259,7 @@ pub unsafe extern "C" fn sidereon_nmea_rewrite_message(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_nmea_rewrite_message";
+    clear_outputs!([out_written, out_required; out => len], [line => line_len, options]);
     nmea_copy_result(
         OP,
         NmeaOutput {
@@ -2321,6 +2337,7 @@ pub unsafe extern "C" fn sidereon_nmea_write_vtg(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_nmea_write_vtg";
+    clear_outputs!([out_written, out_required; out => len], [options]);
     nmea_copy_result(
         OP,
         NmeaOutput {
@@ -2360,6 +2377,7 @@ pub unsafe extern "C" fn sidereon_nmea_write_gst(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_nmea_write_gst";
+    clear_outputs!([out_written, out_required; out => len], [options]);
     nmea_copy_result(
         OP,
         NmeaOutput {

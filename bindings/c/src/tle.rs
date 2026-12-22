@@ -152,6 +152,7 @@ fn record_sgp4_error(error: &Sgp4Error) {
 pub unsafe extern "C" fn sidereon_sgp4_last_error_info(
     out_info: *mut SidereonSgp4ErrorInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out_info], []);
     ffi_boundary(
         "sidereon_sgp4_last_error_info",
         SidereonStatus::Panic,
@@ -190,6 +191,7 @@ pub unsafe extern "C" fn sidereon_sgp4_satellite_epoch_jd(
     out_whole: *mut f64,
     out_fraction: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_whole, out_fraction], [satellite]);
     ffi_boundary(
         "sidereon_sgp4_satellite_epoch_jd",
         SidereonStatus::Panic,
@@ -1035,6 +1037,7 @@ pub unsafe extern "C" fn sidereon_tle_checksum_warnings(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tle]);
     ffi_boundary(
         "sidereon_tle_checksum_warnings",
         SidereonStatus::Panic,
@@ -1206,6 +1209,7 @@ pub unsafe extern "C" fn sidereon_tle_file_rejected_name(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [file]);
     let fn_name = "sidereon_tle_file_rejected_name";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));
@@ -1238,6 +1242,7 @@ pub unsafe extern "C" fn sidereon_tle_file_rejected_error(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [file]);
     let fn_name = "sidereon_tle_file_rejected_error";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));
@@ -1570,6 +1575,7 @@ pub unsafe extern "C" fn sidereon_tle_propagation_states(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [propagation]);
     ffi_boundary(
         "sidereon_tle_propagation_states",
         SidereonStatus::Panic,
@@ -1682,6 +1688,7 @@ pub unsafe extern "C" fn sidereon_look_angles_values(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [look_angles]);
     ffi_boundary("sidereon_look_angles_values", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_look_angles_values",
@@ -1925,6 +1932,7 @@ pub unsafe extern "C" fn sidereon_exact_pass_list_values(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_exact_pass_list_values";
+    clear_outputs!([out_written, out_required; out => len], [passes]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let passes = c_try!(require_ref(passes, OP, "passes"));
@@ -1959,6 +1967,7 @@ pub unsafe extern "C" fn sidereon_exact_pass_list_to_utc_passes(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_exact_pass_list_to_utc_passes";
+    clear_outputs!([out_written, out_required; out => len], [passes]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let passes = c_try!(require_ref(passes, OP, "passes"));
@@ -2146,6 +2155,7 @@ pub unsafe extern "C" fn sidereon_tle_batch_exact_passes_values(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tle_batch_exact_passes_values";
+    clear_outputs!([out_written, out_required; out => len], [batch]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let batch = c_try!(require_ref(batch, OP, "batch"));
@@ -2187,6 +2197,7 @@ pub unsafe extern "C" fn sidereon_tle_batch_exact_passes_to_utc_passes(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tle_batch_exact_passes_to_utc_passes";
+    clear_outputs!([out_written, out_required; out => len], [batch]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let batch = c_try!(require_ref(batch, OP, "batch"));
@@ -2318,6 +2329,7 @@ pub unsafe extern "C" fn sidereon_tle_look_angle_at_instant_with_validity(
     out_degraded: *mut u32,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tle_look_angle_at_instant_with_validity";
+    clear_outputs!([out, out_degraded], [tle, station, instant, options]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out.is_null() && !out_degraded.is_null() {
             let out_range = c_try!(checked_output_range(OP, out, 1, "out"));
@@ -2417,6 +2429,10 @@ pub unsafe extern "C" fn sidereon_tle_look_angles_at_instants_with_validity(
     out_look_angles: *mut *mut SidereonLookAngles,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tle_look_angles_at_instants_with_validity";
+    clear_outputs!(
+        [out_degraded, out_look_angles],
+        [tle, station, instants => instant_count, options]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_look_angles.is_null() && !out_degraded.is_null() {
             let out_range = c_try!(checked_output_range(
@@ -2601,6 +2617,10 @@ pub unsafe extern "C" fn sidereon_tle_batch_look_angles_at_instants_with_validit
     out_batch: *mut *mut SidereonTleBatchLookAngles,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tle_batch_look_angles_at_instants_with_validity";
+    clear_outputs!(
+        [out_degraded, out_batch],
+        [tles => tle_count, station, instants => instant_count, options]
+    );
     tle_batch_look_angles_at_instants_impl(
         OP,
         tles,
@@ -2684,6 +2704,7 @@ pub unsafe extern "C" fn sidereon_pass_list_values(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [passes]);
     ffi_boundary("sidereon_pass_list_values", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_pass_list_values",
@@ -2774,6 +2795,7 @@ pub unsafe extern "C" fn sidereon_ground_track_values(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [track]);
     ffi_boundary(
         "sidereon_ground_track_values",
         SidereonStatus::Panic,
@@ -2839,6 +2861,7 @@ pub unsafe extern "C" fn sidereon_visible_list_values(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [visible]);
     ffi_boundary(
         "sidereon_visible_list_values",
         SidereonStatus::Panic,
@@ -2937,6 +2960,7 @@ pub unsafe extern "C" fn sidereon_tle_batch_propagation_shape(
     out_satellite_count: *mut usize,
     out_epoch_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_satellite_count, out_epoch_count], [batch]);
     ffi_boundary(
         "sidereon_tle_batch_propagation_shape",
         SidereonStatus::Panic,
@@ -2979,6 +3003,7 @@ pub unsafe extern "C" fn sidereon_tle_batch_propagation_states(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [batch]);
     ffi_boundary(
         "sidereon_tle_batch_propagation_states",
         SidereonStatus::Panic,
@@ -3077,6 +3102,7 @@ pub unsafe extern "C" fn sidereon_tle_batch_look_angles_shape(
     out_satellite_count: *mut usize,
     out_epoch_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_satellite_count, out_epoch_count], [batch]);
     ffi_boundary(
         "sidereon_tle_batch_look_angles_shape",
         SidereonStatus::Panic,
@@ -3119,6 +3145,7 @@ pub unsafe extern "C" fn sidereon_tle_batch_look_angles_values(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [batch]);
     ffi_boundary(
         "sidereon_tle_batch_look_angles_values",
         SidereonStatus::Panic,
@@ -3217,6 +3244,7 @@ pub unsafe extern "C" fn sidereon_tle_batch_ground_tracks_shape(
     out_satellite_count: *mut usize,
     out_epoch_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_satellite_count, out_epoch_count], [batch]);
     ffi_boundary(
         "sidereon_tle_batch_ground_tracks_shape",
         SidereonStatus::Panic,
@@ -3260,6 +3288,7 @@ pub unsafe extern "C" fn sidereon_tle_batch_ground_tracks_values(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [batch]);
     ffi_boundary(
         "sidereon_tle_batch_ground_tracks_values",
         SidereonStatus::Panic,
@@ -3307,6 +3336,7 @@ pub unsafe extern "C" fn sidereon_tle_free(tle: *mut SidereonTle) {
 pub unsafe extern "C" fn sidereon_sgp4_decay_latch_new(
     out_latch: *mut *mut SidereonSgp4DecayLatch,
 ) -> SidereonStatus {
+    clear_outputs!([out_latch], []);
     ffi_boundary(
         "sidereon_sgp4_decay_latch_new",
         SidereonStatus::Panic,
@@ -3360,6 +3390,7 @@ pub unsafe extern "C" fn sidereon_sgp4_decay_latch_first_failing_epoch(
     out_has_epoch: *mut bool,
     out_minutes_since_epoch: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_has_epoch, out_minutes_since_epoch], [latch]);
     ffi_boundary(
         "sidereon_sgp4_decay_latch_first_failing_epoch",
         SidereonStatus::Panic,

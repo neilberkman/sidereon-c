@@ -519,6 +519,7 @@ pub unsafe extern "C" fn sidereon_blq_blocks_new(
     out_blocks: *mut *mut SidereonBlqBlocks,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_blq_blocks_new";
+    clear_outputs!([out_blocks], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_blocks = c_try!(require_out(out_blocks, FN_NAME, "out_blocks"));
         write_boxed_handle(out_blocks, SidereonBlqBlocks { blocks: Vec::new() });
@@ -594,6 +595,7 @@ pub unsafe extern "C" fn sidereon_blq_blocks_station(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_blq_blocks_station";
+    clear_outputs!([out_written, out_required; out => len], [blocks]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let block = c_try!(blq_block_at(FN_NAME, blocks, index));
@@ -649,6 +651,7 @@ pub unsafe extern "C" fn sidereon_blq_blocks_comment(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_blq_blocks_comment";
+    clear_outputs!([out_comment, out_written, out_required; out => len], [blocks]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_comment = c_try!(require_out(out_comment, FN_NAME, "out_comment"));
         *out_comment = SidereonBlqComment {
@@ -874,6 +877,7 @@ pub unsafe extern "C" fn sidereon_blq_result_get_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_blq_result_get_text";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let result = c_try!(require_ref(result, FN_NAME, "result"));
@@ -911,6 +915,7 @@ pub unsafe extern "C" fn sidereon_blq_result_error_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_blq_result_error_text";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let result = c_try!(require_ref(result, FN_NAME, "result"));

@@ -11,6 +11,7 @@ pub unsafe extern "C" fn sidereon_force_twobody_acceleration(
     velocity_km_s: *const f64,
     out_accel: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_accel => 3], [position_km => 3, velocity_km_s => 3]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_force_twobody_acceleration",
         SidereonStatus::Panic,
@@ -54,6 +55,7 @@ pub unsafe extern "C" fn sidereon_force_j2_acceleration(
     velocity_km_s: *const f64,
     out_accel: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_accel => 3], [position_km => 3, velocity_km_s => 3]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_force_j2_acceleration",
         SidereonStatus::Panic,

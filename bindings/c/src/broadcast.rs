@@ -125,6 +125,10 @@ pub unsafe extern "C" fn sidereon_broadcast_transmit_epoch_clock_at_epoch_querie
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_broadcast_transmit_epoch_clock_at_epoch_queries";
+    clear_outputs!(
+        [out_has_clock, out_clock_s, out_degraded],
+        [broadcast, transmit_epoch, selection_epoch]
+    );
     crate::engine_error::engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_has_clock.is_null() && !out_clock_s.is_null() && !out_degraded.is_null() {
             let outputs = [
@@ -193,6 +197,7 @@ pub unsafe extern "C" fn sidereon_broadcast_clock_relativity_at_epoch_query(
     out_term_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_broadcast_clock_relativity_at_epoch_query";
+    clear_outputs!([out_kind, out_term_s], [broadcast, epoch, position_ecef_m => 3]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_kind.is_null() && !out_term_s.is_null() {
             let outputs = [
@@ -277,6 +282,7 @@ pub unsafe extern "C" fn sidereon_broadcast_query_time_scale(
     out_time_scale: *mut u32,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_broadcast_query_time_scale";
+    clear_outputs!([out_has_time_scale, out_time_scale], [broadcast]);
     write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
         let broadcast = require_ref(broadcast, FN_NAME, "broadcast")?;
         Ok(sidereon_core::positioning::EphemerisSource::query_time_scale(broadcast.inner.as_ref()))
@@ -295,6 +301,7 @@ pub unsafe extern "C" fn sidereon_broadcast_rinex_spp_receive_time_scale(
     out_time_scale: *mut u32,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_broadcast_rinex_spp_receive_time_scale";
+    clear_outputs!([out_has_time_scale, out_time_scale], [broadcast]);
     write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
         let broadcast = require_ref(broadcast, FN_NAME, "broadcast")?;
         Ok(
@@ -320,6 +327,7 @@ pub unsafe extern "C" fn sidereon_broadcast_velocity_selected_at_epoch_query(
     out_velocity_ecef_m_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_broadcast_velocity_selected_at_epoch_query";
+    clear_outputs!([out_velocity_ecef_m_s => 3], [broadcast, epoch]);
     crate::engine_error::observables_error_operation_boundary(
         FN_NAME,
         SidereonStatus::Panic,
@@ -563,6 +571,7 @@ pub unsafe extern "C" fn sidereon_broadcast_observables(
     options: *const SidereonObservablesOptions,
     out: *mut SidereonPredictedObservables,
 ) -> SidereonStatus {
+    clear_outputs!([out], [broadcast, receiver_ecef_m => 3, options]);
     crate::engine_error::observables_error_operation_boundary(
         "sidereon_broadcast_observables",
         SidereonStatus::Panic,
@@ -619,6 +628,7 @@ pub unsafe extern "C" fn sidereon_broadcast_eccentric_anomaly(
     out_eccentric_anomaly_rad: *mut f64,
     out_iterations: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_eccentric_anomaly_rad, out_iterations], []);
     ffi_boundary(
         "sidereon_broadcast_eccentric_anomaly",
         SidereonStatus::Panic,
@@ -694,6 +704,7 @@ pub unsafe extern "C" fn sidereon_broadcast_observable_state(
     out_clock_s: *mut f64,
     out_has_clock: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_position_ecef_m => 3, out_clock_s, out_has_clock], [eph]);
     crate::engine_error::observables_error_operation_boundary(
         "sidereon_broadcast_observable_state",
         SidereonStatus::Panic,
@@ -881,6 +892,7 @@ pub unsafe extern "C" fn sidereon_broadcast_comparison_overall(
     report: *const SidereonBroadcastComparison,
     out_stats: *mut SidereonCompareStats,
 ) -> SidereonStatus {
+    clear_outputs!([out_stats], [report]);
     ffi_boundary(
         "sidereon_broadcast_comparison_overall",
         SidereonStatus::Panic,
@@ -943,6 +955,7 @@ pub unsafe extern "C" fn sidereon_broadcast_comparison_satellite(
     sat_id_len: usize,
     out_stats: *mut SidereonCompareStats,
 ) -> SidereonStatus {
+    clear_outputs!([out_stats; out_sat_id => sat_id_len], [report]);
     ffi_boundary(
         "sidereon_broadcast_comparison_satellite",
         SidereonStatus::Panic,
@@ -1400,6 +1413,7 @@ pub unsafe extern "C" fn sidereon_lnav_parity(
     out_parity: *mut u8,
     parity_len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_parity => parity_len], [data24 => data24_len]);
     ffi_boundary("sidereon_lnav_parity", SidereonStatus::Panic, || {
         if parity_len != 6 {
             set_last_error(format!(
@@ -1489,6 +1503,10 @@ pub unsafe extern "C" fn sidereon_lnav_encode(
     out_sf3: *mut u8,
     subframe_len: usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_sf1 => subframe_len, out_sf2 => subframe_len, out_sf3 => subframe_len],
+        [params, opts]
+    );
     ffi_boundary("sidereon_lnav_encode", SidereonStatus::Panic, || {
         let fn_name = "sidereon_lnav_encode";
         // Copy inputs before any output processing so output buffers may safely
@@ -1564,6 +1582,7 @@ pub unsafe extern "C" fn sidereon_lnav_decode(
     sf3_len: usize,
     out: *mut SidereonLnavDecoded,
 ) -> SidereonStatus {
+    clear_outputs!([out], [sf1 => sf1_len, sf2 => sf2_len, sf3 => sf3_len]);
     ffi_boundary("sidereon_lnav_decode", SidereonStatus::Panic, || {
         let fn_name = "sidereon_lnav_decode";
         if out.is_null() {
@@ -1704,6 +1723,7 @@ pub unsafe extern "C" fn sidereon_broadcast_observables_batch(
     out_ok: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_observables_batch";
+    clear_outputs!([out => count, out_ok => count], [broadcast, requests => count, options]);
     crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
         crate::observables::predict_batch_common(
@@ -1736,6 +1756,10 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_sample(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [broadcast, satellites => satellite_count]
+    );
     crate::engine_error::observables_error_operation_boundary(
         "sidereon_broadcast_ephemeris_sample",
         SidereonStatus::Panic,
@@ -1784,6 +1808,17 @@ pub unsafe extern "C" fn sidereon_broadcast_observable_states_at_j2000_s(
         "sidereon_broadcast_observable_states_at_j2000_s",
         SidereonStatus::Panic,
         || {
+            if broadcast.is_null() {
+                let _ = initialize_observable_state_outputs(
+                    "sidereon_broadcast_observable_states_at_j2000_s",
+                    count,
+                    out_positions_ecef_m,
+                    out_clocks_s,
+                    out_has_clocks_s,
+                    out_element_statuses,
+                    out_result_statuses,
+                );
+            }
             let broadcast = c_try!(require_ref(
                 broadcast,
                 "sidereon_broadcast_observable_states_at_j2000_s",
@@ -1825,6 +1860,17 @@ pub unsafe extern "C" fn sidereon_broadcast_observable_states_at_shared_j2000_s(
         "sidereon_broadcast_observable_states_at_shared_j2000_s",
         SidereonStatus::Panic,
         || {
+            if broadcast.is_null() {
+                let _ = initialize_observable_state_outputs(
+                    "sidereon_broadcast_observable_states_at_shared_j2000_s",
+                    satellite_count,
+                    out_positions_ecef_m,
+                    out_clocks_s,
+                    out_has_clocks_s,
+                    out_element_statuses,
+                    out_result_statuses,
+                );
+            }
             let broadcast = c_try!(require_ref(
                 broadcast,
                 "sidereon_broadcast_observable_states_at_shared_j2000_s",
@@ -2265,6 +2311,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_records(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [broadcast]);
     ffi_boundary(
         "sidereon_broadcast_ephemeris_records",
         SidereonStatus::Panic,
@@ -2315,6 +2362,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_records_full(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [broadcast]);
     ffi_boundary(
         "sidereon_broadcast_ephemeris_records_full",
         SidereonStatus::Panic,
@@ -2391,6 +2439,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_glonass_records(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [broadcast]);
     ffi_boundary(
         "sidereon_broadcast_ephemeris_glonass_records",
         SidereonStatus::Panic,
@@ -2465,6 +2514,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_leap_seconds(
     out_leap_seconds: *mut f64,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_leap_seconds, out_present], [broadcast]);
     ffi_boundary(
         "sidereon_broadcast_ephemeris_leap_seconds",
         SidereonStatus::Panic,
@@ -2562,6 +2612,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_glonass_frequency_channels
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [broadcast]);
     ffi_boundary(
         "sidereon_broadcast_ephemeris_glonass_frequency_channels",
         SidereonStatus::Panic,
@@ -2670,6 +2721,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_record_group_delay(
     out_value_s: *mut f64,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_value_s, out_present], [broadcast]);
     ffi_boundary(
         "sidereon_broadcast_ephemeris_record_group_delay",
         SidereonStatus::Panic,
@@ -2718,6 +2770,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_record_cnav_correction(
     out_value_s: *mut f64,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_value_s, out_present], [broadcast]);
     ffi_boundary(
         "sidereon_broadcast_ephemeris_record_cnav_correction",
         SidereonStatus::Panic,
@@ -2771,6 +2824,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_select_by_issue(
     out_record: *mut SidereonBroadcastRecordInfo,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_record, out_present], [broadcast]);
     ffi_boundary(
         "sidereon_broadcast_ephemeris_select_by_issue",
         SidereonStatus::Panic,
@@ -2820,6 +2874,7 @@ pub unsafe extern "C" fn sidereon_cnav_ura_nominal_m(
     out_value_m: *mut f64,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_value_m, out_present], []);
     ffi_boundary("sidereon_cnav_ura_nominal_m", SidereonStatus::Panic, || {
         let out_value = c_try!(require_out(
             out_value_m,
@@ -2849,6 +2904,7 @@ pub unsafe extern "C" fn sidereon_cnav_ura_ned_m(
     out_value_m: *mut f64,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_value_m, out_present], [params]);
     ffi_boundary("sidereon_cnav_ura_ned_m", SidereonStatus::Panic, || {
         let out_value = c_try!(require_out(
             out_value_m,
@@ -4079,6 +4135,7 @@ pub unsafe extern "C" fn sidereon_broadcast_beidou_group_delays(
     out: *mut SidereonBeidouGroupDelay,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_beidou_group_delays";
+    clear_outputs!([out], [delays]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let delays = broadcast_group_delays_from_c(c_try!(require_ref(delays, OP, "delays")));
         let first = c_try!(beidou_signal(OP, first));
@@ -4135,6 +4192,7 @@ pub unsafe extern "C" fn sidereon_broadcast_beidou_ionosphere_free_code_at(
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_beidou_ionosphere_free_code_at";
+    clear_outputs!([out], [broadcast]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
         let satellite = c_try!(parse_satellite_token(OP, satellite));
@@ -4200,6 +4258,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_transmission_times(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_ephemeris_transmission_times";
+    clear_outputs!([out_written, out_required; out => len], [broadcast]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let store = &c_try!(require_ref(broadcast, OP, "broadcast")).inner;
@@ -4286,6 +4345,7 @@ pub unsafe extern "C" fn sidereon_rinex_nav_frame_transmission_times(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rinex_nav_frame_transmission_times";
+    clear_outputs!([out_written, out_required; out => len], [data => data_len]);
     use sidereon_core::rinex::nav::{parse_nav_file, NavItem};
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
@@ -4562,7 +4622,7 @@ fn broadcast_beidou_group_delays_rejects_non_finite_and_overflowing_active_delay
         ionosphere_free_delay_m: 1213.0,
     };
 
-    // Active non-finite or overflowing B1i / B2i delays must fail without writing NaN/inf into out.
+    // Active non-finite or overflowing B1i / B2i delays must fail and leave zero, not NaN/inf, in out.
     for bad in [
         f64::NAN,
         f64::INFINITY,
@@ -4579,14 +4639,8 @@ fn broadcast_beidou_group_delays_rejects_non_finite_and_overflowing_active_delay
                 unsafe { sidereon_broadcast_beidou_group_delays(&d1, first, second, &mut out) },
                 SidereonStatus::InvalidArgument
             );
-            assert_eq!(
-                out.first_delay_m.to_bits(),
-                sentinel.first_delay_m.to_bits()
-            );
-            assert_eq!(
-                out.second_delay_m.to_bits(),
-                sentinel.second_delay_m.to_bits()
-            );
+            assert_eq!(out.first_delay_m.to_bits(), 0);
+            assert_eq!(out.second_delay_m.to_bits(), 0);
         }
 
         let mut d2 = empty_delays();
@@ -4598,14 +4652,8 @@ fn broadcast_beidou_group_delays_rejects_non_finite_and_overflowing_active_delay
                 unsafe { sidereon_broadcast_beidou_group_delays(&d2, first, second, &mut out) },
                 SidereonStatus::InvalidArgument
             );
-            assert_eq!(
-                out.first_delay_m.to_bits(),
-                sentinel.first_delay_m.to_bits()
-            );
-            assert_eq!(
-                out.second_delay_m.to_bits(),
-                sentinel.second_delay_m.to_bits()
-            );
+            assert_eq!(out.first_delay_m.to_bits(), 0);
+            assert_eq!(out.second_delay_m.to_bits(), 0);
         }
     }
 

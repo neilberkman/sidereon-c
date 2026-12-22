@@ -348,6 +348,7 @@ pub unsafe extern "C" fn sidereon_de_ephemeris_constant(
     out_value: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_de_ephemeris_constant";
+    clear_outputs!([out_written, out_required, out_value; out_name => name_capacity], [ephemeris]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(check_named_value_outputs(
             OP,

@@ -44590,9 +44590,10 @@ enum SidereonStatus sidereon_covariance6_rtn_to_eci(const struct SidereonCovaria
                                                     struct SidereonCovarianceMatrix6 *out);
 
 /**
- * Validate a row-major six-by-six covariance matrix. The output is written
- * only after `Covariance6::try_from_matrix` accepts the matrix, so an invalid
- * matrix returns the engine error through the normal invalid-argument status.
+ * Validate a row-major six-by-six covariance matrix. The output holds the
+ * matrix once `Covariance6::try_from_matrix` accepts it. An invalid matrix
+ * returns the engine error through the normal invalid-argument status and
+ * leaves the output zero, or unchanged where it is the input itself.
  * Delegates to `sidereon_core::astro::covariance::Covariance6::try_from_matrix`.
  *
  * Safety: covariance points to a SidereonCovarianceMatrix6 and out points to a
@@ -53533,11 +53534,11 @@ enum SidereonStatus sidereon_integrity_normal_q_inv(double p,
  * their split Julian dates, and the three site ECI position vectors (3x3,
  * row i = observation i, km), recover the middle observation's ECI position
  * (km) and velocity (km/s). Delegates to sidereon_core::astro::iod::gauss_angles.
- *
  * The velocity is that of the Gibbs method, or of Herrick-Gibbs on short arcs.
  * Each output is the double nearest to the exact value of these steps for the
  * given inputs and the gravitational parameter 398600.4415 km^3/s^2, read as an
  * exact decimal.
+ *
  * Input range: angles up to `1e9` rad in magnitude, differences between the epochs
  * of `[1e-9, 1e15]` s with a ratio of at most `1e9` (in any order), and site
  * position lengths of zero or `[1e-9, 1e15]` km with a ratio of at most `1e9`.
@@ -75384,7 +75385,6 @@ enum SidereonStatus sidereon_ssr_store_code_bias_m(const struct SidereonSsrCorre
                                                    bool *out_present,
                                                    double *out_bias_m);
 
-enum SidereonStatus sidereon_ssr_store_evaluate_vtec(const struct SidereonSsrCorrectionStore *store,
 /**
  * Evaluate the stored SSR VTEC model for one ray. Every output is the exact value
  * of the equations of IGS SSR Format Version 1.00, section 4.5.1, for the given
@@ -75394,6 +75394,7 @@ enum SidereonStatus sidereon_ssr_store_evaluate_vtec(const struct SidereonSsrCor
  * `query_time` must be readable; `out_result` and the counts must be writable;
  * `out_layers` points to `layer_len` entries or is NULL when `layer_len` is 0.
  */
+enum SidereonStatus sidereon_ssr_store_evaluate_vtec(const struct SidereonSsrCorrectionStore *store,
                                                      const double *receiver_ecef_m,
                                                      const double *satellite_transmit_ecef_m,
                                                      const struct SidereonGnssWeekTow *query_time,

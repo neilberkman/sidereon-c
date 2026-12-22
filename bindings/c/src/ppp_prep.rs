@@ -332,6 +332,7 @@ pub unsafe extern "C" fn sidereon_ppp_wide_lane_prep_options_new(
     tolerance_cycles: f64,
     out: *mut SidereonPppWideLanePrepOptions,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     let fn_name = "sidereon_ppp_wide_lane_prep_options_new";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let value = core::WideLanePrepOptions::new(min_epochs, tolerance_cycles);
@@ -350,6 +351,7 @@ pub unsafe extern "C" fn sidereon_ppp_dual_frequency_observation_equal(
     right: *const SidereonPppCycleSlipObservation,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_ppp_dual_frequency_observation_equal";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(crate::ppp_cycle_slip::observation_from_c(
@@ -372,6 +374,7 @@ pub unsafe extern "C" fn sidereon_ppp_dual_frequency_epoch_equal(
     right: *const SidereonPppCycleSlipEpoch,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_ppp_dual_frequency_epoch_equal";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(crate::ppp_cycle_slip::epochs_from_c(fn_name, left, 1));
@@ -388,6 +391,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_cycle_slip_observation_equal(
     right: *const SidereonPppFloatCycleSlipObservation,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_ppp_float_cycle_slip_observation_equal";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let left_epoch = SidereonPppFloatCycleSlipEpoch {
@@ -419,6 +423,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_cycle_slip_epoch_equal(
     right: *const SidereonPppFloatCycleSlipEpoch,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_ppp_float_cycle_slip_epoch_equal";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(float_epochs_from_c(fn_name, left, 1));
@@ -469,6 +474,7 @@ pub unsafe extern "C" fn sidereon_ppp_wide_lane_prep_result_info(
     result: *const SidereonPppWideLanePrepResult,
     out: *mut SidereonPppWideLanePrepResultInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let fn_name = "sidereon_ppp_wide_lane_prep_result_info";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -523,6 +529,7 @@ pub unsafe extern "C" fn sidereon_ppp_wide_lane_prep_result_epoch_info(
     index: usize,
     out: *mut SidereonPppPreparedFloatEpochInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let fn_name = "sidereon_ppp_wide_lane_prep_result_epoch_info";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -545,6 +552,7 @@ pub unsafe extern "C" fn sidereon_ppp_wide_lane_prep_result_observation_info(
     observation_index: usize,
     out: *mut SidereonPppPreparedFloatObservationInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let fn_name = "sidereon_ppp_wide_lane_prep_result_observation_info";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -607,6 +615,7 @@ pub unsafe extern "C" fn sidereon_ppp_wide_lane_prep_result_observation_satellit
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let fn_name = "sidereon_ppp_wide_lane_prep_result_observation_satellite_id";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         observation_text(
@@ -634,6 +643,7 @@ pub unsafe extern "C" fn sidereon_ppp_wide_lane_prep_result_observation_ambiguit
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let fn_name = "sidereon_ppp_wide_lane_prep_result_observation_ambiguity_id";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         observation_text(
@@ -734,6 +744,7 @@ pub unsafe extern "C" fn sidereon_ppp_wide_lane_prep_result_wavelength_key(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let fn_name = "sidereon_ppp_wide_lane_prep_result_wavelength_key";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         f64_map_key(
@@ -770,6 +781,7 @@ pub unsafe extern "C" fn sidereon_ppp_wide_lane_prep_result_offset_key(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let fn_name = "sidereon_ppp_wide_lane_prep_result_offset_key";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         f64_map_key(
@@ -807,6 +819,7 @@ pub unsafe extern "C" fn sidereon_ppp_wide_lane_prep_result_wide_lane_key(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let fn_name = "sidereon_ppp_wide_lane_prep_result_wide_lane_key";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let (key, _) = c_try!(map_i64_entry(fn_name, result, index));
@@ -843,6 +856,7 @@ pub unsafe extern "C" fn sidereon_ppp_wide_lane_prep_result_dropped_satellite(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let fn_name = "sidereon_ppp_wide_lane_prep_result_dropped_satellite";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let value = c_try!(require_ref(result, fn_name, "result"))
@@ -878,6 +892,7 @@ pub unsafe extern "C" fn sidereon_ppp_wide_lane_prep_result_split_arc_info(
     index: usize,
     out: *mut SidereonPppSplitArcInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let fn_name = "sidereon_ppp_wide_lane_prep_result_split_arc_info";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -927,6 +942,7 @@ pub unsafe extern "C" fn sidereon_ppp_wide_lane_prep_result_split_arc_satellite_
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let fn_name = "sidereon_ppp_wide_lane_prep_result_split_arc_satellite_id";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         split_arc_text(
@@ -951,6 +967,7 @@ pub unsafe extern "C" fn sidereon_ppp_wide_lane_prep_result_split_arc_ambiguity_
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let fn_name = "sidereon_ppp_wide_lane_prep_result_split_arc_ambiguity_id";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         split_arc_text(
@@ -973,6 +990,7 @@ pub unsafe extern "C" fn sidereon_ppp_wide_lane_prep_result_equal(
     right: *const SidereonPppWideLanePrepResult,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_ppp_wide_lane_prep_result_equal";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -1011,6 +1029,7 @@ pub unsafe extern "C" fn sidereon_ppp_split_float_cycle_slip_epochs(
     cycle_slip_options: SidereonCycleSlipOptions,
     out: *mut *mut SidereonPppFloatCycleSlipTaggedResult,
 ) -> SidereonStatus {
+    clear_outputs!([out], [epochs => epoch_count]);
     let fn_name = "sidereon_ppp_split_float_cycle_slip_epochs";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, fn_name, "out"));
@@ -1029,6 +1048,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_cycle_slip_tagged_result_epoch_count
     result: *const SidereonPppFloatCycleSlipTaggedResult,
     out: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let fn_name = "sidereon_ppp_float_cycle_slip_tagged_result_epoch_count";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -1073,6 +1093,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_cycle_slip_tagged_result_epoch_info(
     index: usize,
     out: *mut SidereonPppFloatCycleSlipTaggedEpochInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let fn_name = "sidereon_ppp_float_cycle_slip_tagged_result_epoch_info";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -1127,6 +1148,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_cycle_slip_tagged_result_satellite_i
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let fn_name = "sidereon_ppp_float_cycle_slip_tagged_result_satellite_id";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         tagged_text(
@@ -1153,6 +1175,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_cycle_slip_tagged_result_ambiguity_i
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let fn_name = "sidereon_ppp_float_cycle_slip_tagged_result_ambiguity_id";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         tagged_text(
@@ -1175,6 +1198,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_cycle_slip_tagged_result_equal(
     right: *const SidereonPppFloatCycleSlipTaggedResult,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_ppp_float_cycle_slip_tagged_result_equal";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(

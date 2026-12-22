@@ -433,6 +433,7 @@ pub unsafe extern "C" fn sidereon_season_options_default(
     out: *mut SidereonSeasonOptions,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_season_options_default";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         out.write(season_options_to_c(&CoreSeasonOptions::default()));
@@ -598,6 +599,7 @@ pub unsafe extern "C" fn sidereon_eclipse_seasons_passes(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_eclipse_seasons_passes";
+    clear_outputs!([out_written, out_required; out => len], [seasons]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let seasons = c_try!(require_ref(seasons, OP, "seasons"));
@@ -628,6 +630,7 @@ pub unsafe extern "C" fn sidereon_eclipse_seasons_longest_pass(
     out_pass: *mut SidereonShadowPass,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_eclipse_seasons_longest_pass";
+    clear_outputs!([out_present, out_pass], [seasons]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_pass = c_try!(require_out(out_pass, OP, "out_pass"));
@@ -727,6 +730,7 @@ pub unsafe extern "C" fn sidereon_gnss_turn_seasons_noon(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [turns]);
     copy_turn_list(
         "sidereon_gnss_turn_seasons_noon",
         turns,
@@ -747,6 +751,7 @@ pub unsafe extern "C" fn sidereon_gnss_turn_seasons_midnight(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [turns]);
     copy_turn_list(
         "sidereon_gnss_turn_seasons_midnight",
         turns,
@@ -767,6 +772,7 @@ pub unsafe extern "C" fn sidereon_gnss_turn_seasons_low_beta(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [turns]);
     copy_turn_list(
         "sidereon_gnss_turn_seasons_low_beta",
         turns,
@@ -863,6 +869,11 @@ pub unsafe extern "C" fn sidereon_eclipse_season_constellation_serial(
     options: *const SidereonSeasonOptions,
     out_results: *mut *mut SidereonConstellationSeasons,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_results],
+        [laws => count, trajectories => count, options],
+        [crate::pointee_ranges(laws, count), crate::pointee_ranges(trajectories, count)]
+    );
     run_constellation_seasons(
         "sidereon_eclipse_season_constellation_serial",
         false,
@@ -889,6 +900,11 @@ pub unsafe extern "C" fn sidereon_eclipse_season_constellation_parallel(
     options: *const SidereonSeasonOptions,
     out_results: *mut *mut SidereonConstellationSeasons,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_results],
+        [laws => count, trajectories => count, options],
+        [crate::pointee_ranges(laws, count), crate::pointee_ranges(trajectories, count)]
+    );
     run_constellation_seasons(
         "sidereon_eclipse_season_constellation_parallel",
         true,
@@ -931,6 +947,7 @@ pub unsafe extern "C" fn sidereon_constellation_seasons_item_status(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_constellation_seasons_item_status";
+    clear_outputs!([out_ok, out_written, out_required; out_error => len], [results]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_ok = c_try!(require_out(out_ok, OP, "out_ok"));
         *out_ok = false;
@@ -972,6 +989,7 @@ pub unsafe extern "C" fn sidereon_constellation_seasons_item_eclipse(
     out_seasons: *mut *mut SidereonEclipseSeasons,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_constellation_seasons_item_eclipse";
+    clear_outputs!([out_present, out_seasons], [results]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_seasons = c_try!(require_out(out_seasons, OP, "out_seasons"));
@@ -1006,6 +1024,7 @@ pub unsafe extern "C" fn sidereon_constellation_seasons_item_turns(
     out_turns: *mut *mut SidereonGnssTurnSeasons,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_constellation_seasons_item_turns";
+    clear_outputs!([out_present, out_turns], [results]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_turns = c_try!(require_out(out_turns, OP, "out_turns"));

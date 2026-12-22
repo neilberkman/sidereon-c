@@ -456,6 +456,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_header_timeline(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_obs_header_timeline";
+    clear_outputs!([out_written, out_required; out => len], [obs]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let obs = c_try!(require_ref(obs, FN_NAME, "obs"));
@@ -647,6 +648,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_header_details_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_obs_header_details_json";
+    clear_outputs!([out_written, out_required; out => len], [obs]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let obs = c_try!(require_ref(obs, FN_NAME, "obs"));
@@ -718,6 +720,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_codes(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [obs]);
     ffi_boundary("sidereon_rinex_obs_codes", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_rinex_obs_codes",
@@ -764,6 +767,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_epochs(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [obs]);
     ffi_boundary("sidereon_rinex_obs_epochs", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_rinex_obs_epochs",
@@ -820,6 +824,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_values(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [obs]);
     ffi_boundary("sidereon_rinex_obs_values", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_rinex_obs_values",
@@ -880,6 +885,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_pseudoranges(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [obs]);
     ffi_boundary(
         "sidereon_rinex_obs_pseudoranges",
         SidereonStatus::Panic,
@@ -979,6 +985,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_carrier_phase(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [obs]);
     ffi_boundary(
         "sidereon_rinex_obs_carrier_phase",
         SidereonStatus::Panic,
@@ -1066,6 +1073,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_carrier_phase_conflicts(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_obs_carrier_phase_conflicts";
+    clear_outputs!([out_written, out_required; out => len], [obs]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let obs = c_try!(require_ref(obs, FN_NAME, "obs"));
@@ -1130,6 +1138,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_observation(
     out_lli: *mut i32,
     out_ssi: *mut i32,
 ) -> SidereonStatus {
+    clear_outputs!([out_value, out_present, out_lli, out_ssi], [obs]);
     ffi_boundary(
         "sidereon_rinex_obs_observation",
         SidereonStatus::Panic,
@@ -1897,6 +1906,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_to_rinex_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [obs]);
     ffi_boundary(
         "sidereon_rinex_obs_to_rinex_text",
         SidereonStatus::Panic,
@@ -2016,6 +2026,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_write_result_get_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_obs_write_result_get_text";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let result = c_try!(require_ref(result, FN_NAME, "result"));
@@ -2050,6 +2061,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_write_result_get_message(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_obs_write_result_get_message";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let result = c_try!(require_ref(result, FN_NAME, "result"));
@@ -2080,6 +2092,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_write_result_get_code(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_obs_write_result_get_code";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let result = c_try!(require_ref(result, FN_NAME, "result"));
@@ -2112,6 +2125,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_write_result_get_detail(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_obs_write_result_get_detail";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let result = c_try!(require_ref(result, FN_NAME, "result"));
@@ -2283,6 +2297,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_downgrade_result_get_change_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_obs_downgrade_result_get_change_text";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         if field > SidereonRinexObsDowngradeTextField::Label as u32 {
@@ -2330,6 +2345,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_downgrade_result_get_change_list_ite
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_obs_downgrade_result_get_change_list_item";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         if list > SidereonRinexObsDowngradeStringList::ToRecords as u32 {
@@ -2408,6 +2424,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_downgrade_result_get_message(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     copy_rinex_obs_downgrade_result_text(
         "sidereon_rinex_obs_downgrade_result_get_message",
         result,
@@ -2428,6 +2445,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_downgrade_result_get_code(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     copy_rinex_obs_downgrade_result_text(
         "sidereon_rinex_obs_downgrade_result_get_code",
         result,
@@ -2448,6 +2466,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_downgrade_result_get_detail(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     copy_rinex_obs_downgrade_result_text(
         "sidereon_rinex_obs_downgrade_result_get_detail",
         result,
@@ -2485,6 +2504,7 @@ pub unsafe extern "C" fn sidereon_rinex_obs_receiver_clock_phase_deviations(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [obs]);
     ffi_boundary(
         "sidereon_rinex_obs_receiver_clock_phase_deviations",
         SidereonStatus::Panic,
@@ -2766,6 +2786,7 @@ pub unsafe extern "C" fn sidereon_nav_parse_skipped_message(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [parse]);
     ffi_boundary(
         "sidereon_nav_parse_skipped_message",
         SidereonStatus::Panic,
@@ -2940,6 +2961,7 @@ pub unsafe extern "C" fn sidereon_encode_rinex_nav(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [records => record_count]);
     ffi_boundary("sidereon_encode_rinex_nav", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_encode_rinex_nav",
@@ -3201,6 +3223,7 @@ pub unsafe extern "C" fn sidereon_parse_rinex_iono_corrections(
     len: usize,
     out: *mut SidereonIonoCorrections,
 ) -> SidereonStatus {
+    clear_outputs!([out], [data => len]);
     ffi_boundary(
         "sidereon_parse_rinex_iono_corrections",
         SidereonStatus::Panic,
@@ -3252,6 +3275,7 @@ pub unsafe extern "C" fn sidereon_parse_rinex_leap_seconds(
     out_leap_seconds: *mut f64,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_leap_seconds, out_present], [data => len]);
     ffi_boundary(
         "sidereon_parse_rinex_leap_seconds",
         SidereonStatus::Panic,
@@ -3317,6 +3341,7 @@ pub unsafe extern "C" fn sidereon_rinex_encode_nav(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [eph]);
     ffi_boundary("sidereon_rinex_encode_nav", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_rinex_encode_nav",
@@ -3432,6 +3457,7 @@ pub unsafe extern "C" fn sidereon_rinex_lint_obs(
     len: usize,
     out_report: *mut *mut SidereonRinexLintReport,
 ) -> SidereonStatus {
+    clear_outputs!([out_report], [data => len]);
     ffi_boundary("sidereon_rinex_lint_obs", SidereonStatus::Panic, || {
         let out_report = c_try!(require_out(
             out_report,
@@ -3452,6 +3478,7 @@ pub unsafe extern "C" fn sidereon_rinex_lint_nav(
     len: usize,
     out_report: *mut *mut SidereonRinexLintReport,
 ) -> SidereonStatus {
+    clear_outputs!([out_report], [data => len]);
     ffi_boundary("sidereon_rinex_lint_nav", SidereonStatus::Panic, || {
         let out_report = c_try!(require_out(
             out_report,
@@ -3471,6 +3498,7 @@ pub unsafe extern "C" fn sidereon_rinex_lint_summary(
     report: *const SidereonRinexLintReport,
     out_summary: *mut SidereonRinexLintSummary,
 ) -> SidereonStatus {
+    clear_outputs!([out_summary], [report]);
     ffi_boundary("sidereon_rinex_lint_summary", SidereonStatus::Panic, || {
         let out = c_try!(require_out(
             out_summary,
@@ -3491,6 +3519,7 @@ pub unsafe extern "C" fn sidereon_rinex_lint_findings(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_rinex_lint_findings",
         SidereonStatus::Panic,
@@ -3544,6 +3573,7 @@ pub unsafe extern "C" fn sidereon_rinex_lint_finding_details_json(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_rinex_lint_finding_details_json",
         SidereonStatus::Panic,
@@ -3733,6 +3763,7 @@ pub unsafe extern "C" fn sidereon_rinex_repair_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [repair]);
     ffi_boundary("sidereon_rinex_repair_text", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_rinex_repair_text",
@@ -3809,6 +3840,7 @@ pub unsafe extern "C" fn sidereon_rinex_repair_crinex_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [repair]);
     ffi_boundary(
         "sidereon_rinex_repair_crinex_text",
         SidereonStatus::Panic,
@@ -3859,6 +3891,7 @@ pub unsafe extern "C" fn sidereon_rinex_repair_summary(
     repair: *const SidereonRinexRepair,
     out_summary: *mut SidereonRinexLintSummary,
 ) -> SidereonStatus {
+    clear_outputs!([out_summary], [repair]);
     ffi_boundary(
         "sidereon_rinex_repair_summary",
         SidereonStatus::Panic,
@@ -3888,6 +3921,7 @@ pub unsafe extern "C" fn sidereon_rinex_repair_actions(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [repair]);
     ffi_boundary(
         "sidereon_rinex_repair_actions",
         SidereonStatus::Panic,
@@ -3947,6 +3981,7 @@ pub unsafe extern "C" fn sidereon_crinex_decode(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], [data => len]);
     ffi_boundary("sidereon_crinex_decode", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_crinex_decode",
@@ -4000,6 +4035,7 @@ pub unsafe extern "C" fn sidereon_crinex_encode(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], [data => len]);
     ffi_boundary("sidereon_crinex_encode", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_crinex_encode",

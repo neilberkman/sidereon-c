@@ -406,6 +406,7 @@ pub unsafe extern "C" fn sidereon_navcen_assessment_nanu_type(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], [assessments]);
     navcen_assessment_text(
         "sidereon_navcen_assessment_nanu_type",
         assessments,
@@ -431,6 +432,7 @@ pub unsafe extern "C" fn sidereon_navcen_assessment_nanu_subject(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], [assessments]);
     navcen_assessment_text(
         "sidereon_navcen_assessment_nanu_subject",
         assessments,
@@ -457,6 +459,7 @@ pub unsafe extern "C" fn sidereon_navcen_assessment_outage_start(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], [assessments]);
     navcen_assessment_text(
         "sidereon_navcen_assessment_outage_start",
         assessments,
@@ -514,6 +517,7 @@ pub unsafe extern "C" fn sidereon_constellation_record(
     index: usize,
     out_record: *mut SidereonConstellationRecord,
 ) -> SidereonStatus {
+    clear_outputs!([out_record], [catalog]);
     ffi_boundary(
         "sidereon_constellation_record",
         SidereonStatus::Panic,
@@ -557,6 +561,7 @@ pub unsafe extern "C" fn sidereon_constellation_gnss_sp3_id(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], []);
     ffi_boundary(
         "sidereon_constellation_gnss_sp3_id",
         SidereonStatus::Panic,
@@ -603,6 +608,7 @@ pub unsafe extern "C" fn sidereon_constellation_to_csv(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], [catalog]);
     ffi_boundary(
         "sidereon_constellation_to_csv",
         SidereonStatus::Panic,
@@ -782,6 +788,7 @@ pub unsafe extern "C" fn sidereon_constellation_validation_inactive_unusable_prn
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [validation]);
     ffi_boundary(
         "sidereon_constellation_validation_inactive_unusable_prns",
         SidereonStatus::Panic,
@@ -834,6 +841,7 @@ pub unsafe extern "C" fn sidereon_constellation_validation_duplicate_prns(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [validation]);
     ffi_boundary(
         "sidereon_constellation_validation_duplicate_prns",
         SidereonStatus::Panic,
@@ -885,6 +893,7 @@ pub unsafe extern "C" fn sidereon_constellation_validation_duplicate_norad_ids(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [validation]);
     ffi_boundary(
         "sidereon_constellation_validation_duplicate_norad_ids",
         SidereonStatus::Panic,
@@ -928,6 +937,7 @@ pub unsafe extern "C" fn sidereon_constellation_validation_missing_sp3_ids(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [validation]);
     ffi_boundary(
         "sidereon_constellation_validation_missing_sp3_ids",
         SidereonStatus::Panic,
@@ -972,6 +982,7 @@ pub unsafe extern "C" fn sidereon_constellation_validation_extra_sp3_ids(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [validation]);
     ffi_boundary(
         "sidereon_constellation_validation_extra_sp3_ids",
         SidereonStatus::Panic,
@@ -1077,6 +1088,7 @@ pub unsafe extern "C" fn sidereon_constellation_galileo_prn_for_gsat(
     out_present: *mut bool,
     out_prn: *mut u16,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_prn], []);
     ffi_boundary(
         "sidereon_constellation_galileo_prn_for_gsat",
         SidereonStatus::Panic,
@@ -1138,6 +1150,7 @@ pub unsafe extern "C" fn sidereon_constellation_glonass_slot_for_number(
     out_present: *mut bool,
     out_slot: *mut u16,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_slot], []);
     ffi_boundary(
         "sidereon_constellation_glonass_slot_for_number",
         SidereonStatus::Panic,
@@ -1199,6 +1212,7 @@ pub unsafe extern "C" fn sidereon_constellation_glonass_fdma_channel(
     out_present: *mut bool,
     out_channel: *mut i8,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_channel], []);
     ffi_boundary(
         "sidereon_constellation_glonass_fdma_channel",
         SidereonStatus::Panic,
@@ -1442,6 +1456,7 @@ pub unsafe extern "C" fn sidereon_constellation_diff_added(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [diff]);
     ffi_boundary(
         "sidereon_constellation_diff_added",
         SidereonStatus::Panic,
@@ -1484,6 +1499,7 @@ pub unsafe extern "C" fn sidereon_constellation_diff_removed(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [diff]);
     ffi_boundary(
         "sidereon_constellation_diff_removed",
         SidereonStatus::Panic,
@@ -1526,6 +1542,7 @@ pub unsafe extern "C" fn sidereon_constellation_diff_norad_reassigned(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [diff]);
     ffi_boundary(
         "sidereon_constellation_diff_norad_reassigned",
         SidereonStatus::Panic,
@@ -1611,6 +1628,7 @@ pub unsafe extern "C" fn sidereon_constellation_diff_sp3_id_changed_from(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], [diff]);
     ffi_boundary(
         "sidereon_constellation_diff_sp3_id_changed_from",
         SidereonStatus::Panic,
@@ -1641,6 +1659,7 @@ pub unsafe extern "C" fn sidereon_constellation_diff_sp3_id_changed_to(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], [diff]);
     ffi_boundary(
         "sidereon_constellation_diff_sp3_id_changed_to",
         SidereonStatus::Panic,
@@ -1673,6 +1692,7 @@ pub unsafe extern "C" fn sidereon_constellation_diff_svn_changed(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [diff]);
     ffi_boundary(
         "sidereon_constellation_diff_svn_changed",
         SidereonStatus::Panic,
@@ -1719,6 +1739,7 @@ pub unsafe extern "C" fn sidereon_constellation_diff_fdma_channel_changed(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [diff]);
     ffi_boundary(
         "sidereon_constellation_diff_fdma_channel_changed",
         SidereonStatus::Panic,
@@ -1765,6 +1786,7 @@ pub unsafe extern "C" fn sidereon_constellation_diff_activity_changed(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [diff]);
     ffi_boundary(
         "sidereon_constellation_diff_activity_changed",
         SidereonStatus::Panic,
@@ -1811,6 +1833,7 @@ pub unsafe extern "C" fn sidereon_constellation_diff_usability_changed(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [diff]);
     ffi_boundary(
         "sidereon_constellation_diff_usability_changed",
         SidereonStatus::Panic,

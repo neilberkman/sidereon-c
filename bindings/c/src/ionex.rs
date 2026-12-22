@@ -736,6 +736,7 @@ pub unsafe extern "C" fn sidereon_ionex_warning_get_label(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [list]);
     ffi_boundary(
         "sidereon_ionex_warning_get_label",
         SidereonStatus::Panic,
@@ -794,6 +795,7 @@ pub unsafe extern "C" fn sidereon_ionex_warning_get_message(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [list]);
     ffi_boundary(
         "sidereon_ionex_warning_get_message",
         SidereonStatus::Panic,
@@ -1663,6 +1665,7 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delay_results_at_instants(
     policy: SidereonIonexSlantPolicy,
     out_rows: *mut SidereonIonexInstantSlantRowResult,
 ) -> SidereonStatus {
+    clear_outputs!([out_rows => count], [ionex, requests => count]);
     ionex_instant_slant_results_batch(
         "sidereon_ionex_slant_delay_results_at_instants",
         ionex,
@@ -1685,6 +1688,7 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delay_results_at_instants_v2(
     policy: SidereonIonexSlantPolicy,
     out_rows: *mut SidereonIonexInstantSlantRowResult,
 ) -> SidereonStatus {
+    clear_outputs!([out_rows => count], [ionex, requests => count, receiver_heights]);
     ionex_instant_slant_results_batch(
         "sidereon_ionex_slant_delay_results_at_instants_v2",
         ionex,
@@ -2045,6 +2049,7 @@ pub unsafe extern "C" fn sidereon_ionex_instant_slant_result_get_message(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ionex_instant_slant_result_get_message";
+    clear_outputs!([out_written, out_required; out => len], [list]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN, out_written, out_required));
         let list = c_try!(require_ref(list, FN, "list"));
@@ -2084,6 +2089,7 @@ pub unsafe extern "C" fn sidereon_ionex_instant_slant_result_get_mapping_code(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ionex_instant_slant_result_get_mapping_code";
+    clear_outputs!([out_written, out_required; out => len], [list]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN, out_written, out_required));
         let list = c_try!(require_ref(list, FN, "list"));
@@ -2281,6 +2287,7 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delays(
     count: usize,
     out_delays_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_delays_m => count], [ionex, requests => count]);
     ionex_slant_delays_batch(
         "sidereon_ionex_slant_delays",
         ionex,
@@ -2301,6 +2308,7 @@ pub unsafe extern "C" fn sidereon_ionex_slant_delays_v2(
     receiver_heights: *const SidereonIonexReceiverHeight,
     out_delays_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_delays_m => count], [ionex, requests => count, receiver_heights]);
     ionex_slant_delays_batch(
         "sidereon_ionex_slant_delays_v2",
         ionex,
@@ -2700,6 +2708,7 @@ pub unsafe extern "C" fn sidereon_ionex_slant_result_get_message(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [list]);
     ffi_boundary(
         "sidereon_ionex_slant_result_get_message",
         SidereonStatus::Panic,
@@ -2786,6 +2795,7 @@ pub unsafe extern "C" fn sidereon_ionex_slant_result_get_mapping_code(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [list]);
     ffi_boundary(
         "sidereon_ionex_slant_result_get_mapping_code",
         SidereonStatus::Panic,
@@ -2894,6 +2904,7 @@ pub unsafe extern "C" fn sidereon_ionex_lat_nodes_deg(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ionex]);
     ffi_boundary(
         "sidereon_ionex_lat_nodes_deg",
         SidereonStatus::Panic,
@@ -2939,6 +2950,7 @@ pub unsafe extern "C" fn sidereon_ionex_lon_nodes_deg(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ionex]);
     ffi_boundary(
         "sidereon_ionex_lon_nodes_deg",
         SidereonStatus::Panic,
@@ -2988,6 +3000,7 @@ pub unsafe extern "C" fn sidereon_ionex_map_epochs_j2000_s(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ionex]);
     ffi_boundary(
         "sidereon_ionex_map_epochs_j2000_s",
         SidereonStatus::Panic,
@@ -3040,6 +3053,7 @@ pub unsafe extern "C" fn sidereon_ionex_to_ionex_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ionex]);
     ffi_boundary(
         "sidereon_ionex_to_ionex_text",
         SidereonStatus::Panic,
@@ -3164,6 +3178,7 @@ fn undeclared_ionex_header() -> IonexHeader {
 pub unsafe extern "C" fn sidereon_ionex_header_new(
     out_header: *mut *mut SidereonIonexHeader,
 ) -> SidereonStatus {
+    clear_outputs!([out_header], []);
     ffi_boundary("sidereon_ionex_header_new", SidereonStatus::Panic, || {
         let out_header = c_try!(require_out(
             out_header,
@@ -3313,6 +3328,7 @@ pub unsafe extern "C" fn sidereon_ionex_header_get_satellite_system(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [header]);
     ffi_boundary(
         "sidereon_ionex_header_get_satellite_system",
         SidereonStatus::Panic,
@@ -3398,6 +3414,7 @@ pub unsafe extern "C" fn sidereon_ionex_header_get_program(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [header]);
     ffi_boundary(
         "sidereon_ionex_header_get_program",
         SidereonStatus::Panic,
@@ -3483,6 +3500,7 @@ pub unsafe extern "C" fn sidereon_ionex_header_get_run_by(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [header]);
     ffi_boundary(
         "sidereon_ionex_header_get_run_by",
         SidereonStatus::Panic,
@@ -3568,6 +3586,7 @@ pub unsafe extern "C" fn sidereon_ionex_header_get_date(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [header]);
     ffi_boundary(
         "sidereon_ionex_header_get_date",
         SidereonStatus::Panic,
@@ -3653,6 +3672,7 @@ pub unsafe extern "C" fn sidereon_ionex_header_get_observables_used(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [header]);
     ffi_boundary(
         "sidereon_ionex_header_get_observables_used",
         SidereonStatus::Panic,
@@ -4265,6 +4285,7 @@ pub unsafe extern "C" fn sidereon_ionex_header_get_mapping_function_code(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [header]);
     ffi_boundary(
         "sidereon_ionex_header_get_mapping_function_code",
         SidereonStatus::Panic,
@@ -4439,6 +4460,7 @@ pub unsafe extern "C" fn sidereon_ionex_header_get_description(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [header]);
     ffi_boundary(
         "sidereon_ionex_header_get_description",
         SidereonStatus::Panic,
@@ -4593,6 +4615,7 @@ pub unsafe extern "C" fn sidereon_ionex_header_get_comment(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [header]);
     ffi_boundary(
         "sidereon_ionex_header_get_comment",
         SidereonStatus::Panic,
@@ -5251,6 +5274,7 @@ pub unsafe extern "C" fn sidereon_ionex_from_tec_samples_result(
     out_ionex: *mut *mut SidereonIonex,
     out_result: *mut *mut SidereonTecSamplesResult,
 ) -> SidereonStatus {
+    clear_outputs!([out_ionex, out_result], [samples => count, header]);
     ffi_boundary(
         "sidereon_ionex_from_tec_samples_result",
         SidereonStatus::Panic,
@@ -5368,6 +5392,7 @@ pub unsafe extern "C" fn sidereon_tec_samples_result_get_message(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(
         "sidereon_tec_samples_result_get_message",
         SidereonStatus::Panic,
@@ -5509,6 +5534,7 @@ pub unsafe extern "C" fn sidereon_ionex_tec_grid_samples_epochs_j2000_s(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ionex]);
     ffi_boundary(
         "sidereon_ionex_tec_grid_samples_epochs_j2000_s",
         SidereonStatus::Panic,
@@ -5563,6 +5589,7 @@ pub unsafe extern "C" fn sidereon_ionex_tec_grid_samples_tec_maps_tecu(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ionex]);
     ffi_boundary(
         "sidereon_ionex_tec_grid_samples_tec_maps_tecu",
         SidereonStatus::Panic,
@@ -5613,6 +5640,7 @@ pub unsafe extern "C" fn sidereon_ionex_tec_grid_samples_tec_presence(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ionex]);
     ffi_boundary(
         "sidereon_ionex_tec_grid_samples_tec_presence",
         SidereonStatus::Panic,
@@ -5663,6 +5691,7 @@ pub unsafe extern "C" fn sidereon_ionex_tec_grid_samples_rms_maps_tecu(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ionex]);
     ffi_boundary(
         "sidereon_ionex_tec_grid_samples_rms_maps_tecu",
         SidereonStatus::Panic,
@@ -5713,6 +5742,7 @@ pub unsafe extern "C" fn sidereon_ionex_tec_grid_samples_rms_presence(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ionex]);
     ffi_boundary(
         "sidereon_ionex_tec_grid_samples_rms_presence",
         SidereonStatus::Panic,
@@ -5763,6 +5793,7 @@ pub unsafe extern "C" fn sidereon_ionex_tec_grid_samples_height_maps_km(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ionex]);
     ffi_boundary(
         "sidereon_ionex_tec_grid_samples_height_maps_km",
         SidereonStatus::Panic,
@@ -5813,6 +5844,7 @@ pub unsafe extern "C" fn sidereon_ionex_tec_grid_samples_height_presence(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ionex]);
     ffi_boundary(
         "sidereon_ionex_tec_grid_samples_height_presence",
         SidereonStatus::Panic,
@@ -5869,6 +5901,7 @@ pub unsafe extern "C" fn sidereon_ionex_tec_samples(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ionex]);
     ffi_boundary("sidereon_ionex_tec_samples", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_ionex_tec_samples",
@@ -6179,6 +6212,13 @@ pub unsafe extern "C" fn sidereon_tec_grid_new_result(
     out_grid: *mut *mut SidereonTecGrid,
     out_result: *mut *mut SidereonTecGridResult,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_grid, out_result],
+        [
+            epochs_ns => epochs_count, latitudes_deg => latitudes_count,
+            longitudes_deg => longitudes_count, values => values_count, presence => values_count
+        ]
+    );
     ffi_boundary(
         "sidereon_tec_grid_new_result",
         SidereonStatus::Panic,
@@ -6335,6 +6375,7 @@ pub unsafe extern "C" fn sidereon_tec_grid_epochs_ns(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [grid]);
     ffi_boundary("sidereon_tec_grid_epochs_ns", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_tec_grid_epochs_ns",
@@ -6376,6 +6417,7 @@ pub unsafe extern "C" fn sidereon_tec_grid_latitudes_deg(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [grid]);
     ffi_boundary(
         "sidereon_tec_grid_latitudes_deg",
         SidereonStatus::Panic,
@@ -6421,6 +6463,7 @@ pub unsafe extern "C" fn sidereon_tec_grid_longitudes_deg(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [grid]);
     ffi_boundary(
         "sidereon_tec_grid_longitudes_deg",
         SidereonStatus::Panic,
@@ -6474,6 +6517,7 @@ pub unsafe extern "C" fn sidereon_tec_grid_values_tecu(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [grid]);
     ffi_boundary(
         "sidereon_tec_grid_values_tecu",
         SidereonStatus::Panic,
@@ -6526,6 +6570,7 @@ pub unsafe extern "C" fn sidereon_tec_grid_value_presence(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [grid]);
     ffi_boundary(
         "sidereon_tec_grid_value_presence",
         SidereonStatus::Panic,
@@ -6838,6 +6883,7 @@ pub unsafe extern "C" fn sidereon_tec_grid_result_get_message(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(
         "sidereon_tec_grid_result_get_message",
         SidereonStatus::Panic,
@@ -6891,6 +6937,7 @@ pub unsafe extern "C" fn sidereon_tec_grid_result_get_field(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(
         "sidereon_tec_grid_result_get_field",
         SidereonStatus::Panic,
@@ -6943,6 +6990,7 @@ pub unsafe extern "C" fn sidereon_tec_grid_result_get_reason(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(
         "sidereon_tec_grid_result_get_reason",
         SidereonStatus::Panic,

@@ -680,6 +680,7 @@ pub unsafe extern "C" fn sidereon_find_tca_candidates_from_tles(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [options]);
     engine_error_operation_boundary(
         "sidereon_find_tca_candidates_from_tles",
         SidereonStatus::Panic,
@@ -761,6 +762,7 @@ pub unsafe extern "C" fn sidereon_tca_teme_to_gcrs_position_covariance(
     out_covariance_gcrs_km2: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tca_teme_to_gcrs_position_covariance";
+    clear_outputs!([out_covariance_gcrs_km2 => 9], [covariance_teme_km2 => 9]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out_f64_array::<9>(
             out_covariance_gcrs_km2,
@@ -915,6 +917,7 @@ pub unsafe extern "C" fn sidereon_find_tca_conjunctions_from_tles(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tca_options, pc_options]);
     engine_error_operation_boundary(
         "sidereon_find_tca_conjunctions_from_tles",
         SidereonStatus::Panic,
@@ -1015,6 +1018,7 @@ pub unsafe extern "C" fn sidereon_find_tca_conjunctions_from_tles_v2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_find_tca_conjunctions_from_tles_v2";
+    clear_outputs!([out_written, out_required; out => len], [tca_options, pc_options]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let p1 = c_try!(tle_line_from_c(OP, "primary_line1", primary_line1));
@@ -1080,6 +1084,7 @@ pub unsafe extern "C" fn sidereon_find_tca_conjunctions_with_propagated_covarian
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tca_options, pc_options]);
     sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_impl(
         "sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles",
         primary_line1,
@@ -1123,6 +1128,10 @@ pub unsafe extern "C" fn sidereon_find_tca_conjunctions_with_propagated_covarian
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [tca_options, pc_options, force_options]
+    );
     sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_impl(
         "sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_with_force_options",
         primary_line1,
@@ -1172,6 +1181,10 @@ pub unsafe extern "C" fn sidereon_find_tca_conjunctions_with_propagated_covarian
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_v2";
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [tca_options, pc_options, force_options]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let pc_v2 = c_try!(require_ref(pc_options, OP, "pc_options"));
@@ -1368,6 +1381,10 @@ pub unsafe extern "C" fn sidereon_screen_tca_candidates_from_tle_catalog(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [secondaries => secondary_count, options]
+    );
     engine_error_operation_boundary(
         "sidereon_screen_tca_candidates_from_tle_catalog",
         SidereonStatus::Panic,
@@ -1450,6 +1467,10 @@ pub unsafe extern "C" fn sidereon_screen_tca_conjunctions_from_tle_catalog(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [secondaries => secondary_count, tca_options, pc_options]
+    );
     engine_error_operation_boundary(
         "sidereon_screen_tca_conjunctions_from_tle_catalog",
         SidereonStatus::Panic,
@@ -1537,6 +1558,10 @@ pub unsafe extern "C" fn sidereon_screen_tca_conjunctions_from_tle_catalog_v2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_screen_tca_conjunctions_from_tle_catalog_v2";
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [secondaries => secondary_count, tca_options, pc_options]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let p1 = c_try!(tle_line_from_c(OP, "primary_line1", primary_line1));
@@ -2312,6 +2337,7 @@ pub unsafe extern "C" fn sidereon_tca_catalog_report_hits(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tca_catalog_report_hits";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let report = c_try!(require_ref(report, OP, "report"));
@@ -2348,6 +2374,7 @@ pub unsafe extern "C" fn sidereon_tca_catalog_report_errors_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tca_catalog_report_errors_json";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let report = c_try!(require_ref(report, OP, "report"));
@@ -2372,6 +2399,7 @@ pub unsafe extern "C" fn sidereon_tca_catalog_report_stage_counts(
     out: *mut SidereonTcaCatalogStageCounts,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tca_catalog_report_stage_counts";
+    clear_outputs!([out], [report]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let report = c_try!(require_ref(report, OP, "report"));
         let out = c_try!(require_out(out, OP, "out"));
@@ -2492,6 +2520,7 @@ pub unsafe extern "C" fn sidereon_tca_catalog_report_hit_name(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tca_catalog_report_hit_name";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let report = c_try!(require_ref(report, OP, "report"));

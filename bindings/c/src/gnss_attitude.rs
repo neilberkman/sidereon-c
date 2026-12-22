@@ -422,6 +422,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_law_gps_iia(
     out: *mut *mut SidereonGnssAttitudeLaw,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_law_gps_iia";
+    clear_outputs!([out], []);
     new_law(OP, out, || {
         Ok(GnssAttitudeLaw::GpsIIA {
             yaw_rate_rad_s,
@@ -440,6 +441,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_law_gps_iir(
     out: *mut *mut SidereonGnssAttitudeLaw,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_law_gps_iir";
+    clear_outputs!([out], []);
     new_law(OP, out, || Ok(GnssAttitudeLaw::GpsIIR { yaw_rate_rad_s }))
 }
 
@@ -454,6 +456,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_law_gps_iif(
     out: *mut *mut SidereonGnssAttitudeLaw,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_law_gps_iif";
+    clear_outputs!([out], []);
     new_law(OP, out, || {
         Ok(GnssAttitudeLaw::GpsIIF {
             yaw_rate_rad_s,
@@ -473,6 +476,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_law_glonass_m(
     out: *mut *mut SidereonGnssAttitudeLaw,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_law_glonass_m";
+    clear_outputs!([out], []);
     new_law(OP, out, || {
         Ok(GnssAttitudeLaw::GlonassM {
             yaw_rate_rad_s,
@@ -491,6 +495,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_law_galileo_iov(
     out: *mut *mut SidereonGnssAttitudeLaw,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_law_galileo_iov";
+    clear_outputs!([out], []);
     new_law(OP, out, || {
         Ok(GnssAttitudeLaw::GalileoIov {
             beta_x_rad,
@@ -508,6 +513,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_law_galileo_iov_yaw_rate(
     out: *mut *mut SidereonGnssAttitudeLaw,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_law_galileo_iov_yaw_rate";
+    clear_outputs!([out], []);
     new_law(OP, out, || {
         Ok(GnssAttitudeLaw::GalileoIovYawRate { yaw_rate_rad_s })
     })
@@ -522,6 +528,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_law_cosine_turn(
     out: *mut *mut SidereonGnssAttitudeLaw,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_law_cosine_turn";
+    clear_outputs!([out], []);
     new_law(OP, out, || {
         Ok(GnssAttitudeLaw::CosineTurn(cosine_turn_from_c(
             OP, parameters,
@@ -539,6 +546,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_law_beidou_orbit_normal_switch(
     out: *mut *mut SidereonGnssAttitudeLaw,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_law_beidou_orbit_normal_switch";
+    clear_outputs!([out], []);
     new_law(OP, out, || {
         Ok(GnssAttitudeLaw::BeidouOrbitNormalSwitch {
             ys_to_on_beta_rad,
@@ -556,6 +564,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_law_fixed_beta_yaw_steering(
     out: *mut *mut SidereonGnssAttitudeLaw,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_law_fixed_beta_yaw_steering";
+    clear_outputs!([out], []);
     new_law(OP, out, || {
         Ok(GnssAttitudeLaw::FixedBetaYawSteering { beta0_rad })
     })
@@ -571,6 +580,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_law_beidou3_meo_unknown_manufact
     out: *mut *mut SidereonGnssAttitudeLaw,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_law_beidou3_meo_unknown_manufacturer";
+    clear_outputs!([out], []);
     new_law(OP, out, || {
         Ok(GnssAttitudeLaw::Beidou3MeoUnknownManufacturer {
             cast: cosine_turn_from_c(OP, cast)?,
@@ -587,6 +597,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_law_orbit_normal(
     out: *mut *mut SidereonGnssAttitudeLaw,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_law_orbit_normal";
+    clear_outputs!([out], []);
     new_law(OP, out, || Ok(GnssAttitudeLaw::OrbitNormal))
 }
 
@@ -600,6 +611,7 @@ pub unsafe extern "C" fn sidereon_gnss_block_from_igs_name(
     out: *mut SidereonGnssBlock,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_block_from_igs_name";
+    clear_outputs!([out], [data => len]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let name = c_try!(text_bytes_from_c(OP, data, len));
@@ -622,6 +634,7 @@ pub unsafe extern "C" fn sidereon_gnss_block_from_constellation_block_type(
     out: *mut SidereonGnssBlock,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_block_from_constellation_block_type";
+    clear_outputs!([out], [data => len, beidou_orbit]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let system = c_try!(gnss_system_from_c_code(OP, "system", system));
@@ -653,6 +666,7 @@ pub unsafe extern "C" fn sidereon_gnss_block_system(
     out: *mut SidereonGnssSystem,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_block_system";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let block = c_try!(block_from_c(OP, block));
@@ -674,6 +688,7 @@ pub unsafe extern "C" fn sidereon_gnss_block_igs_name(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_block_igs_name";
+    clear_outputs!([out_written, out_required; out_name => capacity], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let block = c_try!(block_from_c(OP, block));
@@ -700,6 +715,7 @@ pub unsafe extern "C" fn sidereon_gnss_block_beidou3_meo(
     out: *mut SidereonGnssBlock,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_block_beidou3_meo";
+    clear_outputs!([out], [manufacturer]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let manufacturer = match manufacturer.as_ref().copied() {
@@ -725,6 +741,7 @@ pub unsafe extern "C" fn sidereon_gnss_block_compare(
     out: *mut i32,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_block_compare";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let left = c_try!(block_from_c(OP, left));
@@ -926,6 +943,7 @@ pub unsafe extern "C" fn sidereon_beidou_manufacturer_compare(
     out: *mut i32,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_beidou_manufacturer_compare";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let convert = |value| match value {
@@ -951,6 +969,7 @@ pub unsafe extern "C" fn sidereon_beidou_orbit_class_compare(
     out: *mut i32,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_beidou_orbit_class_compare";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let convert = |value| match value {
@@ -1474,6 +1493,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_batch_with_turn_timing(
     out: *mut SidereonGnssAttitudeEvaluation,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_batch_with_turn_timing";
+    clear_outputs!([out => epoch_count], [law, trajectory, epochs_s => epoch_count]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let epochs = c_try!(prepare_attitude_batch_outputs(
             OP,
@@ -1676,6 +1696,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_provider_attitude_batch(
     out: *mut SidereonGnssAttitude,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_provider_attitude_batch";
+    clear_outputs!([out => epoch_count], [provider, trajectory, epochs_s => epoch_count]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let epochs = c_try!(prepare_attitude_batch_outputs(
             OP,
@@ -1721,6 +1742,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_provider_evaluation_batch(
     out: *mut SidereonGnssAttitudeEvaluation,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_provider_evaluation_batch";
+    clear_outputs!([out => epoch_count], [provider, trajectory, epochs_s => epoch_count]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let epochs = c_try!(prepare_attitude_batch_outputs(
             OP,
@@ -1850,6 +1872,7 @@ pub unsafe extern "C" fn sidereon_orekit_gnss_attitude_provider_attitude_batch(
     out: *mut SidereonGnssAttitudeEvaluation,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_orekit_gnss_attitude_provider_attitude_batch";
+    clear_outputs!([out => epoch_count], [provider, trajectory, epochs_s => epoch_count]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let epochs = c_try!(prepare_attitude_batch_outputs(
             OP,
@@ -1943,6 +1966,7 @@ pub unsafe extern "C" fn sidereon_gnss_attitude_batch(
     out: *mut SidereonGnssAttitude,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_attitude_batch";
+    clear_outputs!([out => epoch_count], [law, trajectory, epochs_s => epoch_count]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let epochs = c_try!(prepare_attitude_batch_outputs(
             OP,

@@ -290,6 +290,7 @@ pub unsafe extern "C" fn sidereon_linear_least_squares_summary(
     out: *mut SidereonLinearLeastSquaresSummary,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_linear_least_squares_summary";
+    clear_outputs!([out], [solution]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let fit = c_try!(require_ref(solution, OP, "solution"));
         let out = c_try!(require_out(out, OP, "out"));
@@ -328,6 +329,7 @@ pub unsafe extern "C" fn sidereon_linear_least_squares_values(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_linear_least_squares_values";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let fit = c_try!(require_ref(solution, OP, "solution"));
@@ -359,6 +361,7 @@ pub unsafe extern "C" fn sidereon_linear_least_squares_active_mask(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_linear_least_squares_active_mask";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let fit = c_try!(require_ref(solution, OP, "solution"));
@@ -545,6 +548,7 @@ pub unsafe extern "C" fn sidereon_dense_qp_summary(
     out: *mut SidereonDenseQpSummary,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_dense_qp_summary";
+    clear_outputs!([out], [solution]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let fit = &c_try!(require_ref(solution, OP, "solution")).inner;
         let out = c_try!(require_out(out, OP, "out"));
@@ -578,6 +582,7 @@ pub unsafe extern "C" fn sidereon_dense_qp_values(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_dense_qp_values";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let fit = &c_try!(require_ref(solution, OP, "solution")).inner;
@@ -631,6 +636,7 @@ pub unsafe extern "C" fn sidereon_dense_qp_active_set(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_dense_qp_active_set";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let fit = &c_try!(require_ref(solution, OP, "solution")).inner;

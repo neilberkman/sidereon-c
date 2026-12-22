@@ -540,6 +540,7 @@ pub unsafe extern "C" fn sidereon_tropo_mapping_factors_checked_with_options(
     out_error: *mut SidereonTropoMappingError,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tropo_mapping_factors_checked_with_options";
+    clear_outputs!([out, out_error], [options]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out.is_null() && !out_error.is_null() {
             let out_range = c_try!(checked_output_range(OP, out, 1, "out"));
@@ -661,6 +662,7 @@ pub unsafe extern "C" fn sidereon_tropo_mapping_factors_checked(
     out: *mut SidereonMappingFactors,
     out_error: *mut SidereonTropoMappingError,
 ) -> SidereonStatus {
+    clear_outputs!([out, out_error], []);
     engine_error_operation_boundary(
         "sidereon_tropo_mapping_factors_checked",
         SidereonStatus::Panic,
@@ -827,6 +829,7 @@ pub unsafe extern "C" fn sidereon_tropo_mapping_factors_checked_at_rtklib_epoch(
     out_error: *mut SidereonTropoMappingError,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_tropo_mapping_factors_checked_at_rtklib_epoch";
+    clear_outputs!([out, out_error], [options]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out.is_null() && !out_error.is_null() {
             let out_range = c_try!(checked_output_range(OP, out, 1, "out"));

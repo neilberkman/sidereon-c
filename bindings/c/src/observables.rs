@@ -184,6 +184,7 @@ pub unsafe extern "C" fn sidereon_observable_state_missing_position_ecef_m(
     out_position_ecef_m: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_position_ecef_m => len.min(3)], []);
     ffi_boundary(
         "sidereon_observable_state_missing_position_ecef_m",
         SidereonStatus::Panic,
@@ -308,6 +309,22 @@ pub unsafe extern "C" fn sidereon_sp3_emission_media_batch_at_j2000_s_v2(
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sp3_emission_media_batch_at_j2000_s_v2";
     crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        if sp3.is_null() {
+            let _ = initialize_emission_media_outputs(
+                OP,
+                count,
+                out_positions_ecef_m,
+                out_has_positions,
+                out_clocks_s,
+                out_has_clocks_s,
+                out_ionosphere_slant_delays_m,
+                out_has_ionosphere_slant_delays_m,
+                out_troposphere_delays_m,
+                out_has_troposphere_delays_m,
+                out_statuses,
+                out_result_statuses,
+            );
+        }
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         emission_media_batch_v2_common(
             OP,
@@ -363,6 +380,22 @@ pub unsafe extern "C" fn sidereon_broadcast_emission_media_batch_at_j2000_s_v2(
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_emission_media_batch_at_j2000_s_v2";
     crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        if broadcast.is_null() {
+            let _ = initialize_emission_media_outputs(
+                OP,
+                count,
+                out_positions_ecef_m,
+                out_has_positions,
+                out_clocks_s,
+                out_has_clocks_s,
+                out_ionosphere_slant_delays_m,
+                out_has_ionosphere_slant_delays_m,
+                out_troposphere_delays_m,
+                out_has_troposphere_delays_m,
+                out_statuses,
+                out_result_statuses,
+            );
+        }
         let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
         emission_media_batch_v2_common(
             OP,
@@ -416,6 +449,22 @@ pub unsafe extern "C" fn sidereon_sp3_emission_media_batch_at_j2000_s(
         "sidereon_sp3_emission_media_batch_at_j2000_s",
         SidereonStatus::Panic,
         || {
+            if sp3.is_null() {
+                let _ = initialize_emission_media_outputs(
+                    "sidereon_sp3_emission_media_batch_at_j2000_s",
+                    count,
+                    out_positions_ecef_m,
+                    out_has_positions,
+                    out_clocks_s,
+                    out_has_clocks_s,
+                    out_ionosphere_slant_delays_m,
+                    out_has_ionosphere_slant_delays_m,
+                    out_troposphere_delays_m,
+                    out_has_troposphere_delays_m,
+                    out_statuses,
+                    out_result_statuses,
+                );
+            }
             let sp3 = c_try!(require_ref(
                 sp3,
                 "sidereon_sp3_emission_media_batch_at_j2000_s",
@@ -474,6 +523,22 @@ pub unsafe extern "C" fn sidereon_broadcast_emission_media_batch_at_j2000_s(
         "sidereon_broadcast_emission_media_batch_at_j2000_s",
         SidereonStatus::Panic,
         || {
+            if broadcast.is_null() {
+                let _ = initialize_emission_media_outputs(
+                    "sidereon_broadcast_emission_media_batch_at_j2000_s",
+                    count,
+                    out_positions_ecef_m,
+                    out_has_positions,
+                    out_clocks_s,
+                    out_has_clocks_s,
+                    out_ionosphere_slant_delays_m,
+                    out_has_ionosphere_slant_delays_m,
+                    out_troposphere_delays_m,
+                    out_has_troposphere_delays_m,
+                    out_statuses,
+                    out_result_statuses,
+                );
+            }
             let broadcast = c_try!(require_ref(
                 broadcast,
                 "sidereon_broadcast_emission_media_batch_at_j2000_s",
@@ -776,6 +841,62 @@ fn emission_met_from_c(fn_name: &str, met: &SidereonMet) -> Result<Met, Sidereon
     })
 }
 
+/// Give every writable row the values of a refused call.
+#[allow(clippy::too_many_arguments)]
+unsafe fn reset_emission_media_outputs(
+    count: usize,
+    out_positions_ecef_m: *mut f64,
+    out_has_positions: *mut bool,
+    out_clocks_s: *mut f64,
+    out_has_clocks_s: *mut bool,
+    out_ionosphere_slant_delays_m: *mut f64,
+    out_has_ionosphere_slant_delays_m: *mut bool,
+    out_troposphere_delays_m: *mut f64,
+    out_has_troposphere_delays_m: *mut bool,
+    out_statuses: *mut SidereonEmissionMediaStatus,
+    out_result_statuses: *mut SidereonStatus,
+) {
+    for idx in 0..count {
+        let base = idx * 3;
+        if !out_positions_ecef_m.is_null() {
+            for axis in 0..3 {
+                out_positions_ecef_m.add(base + axis).write(f64::NAN);
+            }
+        }
+        if !out_has_positions.is_null() {
+            out_has_positions.add(idx).write(false);
+        }
+        if !out_clocks_s.is_null() {
+            out_clocks_s.add(idx).write(0.0);
+        }
+        if !out_has_clocks_s.is_null() {
+            out_has_clocks_s.add(idx).write(false);
+        }
+        if !out_ionosphere_slant_delays_m.is_null() {
+            out_ionosphere_slant_delays_m.add(idx).write(0.0);
+        }
+        if !out_has_ionosphere_slant_delays_m.is_null() {
+            out_has_ionosphere_slant_delays_m.add(idx).write(false);
+        }
+        if !out_troposphere_delays_m.is_null() {
+            out_troposphere_delays_m.add(idx).write(0.0);
+        }
+        if !out_has_troposphere_delays_m.is_null() {
+            out_has_troposphere_delays_m.add(idx).write(false);
+        }
+        if !out_statuses.is_null() {
+            out_statuses
+                .add(idx)
+                .write(SidereonEmissionMediaStatus::Error);
+        }
+        if !out_result_statuses.is_null() {
+            out_result_statuses
+                .add(idx)
+                .write(SidereonStatus::InvalidArgument);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 unsafe fn initialize_emission_media_outputs(
     fn_name: &str,
@@ -792,6 +913,31 @@ unsafe fn initialize_emission_media_outputs(
     out_result_statuses: *mut SidereonStatus,
 ) -> Result<(), SidereonStatus> {
     let position_values = checked_position_output_count(fn_name, count)?;
+    if out_positions_ecef_m.is_null()
+        || out_has_positions.is_null()
+        || out_clocks_s.is_null()
+        || out_has_clocks_s.is_null()
+        || out_ionosphere_slant_delays_m.is_null()
+        || out_has_ionosphere_slant_delays_m.is_null()
+        || out_troposphere_delays_m.is_null()
+        || out_has_troposphere_delays_m.is_null()
+        || out_statuses.is_null()
+        || out_result_statuses.is_null()
+    {
+        reset_emission_media_outputs(
+            count,
+            out_positions_ecef_m,
+            out_has_positions,
+            out_clocks_s,
+            out_has_clocks_s,
+            out_ionosphere_slant_delays_m,
+            out_has_ionosphere_slant_delays_m,
+            out_troposphere_delays_m,
+            out_has_troposphere_delays_m,
+            out_statuses,
+            out_result_statuses,
+        );
+    }
     require_out_array(
         out_positions_ecef_m,
         position_values,
@@ -899,25 +1045,19 @@ unsafe fn initialize_emission_media_outputs(
         reject_overlapping_optional_outputs(fn_name, &outputs)?;
     }
 
-    for idx in 0..count {
-        let base = idx * 3;
-        for axis in 0..3 {
-            out_positions_ecef_m.add(base + axis).write(f64::NAN);
-        }
-        out_has_positions.add(idx).write(false);
-        out_clocks_s.add(idx).write(0.0);
-        out_has_clocks_s.add(idx).write(false);
-        out_ionosphere_slant_delays_m.add(idx).write(0.0);
-        out_has_ionosphere_slant_delays_m.add(idx).write(false);
-        out_troposphere_delays_m.add(idx).write(0.0);
-        out_has_troposphere_delays_m.add(idx).write(false);
-        out_statuses
-            .add(idx)
-            .write(SidereonEmissionMediaStatus::Error);
-        out_result_statuses
-            .add(idx)
-            .write(SidereonStatus::InvalidArgument);
-    }
+    reset_emission_media_outputs(
+        count,
+        out_positions_ecef_m,
+        out_has_positions,
+        out_clocks_s,
+        out_has_clocks_s,
+        out_ionosphere_slant_delays_m,
+        out_has_ionosphere_slant_delays_m,
+        out_troposphere_delays_m,
+        out_has_troposphere_delays_m,
+        out_statuses,
+        out_result_statuses,
+    );
     Ok(())
 }
 
@@ -1385,6 +1525,11 @@ pub unsafe extern "C" fn sidereon_sp3_observables_batch_with_media(
     out_ok: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sp3_observables_batch_with_media";
+    clear_outputs!(
+        [out => count, out_ok => count],
+        [sp3, requests => count, options],
+        [crate::media_ranges(options)]
+    );
     crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         predict_batch_with_media_common(OP, &sp3.inner, requests, count, options, out, out_ok)
@@ -1413,6 +1558,11 @@ pub unsafe extern "C" fn sidereon_broadcast_observables_batch_with_media(
     out_ok: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_observables_batch_with_media";
+    clear_outputs!(
+        [out => count, out_ok => count],
+        [broadcast, requests => count, options],
+        [crate::media_ranges(options)]
+    );
     crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
         predict_batch_with_media_common(
@@ -1502,6 +1652,11 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_observables_batch(
     out_ok: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ephemeris_source_observables_batch";
+    clear_outputs!(
+        [out => count, out_ok => count],
+        [source, requests => count, options],
+        [crate::source_ranges(source)]
+    );
     crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
         match crate::ephemeris_source::with_observable_ephemeris_source(
             OP,
@@ -1540,6 +1695,11 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_observables_batch_with_media(
     out_ok: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ephemeris_source_observables_batch_with_media";
+    clear_outputs!(
+        [out => count, out_ok => count],
+        [source, requests => count, options],
+        [crate::source_ranges(source), crate::media_ranges(options)]
+    );
     crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
         match crate::ephemeris_source::with_observable_ephemeris_source(
             OP,
@@ -2259,9 +2419,9 @@ mod tests {
             unsafe { sidereon_observable_row_errors_info(row_errors, count, &mut invalid_info) },
             SidereonStatus::InvalidArgument
         );
-        assert_eq!(invalid_info.row_index, 77);
-        assert_eq!(invalid_info.status, SidereonStatus::Panic);
-        assert_eq!(invalid_info.payload_len, 99);
+        assert_eq!(invalid_info.row_index, 0);
+        assert_eq!(invalid_info.status, SidereonStatus::Ok);
+        assert_eq!(invalid_info.payload_len, 0);
         let mut canary = [0xA5u8; 8];
         written = usize::MAX;
         required = usize::MAX;

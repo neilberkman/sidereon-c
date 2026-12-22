@@ -516,6 +516,7 @@ pub unsafe extern "C" fn sidereon_icgem_gravity_field_header(
     out: *mut SidereonIcgemHeader,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_icgem_gravity_field_header";
+    clear_outputs!([out], [field]);
     read_gravity_handle(OP, field, out, |field| Ok(field.inner.header().into()))
 }
 
@@ -528,6 +529,7 @@ pub unsafe extern "C" fn sidereon_icgem_gravity_field_stored_max_degree(
     out: *mut u16,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_icgem_gravity_field_stored_max_degree";
+    clear_outputs!([out], [field]);
     read_gravity_handle(OP, field, out, |field| Ok(field.inner.stored_max_degree()))
 }
 
@@ -540,6 +542,7 @@ pub unsafe extern "C" fn sidereon_icgem_gravity_field_stored_max_order(
     out: *mut u16,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_icgem_gravity_field_stored_max_order";
+    clear_outputs!([out], [field]);
     read_gravity_handle(OP, field, out, |field| Ok(field.inner.stored_max_order()))
 }
 
@@ -552,6 +555,7 @@ pub unsafe extern "C" fn sidereon_icgem_gravity_field_is_time_variable(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_icgem_gravity_field_is_time_variable";
+    clear_outputs!([out], [field]);
     read_gravity_handle(OP, field, out, |field| Ok(field.inner.is_time_variable()))
 }
 
@@ -566,6 +570,7 @@ pub unsafe extern "C" fn sidereon_icgem_gravity_field_static_coefficient(
     out: *mut SidereonOptionalHarmonicCoefficient,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_icgem_gravity_field_static_coefficient";
+    clear_outputs!([out], [field]);
     read_gravity_handle(OP, field, out, |field| {
         Ok(field.inner.static_coefficient(degree, order).into())
     })
@@ -582,6 +587,7 @@ pub unsafe extern "C" fn sidereon_icgem_gravity_field_static_sigmas(
     out: *mut SidereonIcgemSigmas,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_icgem_gravity_field_static_sigmas";
+    clear_outputs!([out], [field]);
     read_gravity_handle(OP, field, out, |field| {
         Ok(field
             .inner
@@ -603,6 +609,7 @@ pub unsafe extern "C" fn sidereon_icgem_gravity_field_coefficient_at(
     out: *mut SidereonOptionalHarmonicCoefficient,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_icgem_gravity_field_coefficient_at";
+    clear_outputs!([out], [field]);
     read_gravity_handle(OP, field, out, |field| {
         field
             .inner
@@ -626,6 +633,7 @@ pub unsafe extern "C" fn sidereon_icgem_gravity_field_model_name(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_icgem_gravity_field_model_name";
+    clear_outputs!([out_written, out_required; out => capacity], [field]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -664,6 +672,7 @@ pub unsafe extern "C" fn sidereon_icgem_gravity_field_time_variable_terms(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_icgem_gravity_field_time_variable_terms";
+    clear_outputs!([out_written, out_required; out => capacity], [field]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -810,6 +819,7 @@ pub unsafe extern "C" fn sidereon_spherical_harmonic_gravity_is_time_variable(
     gravity: *const SidereonSphericalHarmonicGravity,
     out: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out], [gravity]);
     read_gravity_handle(
         "sidereon_spherical_harmonic_gravity_is_time_variable",
         gravity,
@@ -828,6 +838,7 @@ pub unsafe extern "C" fn sidereon_spherical_harmonic_gravity_body_fixed_accelera
     out: *mut SidereonVector3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_spherical_harmonic_gravity_body_fixed_acceleration_km_s2";
+    clear_outputs!([out], [gravity]);
     read_gravity_handle(OP, gravity, out, |gravity| {
         gravity
             .inner
@@ -849,6 +860,7 @@ pub unsafe extern "C" fn sidereon_spherical_harmonic_gravity_body_fixed_accelera
     out: *mut SidereonVector3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_spherical_harmonic_gravity_body_fixed_acceleration_at_km_s2";
+    clear_outputs!([out], [gravity]);
     read_gravity_handle(OP, gravity, out, |gravity| {
         gravity
             .inner
@@ -868,6 +880,7 @@ pub unsafe extern "C" fn sidereon_spherical_harmonic_gravity_body_fixed_potentia
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_spherical_harmonic_gravity_body_fixed_potential_km2_s2";
+    clear_outputs!([out], [gravity]);
     read_gravity_handle(OP, gravity, out, |gravity| {
         gravity
             .inner
@@ -888,6 +901,7 @@ pub unsafe extern "C" fn sidereon_spherical_harmonic_gravity_body_fixed_potentia
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_spherical_harmonic_gravity_body_fixed_potential_at_km2_s2";
+    clear_outputs!([out], [gravity]);
     read_gravity_handle(OP, gravity, out, |gravity| {
         gravity
             .inner
@@ -910,6 +924,7 @@ pub unsafe extern "C" fn sidereon_spherical_harmonic_gravity_body_fixed_perturba
     out_acceleration_m_s2: *mut SidereonVector3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_spherical_harmonic_gravity_body_fixed_perturbation_at_si";
+    clear_outputs!([out_potential_m2_s2, out_acceleration_m_s2], [gravity]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_potential = c_try!(require_out(out_potential_m2_s2, OP, "out_potential_m2_s2"));
         let out_accel = c_try!(require_out(
@@ -963,6 +978,7 @@ pub unsafe extern "C" fn sidereon_spherical_harmonic_gravity_coefficient_at(
     out: *mut SidereonOptionalHarmonicCoefficient,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_spherical_harmonic_gravity_coefficient_at";
+    clear_outputs!([out], [gravity]);
     read_gravity_handle(OP, gravity, out, |gravity| {
         gravity
             .inner
@@ -982,6 +998,7 @@ pub unsafe extern "C" fn sidereon_icgem_gravity_field_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_icgem_gravity_field_equal";
+    clear_outputs!([out], [left, right]);
     read_gravity_handle(OP, left, out, |left| {
         reject_output_overlaps_handle(OP, out, "out", right, "right")?;
         Ok(left.inner == require_ref(right, OP, "right")?.inner)
@@ -998,6 +1015,7 @@ pub unsafe extern "C" fn sidereon_spherical_harmonic_gravity_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_spherical_harmonic_gravity_equal";
+    clear_outputs!([out], [left, right]);
     read_gravity_handle(OP, left, out, |left| {
         reject_output_overlaps_handle(OP, out, "out", right, "right")?;
         Ok(left.inner == require_ref(right, OP, "right")?.inner)

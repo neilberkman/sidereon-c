@@ -504,6 +504,35 @@ fn record_degrade_reason(reason: Option<sidereon_core::astro::time::DegradeReaso
     LAST_DEGRADE_REASON.with(|slot| slot.set(value));
 }
 
+/// Clear every writable output of an exported function before its first check.
+///
+/// Each output is a pointer, or `pointer => count` for an array. A null output
+/// is skipped, so the other outputs are cleared all the same. The zero bytes are
+/// a null handle, a zero number, false and the first enumerator.
+///
+/// After a semicolon come the output buffers that report how much was written;
+/// they are not cleared. The second list has the inputs, and the third the
+/// memory behind pointers that an input holds. When an output or a buffer
+/// overlaps any other memory of the call, nothing is changed: a call may work in
+/// place, and one that refuses the overlap writes nothing.
+macro_rules! clear_outputs {
+    ([$($out:ident $(=> $out_count:expr)?),+ $(,)?
+      $(; $($buffer:ident $(=> $buffer_count:expr)?),+ $(,)?)?],
+     [$($input:ident $(=> $input_count:expr)?),* $(,)?]
+     $(, [$($held:expr),+ $(,)?])?) => {{
+        let inputs: &[$crate::ByteRange] =
+            &[$($crate::byte_range($input, clear_outputs!(@count $($input_count)?))),*];
+        $(let inputs: &[$crate::ByteRange] = &[inputs, $(&$held[..]),+].concat();)?
+        let outputs: &[$crate::ByteRange] =
+            &[$($crate::byte_range($out, clear_outputs!(@count $($out_count)?))),+];
+        let buffers: &[$crate::ByteRange] =
+            &[$($($crate::byte_range($buffer, clear_outputs!(@count $($buffer_count)?))),+)?];
+        $crate::clear_output_ranges(outputs, buffers, inputs);
+    }};
+    (@count) => { 1usize };
+    (@count $count:expr) => { $count };
+}
+
 /// Read the degradation reason recorded by the most recent ephemeris source
 /// state or transmit-clock query on this operating-system thread. After output
 /// pointer validation, each such query clears the record before source lookup
@@ -513,6 +542,7 @@ fn record_degrade_reason(reason: Option<sidereon_core::astro::time::DegradeReaso
 pub unsafe extern "C" fn sidereon_last_degrade_reason(
     out_reason: *mut SidereonDegradeReason,
 ) -> SidereonStatus {
+    clear_outputs!([out_reason], []);
     ffi_boundary(
         "sidereon_last_degrade_reason",
         SidereonStatus::Panic,
@@ -605,6 +635,102 @@ fn panic_message(payload: &(dyn Any + Send)) -> String {
     } else {
         "non-string panic payload".to_owned()
     }
+}
+
+/// First and one-past-last address of a caller's memory; empty when null.
+type ByteRange = (usize, usize);
+
+fn byte_range<T>(pointer: *const T, count: usize) -> ByteRange {
+    if pointer.is_null() {
+        return (0, 0);
+    }
+    let start = pointer as usize;
+    let bytes = count.saturating_mul(size_of::<T>());
+    (start, start.saturating_add(bytes))
+}
+
+/// Set the outputs to zero bytes. Nothing is changed when an output or a buffer
+/// overlaps an input, an output or another buffer. A null pointer, and a length that no memory can
+/// have, count as empty.
+///
+/// Safety: every other output addresses writable memory of the given length. It
+/// does not have to be aligned.
+unsafe fn clear_output_ranges(outputs: &[ByteRange], buffers: &[ByteRange], inputs: &[ByteRange]) {
+    let empty = |range: ByteRange| range.0 == range.1 || range.1 - range.0 > isize::MAX as usize;
+    let overlap = |a: ByteRange, b: ByteRange| !empty(a) && !empty(b) && a.0 < b.1 && b.0 < a.1;
+    for (index, &output) in outputs.iter().chain(buffers).enumerate() {
+        let mut others = outputs.iter().chain(buffers).skip(index + 1).chain(inputs);
+        if others.any(|&other| overlap(output, other)) {
+            return;
+        }
+    }
+    for &output in outputs.iter().filter(|&&output| !empty(output)) {
+        (output.0 as *mut u8).write_bytes(0, output.1 - output.0);
+    }
+}
+
+/// The handles that an array of `count` pointers names.
+unsafe fn pointee_ranges<T>(pointers: *const *const T, count: usize) -> Vec<ByteRange> {
+    if pointers.is_null() || count > isize::MAX as usize / size_of::<*const T>() {
+        return Vec::new();
+    }
+    slice::from_raw_parts(pointers, count)
+        .iter()
+        .map(|&pointer| byte_range(pointer, 1))
+        .collect()
+}
+
+unsafe fn context_ranges(context: *const SidereonPropagationContext) -> Vec<ByteRange> {
+    context.as_ref().map_or_else(Vec::new, |context| {
+        vec![
+            byte_range(context.de_ephemeris, 1),
+            byte_range(context.earth_orientation, 1),
+        ]
+    })
+}
+
+unsafe fn environment_ranges(
+    environment: *const SidereonStatePropagationEnvironment,
+) -> Vec<ByteRange> {
+    environment.as_ref().map_or_else(Vec::new, |environment| {
+        let mut ranges = context_ranges(environment.context);
+        ranges.extend([
+            byte_range(environment.context, 1),
+            byte_range(environment.space_weather, 1),
+            byte_range(environment.solar_shadow, 1),
+            byte_range(environment.earth_radiation_pressure, 1),
+        ]);
+        ranges
+    })
+}
+
+unsafe fn source_ranges(source: *const SidereonEphemerisSourceRef) -> Vec<ByteRange> {
+    source.as_ref().map_or_else(Vec::new, |source| {
+        vec![
+            byte_range(source.sp3, 1),
+            byte_range(source.broadcast, 1),
+            byte_range(source.precise_interpolant, 1),
+            byte_range(source.precise_artifact, 1),
+            byte_range(source.sbas_store, 1),
+            byte_range(source.ssr_store, 1),
+            byte_range(source.rinex_broadcast_context, 1),
+        ]
+    })
+}
+
+unsafe fn media_ranges(options: *const SidereonMediaPredictOptionsV1) -> Vec<ByteRange> {
+    options
+        .as_ref()
+        .map_or_else(Vec::new, |options| vec![byte_range(options.ionex, 1)])
+}
+
+unsafe fn ppp_corrections_ranges(options: *const SidereonPppCorrectionsOptions) -> Vec<ByteRange> {
+    options.as_ref().map_or_else(Vec::new, |options| {
+        vec![
+            byte_range(options.satellite_antenna, 1),
+            byte_range(options.code_bias, 1),
+        ]
+    })
 }
 
 /// Run an exported C entry point behind a panic boundary.
@@ -815,6 +941,8 @@ mod orbit;
 mod orbit_fit;
 mod orbit_parameters;
 mod orbit_scoring;
+#[cfg(test)]
+mod output_initialization_tests;
 mod ppp;
 mod ppp_cycle_slip;
 mod ppp_filter;
@@ -5422,6 +5550,40 @@ fn checked_position_output_count(fn_name: &str, count: usize) -> Result<usize, S
     })
 }
 
+/// Give every writable row the values of a refused call.
+#[allow(clippy::too_many_arguments)]
+unsafe fn reset_observable_state_outputs(
+    count: usize,
+    out_positions_ecef_m: *mut f64,
+    out_clocks_s: *mut f64,
+    out_has_clocks_s: *mut bool,
+    out_element_statuses: *mut SidereonObservableStateElementStatus,
+    out_result_statuses: *mut SidereonStatus,
+) {
+    for idx in 0..count {
+        let base = idx * 3;
+        for (axis, value) in OBSERVABLE_STATE_MISSING_POSITION_ECEF_M.iter().enumerate() {
+            out_positions_ecef_m.add(base + axis).write(*value);
+        }
+        if !out_clocks_s.is_null() {
+            out_clocks_s.add(idx).write(0.0);
+        }
+        if !out_has_clocks_s.is_null() {
+            out_has_clocks_s.add(idx).write(false);
+        }
+        if !out_element_statuses.is_null() {
+            out_element_statuses
+                .add(idx)
+                .write(SidereonObservableStateElementStatus::Error);
+        }
+        if !out_result_statuses.is_null() {
+            out_result_statuses
+                .add(idx)
+                .write(SidereonStatus::InvalidArgument);
+        }
+    }
+}
+
 unsafe fn initialize_observable_state_outputs(
     fn_name: &str,
     count: usize,
@@ -5432,6 +5594,21 @@ unsafe fn initialize_observable_state_outputs(
     out_result_statuses: *mut SidereonStatus,
 ) -> Result<(), SidereonStatus> {
     let position_values = checked_position_output_count(fn_name, count)?;
+    if out_positions_ecef_m.is_null()
+        || out_clocks_s.is_null()
+        || out_has_clocks_s.is_null()
+        || out_element_statuses.is_null()
+        || out_result_statuses.is_null()
+    {
+        reset_observable_state_outputs(
+            count,
+            out_positions_ecef_m,
+            out_clocks_s,
+            out_has_clocks_s,
+            out_element_statuses,
+            out_result_statuses,
+        );
+    }
     require_out_array(
         out_positions_ecef_m,
         position_values,
@@ -5474,20 +5651,14 @@ unsafe fn initialize_observable_state_outputs(
         reject_overlapping_optional_outputs(fn_name, &outputs)?;
     }
 
-    for idx in 0..count {
-        let base = idx * 3;
-        for (axis, value) in OBSERVABLE_STATE_MISSING_POSITION_ECEF_M.iter().enumerate() {
-            out_positions_ecef_m.add(base + axis).write(*value);
-        }
-        out_clocks_s.add(idx).write(0.0);
-        out_has_clocks_s.add(idx).write(false);
-        out_element_statuses
-            .add(idx)
-            .write(SidereonObservableStateElementStatus::Error);
-        out_result_statuses
-            .add(idx)
-            .write(SidereonStatus::InvalidArgument);
-    }
+    reset_observable_state_outputs(
+        count,
+        out_positions_ecef_m,
+        out_clocks_s,
+        out_has_clocks_s,
+        out_element_statuses,
+        out_result_statuses,
+    );
     Ok(())
 }
 

@@ -60,6 +60,7 @@ pub unsafe extern "C" fn sidereon_sbas_prn_to_satellite_id(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(
         "sidereon_sbas_prn_to_satellite_id",
         SidereonStatus::Panic,
@@ -134,6 +135,7 @@ pub unsafe extern "C" fn sidereon_parse_sbas_ems_lines(
     len: usize,
     out_blocks: *mut *mut SidereonSbasLogBlocks,
 ) -> SidereonStatus {
+    clear_outputs!([out_blocks], [data => len]);
     parse_sbas_log_lines(
         "sidereon_parse_sbas_ems_lines",
         data,
@@ -157,6 +159,7 @@ pub unsafe extern "C" fn sidereon_parse_sbas_rtklib_lines(
     len: usize,
     out_blocks: *mut *mut SidereonSbasLogBlocks,
 ) -> SidereonStatus {
+    clear_outputs!([out_blocks], [data => len]);
     parse_sbas_log_lines(
         "sidereon_parse_sbas_rtklib_lines",
         data,
@@ -283,6 +286,7 @@ pub unsafe extern "C" fn sidereon_sbas_log_blocks_bytes(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [blocks]);
     ffi_boundary(
         "sidereon_sbas_log_blocks_bytes",
         SidereonStatus::Panic,
@@ -680,6 +684,7 @@ pub unsafe extern "C" fn sidereon_sbas_block_info(
     block: *const SidereonSbasBlock,
     out_info: *mut SidereonSbasMessageInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out_info], [block]);
     ffi_boundary("sidereon_sbas_block_info", SidereonStatus::Panic, || {
         let out = c_try!(require_out(
             out_info,
@@ -703,6 +708,7 @@ pub unsafe extern "C" fn sidereon_sbas_block_prn_mask(
     out_present: *mut bool,
     out_mask: *mut SidereonSbasPrnMask,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_mask], [block]);
     ffi_boundary(
         "sidereon_sbas_block_prn_mask",
         SidereonStatus::Panic,
@@ -744,6 +750,7 @@ pub unsafe extern "C" fn sidereon_sbas_block_fast_corrections(
     out_present: *mut bool,
     out_fast: *mut SidereonSbasRawFastCorrections,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_fast], [block]);
     ffi_boundary(
         "sidereon_sbas_block_fast_corrections",
         SidereonStatus::Panic,
@@ -792,6 +799,7 @@ pub unsafe extern "C" fn sidereon_sbas_block_integrity(
     out_present: *mut bool,
     out_integrity: *mut SidereonSbasIntegrity,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_integrity], [block]);
     ffi_boundary(
         "sidereon_sbas_block_integrity",
         SidereonStatus::Panic,
@@ -833,6 +841,7 @@ pub unsafe extern "C" fn sidereon_sbas_block_fast_degradation(
     out_present: *mut bool,
     out_degradation: *mut SidereonSbasFastDegradation,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_degradation], [block]);
     ffi_boundary(
         "sidereon_sbas_block_fast_degradation",
         SidereonStatus::Panic,
@@ -879,6 +888,7 @@ pub unsafe extern "C" fn sidereon_sbas_block_geo_nav(
     out_present: *mut bool,
     out_geo_nav: *mut SidereonSbasGeoNavMessage,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_geo_nav], [block]);
     ffi_boundary("sidereon_sbas_block_geo_nav", SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(
             out_present,
@@ -927,6 +937,7 @@ pub unsafe extern "C" fn sidereon_sbas_block_igp_mask(
     out_present: *mut bool,
     out_mask: *mut SidereonSbasIgpMask,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_mask], [block]);
     ffi_boundary(
         "sidereon_sbas_block_igp_mask",
         SidereonStatus::Panic,
@@ -970,6 +981,7 @@ pub unsafe extern "C" fn sidereon_sbas_block_mixed_fast_corrections(
     out_present: *mut bool,
     out_fast: *mut SidereonSbasMixedFastCorrections,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_fast], [block]);
     ffi_boundary(
         "sidereon_sbas_block_mixed_fast_corrections",
         SidereonStatus::Panic,
@@ -1019,6 +1031,7 @@ pub unsafe extern "C" fn sidereon_sbas_block_long_term_half_info(
     out_present: *mut bool,
     out_info: *mut SidereonSbasLongTermHalfInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_info], [block]);
     ffi_boundary(
         "sidereon_sbas_block_long_term_half_info",
         SidereonStatus::Panic,
@@ -1068,6 +1081,7 @@ pub unsafe extern "C" fn sidereon_sbas_block_long_term_records(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [block]);
     ffi_boundary(
         "sidereon_sbas_block_long_term_records",
         SidereonStatus::Panic,
@@ -1111,6 +1125,7 @@ pub unsafe extern "C" fn sidereon_sbas_block_iono_delays(
     out_present: *mut bool,
     out_delays: *mut SidereonSbasIonoDelays,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_delays], [block]);
     ffi_boundary(
         "sidereon_sbas_block_iono_delays",
         SidereonStatus::Panic,
@@ -1164,6 +1179,7 @@ pub unsafe extern "C" fn sidereon_sbas_block_raw_data(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [block]);
     ffi_boundary(
         "sidereon_sbas_block_raw_data",
         SidereonStatus::Panic,
@@ -1197,6 +1213,7 @@ pub unsafe extern "C" fn sidereon_sbas_block_encode(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [block]);
     ffi_boundary("sidereon_sbas_block_encode", SidereonStatus::Panic, || {
         crate::rtcm::clear_rtcm_typed_error();
         c_try!(init_copy_counts(
@@ -1235,6 +1252,7 @@ pub unsafe extern "C" fn sidereon_sbas_block_free(block: *mut SidereonSbasBlock)
 pub unsafe extern "C" fn sidereon_sbas_store_new(
     out_store: *mut *mut SidereonSbasCorrectionStore,
 ) -> SidereonStatus {
+    clear_outputs!([out_store], []);
     ffi_boundary("sidereon_sbas_store_new", SidereonStatus::Panic, || {
         let out = c_try!(require_out(
             out_store,
@@ -1284,6 +1302,7 @@ pub unsafe extern "C" fn sidereon_sbas_store_ready_geos(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [store]);
     ffi_boundary(
         "sidereon_sbas_store_ready_geos",
         SidereonStatus::Panic,
@@ -1325,6 +1344,7 @@ pub unsafe extern "C" fn sidereon_sbas_store_preferred_geo(
     out_present: *mut bool,
     out_geo: *mut SidereonSatelliteToken,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_geo], [store]);
     ffi_boundary(
         "sidereon_sbas_store_preferred_geo",
         SidereonStatus::Panic,
@@ -1363,6 +1383,7 @@ pub unsafe extern "C" fn sidereon_sbas_store_fast_correction(
     out_present: *mut bool,
     out_correction: *mut SidereonSbasFastCorrection,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_correction], [store]);
     ffi_boundary(
         "sidereon_sbas_store_fast_correction",
         SidereonStatus::Panic,
@@ -1415,6 +1436,7 @@ pub unsafe extern "C" fn sidereon_sbas_store_long_term_correction(
     out_present: *mut bool,
     out_correction: *mut SidereonSbasLongTermCorrection,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_correction], [store]);
     ffi_boundary(
         "sidereon_sbas_store_long_term_correction",
         SidereonStatus::Panic,
@@ -1467,6 +1489,7 @@ pub unsafe extern "C" fn sidereon_sbas_store_geo_nav(
     out_present: *mut bool,
     out_state: *mut SidereonSbasGeoState,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_state], [store]);
     ffi_boundary("sidereon_sbas_store_geo_nav", SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(
             out_present,
@@ -1509,6 +1532,7 @@ pub unsafe extern "C" fn sidereon_sbas_store_iono_grid_igps(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [store]);
     ffi_boundary(
         "sidereon_sbas_store_iono_grid_igps",
         SidereonStatus::Panic,
@@ -1557,6 +1581,7 @@ pub unsafe extern "C" fn sidereon_sbas_store_iono_slant_delay_m(
     out_present: *mut bool,
     out_delay_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_delay_m], [store, receiver]);
     ffi_boundary(
         "sidereon_sbas_store_iono_slant_delay_m",
         SidereonStatus::Panic,
@@ -1621,6 +1646,7 @@ pub unsafe extern "C" fn sidereon_sbas_store_iono_grid(
     out_grid: *mut *mut SidereonSbasIonoGrid,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sbas_store_iono_grid";
+    clear_outputs!([out_present, out_grid], [store]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         *out_present = false;
@@ -1655,6 +1681,7 @@ pub unsafe extern "C" fn sidereon_sbas_iono_grid_from_igps(
     out_grid: *mut *mut SidereonSbasIonoGrid,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sbas_iono_grid_from_igps";
+    clear_outputs!([out_grid], [igps => igp_count]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_grid = c_try!(require_out(out_grid, OP, "out_grid"));
         *out_grid = ptr::null_mut();
@@ -1709,6 +1736,7 @@ pub unsafe extern "C" fn sidereon_sbas_iono_grid_igps(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sbas_iono_grid_igps";
+    clear_outputs!([out_written, out_required; out => len], [grid]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let grid = c_try!(require_ref(grid, OP, "grid"));
@@ -1740,6 +1768,7 @@ pub unsafe extern "C" fn sidereon_sbas_iono_grid_slant_delay_m(
     out_delay_m: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sbas_iono_grid_slant_delay_m";
+    clear_outputs!([out_present, out_delay_m], [grid, receiver]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         *out_present = false;
@@ -1779,6 +1808,7 @@ pub unsafe extern "C" fn sidereon_sbas_corrected_state(
     out_position_ecef_m: *mut f64,
     out_clock_s: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_position_ecef_m => 3, out_clock_s], [broadcast, store]);
     ffi_boundary(
         "sidereon_sbas_corrected_state",
         SidereonStatus::Panic,
@@ -1900,6 +1930,10 @@ pub unsafe extern "C" fn sidereon_sbas_transmit_epoch_clock_at_epoch_queries(
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sbas_transmit_epoch_clock_at_epoch_queries";
+    clear_outputs!(
+        [out_has_clock, out_clock_s, out_degraded],
+        [broadcast, store, transmit_epoch, selection_epoch]
+    );
     crate::engine_error::engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_has_clock = c_try!(require_out(out_has_clock, FN_NAME, "out_has_clock"));
         let out_clock_s = c_try!(require_out(out_clock_s, FN_NAME, "out_clock_s"));
@@ -1949,6 +1983,7 @@ pub unsafe extern "C" fn sidereon_sbas_clock_relativity_at_epoch_query(
     out_term_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sbas_clock_relativity_at_epoch_query";
+    clear_outputs!([out_kind, out_term_s], [broadcast, store, epoch, position_ecef_m => 3]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_kind = c_try!(require_out(out_kind, FN_NAME, "out_kind"));
         let out_term_s = c_try!(require_out(out_term_s, FN_NAME, "out_term_s"));
@@ -2039,6 +2074,7 @@ pub unsafe extern "C" fn sidereon_sbas_query_time_scale(
     out_time_scale: *mut u32,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sbas_query_time_scale";
+    clear_outputs!([out_has_time_scale, out_time_scale], [broadcast, store]);
     write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
         let broadcast = require_ref(broadcast, FN_NAME, "broadcast")?;
         let store = require_ref(store, FN_NAME, "store")?;
@@ -2069,6 +2105,7 @@ pub unsafe extern "C" fn sidereon_sbas_velocity_selected_at_epoch_query(
     out_velocity_ecef_m_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sbas_velocity_selected_at_epoch_query";
+    clear_outputs!([out_velocity_ecef_m_s => 3], [broadcast, store, epoch]);
     crate::engine_error::observables_error_operation_boundary(
         FN_NAME,
         SidereonStatus::Panic,
@@ -2262,6 +2299,7 @@ pub unsafe extern "C" fn sidereon_sbas_store_unassigned_mask_corrections(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sbas_store_unassigned_mask_corrections";
+    clear_outputs!([out_present, out_written, out_required; out => len], [store]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_present.is_null() {
             *out_present = false;
@@ -3051,6 +3089,7 @@ pub unsafe extern "C" fn sidereon_sbas_iono_grid_slant_variance_m2_with_model(
     has_value: *mut u8,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sbas_iono_grid_slant_variance_m2_with_model";
+    clear_outputs!([out, has_value], [grid]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let grid = c_try!(require_ref(grid, OP, "grid"));
         let receiver = c_try!(geodetic_to_wgs84(OP, "receiver", receiver));

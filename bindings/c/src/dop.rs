@@ -190,6 +190,7 @@ pub unsafe extern "C" fn sidereon_dop_rtklib(
     out_dop: *mut SidereonDop,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_dop_rtklib";
+    clear_outputs!([out_dop], [azimuth_elevation_rad => count]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_dop = c_try!(require_uninit_out(out_dop, OP, "out_dop"));
         let pairs = azimuth_elevation_pairs(OP, azimuth_elevation_rad, count);

@@ -157,6 +157,7 @@ pub unsafe extern "C" fn sidereon_ntrip_request_bytes(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [config]);
     ffi_boundary(
         "sidereon_ntrip_request_bytes",
         SidereonStatus::Panic,
@@ -312,6 +313,7 @@ pub unsafe extern "C" fn sidereon_ntrip_machine_try_gga_message(
     out_present: *mut bool,
     out_bytes: *mut *mut SidereonNtripBytes,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_bytes], [machine, position]);
     ffi_boundary(
         "sidereon_ntrip_machine_try_gga_message",
         SidereonStatus::Panic,
@@ -360,6 +362,7 @@ pub unsafe extern "C" fn sidereon_ntrip_machine_state(
     machine: *const SidereonNtripMachine,
     out_state: *mut u32,
 ) -> SidereonStatus {
+    clear_outputs!([out_state], [machine]);
     ffi_boundary(
         "sidereon_ntrip_machine_state",
         SidereonStatus::Panic,
@@ -399,6 +402,7 @@ pub unsafe extern "C" fn sidereon_ntrip_events_count(
     events: *const SidereonNtripEvents,
     out_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_count], [events]);
     ffi_boundary("sidereon_ntrip_events_count", SidereonStatus::Panic, || {
         let out = c_try!(require_out(
             out_count,
@@ -417,6 +421,7 @@ pub unsafe extern "C" fn sidereon_ntrip_events_event(
     index: usize,
     out_info: *mut SidereonNtripEventInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out_info], [events]);
     ffi_boundary("sidereon_ntrip_events_event", SidereonStatus::Panic, || {
         let out = c_try!(require_out(
             out_info,
@@ -445,6 +450,7 @@ pub unsafe extern "C" fn sidereon_ntrip_events_payload(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [events]);
     ffi_boundary(
         "sidereon_ntrip_events_payload",
         SidereonStatus::Panic,
@@ -493,6 +499,7 @@ pub unsafe extern "C" fn sidereon_ntrip_events_detail(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [events]);
     ffi_boundary(
         "sidereon_ntrip_events_detail",
         SidereonStatus::Panic,
@@ -587,6 +594,7 @@ pub unsafe extern "C" fn sidereon_ntrip_bytes(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [bytes]);
     ffi_boundary("sidereon_ntrip_bytes", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_ntrip_bytes",
@@ -618,6 +626,7 @@ pub unsafe extern "C" fn sidereon_ntrip_sourcetable_parse(
     len: usize,
     out_table: *mut *mut SidereonNtripSourcetable,
 ) -> SidereonStatus {
+    clear_outputs!([out_table], [data => len]);
     ffi_boundary(
         "sidereon_ntrip_sourcetable_parse",
         SidereonStatus::Panic,
@@ -649,6 +658,7 @@ pub unsafe extern "C" fn sidereon_ntrip_sourcetable_summary(
     table: *const SidereonNtripSourcetable,
     out_summary: *mut SidereonNtripSourcetableSummary,
 ) -> SidereonStatus {
+    clear_outputs!([out_summary], [table]);
     ffi_boundary(
         "sidereon_ntrip_sourcetable_summary",
         SidereonStatus::Panic,
@@ -677,6 +687,7 @@ pub unsafe extern "C" fn sidereon_ntrip_sourcetable_streams(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [table]);
     ffi_boundary(
         "sidereon_ntrip_sourcetable_streams",
         SidereonStatus::Panic,
@@ -714,6 +725,7 @@ pub unsafe extern "C" fn sidereon_ntrip_sourcetable_to_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [table]);
     ffi_boundary(
         "sidereon_ntrip_sourcetable_to_text",
         SidereonStatus::Panic,

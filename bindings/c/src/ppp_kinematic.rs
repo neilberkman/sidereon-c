@@ -361,6 +361,7 @@ unsafe fn copy_text(
 pub unsafe extern "C" fn sidereon_ppp_kinematic_config_default(
     out: *mut *mut SidereonPppKinematicConfig,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     let f = "sidereon_ppp_kinematic_config_default";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, f, "out"));
@@ -380,6 +381,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_config_info(
     config: *const SidereonPppKinematicConfig,
     out: *mut SidereonPppKinematicConfigInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], [config]);
     let f = "sidereon_ppp_kinematic_config_info";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -487,6 +489,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_config_equal(
     right: *const SidereonPppKinematicConfig,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let f = "sidereon_ppp_kinematic_config_equal";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -522,6 +525,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_config_free(
 pub unsafe extern "C" fn sidereon_ppp_kinematic_state_default(
     out: *mut *mut SidereonPppKinematicState,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     let f = "sidereon_ppp_kinematic_state_default";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, f, "out"));
@@ -583,6 +587,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_state_info(
     state: *const SidereonPppKinematicState,
     out: *mut SidereonPppKinematicStateInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], [state]);
     let f = "sidereon_ppp_kinematic_state_info";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(f, out, "out", state, "state"));
@@ -624,6 +629,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_state_ambiguity_id(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [state]);
     let f = "sidereon_ppp_kinematic_state_ambiguity_id";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         let (k, _) = c_try!(state_ambiguity(f, state, index));
@@ -656,6 +662,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_state_covariance(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [state]);
     let f = "sidereon_ppp_kinematic_state_covariance";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         let v = c_try!(require_ref(state, f, "state"));
@@ -696,6 +703,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_state_equal(
     right: *const SidereonPppKinematicState,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let f = "sidereon_ppp_kinematic_state_equal";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -806,6 +814,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_update_summary_info(
     summary: *const SidereonPppKinematicUpdateSummary,
     out: *mut SidereonPppKinematicUpdateSummaryInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], [summary]);
     let f = "sidereon_ppp_kinematic_update_summary_info";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -831,6 +840,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_update_summary_used_satellite(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [summary]);
     let f = "sidereon_ppp_kinematic_update_summary_used_satellite";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         let v = c_try!(require_ref(summary, f, "summary"))
@@ -848,6 +858,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_update_summary_ssr_bias_exclusio
     index: usize,
     out: *mut SidereonPppSsrBiasExclusion,
 ) -> SidereonStatus {
+    clear_outputs!([out], [summary]);
     let f = "sidereon_ppp_kinematic_update_summary_ssr_bias_exclusion";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -870,6 +881,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_update_summary_unplaced_observat
     index: usize,
     out: *mut SidereonPppUnplacedObservationV2,
 ) -> SidereonStatus {
+    clear_outputs!([out], [summary]);
     let f = "sidereon_ppp_kinematic_update_summary_unplaced_observation";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -894,6 +906,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_update_summary_equal(
     right: *const SidereonPppKinematicUpdateSummary,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let f = "sidereon_ppp_kinematic_update_summary_equal";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -978,6 +991,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_result_epoch_count(
     result: *const SidereonPppKinematicResult,
     out: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let f = "sidereon_ppp_kinematic_result_epoch_count";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -994,6 +1008,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_result_epoch_info(
     index: usize,
     out: *mut SidereonPppKinematicEpochSolutionInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let f = "sidereon_ppp_kinematic_result_epoch_info";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -1039,6 +1054,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_result_ambiguity_id(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let f = "sidereon_ppp_kinematic_result_ambiguity_id";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         let (k, _) = c_try!(solution_ambiguity(f, result, epoch, index));
@@ -1076,6 +1092,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_result_used_satellite(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let f = "sidereon_ppp_kinematic_result_used_satellite";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         let v = c_try!(solution(f, result, epoch))
@@ -1093,6 +1110,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_result_ssr_bias_exclusion(
     index: usize,
     out: *mut SidereonPppSsrBiasExclusion,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let f = "sidereon_ppp_kinematic_result_ssr_bias_exclusion";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -1115,6 +1133,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_result_unplaced_observation(
     index: usize,
     out: *mut SidereonPppUnplacedObservationV2,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let f = "sidereon_ppp_kinematic_result_unplaced_observation";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -1139,6 +1158,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_result_equal(
     right: *const SidereonPppKinematicResult,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let f = "sidereon_ppp_kinematic_result_equal";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
@@ -1178,6 +1198,7 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_solve_error_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     let f = "sidereon_ppp_kinematic_solve_error_text";
     let error = match kind {
         SidereonPppKinematicSolveErrorKind::NoEphemeris => core::KinematicSolveError::NoEphemeris {

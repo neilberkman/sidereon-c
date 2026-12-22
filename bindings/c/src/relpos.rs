@@ -438,6 +438,7 @@ pub unsafe extern "C" fn sidereon_rtklib_satellite_system(
     out_prn: *mut u16,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtklib_satellite_system";
+    clear_outputs!([out_system, out_prn], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let system_range = c_try!(checked_output_range(OP, out_system, 1, "out_system"));
         let prn_range = c_try!(checked_output_range(OP, out_prn, 1, "out_prn"));
@@ -589,6 +590,7 @@ pub unsafe extern "C" fn sidereon_rtklib_relpos_state(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtklib_relpos_state";
+    clear_outputs!([out_written, out_required; out => capacity], [filter]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -626,6 +628,7 @@ pub unsafe extern "C" fn sidereon_rtklib_relpos_covariance(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtklib_relpos_covariance";
+    clear_outputs!([out_written, out_required; out => capacity], [filter]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,

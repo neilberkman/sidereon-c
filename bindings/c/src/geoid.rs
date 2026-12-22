@@ -92,6 +92,7 @@ pub(crate) fn geoid_error_to_c(err: &GeoidError) -> (SidereonGeoidError, Vec<(u3
 pub unsafe extern "C" fn sidereon_last_geoid_error(
     out_error: *mut SidereonGeoidError,
 ) -> SidereonStatus {
+    clear_outputs!([out_error], []);
     ffi_boundary("sidereon_last_geoid_error", SidereonStatus::Panic, || {
         let out = c_try!(require_out(
             out_error,
@@ -200,6 +201,7 @@ pub unsafe extern "C" fn sidereon_geoid_undulation(
     lon_rad: f64,
     out_undulation_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_undulation_m], []);
     ffi_boundary("sidereon_geoid_undulation", SidereonStatus::Panic, || {
         let out = c_try!(require_out(
             out_undulation_m,
@@ -226,6 +228,7 @@ pub unsafe extern "C" fn sidereon_orthometric_height_m(
     lon_rad: f64,
     out_height_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_height_m], []);
     ffi_boundary(
         "sidereon_orthometric_height_m",
         SidereonStatus::Panic,
@@ -256,6 +259,7 @@ pub unsafe extern "C" fn sidereon_ellipsoidal_height_m(
     lon_rad: f64,
     out_height_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_height_m], []);
     ffi_boundary(
         "sidereon_ellipsoidal_height_m",
         SidereonStatus::Panic,
@@ -496,6 +500,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_undulation_proj_rad(
     out_error: *mut SidereonProjVgridshiftError,
     out_undulation_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_error, out_undulation_m], [grid]);
     ffi_boundary(
         "sidereon_geoid_grid_undulation_proj_rad",
         SidereonStatus::Panic,
@@ -661,6 +666,7 @@ pub unsafe extern "C" fn sidereon_egm96_undulation(
     lon_rad: f64,
     out: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary("sidereon_egm96_undulation", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_egm96_undulation", "out"));
         *out = c_try!(checked_geoid_value(
@@ -684,6 +690,7 @@ pub unsafe extern "C" fn sidereon_egm96_orthometric_height_m(
     lon_rad: f64,
     out: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary(
         "sidereon_egm96_orthometric_height_m",
         SidereonStatus::Panic,
@@ -715,6 +722,7 @@ pub unsafe extern "C" fn sidereon_egm96_ellipsoidal_height_m(
     lon_rad: f64,
     out: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary(
         "sidereon_egm96_ellipsoidal_height_m",
         SidereonStatus::Panic,
@@ -751,6 +759,7 @@ pub unsafe extern "C" fn sidereon_geoid_undulations_rad(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [points => point_count]);
     ffi_boundary(
         "sidereon_geoid_undulations_rad",
         SidereonStatus::Panic,
@@ -784,6 +793,7 @@ pub unsafe extern "C" fn sidereon_geoid_undulations_deg(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [points => point_count]);
     ffi_boundary(
         "sidereon_geoid_undulations_deg",
         SidereonStatus::Panic,
@@ -817,6 +827,7 @@ pub unsafe extern "C" fn sidereon_egm96_undulations_rad(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [points => point_count]);
     ffi_boundary(
         "sidereon_egm96_undulations_rad",
         SidereonStatus::Panic,
@@ -850,6 +861,7 @@ pub unsafe extern "C" fn sidereon_egm96_undulations_deg(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [points => point_count]);
     ffi_boundary(
         "sidereon_egm96_undulations_deg",
         SidereonStatus::Panic,
@@ -1010,6 +1022,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_undulations_rad(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [grid, points => point_count]);
     ffi_boundary(
         "sidereon_geoid_grid_undulations_rad",
         SidereonStatus::Panic,
@@ -1050,6 +1063,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_undulations_deg(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [grid, points => point_count]);
     ffi_boundary(
         "sidereon_geoid_grid_undulations_deg",
         SidereonStatus::Panic,
@@ -1088,6 +1102,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_orthometric_height_rad(
     lon_rad: f64,
     out_height_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_height_m], [grid]);
     ffi_boundary(
         "sidereon_geoid_grid_orthometric_height_rad",
         SidereonStatus::Panic,
@@ -1120,6 +1135,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_ellipsoidal_height_rad(
     lon_rad: f64,
     out_height_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_height_m], [grid]);
     ffi_boundary(
         "sidereon_geoid_grid_ellipsoidal_height_rad",
         SidereonStatus::Panic,
@@ -2187,6 +2203,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_reference_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geoid_grid_reference_text";
+    clear_outputs!([out_written, out_required; out => len], [grid]);
     geoid_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let reference = c_try!(require_ref(grid, OP, "grid")).inner.reference();
@@ -2225,6 +2242,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_prescribed_interpolation(
     out: *mut i32,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geoid_grid_prescribed_interpolation";
+    clear_outputs!([out], [grid]);
     geoid_operation_boundary(OP, SidereonStatus::Panic, || {
         let reference = c_try!(require_ref(grid, OP, "grid")).inner.reference();
         let out = c_try!(require_out(out, OP, "out"));
@@ -2291,6 +2309,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_query(
     out: *mut SidereonGeoidQueryResult,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geoid_grid_query";
+    clear_outputs!([out], [grid, query]);
     geoid_operation_boundary(OP, SidereonStatus::Panic, || {
         let grid = &c_try!(require_ref(grid, OP, "grid")).inner;
         let query = *c_try!(require_ref(query, OP, "query"));

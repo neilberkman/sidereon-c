@@ -146,6 +146,7 @@ pub unsafe extern "C" fn sidereon_integrity_metric_sigma(
     out_sigma: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_integrity_metric_sigma";
+    clear_outputs!([out_sigma], [gain_row => len, sigmas_m => len]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_sigma = c_try!(require_out(out_sigma, OP, "out_sigma"));
         let computed = (|| -> Result<f64, SidereonStatus> {
@@ -181,6 +182,7 @@ pub unsafe extern "C" fn sidereon_integrity_metric_cross(
     out_cross: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_integrity_metric_cross";
+    clear_outputs!([out_cross], [gain_row_a => len, gain_row_b => len, sigmas_m => len]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_cross = c_try!(require_out(out_cross, OP, "out_cross"));
         let computed = (|| -> Result<f64, SidereonStatus> {
@@ -222,6 +224,7 @@ pub unsafe extern "C" fn sidereon_integrity_erfc_inv(
     out_value: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_integrity_erfc_inv";
+    clear_outputs!([out_has_value, out_value], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_has_value.is_null() && !out_value.is_null() {
             let outputs = [
@@ -259,6 +262,7 @@ pub unsafe extern "C" fn sidereon_integrity_normal_q_inv(
     out_value: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_integrity_normal_q_inv";
+    clear_outputs!([out_has_value, out_value], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_has_value.is_null() && !out_value.is_null() {
             let outputs = [

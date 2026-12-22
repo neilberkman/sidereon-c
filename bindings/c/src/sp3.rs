@@ -1308,6 +1308,7 @@ pub unsafe extern "C" fn sidereon_sp3_last_error_info(
     out: *mut SidereonSp3ErrorInfo,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_last_error_info";
+    clear_outputs!([out], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, FN_NAME, "out"));
         *out = LAST_SP3_TYPED_ERROR.with(|slot| {
@@ -1346,6 +1347,7 @@ pub unsafe extern "C" fn sidereon_sp3_last_error_payload(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_last_error_payload";
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let payload = LAST_SP3_TYPED_ERROR.with(|slot| {
@@ -1942,6 +1944,7 @@ pub unsafe extern "C" fn sidereon_sp3_load_exact(
     out_sp3: *mut *mut SidereonSp3,
     out_coverage: *mut SidereonExactSp3Coverage,
 ) -> SidereonStatus {
+    clear_outputs!([out_sp3, out_coverage], [data => len, request]);
     sidereon_sp3_load_exact_with_gap_threshold_factor(
         data,
         len,
@@ -1969,6 +1972,7 @@ pub unsafe extern "C" fn sidereon_sp3_load_exact_with_gap_threshold_factor(
     out_coverage: *mut SidereonExactSp3Coverage,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_load_exact_with_gap_threshold_factor";
+    clear_outputs!([out_sp3, out_coverage], [data => len, request]);
     sp3_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_sp3 = c_try!(require_out(out_sp3, FN_NAME, "out_sp3"));
         *out_sp3 = ptr::null_mut();
@@ -2127,6 +2131,10 @@ pub unsafe extern "C" fn sidereon_sp3_check_continuity(
     out_residuals_checked: *mut usize,
     out_residuals_skipped: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_defects, out_residuals_checked, out_residuals_skipped],
+        [sp3]
+    );
     sidereon_sp3_check_continuity_with_gap_threshold_factor(
         sp3,
         orbit_class,
@@ -2161,6 +2169,10 @@ pub unsafe extern "C" fn sidereon_sp3_check_continuity_with_gap_threshold_factor
     out_residuals_skipped: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_check_continuity_with_gap_threshold_factor";
+    clear_outputs!(
+        [out_defects, out_residuals_checked, out_residuals_skipped],
+        [sp3]
+    );
     sp3_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_defects = c_try!(require_out(out_defects, FN_NAME, "out_defects"));
         *out_defects = 0;
@@ -2211,6 +2223,7 @@ pub unsafe extern "C" fn sidereon_sp3_stencil_extent(
     out_after_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_stencil_extent";
+    clear_outputs!([out_before_s, out_after_s], [sp3]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_before_s = c_try!(require_out(out_before_s, FN_NAME, "out_before_s"));
         *out_before_s = 0.0;
@@ -2270,6 +2283,7 @@ pub unsafe extern "C" fn sidereon_sp3_continuity_verdict_json(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], [sp3]);
     sidereon_sp3_continuity_verdict_json_with_gap_threshold_factor(
         sp3,
         orbit_class,
@@ -2332,6 +2346,7 @@ pub unsafe extern "C" fn sidereon_sp3_continuity_verdict_json_with_gap_threshold
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_continuity_verdict_json_with_gap_threshold_factor";
+    clear_outputs!([out_written, out_required; out => out_len], [sp3]);
     sp3_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
@@ -2386,6 +2401,7 @@ pub unsafe extern "C" fn sidereon_sp3_continuity_report_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_continuity_report_json";
+    clear_outputs!([out_written, out_required; out => out_len], [sp3, options]);
     sp3_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
@@ -2428,6 +2444,7 @@ pub unsafe extern "C" fn sidereon_sp3_continuity_verdict_json_with_options(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_continuity_verdict_json_with_options";
+    clear_outputs!([out_written, out_required; out => out_len], [sp3, options]);
     sp3_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
@@ -2494,6 +2511,7 @@ pub unsafe extern "C" fn sidereon_sp3_declared_start_j2000_seconds(
     out_seconds: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_declared_start_j2000_seconds";
+    clear_outputs!([out_present, out_seconds], [sp3]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_present.is_null() && !out_seconds.is_null() {
             let outputs = [
@@ -2546,6 +2564,7 @@ pub unsafe extern "C" fn sidereon_sp3_satellites(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sp3]);
     ffi_boundary("sidereon_sp3_satellites", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_sp3_satellites",
@@ -2588,6 +2607,7 @@ pub unsafe extern "C" fn sidereon_sp3_epochs_j2000_seconds(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sp3]);
     ffi_boundary(
         "sidereon_sp3_epochs_j2000_seconds",
         SidereonStatus::Panic,
@@ -2799,6 +2819,7 @@ pub unsafe extern "C" fn sidereon_sp3_transmit_state_rtklib(
     out_state: *mut SidereonSp3State,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_transmit_state_rtklib";
+    clear_outputs!([out_transmit_epoch, out_state], [sp3]);
     sp3_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_transmit_epoch = c_try!(require_out(
             out_transmit_epoch,
@@ -2900,6 +2921,10 @@ pub unsafe extern "C" fn sidereon_sp3_source_transmit_epoch_clock_at_epoch_queri
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_source_transmit_epoch_clock_at_epoch_queries";
+    clear_outputs!(
+        [out_has_clock, out_clock_s, out_degraded],
+        [sp3, transmit_epoch, selection_epoch]
+    );
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_has_clock.is_null() && !out_clock_s.is_null() && !out_degraded.is_null() {
             let outputs = [
@@ -2975,6 +3000,7 @@ pub unsafe extern "C" fn sidereon_sp3_source_clock_relativity_at_epoch_query(
     out_term_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_source_clock_relativity_at_epoch_query";
+    clear_outputs!([out_kind, out_term_s], [sp3, epoch, position_ecef_m => 3]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_kind.is_null() && !out_term_s.is_null() {
             let outputs = [
@@ -3070,6 +3096,7 @@ pub unsafe extern "C" fn sidereon_sp3_source_query_time_scale(
     out_time_scale: *mut u32,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_source_query_time_scale";
+    clear_outputs!([out_has_time_scale, out_time_scale], [sp3]);
     write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
         let sp3 = require_ref(sp3, FN_NAME, "sp3")?;
         Ok(sidereon_core::positioning::EphemerisSource::query_time_scale(&sp3.inner))
@@ -3088,6 +3115,7 @@ pub unsafe extern "C" fn sidereon_sp3_rinex_spp_receive_time_scale(
     out_time_scale: *mut u32,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_rinex_spp_receive_time_scale";
+    clear_outputs!([out_has_time_scale, out_time_scale], [sp3]);
     write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
         let sp3 = require_ref(sp3, FN_NAME, "sp3")?;
         Ok(
@@ -3112,6 +3140,7 @@ pub unsafe extern "C" fn sidereon_sp3_velocity_selected_at_epoch_query(
     out_velocity_ecef_m_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_velocity_selected_at_epoch_query";
+    clear_outputs!([out_velocity_ecef_m_s => 3], [sp3, epoch]);
     crate::engine_error::observables_error_operation_boundary(
         FN_NAME,
         SidereonStatus::Panic,
@@ -3357,6 +3386,10 @@ pub unsafe extern "C" fn sidereon_sp3_interpolate(
     clock_len: usize,
     out_written: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written; out_position_m => position_len, out_clock_s => clock_len],
+        [sp3, j2000_seconds => epoch_count]
+    );
     sp3_operation_boundary("sidereon_sp3_interpolate", SidereonStatus::Panic, || {
         if out_written.is_null() {
             set_last_error("sidereon_sp3_interpolate: null out_written");
@@ -3511,6 +3544,7 @@ pub unsafe extern "C" fn sidereon_sp3_to_sp3_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sp3]);
     sp3_operation_boundary("sidereon_sp3_to_sp3_text", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_sp3_to_sp3_text",
@@ -3685,6 +3719,7 @@ pub unsafe extern "C" fn sidereon_sp3_write_result_get_rounding_report(
     out_report: *mut SidereonSp3RoundingReport,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_write_result_get_rounding_report";
+    clear_outputs!([out_has_report, out_report], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_has_report = c_try!(require_out(out_has_report, FN_NAME, "out_has_report"));
         let out_report = c_try!(require_out(out_report, FN_NAME, "out_report"));
@@ -3713,6 +3748,7 @@ pub unsafe extern "C" fn sidereon_sp3_write_result_get_accuracy_rounding_report(
     out_report: *mut SidereonSp3AccuracyRoundingReport,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_write_result_get_accuracy_rounding_report";
+    clear_outputs!([out_has_report, out_report], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_has_report = c_try!(require_out(out_has_report, FN_NAME, "out_has_report"));
         let out_report = c_try!(require_out(out_report, FN_NAME, "out_report"));
@@ -3746,6 +3782,7 @@ pub unsafe extern "C" fn sidereon_sp3_write_result_get_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_write_result_get_text";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let result = c_try!(require_ref(result, FN_NAME, "result"));
@@ -3780,6 +3817,7 @@ pub unsafe extern "C" fn sidereon_sp3_write_result_get_message(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_write_result_get_message";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let result = c_try!(require_ref(result, FN_NAME, "result"));
@@ -3812,6 +3850,7 @@ pub unsafe extern "C" fn sidereon_sp3_write_result_get_field(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_write_result_get_field";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let result = c_try!(require_ref(result, FN_NAME, "result"));
@@ -3844,6 +3883,7 @@ pub unsafe extern "C" fn sidereon_sp3_write_result_get_text_value(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_write_result_get_text_value";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let result = c_try!(require_ref(result, FN_NAME, "result"));
@@ -3878,6 +3918,7 @@ pub unsafe extern "C" fn sidereon_sp3_clock_reference_offsets(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [reference, other]);
     ffi_boundary(
         "sidereon_sp3_clock_reference_offsets",
         SidereonStatus::Panic,
@@ -4074,6 +4115,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_input_identity_schema_version(
     out_schema_version: *mut u8,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_input_identity_schema_version";
+    clear_outputs!([out_schema_version], [identity]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let identity = c_try!(require_ref(identity, FN_NAME, "identity"));
         let output = c_try!(require_out(
@@ -4097,6 +4139,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_input_identity_stable_id(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_input_identity_stable_id";
+    clear_outputs!([out_written, out_required; out_stable_id => out_stable_id_len], [identity]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let identity = c_try!(require_ref(identity, FN_NAME, "identity"));
@@ -4120,6 +4163,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_input_identity_contributor_count(
     out_count: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_input_identity_contributor_count";
+    clear_outputs!([out_count], [identity]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let identity = c_try!(require_ref(identity, FN_NAME, "identity"));
         let output = c_try!(require_out(out_count, FN_NAME, "out_count"));
@@ -4136,6 +4180,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_input_identity_contributor(
     out_contributor: *mut SidereonSp3ArtifactIdentity,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_input_identity_contributor";
+    clear_outputs!([out_contributor], [identity]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let identity = c_try!(require_ref(identity, FN_NAME, "identity"));
         let contributor = c_try!(identity.inner.contributors.get(index).ok_or_else(|| {
@@ -4157,6 +4202,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_input_identity_precedence_contributo
     out_count: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_input_identity_precedence_contributor_count";
+    clear_outputs!([out_present, out_count], [identity]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let identity = c_try!(require_ref(identity, FN_NAME, "identity"));
         let present = c_try!(require_out(out_present, FN_NAME, "out_present"));
@@ -4176,6 +4222,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_input_identity_precedence_contributo
     out_contributor: *mut SidereonSp3ArtifactIdentity,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_input_identity_precedence_contributor";
+    clear_outputs!([out_contributor], [identity]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let identity = c_try!(require_ref(identity, FN_NAME, "identity"));
         let contributors =
@@ -4212,6 +4259,11 @@ pub unsafe extern "C" fn sidereon_sp3_merge(
     out_sp3: *mut *mut SidereonSp3,
     out_report: *mut *mut SidereonSp3MergeReport,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_sp3, out_report],
+        [sources => source_count, options],
+        [crate::pointee_ranges(sources, source_count)]
+    );
     sp3_operation_boundary("sidereon_sp3_merge", SidereonStatus::Panic, || {
         if !out_sp3.is_null() && !out_report.is_null() {
             let outputs = [
@@ -4310,6 +4362,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_continuity_verdict_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_report_continuity_verdict_json";
+    clear_outputs!([out_written, out_required; out => out_len], [report]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let report = c_try!(require_ref(report, FN_NAME, "report"));
@@ -4356,6 +4409,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_continuity_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_merge_report_continuity_json";
+    clear_outputs!([out_written, out_required; out => out_len], [report]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let report = c_try!(require_ref(report, FN_NAME, "report"));
@@ -4457,6 +4511,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_frame_reconciliation_source_l
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     sp3_merge_report_reconciliation_bytes(
         "sidereon_sp3_merge_report_frame_reconciliation_source_label",
         report,
@@ -4482,6 +4537,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_frame_reconciliation_target_l
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     sp3_merge_report_reconciliation_bytes(
         "sidereon_sp3_merge_report_frame_reconciliation_target_label",
         report,
@@ -4508,6 +4564,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_frame_reconciliation_asserted
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     sp3_merge_report_reconciliation_bytes(
         "sidereon_sp3_merge_report_frame_reconciliation_asserted_label",
         report,
@@ -4539,6 +4596,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_frame_reconciliation_provenan
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     sp3_merge_report_reconciliation_bytes(
         "sidereon_sp3_merge_report_frame_reconciliation_provenance",
         report,
@@ -4656,6 +4714,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_flag_sources(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_sp3_merge_report_flag_sources",
         SidereonStatus::Panic,
@@ -4853,6 +4912,10 @@ pub unsafe extern "C" fn sidereon_sp3_geometry_visible(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [sp3, receiver_ecef_m => 3, systems => systems_len]
+    );
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_sp3_geometry_visible",
         SidereonStatus::Panic,
@@ -4925,6 +4988,10 @@ pub unsafe extern "C" fn sidereon_sp3_geometry_visibility_series(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [sp3, receiver_ecef_m => 3, systems => systems_len]
+    );
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_sp3_geometry_visibility_series",
         SidereonStatus::Panic,
@@ -5002,6 +5069,10 @@ pub unsafe extern "C" fn sidereon_sp3_geometry_passes(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [sp3, receiver_ecef_m => 3, systems => systems_len]
+    );
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_sp3_geometry_passes",
         SidereonStatus::Panic,
@@ -5072,6 +5143,7 @@ pub unsafe extern "C" fn sidereon_sp3_observables(
     options: *const SidereonObservablesOptions,
     out: *mut SidereonPredictedObservables,
 ) -> SidereonStatus {
+    clear_outputs!([out], [sp3, receiver_ecef_m => 3, options]);
     crate::engine_error::observables_error_operation_boundary(
         "sidereon_sp3_observables",
         SidereonStatus::Panic,
@@ -5117,6 +5189,7 @@ pub unsafe extern "C" fn sidereon_sp3_observable_state(
     out_clock_s: *mut f64,
     out_has_clock: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_position_ecef_m => 3, out_clock_s, out_has_clock], [sp3]);
     crate::engine_error::observables_error_operation_boundary(
         "sidereon_sp3_observable_state",
         SidereonStatus::Panic,
@@ -5157,6 +5230,7 @@ pub unsafe extern "C" fn sidereon_sp3_observables_batch(
     out_ok: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sp3_observables_batch";
+    clear_outputs!([out => count, out_ok => count], [sp3, requests => count, options]);
     crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         crate::observables::predict_batch_common(
@@ -5184,6 +5258,7 @@ pub unsafe extern "C" fn sidereon_sp3_precise_ephemeris_samples(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sp3]);
     ffi_boundary(
         "sidereon_sp3_precise_ephemeris_samples",
         SidereonStatus::Panic,
@@ -5224,6 +5299,7 @@ pub unsafe extern "C" fn sidereon_sp3_precise_ephemeris_samples_v2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_precise_ephemeris_samples_v2";
+    clear_outputs!([out_written, out_required; out => len], [sp3]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
@@ -5271,6 +5347,7 @@ pub unsafe extern "C" fn sidereon_sp3_ephemeris_sample(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sp3, satellites => satellite_count]);
     crate::engine_error::observables_error_operation_boundary(
         "sidereon_sp3_ephemeris_sample",
         SidereonStatus::Panic,
@@ -5310,6 +5387,7 @@ pub unsafe extern "C" fn sidereon_sp3_predict_ranges(
     options: *const SidereonObservablesOptions,
     out: *mut SidereonRangePrediction,
 ) -> SidereonStatus {
+    clear_outputs!([out => count], [sp3, requests => count, options]);
     crate::engine_error::observables_error_operation_boundary(
         "sidereon_sp3_predict_ranges",
         SidereonStatus::Panic,
@@ -5355,6 +5433,17 @@ pub unsafe extern "C" fn sidereon_sp3_observable_states_at_j2000_s(
         "sidereon_sp3_observable_states_at_j2000_s",
         SidereonStatus::Panic,
         || {
+            if sp3.is_null() {
+                let _ = initialize_observable_state_outputs(
+                    "sidereon_sp3_observable_states_at_j2000_s",
+                    count,
+                    out_positions_ecef_m,
+                    out_clocks_s,
+                    out_has_clocks_s,
+                    out_element_statuses,
+                    out_result_statuses,
+                );
+            }
             let sp3 = c_try!(require_ref(
                 sp3,
                 "sidereon_sp3_observable_states_at_j2000_s",
@@ -5396,6 +5485,17 @@ pub unsafe extern "C" fn sidereon_sp3_observable_states_at_shared_j2000_s(
         "sidereon_sp3_observable_states_at_shared_j2000_s",
         SidereonStatus::Panic,
         || {
+            if sp3.is_null() {
+                let _ = initialize_observable_state_outputs(
+                    "sidereon_sp3_observable_states_at_shared_j2000_s",
+                    satellite_count,
+                    out_positions_ecef_m,
+                    out_clocks_s,
+                    out_has_clocks_s,
+                    out_element_statuses,
+                    out_result_statuses,
+                );
+            }
             let sp3 = c_try!(require_ref(
                 sp3,
                 "sidereon_sp3_observable_states_at_shared_j2000_s",

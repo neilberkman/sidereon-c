@@ -586,6 +586,25 @@ converts only the SBAS slots `S20`..`S58`, and
 `sidereon_sbas_store_unassigned_mask_corrections` counts, per mask number, the
 corrections a GEO addressed to mask bits that name no satellite.
 
+## Outputs of a refused call
+
+A call that is refused writes every output it was given: a handle is NULL, a
+number zero, a flag false and an enumeration its first value, or the value the
+function's comment names. This holds for a null input and also when another
+output pointer is NULL. An output array is written over the length the call was
+given. Do not read a zero from a refused call as a result; check the status
+first, and do not pass a value you still need as an output.
+
+These outputs are left as they are:
+
+- a buffer with a separate length and a count of written elements, where the
+  count is zero,
+- all outputs, when one of them overlaps an input or another output,
+- the arrays of `sidereon_inertial_simulate_increments` and
+  `sidereon_inertial_simulate_trajectory`,
+- state that a call updates in place, such as that of
+  `sidereon_ppp_filter_update`.
+
 ## Generic engine error ABI
 
 The generic engine error ABI provides versioned, structured core diagnostic reporting across public operations without discarding engine error variants or payload fields.

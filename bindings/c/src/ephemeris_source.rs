@@ -123,6 +123,7 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_ref_sp3(
     out: *mut SidereonEphemerisSourceRef,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ephemeris_source_ref_sp3";
+    clear_outputs!([out], [sp3]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         let _ = c_try!(require_ref(sp3, OP, "sp3"));
@@ -140,6 +141,7 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_ref_broadcast(
     out: *mut SidereonEphemerisSourceRef,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ephemeris_source_ref_broadcast";
+    clear_outputs!([out], [broadcast]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         let _ = c_try!(require_ref(broadcast, OP, "broadcast"));
@@ -157,6 +159,7 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_ref_precise_interpolant(
     out: *mut SidereonEphemerisSourceRef,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ephemeris_source_ref_precise_interpolant";
+    clear_outputs!([out], [interpolant]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         let _ = c_try!(require_ref(interpolant, OP, "interpolant"));
@@ -174,6 +177,7 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_ref_precise_artifact(
     out: *mut SidereonEphemerisSourceRef,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ephemeris_source_ref_precise_artifact";
+    clear_outputs!([out], [artifact]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         let _ = c_try!(require_ref(artifact, OP, "artifact"));
@@ -194,6 +198,7 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_ref_sbas(
     out: *mut SidereonEphemerisSourceRef,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ephemeris_source_ref_sbas";
+    clear_outputs!([out], [broadcast, store]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         let _ = c_try!(require_ref(broadcast, OP, "broadcast"));
@@ -224,6 +229,7 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_ref_ssr(
     out: *mut SidereonEphemerisSourceRef,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ephemeris_source_ref_ssr";
+    clear_outputs!([out], [broadcast, store]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         let _ = c_try!(require_ref(broadcast, OP, "broadcast"));
@@ -566,6 +572,7 @@ pub unsafe extern "C" fn sidereon_sp3_source_position_optional_clock_selected_at
     out: *mut SidereonEphemerisPositionOptionalClock,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sp3_source_position_optional_clock_selected_at_j2000_s";
+    clear_outputs!([out], [sp3]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
         position_optional_clock_selected_at_j2000_s_common(
@@ -590,6 +597,7 @@ pub unsafe extern "C" fn sidereon_broadcast_position_optional_clock_selected_at_
     out: *mut SidereonEphemerisPositionOptionalClock,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_position_optional_clock_selected_at_j2000_s";
+    clear_outputs!([out], [broadcast]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
         position_optional_clock_selected_at_j2000_s_common(
@@ -615,6 +623,7 @@ pub unsafe extern "C" fn sidereon_precise_interpolant_position_optional_clock_se
     out: *mut SidereonEphemerisPositionOptionalClock,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_precise_interpolant_position_optional_clock_selected_at_j2000_s";
+    clear_outputs!([out], [interpolant]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let interpolant = c_try!(require_ref(interpolant, OP, "interpolant"));
         position_optional_clock_selected_at_j2000_s_common(
@@ -640,6 +649,7 @@ pub unsafe extern "C" fn sidereon_precise_artifact_source_position_optional_cloc
     out: *mut SidereonEphemerisPositionOptionalClock,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_precise_artifact_source_position_optional_clock_selected_at_j2000_s";
+    clear_outputs!([out], [artifact]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let artifact = c_try!(require_ref(artifact, OP, "artifact"));
         position_optional_clock_selected_at_j2000_s_common(
@@ -669,6 +679,7 @@ pub unsafe extern "C" fn sidereon_sbas_position_optional_clock_selected_at_j2000
     out: *mut SidereonEphemerisPositionOptionalClock,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sbas_position_optional_clock_selected_at_j2000_s";
+    clear_outputs!([out], [broadcast, store]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
         let store = c_try!(require_ref(store, OP, "store"));
@@ -706,6 +717,7 @@ pub unsafe extern "C" fn sidereon_ssr_position_optional_clock_selected_at_j2000_
     out: *mut SidereonEphemerisPositionOptionalClock,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ssr_position_optional_clock_selected_at_j2000_s";
+    clear_outputs!([out], [broadcast, store]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
         let store = c_try!(require_ref(store, OP, "store"));

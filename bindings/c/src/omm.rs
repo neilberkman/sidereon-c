@@ -120,6 +120,7 @@ pub unsafe extern "C" fn sidereon_omm_catalog_malformed_record(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_index, out_written, out_required; out => len], [catalog]);
     ffi_boundary(
         "sidereon_omm_catalog_malformed_record",
         SidereonStatus::Panic,
@@ -246,6 +247,7 @@ pub unsafe extern "C" fn sidereon_omm_catalog_record(
     index: usize,
     out_record: *mut SidereonConstellationRecord,
 ) -> SidereonStatus {
+    clear_outputs!([out_record], [catalog]);
     ffi_boundary("sidereon_omm_catalog_record", SidereonStatus::Panic, || {
         let out_record = c_try!(require_out(
             out_record,
@@ -422,6 +424,7 @@ pub unsafe extern "C" fn sidereon_omm_catalog_skipped_object_name(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [catalog]);
     ffi_boundary(
         "sidereon_omm_catalog_skipped_object_name",
         SidereonStatus::Panic,
@@ -570,6 +573,7 @@ pub unsafe extern "C" fn sidereon_omm_snapshot_json(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [omm]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_omm_snapshot_json",
         SidereonStatus::Panic,
@@ -1210,6 +1214,7 @@ pub unsafe extern "C" fn sidereon_omm_to_kvn(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [omm]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_omm_to_kvn",
         SidereonStatus::Panic,
@@ -1243,6 +1248,7 @@ pub unsafe extern "C" fn sidereon_omm_to_xml(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [omm]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_omm_to_xml",
         SidereonStatus::Panic,
@@ -1273,6 +1279,7 @@ pub unsafe extern "C" fn sidereon_omm_to_kvn_lenient(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [omm]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_omm_to_kvn_lenient",
         SidereonStatus::Panic,
@@ -1303,6 +1310,7 @@ pub unsafe extern "C" fn sidereon_omm_to_xml_lenient(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [omm]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_omm_to_xml_lenient",
         SidereonStatus::Panic,
@@ -1336,6 +1344,7 @@ pub unsafe extern "C" fn sidereon_omm_to_json(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [omm]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_omm_to_json",
         SidereonStatus::Panic,
@@ -1693,6 +1702,7 @@ pub unsafe extern "C" fn sidereon_omm_equal(
     right: *const SidereonOmm,
     out: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out], [left, right]);
     ffi_boundary("sidereon_omm_equal", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_omm_equal",

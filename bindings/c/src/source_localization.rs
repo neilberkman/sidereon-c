@@ -562,6 +562,7 @@ pub unsafe extern "C" fn sidereon_source_solution_summary(
     solution: *const SidereonSourceSolution,
     out_summary: *mut SidereonSourceSolutionSummary,
 ) -> SidereonStatus {
+    clear_outputs!([out_summary], [solution]);
     ffi_boundary(
         "sidereon_source_solution_summary",
         SidereonStatus::Panic,
@@ -599,6 +600,7 @@ pub unsafe extern "C" fn sidereon_source_solution_covariance(
     out_covariance: *mut SidereonSourceCovariance,
     out_available: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_covariance, out_available], [solution]);
     ffi_boundary(
         "sidereon_source_solution_covariance",
         SidereonStatus::Panic,
@@ -676,6 +678,7 @@ pub unsafe extern "C" fn sidereon_source_solution_residuals(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_source_solution_residuals",
         SidereonStatus::Panic,
@@ -747,6 +750,7 @@ pub unsafe extern "C" fn sidereon_source_solution_influences(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_source_solution_influences",
         SidereonStatus::Panic,

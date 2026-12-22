@@ -313,6 +313,7 @@ pub unsafe extern "C" fn sidereon_inertial_last_error(
     out_error: *mut SidereonInertialError,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_inertial_last_error";
+    clear_outputs!([out_error], []);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_error, FN, "out_error"));
         *out = LAST_INERTIAL_ERROR.with(|slot| {
@@ -344,6 +345,7 @@ pub unsafe extern "C" fn sidereon_inertial_last_error_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_inertial_last_error_text";
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN, out_written, out_required));
         let value = LAST_INERTIAL_ERROR.with(|slot| {
@@ -584,6 +586,7 @@ pub unsafe extern "C" fn sidereon_inertial_mechanizer_propagate(
     out_state: *mut SidereonInertialNavState,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_inertial_mechanizer_propagate";
+    clear_outputs!([out_state], [mechanizer, sample]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         let out_state = c_try!(require_out(out_state, FN, "out_state"));
         let mechanizer = c_try!(require_mut(mechanizer, FN, "mechanizer"));
@@ -610,6 +613,7 @@ pub unsafe extern "C" fn sidereon_inertial_mechanizer_state(
     out_state: *mut SidereonInertialNavState,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_inertial_mechanizer_state";
+    clear_outputs!([out_state], [mechanizer]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         let out_state = c_try!(require_out(out_state, FN, "out_state"));
         let mechanizer = c_try!(require_ref(mechanizer, FN, "mechanizer"));
@@ -681,6 +685,7 @@ pub unsafe extern "C" fn sidereon_imu_simulator_sample_increment(
     out_state: *mut SidereonInertialSimulatorState,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_imu_simulator_sample_increment";
+    clear_outputs!([out_sample, out_state], [simulator, truth]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         let out_sample = c_try!(require_out(out_sample, FN, "out_sample"));
         let out_state = c_try!(require_out(out_state, FN, "out_state"));
@@ -721,6 +726,7 @@ pub unsafe extern "C" fn sidereon_imu_simulator_state(
     out_state: *mut SidereonInertialSimulatorState,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_imu_simulator_state";
+    clear_outputs!([out_state], [simulator]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         let out_state = c_try!(require_out(out_state, FN, "out_state"));
         let simulator = c_try!(require_ref(simulator, FN, "simulator"));
@@ -854,6 +860,7 @@ pub unsafe extern "C" fn sidereon_inertial_constants(
     out_constants: *mut SidereonInertialConstants,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_inertial_constants";
+    clear_outputs!([out_constants], []);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_constants, FN, "out_constants"));
         *out = SidereonInertialConstants {

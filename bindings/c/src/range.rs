@@ -119,6 +119,7 @@ pub unsafe extern "C" fn sidereon_range_fde_result_state_dim(
     result: *const SidereonRangeFdeResult,
     out_dim: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_dim], [result]);
     ffi_boundary(
         "sidereon_range_fde_result_state_dim",
         SidereonStatus::Panic,
@@ -152,6 +153,7 @@ pub unsafe extern "C" fn sidereon_range_fde_result_state_correction(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(
         "sidereon_range_fde_result_state_correction",
         SidereonStatus::Panic,
@@ -193,6 +195,7 @@ pub unsafe extern "C" fn sidereon_range_fde_result_covariance(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(
         "sidereon_range_fde_result_covariance",
         SidereonStatus::Panic,
@@ -235,6 +238,7 @@ pub unsafe extern "C" fn sidereon_range_fde_result_global_test(
     result: *const SidereonRangeFdeResult,
     out: *mut SidereonRangeChiSquareTest,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     ffi_boundary(
         "sidereon_range_fde_result_global_test",
         SidereonStatus::Panic,
@@ -271,6 +275,7 @@ pub unsafe extern "C" fn sidereon_range_fde_result_iterations(
     result: *const SidereonRangeFdeResult,
     out_iterations: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_iterations], [result]);
     ffi_boundary(
         "sidereon_range_fde_result_iterations",
         SidereonStatus::Panic,
@@ -304,6 +309,7 @@ pub unsafe extern "C" fn sidereon_range_fde_result_excluded(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(
         "sidereon_range_fde_result_excluded",
         SidereonStatus::Panic,
@@ -351,6 +357,7 @@ pub unsafe extern "C" fn sidereon_range_fde_result_diagnostics(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(
         "sidereon_range_fde_result_diagnostics",
         SidereonStatus::Panic,

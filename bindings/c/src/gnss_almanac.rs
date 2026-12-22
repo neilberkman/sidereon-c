@@ -285,6 +285,7 @@ pub unsafe extern "C" fn sidereon_gnss_almanac_records(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_almanac_records";
+    clear_outputs!([out_written, out_required; out => len], [almanac]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let almanac = c_try!(require_ref(almanac, OP, "almanac"));
@@ -322,6 +323,7 @@ pub unsafe extern "C" fn sidereon_gnss_almanac_write(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_almanac_write";
+    clear_outputs!([out_written, out_required; out => len], [almanac]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let almanac = c_try!(require_ref(almanac, OP, "almanac"));
@@ -380,6 +382,7 @@ pub unsafe extern "C" fn sidereon_gnss_almanac_satellite_state_at(
     out: *mut SidereonGnssAlmanacState,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_almanac_satellite_state_at";
+    clear_outputs!([out], [almanac, epoch]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let almanac = c_try!(require_ref(almanac, OP, "almanac"));
         let epoch = c_try!(clock_epoch_from_c(

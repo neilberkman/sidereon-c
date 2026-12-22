@@ -376,6 +376,7 @@ pub unsafe extern "C" fn sidereon_sgp4_tle_fit_statistics(
     fit: *const SidereonSgp4TleFit,
     out_stats: *mut SidereonSgp4FitStatistics,
 ) -> SidereonStatus {
+    clear_outputs!([out_stats], [fit]);
     ffi_boundary(
         "sidereon_sgp4_tle_fit_statistics",
         SidereonStatus::Panic,
@@ -397,6 +398,7 @@ pub unsafe extern "C" fn sidereon_sgp4_tle_fit_lines(
     fit: *const SidereonSgp4TleFit,
     out_lines: *mut SidereonTleLines,
 ) -> SidereonStatus {
+    clear_outputs!([out_lines], [fit]);
     ffi_boundary("sidereon_sgp4_tle_fit_lines", SidereonStatus::Panic, || {
         let out = c_try!(require_out(
             out_lines,
@@ -451,6 +453,7 @@ pub unsafe extern "C" fn sidereon_sgp4_tle_fit_result_payload(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sgp4_tle_fit_result_payload";
+    clear_outputs!([out_written, out_required; out_payload => len], [fit]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if let Err(status) = init_copy_counts(FN_NAME, out_written, out_required) {
             return status;

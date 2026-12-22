@@ -84,6 +84,7 @@ pub unsafe extern "C" fn sidereon_covariance_from_jacobian(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [jacobian => m.saturating_mul(n)]);
     ffi_boundary(
         "sidereon_covariance_from_jacobian",
         SidereonStatus::Panic,
@@ -246,9 +247,10 @@ pub unsafe extern "C" fn sidereon_covariance6_from_diagonal(
     )
 }
 
-/// Validate a row-major six-by-six covariance matrix. The output is written
-/// only after `Covariance6::try_from_matrix` accepts the matrix, so an invalid
-/// matrix returns the engine error through the normal invalid-argument status.
+/// Validate a row-major six-by-six covariance matrix. The output holds the
+/// matrix once `Covariance6::try_from_matrix` accepts it. An invalid matrix
+/// returns the engine error through the normal invalid-argument status and
+/// leaves the output zero, or unchanged where it is the input itself.
 /// Delegates to `sidereon_core::astro::covariance::Covariance6::try_from_matrix`.
 ///
 /// Safety: covariance points to a SidereonCovarianceMatrix6 and out points to a
@@ -531,6 +533,10 @@ pub unsafe extern "C" fn sidereon_covariance_transport(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_covariance_transport";
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [covariance0, segments => segment_count]
+    );
     engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN, out_written, out_required));
         let covariance0 = c_try!(require_ref(covariance0, FN, "covariance0"));
@@ -605,6 +611,7 @@ pub unsafe extern "C" fn sidereon_covariance_ephemeris_nodes(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ephemeris]);
     ffi_boundary(
         "sidereon_covariance_ephemeris_nodes",
         SidereonStatus::Panic,
@@ -985,6 +992,11 @@ pub unsafe extern "C" fn sidereon_propagate_state_with_covariance_with_context(
     out: *mut SidereonStateWithCovariance,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_propagate_state_with_covariance_with_context";
+    clear_outputs!(
+        [out],
+        [config, covariance0, environment],
+        [crate::environment_ranges(environment)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let config = c_try!(require_ref(config, OP, "config"));
@@ -1020,6 +1032,7 @@ pub unsafe extern "C" fn sidereon_state_transition_matrix_to_with_context(
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_state_transition_matrix_to_with_context";
+    clear_outputs!([out => 36], [config, environment], [crate::environment_ranges(environment)]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out_f64_array::<36>(out, OP, "out"));
         let config = c_try!(require_ref(config, OP, "config"));

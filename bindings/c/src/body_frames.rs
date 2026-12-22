@@ -1371,6 +1371,7 @@ pub unsafe extern "C" fn sidereon_body_fixed_frame_pck(
     out_frame: *mut SidereonBodyFixedFrame,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_body_fixed_frame_pck";
+    clear_outputs!([out_frame], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_frame = c_try!(require_out(out_frame, OP, "out_frame"));
         *out_frame = body_fixed_frame_to_c(bf::BodyFixedFrame::PckFrame { frame_id, body_id });
@@ -1800,6 +1801,7 @@ pub unsafe extern "C" fn sidereon_iau_body_all(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_iau_body_all";
+    clear_outputs!([out_written, out_required; out_bodies => len], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let values: Vec<u32> = bf::IauBody::ALL.iter().map(|b| iau_body_to_c(*b)).collect();
@@ -2097,6 +2099,7 @@ pub unsafe extern "C" fn sidereon_binary_pck_segments(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_binary_pck_segments";
+    clear_outputs!([out_written, out_required; out_segments => len], [pck]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let pck = c_try!(require_ref(pck, OP, "pck"));
@@ -2238,6 +2241,7 @@ pub unsafe extern "C" fn sidereon_binary_pck_kernels_new(
     out_kernels: *mut *mut SidereonBinaryPckKernels,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_binary_pck_kernels_new";
+    clear_outputs!([out_kernels], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_kernels = c_try!(require_out(out_kernels, OP, "out_kernels"));
         *out_kernels = ptr::null_mut();
@@ -2526,6 +2530,7 @@ pub unsafe extern "C" fn sidereon_moon_pa_to_me_position(
     out_position: *mut SidereonBodyFixedPositionKm,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_moon_pa_to_me_position";
+    clear_outputs!([out_position], [position]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_position = c_try!(require_out(out_position, OP, "out_position"));
         let position = *c_try!(require_ref(position, OP, "position"));
@@ -2552,6 +2557,7 @@ pub unsafe extern "C" fn sidereon_moon_me_to_pa_position(
     out_position: *mut SidereonBodyFixedPositionKm,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_moon_me_to_pa_position";
+    clear_outputs!([out_position], [position]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_position = c_try!(require_out(out_position, OP, "out_position"));
         let position = *c_try!(require_ref(position, OP, "position"));
@@ -2577,6 +2583,7 @@ pub unsafe extern "C" fn sidereon_moon_pa_to_me_state(
     out_state: *mut SidereonBodyFixedStateKm,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_moon_pa_to_me_state";
+    clear_outputs!([out_state], [state]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_state = c_try!(require_out(out_state, OP, "out_state"));
         let state = *c_try!(require_ref(state, OP, "state"));
@@ -2602,6 +2609,7 @@ pub unsafe extern "C" fn sidereon_moon_me_to_pa_state(
     out_state: *mut SidereonBodyFixedStateKm,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_moon_me_to_pa_state";
+    clear_outputs!([out_state], [state]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_state = c_try!(require_out(out_state, OP, "out_state"));
         let state = *c_try!(require_ref(state, OP, "state"));
@@ -2947,6 +2955,7 @@ pub unsafe extern "C" fn sidereon_body_ellipsoid_surface_normal(
     out_normal: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_body_ellipsoid_surface_normal";
+    clear_outputs!([out_normal => 3], [ellipsoid, surface_point_km => 3]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_arr = c_try!(require_out_f64_array::<3>(out_normal, OP, "out_normal"));
         let pt = c_try!(read_vec3(OP, "surface_point_km", surface_point_km));
@@ -2976,6 +2985,7 @@ pub unsafe extern "C" fn sidereon_body_ellipsoid_nearest_point(
     out_altitude_km: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_body_ellipsoid_nearest_point";
+    clear_outputs!([out_nearest_km => 3, out_altitude_km], [ellipsoid, point_km => 3]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let outputs = [
             if !out_nearest_km.is_null() {
@@ -3040,6 +3050,7 @@ pub unsafe extern "C" fn sidereon_body_ellipsoid_surface_point_at_direction(
     out_surface_km: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_body_ellipsoid_surface_point_at_direction";
+    clear_outputs!([out_surface_km => 3], [ellipsoid, direction_km => 3]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_arr = c_try!(require_out_f64_array::<3>(
             out_surface_km,
@@ -3075,6 +3086,7 @@ pub unsafe extern "C" fn sidereon_body_ellipsoid_surface_intercept(
     out_point_km: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_body_ellipsoid_surface_intercept";
+    clear_outputs!([out_hit, out_point_km => 3], [ellipsoid, origin_km => 3, direction_km => 3]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let outputs = [
             if !out_hit.is_null() {
@@ -3215,6 +3227,7 @@ pub unsafe extern "C" fn sidereon_planetocentric_degrees(
     out_latitude_deg: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_planetocentric_degrees";
+    clear_outputs!([out_longitude_east_deg, out_latitude_deg], [coords]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let outputs = [
             if !out_longitude_east_deg.is_null() {
@@ -3427,6 +3440,7 @@ pub unsafe extern "C" fn sidereon_planetographic_degrees(
     out_latitude_deg: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_planetographic_degrees";
+    clear_outputs!([out_longitude_deg, out_latitude_deg], [coords]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let outputs = [
             if !out_longitude_deg.is_null() {
