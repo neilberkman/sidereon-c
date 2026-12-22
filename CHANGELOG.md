@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.7.0] - 2026-12-22
+
 ### Added
 
 - Terrain horizon masks for DTED and memory-mapped terrain stores, including terrain-surface, geodetic and ITRF stations, coverage policies and geoid gaps (`sidereon_terrain_horizon_*`, `sidereon_horizon_mask_*`), with typed errors in `SIDEREON_ENGINE_ERROR_FAMILY_HORIZON_MASK`.
@@ -37,6 +39,8 @@
 
 ### Changed
 
+- Depend on the published `sidereon` and `sidereon-core` 4.7.0 releases and `trust-region-least-squares` 0.14.0.
+- The scenario determinism fingerprint from `sidereon_scenario_simulation_summary` and the JSON bytes from `sidereon_scenario_simulation_json` include the engine version. Both change with 4.7.0 even for identical scenario inputs.
 - TLE assumed-decimal decoding for `B*` and the second mean-motion derivative scales by `libm::pow(10.0, exp)` instead of integer `powi(10.0, exp)`, shifting exponent `-5` by one ULP and changing decoded values and dependent SGP4 propagations at that exponent (`sidereon_tle_load`, `sidereon_parse_tle_file`, `sidereon_omm_to_element_set`, `sidereon_sgp4_satellite_from_omm`).
 - SGP4 element-set bridges and propagator constructors refuse non-SGP4 `ephemeris_type` values outside blank, `0`, or `2` (including type `4`, SGP4-XP) with a typed error (`sidereon_tle_load`, `sidereon_parse_tle_file`, `sidereon_omm_from_tle`, `sidereon_omm_to_element_set`, `sidereon_sgp4_satellite_from_omm`, and TLE propagation, pass, look-angle, and TCA screening calls). TLE and OMM parsing and writing continue to preserve any ephemeris type.
 - Post-decay SGP4 rebound states are detected directly from the secular semi-major-axis polynomial in `sidereon_tle_propagate_with_decay_latch`, pass finders, look-angle and visibility helpers, coverage, and TCA screening, returning a decay failure rather than a quadratic-rebound position. Plain `sidereon_tle_propagate` retains Vallado's reference bits unchanged.

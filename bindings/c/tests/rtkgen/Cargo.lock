@@ -414,8 +414,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sidereon-core"
-version = "4.6.0"
-source = "git+https://github.com/neilberkman/sidereon?rev=2ecfac99122e3fc3381824cc646612e76f2bc5a4#2ecfac99122e3fc3381824cc646612e76f2bc5a4"
+version = "4.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e30cf38114df2e9423c650c5d74707bed15c44f1eb83f075dbd1ead59ac5275"
 dependencies = [
  "approx",
  "cc",
@@ -499,8 +500,9 @@ dependencies = [
 
 [[package]]
 name = "trust-region-least-squares"
-version = "0.13.1"
-source = "git+https://github.com/neilberkman/sidereon?rev=2ecfac99122e3fc3381824cc646612e76f2bc5a4#2ecfac99122e3fc3381824cc646612e76f2bc5a4"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ffac118207be14dadd8692354aa0bce547335080196ecde4a22f2bc2a201bc3b"
 dependencies = [
  "approx",
  "libloading",
