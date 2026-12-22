@@ -284,7 +284,7 @@ pub unsafe extern "C" fn sidereon_sourced_solution_broadcast_reason(
     out_attempted_staleness: *mut SidereonStalenessMetadata,
     out_has_attempted_staleness: *mut bool,
 ) -> SidereonStatus {
-    clear_outputs!(
+    let cleared = clear_outputs!(
         [
             out_kind,
             out_precise_unavailable_reason,
@@ -293,6 +293,9 @@ pub unsafe extern "C" fn sidereon_sourced_solution_broadcast_reason(
         ],
         [sol]
     );
+    mark_refused(cleared, out_precise_unavailable_reason, |out| {
+        *out = SidereonSelectionStatus::InvalidArgument
+    });
     ffi_boundary(
         "sidereon_sourced_solution_broadcast_reason",
         SidereonStatus::Panic,
@@ -372,7 +375,6 @@ pub unsafe extern "C" fn sidereon_sourced_solution_broadcast_reason(
                 "sidereon_sourced_solution_broadcast_reason",
                 "out_precise_unavailable_reason"
             ));
-            *out_precise_unavailable_reason = SidereonSelectionStatus::Ok;
             let out_attempted_staleness = c_try!(require_out(
                 out_attempted_staleness,
                 "sidereon_sourced_solution_broadcast_reason",
@@ -407,6 +409,7 @@ pub unsafe extern "C" fn sidereon_sourced_solution_broadcast_reason(
                         }
                         BroadcastReason::PreciseDegradedUnusable { staleness, .. } => {
                             *out_kind = SidereonBroadcastReasonKind::PreciseDegradedUnusable;
+                            *out_precise_unavailable_reason = SidereonSelectionStatus::Ok;
                             *out_attempted_staleness = staleness_metadata_to_c(*staleness);
                             *out_has_attempted_staleness = true;
                         }

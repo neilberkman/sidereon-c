@@ -1661,7 +1661,14 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_svn_at(
     out_svn: *mut SidereonSvn,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_svn_at";
-    clear_outputs!([out_present, out_svn], [metadata]);
+    clear_outputs!(
+        [out_present, out_svn],
+        [metadata],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [prn_sat_id]
+        )]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_svn = c_try!(require_out(out_svn, OP, "out_svn"));
@@ -1693,7 +1700,11 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_prn_history(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_prn_history";
-    clear_outputs!([out_written, out_required; out => len], [metadata]);
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [metadata],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [prn_sat_id])]
+    );
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -1988,7 +1999,14 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_identity_for_prn_at(
     out_identity: *mut SidereonSatelliteIdentityMeta,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_identity_for_prn_at";
-    clear_outputs!([out_present, out_identity], [metadata]);
+    clear_outputs!(
+        [out_present, out_identity],
+        [metadata],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [prn_sat_id]
+        )]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_identity = c_try!(require_out(out_identity, OP, "out_identity"));

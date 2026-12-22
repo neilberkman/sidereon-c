@@ -1383,7 +1383,14 @@ pub unsafe extern "C" fn sidereon_sbas_store_fast_correction(
     out_present: *mut bool,
     out_correction: *mut SidereonSbasFastCorrection,
 ) -> SidereonStatus {
-    clear_outputs!([out_present, out_correction], [store]);
+    clear_outputs!(
+        [out_present, out_correction],
+        [store],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [geo_sat_id, sat_id]
+        )]
+    );
     ffi_boundary(
         "sidereon_sbas_store_fast_correction",
         SidereonStatus::Panic,
@@ -1436,7 +1443,14 @@ pub unsafe extern "C" fn sidereon_sbas_store_long_term_correction(
     out_present: *mut bool,
     out_correction: *mut SidereonSbasLongTermCorrection,
 ) -> SidereonStatus {
-    clear_outputs!([out_present, out_correction], [store]);
+    clear_outputs!(
+        [out_present, out_correction],
+        [store],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [geo_sat_id, sat_id]
+        )]
+    );
     ffi_boundary(
         "sidereon_sbas_store_long_term_correction",
         SidereonStatus::Panic,
@@ -1489,7 +1503,14 @@ pub unsafe extern "C" fn sidereon_sbas_store_geo_nav(
     out_present: *mut bool,
     out_state: *mut SidereonSbasGeoState,
 ) -> SidereonStatus {
-    clear_outputs!([out_present, out_state], [store]);
+    clear_outputs!(
+        [out_present, out_state],
+        [store],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [geo_sat_id]
+        )]
+    );
     ffi_boundary("sidereon_sbas_store_geo_nav", SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(
             out_present,
@@ -1532,7 +1553,11 @@ pub unsafe extern "C" fn sidereon_sbas_store_iono_grid_igps(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
-    clear_outputs!([out_written, out_required; out => len], [store]);
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [store],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [geo_sat_id])]
+    );
     ffi_boundary(
         "sidereon_sbas_store_iono_grid_igps",
         SidereonStatus::Panic,
@@ -1581,7 +1606,14 @@ pub unsafe extern "C" fn sidereon_sbas_store_iono_slant_delay_m(
     out_present: *mut bool,
     out_delay_m: *mut f64,
 ) -> SidereonStatus {
-    clear_outputs!([out_present, out_delay_m], [store, receiver]);
+    clear_outputs!(
+        [out_present, out_delay_m],
+        [store, receiver],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [geo_sat_id]
+        )]
+    );
     ffi_boundary(
         "sidereon_sbas_store_iono_slant_delay_m",
         SidereonStatus::Panic,
@@ -1646,7 +1678,14 @@ pub unsafe extern "C" fn sidereon_sbas_store_iono_grid(
     out_grid: *mut *mut SidereonSbasIonoGrid,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_sbas_store_iono_grid";
-    clear_outputs!([out_present, out_grid], [store]);
+    clear_outputs!(
+        [out_present, out_grid],
+        [store],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [geo_sat_id]
+        )]
+    );
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         *out_present = false;
@@ -1808,7 +1847,11 @@ pub unsafe extern "C" fn sidereon_sbas_corrected_state(
     out_position_ecef_m: *mut f64,
     out_clock_s: *mut f64,
 ) -> SidereonStatus {
-    clear_outputs!([out_present, out_position_ecef_m => 3, out_clock_s], [broadcast, store]);
+    clear_outputs!(
+        [out_present, out_position_ecef_m => 3, out_clock_s],
+        [broadcast, store],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [geo_sat_id, sat_id])]
+    );
     ffi_boundary(
         "sidereon_sbas_corrected_state",
         SidereonStatus::Panic,
@@ -1932,7 +1975,11 @@ pub unsafe extern "C" fn sidereon_sbas_transmit_epoch_clock_at_epoch_queries(
     const FN_NAME: &str = "sidereon_sbas_transmit_epoch_clock_at_epoch_queries";
     clear_outputs!(
         [out_has_clock, out_clock_s, out_degraded],
-        [broadcast, store, transmit_epoch, selection_epoch]
+        [broadcast, store, transmit_epoch, selection_epoch],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [geo_sat_id, sat_id]
+        )]
     );
     crate::engine_error::engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_has_clock = c_try!(require_out(out_has_clock, FN_NAME, "out_has_clock"));
@@ -1983,7 +2030,11 @@ pub unsafe extern "C" fn sidereon_sbas_clock_relativity_at_epoch_query(
     out_term_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sbas_clock_relativity_at_epoch_query";
-    clear_outputs!([out_kind, out_term_s], [broadcast, store, epoch, position_ecef_m => 3]);
+    clear_outputs!(
+        [out_kind, out_term_s],
+        [broadcast, store, epoch, position_ecef_m => 3],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [geo_sat_id, sat_id])]
+    );
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_kind = c_try!(require_out(out_kind, FN_NAME, "out_kind"));
         let out_term_s = c_try!(require_out(out_term_s, FN_NAME, "out_term_s"));
@@ -2074,7 +2125,14 @@ pub unsafe extern "C" fn sidereon_sbas_query_time_scale(
     out_time_scale: *mut u32,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sbas_query_time_scale";
-    clear_outputs!([out_has_time_scale, out_time_scale], [broadcast, store]);
+    clear_outputs!(
+        [out_has_time_scale, out_time_scale],
+        [broadcast, store],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [geo_sat_id]
+        )]
+    );
     write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
         let broadcast = require_ref(broadcast, FN_NAME, "broadcast")?;
         let store = require_ref(store, FN_NAME, "store")?;
@@ -2105,7 +2163,11 @@ pub unsafe extern "C" fn sidereon_sbas_velocity_selected_at_epoch_query(
     out_velocity_ecef_m_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sbas_velocity_selected_at_epoch_query";
-    clear_outputs!([out_velocity_ecef_m_s => 3], [broadcast, store, epoch]);
+    clear_outputs!(
+        [out_velocity_ecef_m_s => 3],
+        [broadcast, store, epoch],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [geo_sat_id, sat_id])]
+    );
     crate::engine_error::observables_error_operation_boundary(
         FN_NAME,
         SidereonStatus::Panic,
@@ -2299,7 +2361,11 @@ pub unsafe extern "C" fn sidereon_sbas_store_unassigned_mask_corrections(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sbas_store_unassigned_mask_corrections";
-    clear_outputs!([out_present, out_written, out_required; out => len], [store]);
+    clear_outputs!(
+        [out_present, out_written, out_required; out => len],
+        [store],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [geo_sat_id])]
+    );
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_present.is_null() {
             *out_present = false;

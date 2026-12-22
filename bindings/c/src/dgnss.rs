@@ -145,7 +145,14 @@ pub unsafe extern "C" fn sidereon_dgnss_correction(
     out_value: *mut f64,
     out_present: *mut bool,
 ) -> SidereonStatus {
-    clear_outputs!([out_value, out_present], [corrections]);
+    clear_outputs!(
+        [out_value, out_present],
+        [corrections],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [satellite_id]
+        )]
+    );
     ffi_boundary("sidereon_dgnss_correction", SidereonStatus::Panic, || {
         if !out_value.is_null() && !out_present.is_null() {
             let value_range = c_try!(super::checked_output_range(

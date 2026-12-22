@@ -981,14 +981,17 @@ pub unsafe extern "C" fn sidereon_tec_epoch_equal(
     right: *const SidereonTecEpoch,
     out_equal: *mut bool,
 ) -> SidereonStatus {
-    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_tec_epoch_equal";
-    ffi_boundary(fn_name, SidereonStatus::Panic, || {
+    let status = ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(tec_epochs_from_c(fn_name, left, 1)).remove(0);
         let right = c_try!(tec_epochs_from_c(fn_name, right, 1)).remove(0);
         *c_try!(require_out(out_equal, fn_name, "out_equal")) = left == right;
         SidereonStatus::Ok
-    })
+    });
+    if status != SidereonStatus::Ok {
+        clear_outputs!([out_equal], [left, right]);
+    }
+    status
 }
 
 /// Estimate TEC for a time-ordered epoch stream and return an owned result.

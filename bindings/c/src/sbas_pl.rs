@@ -367,6 +367,24 @@ pub unsafe extern "C" fn sidereon_sbas_sis_error_sigma_m(
     )
 }
 
+unsafe fn protection_ranges(
+    geometry: *const SidereonSbasProtectionGeometry,
+    model: *const SidereonSbasErrorModel,
+) -> Vec<crate::ByteRange> {
+    let mut ranges = Vec::new();
+    if let Some(geometry) = geometry.as_ref() {
+        ranges.push(crate::byte_range(geometry.rows, geometry.row_count));
+        ranges.push(crate::byte_range(
+            geometry.clock_systems,
+            geometry.clock_system_count,
+        ));
+    }
+    if let Some(model) = model.as_ref() {
+        ranges.push(crate::byte_range(model.rows, model.row_count));
+    }
+    ranges
+}
+
 /// Compute SBAS HPL and VPL from protection geometry and range-error rows.
 ///
 /// Safety: geometry, model, out_protection, and out_error must point to their
@@ -379,7 +397,11 @@ pub unsafe extern "C" fn sidereon_sbas_protection_levels(
     out_protection: *mut SidereonSbasProtection,
     out_error: *mut SidereonSbasPlError,
 ) -> SidereonStatus {
-    clear_outputs!([out_protection, out_error], [geometry, model]);
+    clear_outputs!(
+        [out_protection, out_error],
+        [geometry, model],
+        [protection_ranges(geometry, model)]
+    );
     ffi_boundary(
         "sidereon_sbas_protection_levels",
         SidereonStatus::Panic,

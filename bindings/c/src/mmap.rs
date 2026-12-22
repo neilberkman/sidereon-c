@@ -408,6 +408,15 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_orthometric_height_m_with_options
     )
 }
 
+fn refused_terrain_height() -> SidereonTerrainHeightResult {
+    SidereonTerrainHeightResult {
+        status: SidereonStatus::InvalidArgument,
+        has_orthometric_height_m: false,
+        orthometric_height_m: SidereonOrthometricHeightM { value_m: 0.0 },
+        error: no_terrain_lookup_error(),
+    }
+}
+
 /// Query many terrain points as orthometric heights H in metres. Points are
 /// longitude, latitude degrees. Per-point failures are written into
 /// `out[i].status` and `out[i].error` (their texts through
@@ -425,7 +434,8 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_height_batch(
     options: *const SidereonDtedLookupOptions,
     out: *mut SidereonTerrainHeightResult,
 ) -> SidereonStatus {
-    clear_outputs!([out => count], [terrain, points => count, options]);
+    let cleared = clear_outputs!([out => count], [terrain, points => count, options]);
+    write_refused_rows(cleared, out, count, refused_terrain_height);
     ffi_boundary(
         "sidereon_mmap_terrain_height_batch",
         SidereonStatus::Panic,
@@ -460,12 +470,7 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_height_batch(
                 count
             ));
             for idx in 0..count {
-                out.add(idx).write(SidereonTerrainHeightResult {
-                    status: SidereonStatus::InvalidArgument,
-                    has_orthometric_height_m: false,
-                    orthometric_height_m: SidereonOrthometricHeightM { value_m: 0.0 },
-                    error: no_terrain_lookup_error(),
-                });
+                out.add(idx).write(refused_terrain_height());
             }
             let points: Vec<(f64, f64)> = raw_points
                 .iter()
@@ -501,7 +506,8 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_orthometric_height_batch(
     options: *const SidereonDtedLookupOptions,
     out: *mut SidereonTerrainHeightResult,
 ) -> SidereonStatus {
-    clear_outputs!([out => count], [terrain, points => count, options]);
+    let cleared = clear_outputs!([out => count], [terrain, points => count, options]);
+    write_refused_rows(cleared, out, count, refused_terrain_height);
     ffi_boundary(
         "sidereon_mmap_terrain_orthometric_height_batch",
         SidereonStatus::Panic,
@@ -536,12 +542,7 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_orthometric_height_batch(
                 count
             ));
             for idx in 0..count {
-                out.add(idx).write(SidereonTerrainHeightResult {
-                    status: SidereonStatus::InvalidArgument,
-                    has_orthometric_height_m: false,
-                    orthometric_height_m: SidereonOrthometricHeightM { value_m: 0.0 },
-                    error: no_terrain_lookup_error(),
-                });
+                out.add(idx).write(refused_terrain_height());
             }
             let points: Vec<(f64, f64)> = raw_points
                 .iter()

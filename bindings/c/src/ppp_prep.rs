@@ -374,14 +374,17 @@ pub unsafe extern "C" fn sidereon_ppp_dual_frequency_epoch_equal(
     right: *const SidereonPppCycleSlipEpoch,
     out_equal: *mut bool,
 ) -> SidereonStatus {
-    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_ppp_dual_frequency_epoch_equal";
-    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+    let status = engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(crate::ppp_cycle_slip::epochs_from_c(fn_name, left, 1));
         let right = c_try!(crate::ppp_cycle_slip::epochs_from_c(fn_name, right, 1));
         *c_try!(require_out(out_equal, fn_name, "out_equal")) = left[0] == right[0];
         SidereonStatus::Ok
-    })
+    });
+    if status != SidereonStatus::Ok {
+        clear_outputs!([out_equal], [left, right]);
+    }
+    status
 }
 
 /// Compare two float cycle-slip observations using core value equality.
@@ -391,9 +394,8 @@ pub unsafe extern "C" fn sidereon_ppp_float_cycle_slip_observation_equal(
     right: *const SidereonPppFloatCycleSlipObservation,
     out_equal: *mut bool,
 ) -> SidereonStatus {
-    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_ppp_float_cycle_slip_observation_equal";
-    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+    let status = engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let left_epoch = SidereonPppFloatCycleSlipEpoch {
             has_gap_time_s: false,
             gap_time_s: 0.0,
@@ -413,7 +415,11 @@ pub unsafe extern "C" fn sidereon_ppp_float_cycle_slip_observation_equal(
         *c_try!(require_out(out_equal, fn_name, "out_equal")) =
             left[0].observations[0] == right[0].observations[0];
         SidereonStatus::Ok
-    })
+    });
+    if status != SidereonStatus::Ok {
+        clear_outputs!([out_equal], [left, right]);
+    }
+    status
 }
 
 /// Compare two float cycle-slip epochs using core value equality.
@@ -423,14 +429,17 @@ pub unsafe extern "C" fn sidereon_ppp_float_cycle_slip_epoch_equal(
     right: *const SidereonPppFloatCycleSlipEpoch,
     out_equal: *mut bool,
 ) -> SidereonStatus {
-    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_ppp_float_cycle_slip_epoch_equal";
-    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+    let status = engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(float_epochs_from_c(fn_name, left, 1));
         let right = c_try!(float_epochs_from_c(fn_name, right, 1));
         *c_try!(require_out(out_equal, fn_name, "out_equal")) = left[0] == right[0];
         SidereonStatus::Ok
-    })
+    });
+    if status != SidereonStatus::Ok {
+        clear_outputs!([out_equal], [left, right]);
+    }
+    status
 }
 
 /// Prepare dual-frequency epochs for fixed wide-lane/narrow-lane PPP.

@@ -548,7 +548,7 @@ pub unsafe extern "C" fn sidereon_rtk_float_solution_metadata(
             *out_metadata = SidereonRtkFloatMetadata {
                 iterations: 0,
                 converged: false,
-                status: SidereonRtkSolveStatus::StateTolerance,
+                status: SidereonRtkSolveStatus::MaxIterations,
                 code_rms_m: 0.0,
                 phase_rms_m: 0.0,
                 weighted_rms_m: 0.0,
@@ -794,7 +794,7 @@ pub unsafe extern "C" fn sidereon_rtk_fixed_solution_metadata(
             *out_metadata = SidereonRtkFixedMetadata {
                 iterations: 0,
                 converged: false,
-                status: SidereonRtkSolveStatus::StateTolerance,
+                status: SidereonRtkSolveStatus::MaxIterations,
                 code_rms_m: 0.0,
                 phase_rms_m: 0.0,
                 weighted_rms_m: 0.0,
@@ -2360,7 +2360,10 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_float_metadata(
     solution: *const SidereonRtkStaticArcSolution,
     out_metadata: *mut SidereonRtkFloatMetadata,
 ) -> SidereonStatus {
-    clear_outputs!([out_metadata], [solution]);
+    let cleared = clear_outputs!([out_metadata], [solution]);
+    mark_refused(cleared, out_metadata, |out| {
+        out.status = SidereonRtkSolveStatus::MaxIterations
+    });
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_float_metadata",
         SidereonStatus::Panic,
@@ -2390,7 +2393,11 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_fixed_metadata(
     solution: *const SidereonRtkStaticArcSolution,
     out_metadata: *mut SidereonRtkFixedMetadata,
 ) -> SidereonStatus {
-    clear_outputs!([out_metadata], [solution]);
+    let cleared = clear_outputs!([out_metadata], [solution]);
+    mark_refused(cleared, out_metadata, |out| {
+        out.status = SidereonRtkSolveStatus::MaxIterations;
+        out.integer_status = SidereonRtkIntegerStatus::NotFixed;
+    });
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_fixed_metadata",
         SidereonStatus::Panic,
@@ -3575,7 +3582,10 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_rinex_solution_float_metad
     solution: *const SidereonRtkWideLaneFixedRinexSolution,
     out_metadata: *mut SidereonRtkFloatMetadata,
 ) -> SidereonStatus {
-    clear_outputs!([out_metadata], [solution]);
+    let cleared = clear_outputs!([out_metadata], [solution]);
+    mark_refused(cleared, out_metadata, |out| {
+        out.status = SidereonRtkSolveStatus::MaxIterations
+    });
     ffi_boundary(
         "sidereon_rtk_wide_lane_fixed_rinex_solution_float_metadata",
         SidereonStatus::Panic,
@@ -3605,7 +3615,11 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_rinex_solution_fixed_metad
     solution: *const SidereonRtkWideLaneFixedRinexSolution,
     out_metadata: *mut SidereonRtkFixedMetadata,
 ) -> SidereonStatus {
-    clear_outputs!([out_metadata], [solution]);
+    let cleared = clear_outputs!([out_metadata], [solution]);
+    mark_refused(cleared, out_metadata, |out| {
+        out.status = SidereonRtkSolveStatus::MaxIterations;
+        out.integer_status = SidereonRtkIntegerStatus::NotFixed;
+    });
     ffi_boundary(
         "sidereon_rtk_wide_lane_fixed_rinex_solution_fixed_metadata",
         SidereonStatus::Panic,

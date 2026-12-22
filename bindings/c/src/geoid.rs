@@ -2301,6 +2301,13 @@ pub struct SidereonGeoidQueryResult {
     pub value_m: f64,
 }
 
+unsafe fn geoid_query_ranges(query: *const SidereonGeoidQueryV1) -> [crate::ByteRange; 1] {
+    let frame = query
+        .as_ref()
+        .map_or(std::ptr::null(), |query| query.coordinate_frame);
+    crate::text_ranges(usize::MAX, [frame])
+}
+
 /// Evaluate a grid with explicit interpolation and no-data handling.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_geoid_grid_query(
@@ -2309,7 +2316,7 @@ pub unsafe extern "C" fn sidereon_geoid_grid_query(
     out: *mut SidereonGeoidQueryResult,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_geoid_grid_query";
-    clear_outputs!([out], [grid, query]);
+    clear_outputs!([out], [grid, query], [geoid_query_ranges(query)]);
     geoid_operation_boundary(OP, SidereonStatus::Panic, || {
         let grid = &c_try!(require_ref(grid, OP, "grid")).inner;
         let query = *c_try!(require_ref(query, OP, "query"));

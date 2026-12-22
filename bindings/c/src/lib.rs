@@ -512,9 +512,10 @@ fn record_degrade_reason(reason: Option<sidereon_core::astro::time::DegradeReaso
 ///
 /// After a semicolon come the output buffers that report how much was written;
 /// they are not cleared. The second list has the inputs, and the third the
-/// memory behind pointers that an input holds. When an output or a buffer
-/// overlaps any other memory of the call, nothing is changed: a call may work in
-/// place, and one that refuses the overlap writes nothing.
+/// null-terminated texts and the memory behind pointers that an input holds. When
+/// an output or a buffer overlaps any other memory of the call, nothing is
+/// changed: a call may work in place, and one that refuses the overlap writes
+/// nothing. The value is whether the outputs were cleared.
 macro_rules! clear_outputs {
     ([$($out:ident $(=> $out_count:expr)?),+ $(,)?
       $(; $($buffer:ident $(=> $buffer_count:expr)?),+ $(,)?)?],
@@ -527,7 +528,7 @@ macro_rules! clear_outputs {
             &[$($crate::byte_range($out, clear_outputs!(@count $($out_count)?))),+];
         let buffers: &[$crate::ByteRange] =
             &[$($($crate::byte_range($buffer, clear_outputs!(@count $($buffer_count)?))),+)?];
-        $crate::clear_output_ranges(outputs, buffers, inputs);
+        $crate::clear_output_ranges(outputs, buffers, inputs)
     }};
     (@count) => { 1usize };
     (@count $count:expr) => { $count };
@@ -649,24 +650,65 @@ fn byte_range<T>(pointer: *const T, count: usize) -> ByteRange {
     (start, start.saturating_add(bytes))
 }
 
-/// Set the outputs to zero bytes. Nothing is changed when an output or a buffer
-/// overlaps an input, an output or another buffer. A null pointer, and a length that no memory can
-/// have, count as empty.
+/// Set the outputs to zero bytes and return true. Nothing is changed when an
+/// output or a buffer overlaps an input, an output or another buffer. A null
+/// pointer, and a length that no memory can have, count as empty.
 ///
 /// Safety: every other output addresses writable memory of the given length. It
 /// does not have to be aligned.
-unsafe fn clear_output_ranges(outputs: &[ByteRange], buffers: &[ByteRange], inputs: &[ByteRange]) {
+unsafe fn clear_output_ranges(
+    outputs: &[ByteRange],
+    buffers: &[ByteRange],
+    inputs: &[ByteRange],
+) -> bool {
     let empty = |range: ByteRange| range.0 == range.1 || range.1 - range.0 > isize::MAX as usize;
     let overlap = |a: ByteRange, b: ByteRange| !empty(a) && !empty(b) && a.0 < b.1 && b.0 < a.1;
     for (index, &output) in outputs.iter().chain(buffers).enumerate() {
         let mut others = outputs.iter().chain(buffers).skip(index + 1).chain(inputs);
         if others.any(|&other| overlap(output, other)) {
-            return;
+            return false;
         }
     }
     for &output in outputs.iter().filter(|&&output| !empty(output)) {
         (output.0 as *mut u8).write_bytes(0, output.1 - output.0);
     }
+    true
+}
+
+/// Write the row of a refused call into every element of an output array, for
+/// rows whose zero value would read as a result. Follows `clear_outputs!`.
+unsafe fn write_refused_rows<T>(cleared: bool, out: *mut T, count: usize, row: impl Fn() -> T) {
+    if !cleared || out.is_null() || count > isize::MAX as usize / size_of::<T>().max(1) {
+        return;
+    }
+    for index in 0..count {
+        out.add(index).write_unaligned(row());
+    }
+}
+
+/// Correct the fields of a cleared output whose zero value would read as a
+/// result. Follows `clear_outputs!`.
+unsafe fn mark_refused<T>(cleared: bool, out: *mut T, mark: impl FnOnce(&mut T)) {
+    if cleared && !out.is_null() {
+        let mut value = out.read_unaligned();
+        mark(&mut value);
+        out.write_unaligned(value);
+    }
+}
+
+/// Null-terminated input texts with their terminator, read over at most
+/// `max_len` bytes.
+unsafe fn text_ranges<const N: usize>(max_len: usize, texts: [*const c_char; N]) -> [ByteRange; N] {
+    texts.map(|text| {
+        if text.is_null() {
+            return (0, 0);
+        }
+        let mut len = 0;
+        while len < max_len && *text.add(len) != 0 {
+            len += 1;
+        }
+        byte_range(text, (len + 1).min(max_len))
+    })
 }
 
 /// The handles that an array of `count` pointers names.
@@ -5543,6 +5585,9 @@ fn observable_state_result_status(result: &Result<(), ObservablesError>) -> Side
     }
 }
 
+/// The most rows whose positions fit into memory.
+const MAX_POSITION_ROWS: usize = isize::MAX as usize / size_of::<[f64; 3]>();
+
 fn checked_position_output_count(fn_name: &str, count: usize) -> Result<usize, SidereonStatus> {
     count.checked_mul(3).ok_or_else(|| {
         set_last_error(format!("{fn_name}: output position count is too large"));
@@ -5560,10 +5605,15 @@ unsafe fn reset_observable_state_outputs(
     out_element_statuses: *mut SidereonObservableStateElementStatus,
     out_result_statuses: *mut SidereonStatus,
 ) {
+    if count > MAX_POSITION_ROWS {
+        return;
+    }
     for idx in 0..count {
         let base = idx * 3;
-        for (axis, value) in OBSERVABLE_STATE_MISSING_POSITION_ECEF_M.iter().enumerate() {
-            out_positions_ecef_m.add(base + axis).write(*value);
+        if !out_positions_ecef_m.is_null() {
+            for (axis, value) in OBSERVABLE_STATE_MISSING_POSITION_ECEF_M.iter().enumerate() {
+                out_positions_ecef_m.add(base + axis).write(*value);
+            }
         }
         if !out_clocks_s.is_null() {
             out_clocks_s.add(idx).write(0.0);

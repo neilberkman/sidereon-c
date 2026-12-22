@@ -323,7 +323,11 @@ pub unsafe extern "C" fn sidereon_gnss_almanac_write(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_gnss_almanac_write";
-    clear_outputs!([out_written, out_required; out => len], [almanac]);
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [almanac],
+        [crate::text_ranges(usize::MAX, [title])]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let almanac = c_try!(require_ref(almanac, OP, "almanac"));

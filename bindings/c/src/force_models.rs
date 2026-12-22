@@ -3113,7 +3113,7 @@ pub unsafe extern "C" fn sidereon_solid_earth_pole_tide_gravity_new(
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_rtn_axis_all(out: *mut SidereonRtnAxis) -> SidereonStatus {
     const OP: &str = "sidereon_rtn_axis_all";
-    clear_outputs!([out], []);
+    clear_outputs!([out => 3], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out.cast::<[SidereonRtnAxis; 3]>(), OP, "out"));
         out.write(RtnAxis::ALL.map(|axis| match axis {
@@ -3133,7 +3133,7 @@ pub unsafe extern "C" fn sidereon_empirical_harmonic_all(
     out: *mut SidereonEmpiricalHarmonic,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_empirical_harmonic_all";
-    clear_outputs!([out], []);
+    clear_outputs!([out => 3], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(
             out.cast::<[SidereonEmpiricalHarmonic; 3]>(),

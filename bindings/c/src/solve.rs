@@ -2525,15 +2525,18 @@ pub unsafe extern "C" fn sidereon_ppp_epoch_equal(
     out_equal: *mut bool,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_epoch_equal";
-    clear_outputs!([out_equal], [left, right]);
-    ffi_boundary(FN, SidereonStatus::Panic, || {
+    let status = ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_equal_overlap(FN, left, right, out_equal));
         let left = c_try!(require_ref(left, FN, "left"));
         let right = c_try!(require_ref(right, FN, "right"));
         let left = c_try!(ppp_epochs_from_c(FN, left, 1)).remove(0);
         let right = c_try!(ppp_epochs_from_c(FN, right, 1)).remove(0);
         ppp_write_equal(FN, left, right, out_equal)
-    })
+    });
+    if status != SidereonStatus::Ok {
+        clear_outputs!([out_equal], [left, right]);
+    }
+    status
 }
 
 /// Compare PPP measurement weights by core value.
@@ -2632,8 +2635,7 @@ pub unsafe extern "C" fn sidereon_ppp_float_config_v2_equal(
     out_equal: *mut bool,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_float_config_v2_equal";
-    clear_outputs!([out_equal], [left, right]);
-    ffi_boundary(FN, SidereonStatus::Panic, || {
+    let status = ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_equal_overlap(FN, left, right, out_equal));
         let left = c_try!(require_ref(left, FN, "left"));
         let right = c_try!(require_ref(right, FN, "right"));
@@ -2642,7 +2644,11 @@ pub unsafe extern "C" fn sidereon_ppp_float_config_v2_equal(
         left_core.estimate_residual_ionosphere = left.estimate_residual_ionosphere;
         right_core.estimate_residual_ionosphere = right.estimate_residual_ionosphere;
         ppp_write_equal(FN, left_core, right_core, out_equal)
-    })
+    });
+    if status != SidereonStatus::Ok {
+        clear_outputs!([out_equal], [left, right]);
+    }
+    status
 }
 
 /// Compare fixed ambiguity options by complete pointed-to map content.
@@ -2682,8 +2688,7 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_config_v2_equal(
     out_equal: *mut bool,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_fixed_config_v2_equal";
-    clear_outputs!([out_equal], [left, right]);
-    ffi_boundary(FN, SidereonStatus::Panic, || {
+    let status = ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(ppp_reject_equal_overlap(FN, left, right, out_equal));
         let left = c_try!(require_ref(left, FN, "left"));
         let right = c_try!(require_ref(right, FN, "right"));
@@ -2692,7 +2697,11 @@ pub unsafe extern "C" fn sidereon_ppp_fixed_config_v2_equal(
         left_core.estimate_residual_ionosphere = left.estimate_residual_ionosphere;
         right_core.estimate_residual_ionosphere = right.estimate_residual_ionosphere;
         ppp_write_equal(FN, left_core, right_core, out_equal)
-    })
+    });
+    if status != SidereonStatus::Ok {
+        clear_outputs!([out_equal], [left, right]);
+    }
+    status
 }
 
 fn map_rtk_arc_error(

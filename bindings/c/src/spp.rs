@@ -4331,7 +4331,7 @@ fn empty_metadata() -> SidereonSppMetadata {
     SidereonSppMetadata {
         iterations: 0,
         converged: false,
-        status: SidereonSppSolveStatus::GradientTolerance,
+        status: SidereonSppSolveStatus::MaxEvaluations,
         ionosphere_applied: false,
         troposphere_applied: false,
         outer_iterations: 0,

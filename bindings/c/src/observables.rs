@@ -856,6 +856,9 @@ unsafe fn reset_emission_media_outputs(
     out_statuses: *mut SidereonEmissionMediaStatus,
     out_result_statuses: *mut SidereonStatus,
 ) {
+    if count > crate::MAX_POSITION_ROWS {
+        return;
+    }
     for idx in 0..count {
         let base = idx * 3;
         if !out_positions_ecef_m.is_null() {

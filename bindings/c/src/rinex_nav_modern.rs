@@ -771,7 +771,11 @@ pub unsafe extern "C" fn sidereon_modern_nav_message_from_rinex(
     out_message: *mut u32,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_modern_nav_message_from_rinex";
-    clear_outputs!([out_found, out_message], []);
+    clear_outputs!(
+        [out_found, out_message],
+        [],
+        [crate::text_ranges(usize::MAX, [token])]
+    );
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_found.is_null() && !out_message.is_null() {
             let outputs = [
@@ -1602,7 +1606,14 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_select_modern_record_at(
     out_present: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_ephemeris_select_modern_record_at";
-    clear_outputs!([out_record, out_present], [broadcast]);
+    clear_outputs!(
+        [out_record, out_present],
+        [broadcast],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
+    );
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_record.is_null() && !out_present.is_null() {
             let outputs = [
@@ -1647,7 +1658,14 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_select_modern_by_issue_at(
     out_present: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_ephemeris_select_modern_by_issue_at";
-    clear_outputs!([out_record, out_present], [broadcast]);
+    clear_outputs!(
+        [out_record, out_present],
+        [broadcast],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
+    );
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_record.is_null() && !out_present.is_null() {
             let outputs = [

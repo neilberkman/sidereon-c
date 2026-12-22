@@ -247,10 +247,9 @@ pub unsafe extern "C" fn sidereon_covariance6_from_diagonal(
     )
 }
 
-/// Validate a row-major six-by-six covariance matrix. The output holds the
-/// matrix once `Covariance6::try_from_matrix` accepts it. An invalid matrix
-/// returns the engine error through the normal invalid-argument status and
-/// leaves the output zero, or unchanged where it is the input itself.
+/// Validate a row-major six-by-six covariance matrix. Writes whether the matrix
+/// is symmetric and positive semidefinite. An invalid matrix returns the engine
+/// error through the normal invalid-argument status and leaves both flags false.
 /// Delegates to `sidereon_core::astro::covariance::Covariance6::try_from_matrix`.
 ///
 /// Safety: covariance points to a SidereonCovarianceMatrix6 and out points to a

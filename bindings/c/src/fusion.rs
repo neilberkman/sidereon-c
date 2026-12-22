@@ -1110,6 +1110,20 @@ pub unsafe extern "C" fn sidereon_fusion_filter_propagate_recorded(
     )
 }
 
+unsafe fn loose_measurement_ranges(
+    measurement: *const SidereonFusionLooseMeasurement,
+) -> [crate::ByteRange; 1] {
+    [measurement.as_ref().map_or((0, 0), |measurement| {
+        crate::byte_range(measurement.covariance, measurement.covariance_len)
+    })]
+}
+
+unsafe fn tight_epoch_ranges(epoch: *const SidereonFusionTightEpoch) -> [crate::ByteRange; 1] {
+    [epoch.as_ref().map_or((0, 0), |epoch| {
+        crate::byte_range(epoch.observations, epoch.observation_count)
+    })]
+}
+
 /// Apply a loose GNSS position or position-velocity update.
 ///
 /// Safety: filter must be a live handle; measurement must point to a readable
@@ -1121,7 +1135,11 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_loose(
     measurement: *const SidereonFusionLooseMeasurement,
     out_update: *mut SidereonFusionUpdate,
 ) -> SidereonStatus {
-    clear_outputs!([out_update], [filter, measurement]);
+    clear_outputs!(
+        [out_update],
+        [filter, measurement],
+        [loose_measurement_ranges(measurement)]
+    );
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_loose",
         SidereonStatus::Panic,
@@ -1164,7 +1182,11 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_loose_recorded(
     history: *mut SidereonFusionRtsHistoryBuilder,
     out_update: *mut SidereonFusionUpdate,
 ) -> SidereonStatus {
-    clear_outputs!([out_update], [filter, measurement, history]);
+    clear_outputs!(
+        [out_update],
+        [filter, measurement, history],
+        [loose_measurement_ranges(measurement)]
+    );
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_loose_recorded",
         SidereonStatus::Panic,
@@ -1215,7 +1237,11 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_loose_time_sync(
     measurement: *const SidereonFusionLooseMeasurement,
     out_update: *mut SidereonFusionTimeSyncUpdate,
 ) -> SidereonStatus {
-    clear_outputs!([out_update], [filter, measurement]);
+    clear_outputs!(
+        [out_update],
+        [filter, measurement],
+        [loose_measurement_ranges(measurement)]
+    );
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_loose_time_sync",
         SidereonStatus::Panic,
@@ -1485,7 +1511,11 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_sp3(
     epoch: *const SidereonFusionTightEpoch,
     out_update: *mut SidereonFusionUpdate,
 ) -> SidereonStatus {
-    clear_outputs!([out_update], [filter, sp3, epoch]);
+    clear_outputs!(
+        [out_update],
+        [filter, sp3, epoch],
+        [tight_epoch_ranges(epoch)]
+    );
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_tight_sp3",
         SidereonStatus::Panic,
@@ -1533,7 +1563,11 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_broadcast(
     epoch: *const SidereonFusionTightEpoch,
     out_update: *mut SidereonFusionUpdate,
 ) -> SidereonStatus {
-    clear_outputs!([out_update], [filter, broadcast, epoch]);
+    clear_outputs!(
+        [out_update],
+        [filter, broadcast, epoch],
+        [tight_epoch_ranges(epoch)]
+    );
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_tight_broadcast",
         SidereonStatus::Panic,
@@ -1582,7 +1616,11 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_sp3_recorded(
     history: *mut SidereonFusionRtsHistoryBuilder,
     out_update: *mut SidereonFusionUpdate,
 ) -> SidereonStatus {
-    clear_outputs!([out_update], [filter, sp3, epoch, history]);
+    clear_outputs!(
+        [out_update],
+        [filter, sp3, epoch, history],
+        [tight_epoch_ranges(epoch)]
+    );
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_tight_sp3_recorded",
         SidereonStatus::Panic,
@@ -1641,7 +1679,11 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_broadcast_recorded(
     history: *mut SidereonFusionRtsHistoryBuilder,
     out_update: *mut SidereonFusionUpdate,
 ) -> SidereonStatus {
-    clear_outputs!([out_update], [filter, broadcast, epoch, history]);
+    clear_outputs!(
+        [out_update],
+        [filter, broadcast, epoch, history],
+        [tight_epoch_ranges(epoch)]
+    );
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_tight_broadcast_recorded",
         SidereonStatus::Panic,
@@ -1701,7 +1743,11 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_sp3_time_sync(
     epoch: *const SidereonFusionTightEpoch,
     out_update: *mut SidereonFusionTimeSyncUpdate,
 ) -> SidereonStatus {
-    clear_outputs!([out_update], [filter, sp3, epoch]);
+    clear_outputs!(
+        [out_update],
+        [filter, sp3, epoch],
+        [tight_epoch_ranges(epoch)]
+    );
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_tight_sp3_time_sync",
         SidereonStatus::Panic,
@@ -1752,7 +1798,11 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_broadcast_time_sync
     epoch: *const SidereonFusionTightEpoch,
     out_update: *mut SidereonFusionTimeSyncUpdate,
 ) -> SidereonStatus {
-    clear_outputs!([out_update], [filter, broadcast, epoch]);
+    clear_outputs!(
+        [out_update],
+        [filter, broadcast, epoch],
+        [tight_epoch_ranges(epoch)]
+    );
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_tight_broadcast_time_sync",
         SidereonStatus::Panic,
@@ -2329,7 +2379,8 @@ pub unsafe extern "C" fn sidereon_fusion_velocity_match_outage(
 ) -> SidereonStatus {
     clear_outputs!(
         [out_written, out_required, out_trajectory; out_states => out_state_len],
-        [states => state_count, first_good_fix, config]
+        [states => state_count, first_good_fix, config],
+        [loose_measurement_ranges(first_good_fix)]
     );
     engine_error_operation_boundary(
         "sidereon_fusion_velocity_match_outage",

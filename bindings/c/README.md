@@ -590,20 +590,25 @@ corrections a GEO addressed to mask bits that name no satellite.
 
 A call that is refused writes every output it was given: a handle is NULL, a
 number zero, a flag false and an enumeration its first value, or the value the
-function's comment names. This holds for a null input and also when another
-output pointer is NULL. An output array is written over the length the call was
-given. Do not read a zero from a refused call as a result; check the status
-first, and do not pass a value you still need as an output.
+function's comment names. A status inside an output never says success: the rows
+of the batch calls hold an error status, and a solve, test or lookup status holds
+a value for a result that is not there. An error kind may say `NONE`; it
+describes engine errors only. This holds for a null input and also
+when another output pointer is NULL. An output array is written over the elements
+the call would have filled. Check the status first: a zero from a refused call is
+not a result.
 
 These outputs are left as they are:
 
 - a buffer with a separate length and a count of written elements, where the
   count is zero,
-- all outputs, when one of them overlaps an input or another output,
 - the arrays of `sidereon_inertial_simulate_increments` and
   `sidereon_inertial_simulate_trajectory`,
 - state that a call updates in place, such as that of
   `sidereon_ppp_filter_update`.
+
+Do not let an output overlap an input or another output unless the function's
+comment allows it. The outputs of such a call are unspecified when it is refused.
 
 ## Generic engine error ABI
 

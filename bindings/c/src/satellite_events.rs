@@ -1628,7 +1628,14 @@ pub unsafe extern "C" fn sidereon_satellite_event_report_timeline_summary(
     out_summary: *mut SidereonSatelliteTimelineSummary,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_event_report_timeline_summary";
-    clear_outputs!([out_present, out_summary], [report]);
+    clear_outputs!(
+        [out_present, out_summary],
+        [report],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_present.is_null() && !out_summary.is_null() {
             let outputs = [
@@ -1668,7 +1675,14 @@ pub unsafe extern "C" fn sidereon_satellite_event_report_timeline(
     out_timeline: *mut *mut SidereonSatelliteTimeline,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_event_report_timeline";
-    clear_outputs!([out_present, out_timeline], [report]);
+    clear_outputs!(
+        [out_present, out_timeline],
+        [report],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_present.is_null() && !out_timeline.is_null() {
             let outputs = [

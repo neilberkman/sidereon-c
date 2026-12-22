@@ -96,7 +96,11 @@ pub unsafe extern "C" fn sidereon_precise_interpolant_transmit_epoch_clock_at_ep
     const FN_NAME: &str = "sidereon_precise_interpolant_transmit_epoch_clock_at_epoch_queries";
     clear_outputs!(
         [out_has_clock, out_clock_s, out_degraded],
-        [interpolant, transmit_epoch, selection_epoch]
+        [interpolant, transmit_epoch, selection_epoch],
+        [crate::text_ranges(
+            crate::MAX_SATELLITE_TOKEN_BYTES,
+            [sat_id]
+        )]
     );
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_has_clock.is_null() && !out_clock_s.is_null() && !out_degraded.is_null() {
@@ -173,7 +177,11 @@ pub unsafe extern "C" fn sidereon_precise_interpolant_clock_relativity_at_epoch_
     out_term_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_interpolant_clock_relativity_at_epoch_query";
-    clear_outputs!([out_kind, out_term_s], [interpolant, epoch, position_ecef_m => 3]);
+    clear_outputs!(
+        [out_kind, out_term_s],
+        [interpolant, epoch, position_ecef_m => 3],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])]
+    );
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_kind.is_null() && !out_term_s.is_null() {
             let outputs = [
@@ -290,7 +298,11 @@ pub unsafe extern "C" fn sidereon_precise_interpolant_velocity_selected_at_epoch
     out_velocity_ecef_m_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_interpolant_velocity_selected_at_epoch_query";
-    clear_outputs!([out_velocity_ecef_m_s => 3], [interpolant, epoch]);
+    clear_outputs!(
+        [out_velocity_ecef_m_s => 3],
+        [interpolant, epoch],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])]
+    );
     crate::engine_error::observables_error_operation_boundary(
         FN_NAME,
         SidereonStatus::Panic,
@@ -324,7 +336,11 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_samples_velocity_selected_at
     out_velocity_ecef_m_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_ephemeris_samples_velocity_selected_at_epoch_query";
-    clear_outputs!([out_velocity_ecef_m_s => 3], [samples, epoch]);
+    clear_outputs!(
+        [out_velocity_ecef_m_s => 3],
+        [samples, epoch],
+        [crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id])]
+    );
     crate::engine_error::observables_error_operation_boundary(
         FN_NAME,
         SidereonStatus::Panic,

@@ -664,7 +664,13 @@ pub unsafe extern "C" fn sidereon_sun_moon_eci_batch(
     out_moon_m: *mut f64,
     moon_len: usize,
 ) -> SidereonStatus {
-    clear_outputs!([out_sun_m => sun_len, out_moon_m => moon_len], [epochs_unix_us => count]);
+    clear_outputs!(
+        [
+            out_sun_m => sun_len.min(count.saturating_mul(3)),
+            out_moon_m => moon_len.min(count.saturating_mul(3))
+        ],
+        [epochs_unix_us => count]
+    );
     engine_error_operation_boundary("sidereon_sun_moon_eci_batch", SidereonStatus::Panic, || {
         sun_moon_epoch_batch(
             "sidereon_sun_moon_eci_batch",
@@ -696,7 +702,13 @@ pub unsafe extern "C" fn sidereon_sun_moon_ecef_batch(
     out_moon_m: *mut f64,
     moon_len: usize,
 ) -> SidereonStatus {
-    clear_outputs!([out_sun_m => sun_len, out_moon_m => moon_len], [epochs_unix_us => count]);
+    clear_outputs!(
+        [
+            out_sun_m => sun_len.min(count.saturating_mul(3)),
+            out_moon_m => moon_len.min(count.saturating_mul(3))
+        ],
+        [epochs_unix_us => count]
+    );
     engine_error_operation_boundary(
         "sidereon_sun_moon_ecef_batch",
         SidereonStatus::Panic,
@@ -4086,6 +4098,8 @@ pub struct SidereonSeasonEventJd {
 }
 
 /// Search a split Julian date interval. Results use the input dynamical scale.
+/// Without a kernel (`spk` NULL) only dates from TT Julian date 2378495.0 to
+/// 2524595.0 are accepted, two centuries around J2000.0.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_almanac_seasons_jd(
     spk: *const SidereonSpk,
@@ -4140,6 +4154,8 @@ pub struct SidereonMoonPhaseEventJd {
 }
 
 /// Search a split Julian date interval. Results use the input dynamical scale.
+/// Without a kernel (`spk` NULL) only dates from TT Julian date 2378495.0 to
+/// 2524595.0 are accepted, two centuries around J2000.0.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_almanac_moon_phases_jd(
     spk: *const SidereonSpk,
@@ -4198,6 +4214,8 @@ pub struct SidereonAlmanacEclipseEventJd {
 }
 
 /// Search a split Julian date interval. Results use the input dynamical scale.
+/// Without a kernel (`spk` NULL) only dates from TT Julian date 2378495.0 to
+/// 2524595.0 are accepted, two centuries around J2000.0.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_almanac_lunar_solar_eclipses_jd(
     spk: *const SidereonSpk,
@@ -4248,6 +4266,8 @@ pub unsafe extern "C" fn sidereon_almanac_lunar_solar_eclipses_jd(
 }
 
 /// Compute the lunar phase angle in degrees at a split TT or TDB Julian date.
+/// Without a kernel (`spk` NULL) only dates from TT Julian date 2378495.0 to
+/// 2524595.0 are accepted, two centuries around J2000.0.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_almanac_moon_phase_deg_jd(
     spk: *const SidereonSpk,

@@ -680,7 +680,13 @@ pub unsafe extern "C" fn sidereon_find_tca_candidates_from_tles(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
-    clear_outputs!([out_written, out_required; out => len], [options]);
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [options],
+        [
+            crate::text_ranges(crate::MAX_TLE_LINE_BYTES, [primary_line1, primary_line2, secondary_line1, secondary_line2])
+        ]
+    );
     engine_error_operation_boundary(
         "sidereon_find_tca_candidates_from_tles",
         SidereonStatus::Panic,
@@ -917,7 +923,13 @@ pub unsafe extern "C" fn sidereon_find_tca_conjunctions_from_tles(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
-    clear_outputs!([out_written, out_required; out => len], [tca_options, pc_options]);
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [tca_options, pc_options],
+        [
+            crate::text_ranges(crate::MAX_TLE_LINE_BYTES, [primary_line1, primary_line2, secondary_line1, secondary_line2])
+        ]
+    );
     engine_error_operation_boundary(
         "sidereon_find_tca_conjunctions_from_tles",
         SidereonStatus::Panic,
@@ -1018,7 +1030,13 @@ pub unsafe extern "C" fn sidereon_find_tca_conjunctions_from_tles_v2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_find_tca_conjunctions_from_tles_v2";
-    clear_outputs!([out_written, out_required; out => len], [tca_options, pc_options]);
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [tca_options, pc_options],
+        [
+            crate::text_ranges(crate::MAX_TLE_LINE_BYTES, [primary_line1, primary_line2, secondary_line1, secondary_line2])
+        ]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let p1 = c_try!(tle_line_from_c(OP, "primary_line1", primary_line1));
@@ -1084,7 +1102,13 @@ pub unsafe extern "C" fn sidereon_find_tca_conjunctions_with_propagated_covarian
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
-    clear_outputs!([out_written, out_required; out => len], [tca_options, pc_options]);
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [tca_options, pc_options],
+        [
+            crate::text_ranges(crate::MAX_TLE_LINE_BYTES, [primary_line1, primary_line2, secondary_line1, secondary_line2])
+        ]
+    );
     sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_impl(
         "sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles",
         primary_line1,
@@ -1130,7 +1154,10 @@ pub unsafe extern "C" fn sidereon_find_tca_conjunctions_with_propagated_covarian
 ) -> SidereonStatus {
     clear_outputs!(
         [out_written, out_required; out => len],
-        [tca_options, pc_options, force_options]
+        [tca_options, pc_options, force_options],
+        [
+            crate::text_ranges(crate::MAX_TLE_LINE_BYTES, [primary_line1, primary_line2, secondary_line1, secondary_line2])
+        ]
     );
     sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_impl(
         "sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_with_force_options",
@@ -1183,7 +1210,10 @@ pub unsafe extern "C" fn sidereon_find_tca_conjunctions_with_propagated_covarian
     const OP: &str = "sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_v2";
     clear_outputs!(
         [out_written, out_required; out => len],
-        [tca_options, pc_options, force_options]
+        [tca_options, pc_options, force_options],
+        [
+            crate::text_ranges(crate::MAX_TLE_LINE_BYTES, [primary_line1, primary_line2, secondary_line1, secondary_line2])
+        ]
     );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
@@ -1383,7 +1413,8 @@ pub unsafe extern "C" fn sidereon_screen_tca_candidates_from_tle_catalog(
 ) -> SidereonStatus {
     clear_outputs!(
         [out_written, out_required; out => len],
-        [secondaries => secondary_count, options]
+        [secondaries => secondary_count, options],
+        [crate::text_ranges(crate::MAX_TLE_LINE_BYTES, [primary_line1, primary_line2])]
     );
     engine_error_operation_boundary(
         "sidereon_screen_tca_candidates_from_tle_catalog",
@@ -1469,7 +1500,8 @@ pub unsafe extern "C" fn sidereon_screen_tca_conjunctions_from_tle_catalog(
 ) -> SidereonStatus {
     clear_outputs!(
         [out_written, out_required; out => len],
-        [secondaries => secondary_count, tca_options, pc_options]
+        [secondaries => secondary_count, tca_options, pc_options],
+        [crate::text_ranges(crate::MAX_TLE_LINE_BYTES, [primary_line1, primary_line2])]
     );
     engine_error_operation_boundary(
         "sidereon_screen_tca_conjunctions_from_tle_catalog",
@@ -1560,7 +1592,8 @@ pub unsafe extern "C" fn sidereon_screen_tca_conjunctions_from_tle_catalog_v2(
     const OP: &str = "sidereon_screen_tca_conjunctions_from_tle_catalog_v2";
     clear_outputs!(
         [out_written, out_required; out => len],
-        [secondaries => secondary_count, tca_options, pc_options]
+        [secondaries => secondary_count, tca_options, pc_options],
+        [crate::text_ranges(crate::MAX_TLE_LINE_BYTES, [primary_line1, primary_line2])]
     );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
