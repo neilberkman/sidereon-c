@@ -1909,15 +1909,73 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_serial_v3(
     policy: *const SidereonSppSolvePolicy,
     out_batch: *mut *mut SidereonSppBatch,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_solve_spp_batch_serial_v3";
-    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+    solve_spp_batch_serial_v3_impl(
+        "sidereon_solve_spp_batch_serial_v3",
+        sp3,
+        inputs,
+        input_count,
+        with_geodetic,
+        policy,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_batch,
+    )
+}
+
+/// `sidereon_solve_spp_batch_serial_v3` with a choice of the NeQuick-G
+/// arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_solve_spp_batch_serial_v3` is exact. An unknown code is refused
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
+/// NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
+/// corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
+/// same result.
+///
+/// Safety: `sp3` is a live handle; `inputs` points to `input_count`
+/// `SidereonSppInputsV3` (or NULL when 0); `policy` points to a
+/// `SidereonSppSolvePolicy`; `out_batch` points to storage for a
+/// `SidereonSppBatch*`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_spp_batch_serial_v3_with_nequick_g_arithmetic(
+    sp3: *const SidereonSp3,
+    inputs: *const SidereonSppInputsV3,
+    input_count: usize,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
+    out_batch: *mut *mut SidereonSppBatch,
+) -> SidereonStatus {
+    solve_spp_batch_serial_v3_impl(
+        "sidereon_solve_spp_batch_serial_v3_with_nequick_g_arithmetic",
+        sp3,
+        inputs,
+        input_count,
+        with_geodetic,
+        policy,
+        nequick_g_arithmetic,
+        out_batch,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_spp_batch_serial_v3_impl(
+    operation: &'static str,
+    sp3: *const SidereonSp3,
+    inputs: *const SidereonSppInputsV3,
+    input_count: usize,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
+    out_batch: *mut *mut SidereonSppBatch,
+) -> SidereonStatus {
+    engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
         solve_spp_batch_v3_impl(
-            OP,
+            operation,
             sp3,
             inputs,
             input_count,
             with_geodetic,
             policy,
+            nequick_g_arithmetic,
             out_batch,
             false,
         )
@@ -1945,15 +2003,73 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_parallel_v3(
     policy: *const SidereonSppSolvePolicy,
     out_batch: *mut *mut SidereonSppBatch,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_solve_spp_batch_parallel_v3";
-    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+    solve_spp_batch_parallel_v3_impl(
+        "sidereon_solve_spp_batch_parallel_v3",
+        sp3,
+        inputs,
+        input_count,
+        with_geodetic,
+        policy,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_batch,
+    )
+}
+
+/// `sidereon_solve_spp_batch_parallel_v3` with a choice of the NeQuick-G
+/// arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_solve_spp_batch_parallel_v3` is exact. An unknown code is refused
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
+/// NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
+/// corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
+/// same result.
+///
+/// Safety: `sp3` is a live handle; `inputs` points to `input_count`
+/// `SidereonSppInputsV3` (or NULL when 0); `policy` points to a
+/// `SidereonSppSolvePolicy`; `out_batch` points to storage for a
+/// `SidereonSppBatch*`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_spp_batch_parallel_v3_with_nequick_g_arithmetic(
+    sp3: *const SidereonSp3,
+    inputs: *const SidereonSppInputsV3,
+    input_count: usize,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
+    out_batch: *mut *mut SidereonSppBatch,
+) -> SidereonStatus {
+    solve_spp_batch_parallel_v3_impl(
+        "sidereon_solve_spp_batch_parallel_v3_with_nequick_g_arithmetic",
+        sp3,
+        inputs,
+        input_count,
+        with_geodetic,
+        policy,
+        nequick_g_arithmetic,
+        out_batch,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_spp_batch_parallel_v3_impl(
+    operation: &'static str,
+    sp3: *const SidereonSp3,
+    inputs: *const SidereonSppInputsV3,
+    input_count: usize,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
+    out_batch: *mut *mut SidereonSppBatch,
+) -> SidereonStatus {
+    engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
         solve_spp_batch_v3_impl(
-            OP,
+            operation,
             sp3,
             inputs,
             input_count,
             with_geodetic,
             policy,
+            nequick_g_arithmetic,
             out_batch,
             true,
         )
@@ -2784,6 +2900,7 @@ unsafe fn solve_spp_batch_v3_impl(
     input_count: usize,
     with_geodetic: bool,
     policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
     out_batch: *mut *mut SidereonSppBatch,
     parallel: bool,
 ) -> SidereonStatus {
@@ -2798,6 +2915,7 @@ unsafe fn solve_spp_batch_v3_impl(
     let input_result = (|| {
         let sp3 = require_ref(sp3, fn_name, "sp3")?;
         let policy = require_ref(policy, fn_name, "policy")?;
+        let arithmetic = nequick_g_arithmetic_from_c(fn_name, nequick_g_arithmetic)?;
         let core_policy = solve_policy_from_c(fn_name, policy)?;
         let rows = require_slice(inputs, input_count, fn_name, "inputs")?;
         let mut epochs = Vec::with_capacity(rows.len());
@@ -2810,14 +2928,18 @@ unsafe fn solve_spp_batch_v3_impl(
             let solve_inputs = crate::spp::build_spp_solve_inputs_v3(fn_name, row)?;
             epochs.push(solve_inputs);
         }
-        Ok((sp3, core_policy, epochs))
+        Ok((
+            NequickGArithmeticSource::new(&sp3.inner, arithmetic),
+            core_policy,
+            epochs,
+        ))
     })();
     *out_batch = ptr::null_mut();
-    let (sp3, core_policy, epochs) = c_try!(input_result);
+    let (source, core_policy, epochs) = c_try!(input_result);
     let results = if parallel {
-        sidereon::solve_spp_batch(&sp3.inner, &epochs, with_geodetic, core_policy)
+        sidereon::solve_spp_batch(&source, &epochs, with_geodetic, core_policy)
     } else {
-        sidereon::solve_spp_batch_serial(&sp3.inner, &epochs, with_geodetic, core_policy)
+        sidereon::solve_spp_batch_serial(&source, &epochs, with_geodetic, core_policy)
     };
     let inner = results
         .into_iter()

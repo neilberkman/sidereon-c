@@ -205,6 +205,20 @@ int main(int argc, char **argv) {
     CHECK(rinex_in_v2_count > 0);
     sidereon_rinex_spp_inputs_free(rinex_in_v2);
 
+    /* The NeQuick-G arithmetic of a solve. */
+    SidereonRinexSppSolutions *rinex_fast = NULL;
+    CHECK_OK(sidereon_solve_spp_from_rinex_obs_with_source_v2_with_nequick_g_arithmetic(
+        &sp3_ctx_ref, obs, &rinex_opts_v2, false, NULL,
+        SIDEREON_NEQUICK_G_ARITHMETIC_FAST, &rinex_fast));
+    size_t rinex_fast_count = 0;
+    CHECK_OK(sidereon_rinex_spp_solutions_count(rinex_fast, &rinex_fast_count));
+    CHECK(rinex_fast_count == rinex_in_v2_count);
+    sidereon_rinex_spp_solutions_free(rinex_fast);
+    CHECK(sidereon_solve_spp_from_rinex_obs_with_source_v2_with_nequick_g_arithmetic(
+              &sp3_ctx_ref, obs, &rinex_opts_v2, false, NULL, 2, &rinex_fast) ==
+          SIDEREON_STATUS_INVALID_ARGUMENT);
+    CHECK(rinex_fast == NULL);
+
     /* 8. SBAS iono grid handle + SPP inputs V3 init */
     SidereonSbasIgpV2 igps[4] = {
         {{50.0, 5.0, 2.0, true, 0.25}, 646315200.0},

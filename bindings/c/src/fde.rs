@@ -359,18 +359,64 @@ pub unsafe extern "C" fn sidereon_fde_solve_spp_v2(
     options: *const SidereonFdeOptions,
     out_solution: *mut *mut SidereonFdeSolution,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_fde_solve_spp_v2";
-    fde_operation_boundary(OP, SidereonStatus::Panic, || {
-        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+    fde_solve_spp_v2_impl(
+        "sidereon_fde_solve_spp_v2",
+        sp3,
+        inputs,
+        options,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solution,
+    )
+}
+
+/// `sidereon_fde_solve_spp_v2` with a choice of the NeQuick-G arithmetic, a
+/// `SidereonNequickGArithmetic` code. `sidereon_fde_solve_spp_v2` is exact. An
+/// unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G
+/// is evaluated where `inputs.galileo_nequick.present` is set, the ionosphere
+/// is corrected and no SBAS grid is given. Elsewhere both codes give the same
+/// result.
+///
+/// Safety: as `sidereon_fde_solve_spp_v2`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_fde_solve_spp_v2_with_nequick_g_arithmetic(
+    sp3: *const SidereonSp3,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    options: *const SidereonFdeOptions,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    fde_solve_spp_v2_impl(
+        "sidereon_fde_solve_spp_v2_with_nequick_g_arithmetic",
+        sp3,
+        inputs,
+        options,
+        nequick_g_arithmetic,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn fde_solve_spp_v2_impl(
+    operation: &'static str,
+    sp3: *const SidereonSp3,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    options: *const SidereonFdeOptions,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    fde_operation_boundary(operation, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, operation, "out_solution"));
         *out_solution = ptr::null_mut();
-        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
-        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
-        let options = c_try!(require_ref(options, OP, "options"));
-        c_try!(reject_unusable_max_gdop(OP, &inputs.base.policy));
-        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
+        let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
+        let sp3 = c_try!(require_ref(sp3, operation, "sp3"));
+        let inputs = c_try!(require_ref(inputs, operation, "inputs"));
+        let options = c_try!(require_ref(options, operation, "options"));
+        c_try!(reject_unusable_max_gdop(operation, &inputs.base.policy));
+        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
         run_fde(
-            OP,
-            &sp3.inner,
+            operation,
+            &NequickGArithmeticSource::new(&sp3.inner, arithmetic),
             solve_inputs,
             inputs.base.base.with_geodetic,
             options,
@@ -390,18 +436,64 @@ pub unsafe extern "C" fn sidereon_fde_solve_broadcast_v2(
     options: *const SidereonFdeOptions,
     out_solution: *mut *mut SidereonFdeSolution,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_fde_solve_broadcast_v2";
-    fde_operation_boundary(OP, SidereonStatus::Panic, || {
-        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+    fde_solve_broadcast_v2_impl(
+        "sidereon_fde_solve_broadcast_v2",
+        broadcast,
+        inputs,
+        options,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solution,
+    )
+}
+
+/// `sidereon_fde_solve_broadcast_v2` with a choice of the NeQuick-G arithmetic,
+/// a `SidereonNequickGArithmetic` code. `sidereon_fde_solve_broadcast_v2` is
+/// exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// NeQuick-G is evaluated where `inputs.galileo_nequick.present` is set, the
+/// ionosphere is corrected and no SBAS grid is given. Elsewhere both codes give
+/// the same result.
+///
+/// Safety: as `sidereon_fde_solve_broadcast_v2`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_fde_solve_broadcast_v2_with_nequick_g_arithmetic(
+    broadcast: *const SidereonBroadcastEphemeris,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    options: *const SidereonFdeOptions,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    fde_solve_broadcast_v2_impl(
+        "sidereon_fde_solve_broadcast_v2_with_nequick_g_arithmetic",
+        broadcast,
+        inputs,
+        options,
+        nequick_g_arithmetic,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn fde_solve_broadcast_v2_impl(
+    operation: &'static str,
+    broadcast: *const SidereonBroadcastEphemeris,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    options: *const SidereonFdeOptions,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    fde_operation_boundary(operation, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, operation, "out_solution"));
         *out_solution = ptr::null_mut();
-        let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
-        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
-        let options = c_try!(require_ref(options, OP, "options"));
-        c_try!(reject_unusable_max_gdop(OP, &inputs.base.policy));
-        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
+        let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
+        let broadcast = c_try!(require_ref(broadcast, operation, "broadcast"));
+        let inputs = c_try!(require_ref(inputs, operation, "inputs"));
+        let options = c_try!(require_ref(options, operation, "options"));
+        c_try!(reject_unusable_max_gdop(operation, &inputs.base.policy));
+        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
         run_fde(
-            OP,
-            broadcast.inner.as_ref(),
+            operation,
+            &NequickGArithmeticSource::new(broadcast.inner.as_ref(), arithmetic),
             solve_inputs,
             inputs.base.base.with_geodetic,
             options,
@@ -419,18 +511,72 @@ pub unsafe extern "C" fn sidereon_fde_solve_with_source(
     options: *const SidereonFdeOptions,
     out_solution: *mut *mut SidereonFdeSolution,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_fde_solve_with_source";
-    fde_operation_boundary(OP, SidereonStatus::Panic, || {
+    fde_solve_with_source_impl(
+        "sidereon_fde_solve_with_source",
+        source,
+        inputs,
+        options,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solution,
+    )
+}
+
+/// `sidereon_fde_solve_with_source` with a choice of the NeQuick-G arithmetic,
+/// a `SidereonNequickGArithmetic` code. `sidereon_fde_solve_with_source` is
+/// exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// NeQuick-G is evaluated where `inputs.galileo_nequick.present` is set, the
+/// ionosphere is corrected and no SBAS grid is given. Elsewhere both codes give
+/// the same result.
+///
+/// Safety: as `sidereon_fde_solve_with_source`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_fde_solve_with_source_with_nequick_g_arithmetic(
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    options: *const SidereonFdeOptions,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    fde_solve_with_source_impl(
+        "sidereon_fde_solve_with_source_with_nequick_g_arithmetic",
+        source,
+        inputs,
+        options,
+        nequick_g_arithmetic,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn fde_solve_with_source_impl(
+    operation: &'static str,
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    options: *const SidereonFdeOptions,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    fde_operation_boundary(operation, SidereonStatus::Panic, || {
         let out_ptr = out_solution;
-        let out_ref = c_try!(require_out(out_ptr, OP, "out_solution"));
+        let out_ref = c_try!(require_out(out_ptr, operation, "out_solution"));
         *out_ref = ptr::null_mut();
-        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
-        let options = c_try!(require_ref(options, OP, "options"));
-        c_try!(reject_unusable_max_gdop(OP, &inputs.base.policy));
-        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
+        let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
+        let inputs = c_try!(require_ref(inputs, operation, "inputs"));
+        let options = c_try!(require_ref(options, operation, "options"));
+        c_try!(reject_unusable_max_gdop(operation, &inputs.base.policy));
+        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
         let with_geodetic = inputs.base.base.with_geodetic;
-        match crate::ephemeris_source::with_ephemeris_source(OP, source, |eph| {
-            run_fde(OP, eph, solve_inputs, with_geodetic, options, out_ptr)
+        match crate::ephemeris_source::with_ephemeris_source(operation, source, |eph| {
+            let eph = &NequickGArithmeticSource::new(eph, arithmetic);
+            run_fde(
+                operation,
+                eph,
+                solve_inputs,
+                with_geodetic,
+                options,
+                out_ptr,
+            )
         }) {
             Ok(status) => status,
             Err(status) => status,
@@ -448,19 +594,69 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_spp_v2(
     options: *const SidereonFdeOptions,
     out_solution: *mut *mut SidereonFdeSolution,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_robust_fde_solve_spp_v2";
-    fde_operation_boundary(OP, SidereonStatus::Panic, || {
-        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+    robust_fde_solve_spp_v2_impl(
+        "sidereon_robust_fde_solve_spp_v2",
+        sp3,
+        inputs,
+        robust,
+        options,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solution,
+    )
+}
+
+/// `sidereon_robust_fde_solve_spp_v2` with a choice of the NeQuick-G
+/// arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_robust_fde_solve_spp_v2` is exact. An unknown code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
+/// `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
+/// SBAS grid is given. Elsewhere both codes give the same result.
+///
+/// Safety: as `sidereon_robust_fde_solve_spp_v2`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_robust_fde_solve_spp_v2_with_nequick_g_arithmetic(
+    sp3: *const SidereonSp3,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    robust: *const SidereonSppRobustConfig,
+    options: *const SidereonFdeOptions,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    robust_fde_solve_spp_v2_impl(
+        "sidereon_robust_fde_solve_spp_v2_with_nequick_g_arithmetic",
+        sp3,
+        inputs,
+        robust,
+        options,
+        nequick_g_arithmetic,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn robust_fde_solve_spp_v2_impl(
+    operation: &'static str,
+    sp3: *const SidereonSp3,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    robust: *const SidereonSppRobustConfig,
+    options: *const SidereonFdeOptions,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    fde_operation_boundary(operation, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, operation, "out_solution"));
         *out_solution = ptr::null_mut();
-        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
-        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
-        let robust = c_try!(require_ref(robust, OP, "robust"));
-        let options = c_try!(require_ref(options, OP, "options"));
-        c_try!(reject_unusable_max_gdop(OP, &inputs.base.policy));
-        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
+        let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
+        let sp3 = c_try!(require_ref(sp3, operation, "sp3"));
+        let inputs = c_try!(require_ref(inputs, operation, "inputs"));
+        let robust = c_try!(require_ref(robust, operation, "robust"));
+        let options = c_try!(require_ref(options, operation, "options"));
+        c_try!(reject_unusable_max_gdop(operation, &inputs.base.policy));
+        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
         run_robust_fde(
-            OP,
-            &sp3.inner,
+            operation,
+            &NequickGArithmeticSource::new(&sp3.inner, arithmetic),
             solve_inputs,
             inputs.base.base.with_geodetic,
             robust_config_value_from_c(robust),
@@ -480,19 +676,69 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_broadcast_v2(
     options: *const SidereonFdeOptions,
     out_solution: *mut *mut SidereonFdeSolution,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_robust_fde_solve_broadcast_v2";
-    fde_operation_boundary(OP, SidereonStatus::Panic, || {
-        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+    robust_fde_solve_broadcast_v2_impl(
+        "sidereon_robust_fde_solve_broadcast_v2",
+        broadcast,
+        inputs,
+        robust,
+        options,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solution,
+    )
+}
+
+/// `sidereon_robust_fde_solve_broadcast_v2` with a choice of the NeQuick-G
+/// arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_robust_fde_solve_broadcast_v2` is exact. An unknown code is
+/// refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
+/// where `inputs.galileo_nequick.present` is set, the ionosphere is corrected
+/// and no SBAS grid is given. Elsewhere both codes give the same result.
+///
+/// Safety: as `sidereon_robust_fde_solve_broadcast_v2`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_robust_fde_solve_broadcast_v2_with_nequick_g_arithmetic(
+    broadcast: *const SidereonBroadcastEphemeris,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    robust: *const SidereonSppRobustConfig,
+    options: *const SidereonFdeOptions,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    robust_fde_solve_broadcast_v2_impl(
+        "sidereon_robust_fde_solve_broadcast_v2_with_nequick_g_arithmetic",
+        broadcast,
+        inputs,
+        robust,
+        options,
+        nequick_g_arithmetic,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn robust_fde_solve_broadcast_v2_impl(
+    operation: &'static str,
+    broadcast: *const SidereonBroadcastEphemeris,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    robust: *const SidereonSppRobustConfig,
+    options: *const SidereonFdeOptions,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    fde_operation_boundary(operation, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, operation, "out_solution"));
         *out_solution = ptr::null_mut();
-        let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
-        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
-        let robust = c_try!(require_ref(robust, OP, "robust"));
-        let options = c_try!(require_ref(options, OP, "options"));
-        c_try!(reject_unusable_max_gdop(OP, &inputs.base.policy));
-        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
+        let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
+        let broadcast = c_try!(require_ref(broadcast, operation, "broadcast"));
+        let inputs = c_try!(require_ref(inputs, operation, "inputs"));
+        let robust = c_try!(require_ref(robust, operation, "robust"));
+        let options = c_try!(require_ref(options, operation, "options"));
+        c_try!(reject_unusable_max_gdop(operation, &inputs.base.policy));
+        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
         run_robust_fde(
-            OP,
-            broadcast.inner.as_ref(),
+            operation,
+            &NequickGArithmeticSource::new(broadcast.inner.as_ref(), arithmetic),
             solve_inputs,
             inputs.base.base.with_geodetic,
             robust_config_value_from_c(robust),
@@ -512,21 +758,72 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_with_source(
     options: *const SidereonFdeOptions,
     out_solution: *mut *mut SidereonFdeSolution,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_robust_fde_solve_with_source";
-    fde_operation_boundary(OP, SidereonStatus::Panic, || {
+    robust_fde_solve_with_source_impl(
+        "sidereon_robust_fde_solve_with_source",
+        source,
+        inputs,
+        robust,
+        options,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solution,
+    )
+}
+
+/// `sidereon_robust_fde_solve_with_source` with a choice of the NeQuick-G
+/// arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_robust_fde_solve_with_source` is exact. An unknown code is refused
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
+/// `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
+/// SBAS grid is given. Elsewhere both codes give the same result.
+///
+/// Safety: as `sidereon_robust_fde_solve_with_source`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_robust_fde_solve_with_source_with_nequick_g_arithmetic(
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    robust: *const SidereonSppRobustConfig,
+    options: *const SidereonFdeOptions,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    robust_fde_solve_with_source_impl(
+        "sidereon_robust_fde_solve_with_source_with_nequick_g_arithmetic",
+        source,
+        inputs,
+        robust,
+        options,
+        nequick_g_arithmetic,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn robust_fde_solve_with_source_impl(
+    operation: &'static str,
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    robust: *const SidereonSppRobustConfig,
+    options: *const SidereonFdeOptions,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonFdeSolution,
+) -> SidereonStatus {
+    fde_operation_boundary(operation, SidereonStatus::Panic, || {
         let out_ptr = out_solution;
-        let out_ref = c_try!(require_out(out_ptr, OP, "out_solution"));
+        let out_ref = c_try!(require_out(out_ptr, operation, "out_solution"));
         *out_ref = ptr::null_mut();
-        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
-        let robust = c_try!(require_ref(robust, OP, "robust"));
-        let options = c_try!(require_ref(options, OP, "options"));
-        c_try!(reject_unusable_max_gdop(OP, &inputs.base.policy));
-        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
+        let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
+        let inputs = c_try!(require_ref(inputs, operation, "inputs"));
+        let robust = c_try!(require_ref(robust, operation, "robust"));
+        let options = c_try!(require_ref(options, operation, "options"));
+        c_try!(reject_unusable_max_gdop(operation, &inputs.base.policy));
+        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
         let with_geodetic = inputs.base.base.with_geodetic;
         let robust_cfg = robust_config_value_from_c(robust);
-        match crate::ephemeris_source::with_ephemeris_source(OP, source, |eph| {
+        match crate::ephemeris_source::with_ephemeris_source(operation, source, |eph| {
+            let eph = &NequickGArithmeticSource::new(eph, arithmetic);
             run_robust_fde(
-                OP,
+                operation,
                 eph,
                 solve_inputs,
                 with_geodetic,

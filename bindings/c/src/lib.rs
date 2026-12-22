@@ -115,13 +115,14 @@ use sidereon_core::astro::{Spk, SpkState};
 use sidereon_core::atmosphere::ionosphere::{
     galileo_nequick_g_native, ionex_slant_delay_at_rtklib_epoch, ionex_slant_delay_results,
     ionex_slant_delay_with_policy, ionex_slant_delay_with_policy_at_rtklib_epoch,
-    ionex_slant_delays, klobuchar_native, nequick_g_delay_m, nequick_g_stec_tecu,
-    GalileoNequickCoeffs, GalileoNequickEval, Ionex, IonexAssumedMapping, IonexCoverageError,
-    IonexCoveragePolicy, IonexHeader, IonexMappingDeclaration, IonexMappingFunction,
-    IonexMappingPolicy, IonexMissingNodePolicy, IonexMissingNodes, IonexNodeGap,
-    IonexSlantDelayEvaluation, IonexSlantPolicy, IonexSlantRefusal, IonexSlantRequest,
-    IonexWarning, KlobucharParams, NequickGRayEval, TecGrid, TecGridEpoch, TecGridError,
-    TecGridSamples as CoreTecGridSamples, TecSample as CoreTecSample, TecSamplesError,
+    ionex_slant_delays, klobuchar_native, nequick_g_delay_m_with_arithmetic,
+    nequick_g_stec_tecu_with_arithmetic, GalileoNequickCoeffs, GalileoNequickEval, Ionex,
+    IonexAssumedMapping, IonexCoverageError, IonexCoveragePolicy, IonexHeader,
+    IonexMappingDeclaration, IonexMappingFunction, IonexMappingPolicy, IonexMissingNodePolicy,
+    IonexMissingNodes, IonexNodeGap, IonexSlantDelayEvaluation, IonexSlantPolicy,
+    IonexSlantRefusal, IonexSlantRequest, IonexWarning, KlobucharParams, NequickGArithmetic,
+    NequickGRayEval, TecGrid, TecGridEpoch, TecGridError, TecGridSamples as CoreTecGridSamples,
+    TecSample as CoreTecSample, TecSamplesError,
 };
 use sidereon_core::atmosphere::troposphere::{MappingModel, Met};
 use sidereon_core::bias::{
@@ -229,7 +230,7 @@ use sidereon_core::orbit::{
 use sidereon_core::positioning::{
     solve_broadcast, solve_static as core_solve_static, solve_with_fallback, BroadcastReason,
     Corrections, DopplerObservation as CoreDopplerObservation, EphemerisSource, FallbackError,
-    FixSource, KlobucharCoeffs, Observation, ReceiverSolution,
+    FixSource, KlobucharCoeffs, NequickGArithmeticSource, Observation, ReceiverSolution,
     RejectionReason as CoreSppRejectionReason, RinexSppEpochInputs, RinexSppEpochSolution,
     RinexSppError, RinexSppOptions, RobustConfig, SolveInputs, SolvePolicy,
     StaticClockBias as CoreStaticClockBias, StaticEpoch as CoreStaticEpoch,
@@ -800,6 +801,8 @@ mod iod;
 mod ionex;
 mod mmap;
 mod moving;
+#[cfg(test)]
+mod nequick_g_arithmetic_tests;
 mod nmea;
 mod ntrip;
 mod observables;

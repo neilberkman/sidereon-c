@@ -487,15 +487,72 @@ pub unsafe extern "C" fn sidereon_solve_static_position_sp3_v3(
     out_error: *mut SidereonStaticPositionErrorKind,
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
-    const FN: &str = "sidereon_solve_static_position_sp3_v3";
-    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
-        let sp3 = c_try!(require_ref(sp3, FN, "sp3"));
+    solve_static_position_sp3_v3_impl(
+        "sidereon_solve_static_position_sp3_v3",
+        sp3,
+        epochs,
+        epoch_count,
+        options,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_error,
+        out_solution,
+    )
+}
+
+/// `sidereon_solve_static_position_sp3_v3` with a choice of the NeQuick-G
+/// arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_solve_static_position_sp3_v3` is exact. An unknown code is refused
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
+/// NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
+/// corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
+/// same result.
+///
+/// Safety: `sp3` must be a live handle; `epochs` points to `epoch_count`
+/// entries or is NULL when `epoch_count == 0`; `options` may be NULL;
+/// `out_error` and `out_solution` must point to writable storage.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_static_position_sp3_v3_with_nequick_g_arithmetic(
+    sp3: *const SidereonSp3,
+    epochs: *const SidereonStaticPositionEpochV3,
+    epoch_count: usize,
+    options: *const SidereonStaticPositionOptionsV2,
+    nequick_g_arithmetic: u32,
+    out_error: *mut SidereonStaticPositionErrorKind,
+    out_solution: *mut *mut SidereonStaticPositionSolution,
+) -> SidereonStatus {
+    solve_static_position_sp3_v3_impl(
+        "sidereon_solve_static_position_sp3_v3_with_nequick_g_arithmetic",
+        sp3,
+        epochs,
+        epoch_count,
+        options,
+        nequick_g_arithmetic,
+        out_error,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_static_position_sp3_v3_impl(
+    operation: &'static str,
+    sp3: *const SidereonSp3,
+    epochs: *const SidereonStaticPositionEpochV3,
+    epoch_count: usize,
+    options: *const SidereonStaticPositionOptionsV2,
+    nequick_g_arithmetic: u32,
+    out_error: *mut SidereonStaticPositionErrorKind,
+    out_solution: *mut *mut SidereonStaticPositionSolution,
+) -> SidereonStatus {
+    engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
+        let sp3 = c_try!(require_ref(sp3, operation, "sp3"));
         solve_static_position_v3_common(
-            FN,
+            operation,
             &sp3.inner,
             epochs,
             epoch_count,
             options,
+            nequick_g_arithmetic,
             out_error,
             out_solution,
         )
@@ -521,27 +578,86 @@ pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v3(
     out_error: *mut SidereonStaticPositionErrorKind,
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
-    const FN: &str = "sidereon_solve_static_position_broadcast_v3";
-    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
-        let broadcast = c_try!(require_ref(broadcast, FN, "broadcast"));
+    solve_static_position_broadcast_v3_impl(
+        "sidereon_solve_static_position_broadcast_v3",
+        broadcast,
+        epochs,
+        epoch_count,
+        options,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_error,
+        out_solution,
+    )
+}
+
+/// `sidereon_solve_static_position_broadcast_v3` with a choice of the NeQuick-G
+/// arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_solve_static_position_broadcast_v3` is exact. An unknown code is
+/// refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every
+/// epoch. NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
+/// corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
+/// same result.
+///
+/// Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
+/// entries or is NULL when `epoch_count == 0`; `options` may be NULL;
+/// `out_error` and `out_solution` must point to writable storage.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v3_with_nequick_g_arithmetic(
+    broadcast: *const SidereonBroadcastEphemeris,
+    epochs: *const SidereonStaticPositionEpochV3,
+    epoch_count: usize,
+    options: *const SidereonStaticPositionOptionsV2,
+    nequick_g_arithmetic: u32,
+    out_error: *mut SidereonStaticPositionErrorKind,
+    out_solution: *mut *mut SidereonStaticPositionSolution,
+) -> SidereonStatus {
+    solve_static_position_broadcast_v3_impl(
+        "sidereon_solve_static_position_broadcast_v3_with_nequick_g_arithmetic",
+        broadcast,
+        epochs,
+        epoch_count,
+        options,
+        nequick_g_arithmetic,
+        out_error,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_static_position_broadcast_v3_impl(
+    operation: &'static str,
+    broadcast: *const SidereonBroadcastEphemeris,
+    epochs: *const SidereonStaticPositionEpochV3,
+    epoch_count: usize,
+    options: *const SidereonStaticPositionOptionsV2,
+    nequick_g_arithmetic: u32,
+    out_error: *mut SidereonStaticPositionErrorKind,
+    out_solution: *mut *mut SidereonStaticPositionSolution,
+) -> SidereonStatus {
+    engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
+        let broadcast = c_try!(require_ref(broadcast, operation, "broadcast"));
         solve_static_position_v3_common(
-            FN,
+            operation,
             broadcast.inner.as_ref(),
             epochs,
             epoch_count,
             options,
+            nequick_g_arithmetic,
             out_error,
             out_solution,
         )
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn solve_static_position_v3_common<E: EphemerisSource>(
     fn_name: &str,
     source: &E,
     epochs: *const SidereonStaticPositionEpochV3,
     epoch_count: usize,
     options: *const SidereonStaticPositionOptionsV2,
+    nequick_g_arithmetic: u32,
     out_error: *mut SidereonStaticPositionErrorKind,
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
@@ -554,6 +670,11 @@ unsafe fn solve_static_position_v3_common<E: EphemerisSource>(
         require_out(out_solution, fn_name, "out_solution")
     ));
     *out_solution = ptr::null_mut();
+    let arithmetic = c_try!(static_position_validation(
+        out_error,
+        nequick_g_arithmetic_from_c(fn_name, nequick_g_arithmetic)
+    ));
+    let source = NequickGArithmeticSource::new(source, arithmetic);
     let solve_options = match options.as_ref() {
         Some(value) => {
             let (qzss_clock, troposphere_model) = c_try!(static_position_validation(
@@ -574,7 +695,7 @@ unsafe fn solve_static_position_v3_common<E: EphemerisSource>(
         out_error,
         static_epochs_v3_from_c(fn_name, epochs, epoch_count, &solve_options)
     ));
-    match core_solve_static(source, &epochs, solve_options) {
+    match core_solve_static(&source, &epochs, solve_options) {
         Ok(inner) => {
             write_boxed_handle(out_solution, SidereonStaticPositionSolution { inner });
             SidereonStatus::Ok

@@ -5422,6 +5422,40 @@ typedef enum SidereonGalileoIonosphereModel {
     SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G = 1,
 } SidereonGalileoIonosphereModel;
 
+/**
+ * The arithmetic that evaluates NeQuick-G. Both codes follow the same equations
+ * and the same integration rule.
+ */
+typedef enum SidereonNequickGArithmetic {
+    /**
+     * The default: the exact value of the published equations for the given
+     * inputs, rounded once to the nearest double. Every call without a code
+     * uses it. One ray takes about 0.6 ms on an Apple M4 core.
+     */
+    SIDEREON_NEQUICK_G_ARITHMETIC_EXACT = 0,
+    /**
+     * Double arithmetic, about 0.1 ms per ray.
+     *
+     * In a million random rays from the ground to navigation satellites, at
+     * ordinary activity, the largest error found was about 2e-12 relative and
+     * 3e-11 TECU. Rare special rays, none of which was among these, have
+     * larger errors. The figures are the largest errors found, not bounds:
+     *
+     * - a point just above a row of the MODIP grid: 4e-7 relative, 4e-6 TECU;
+     * - an effective ionization level that cancels to nearly 0: 1e-7 to 1e-4
+     *   relative, 3e-7 to 5e-5 TECU;
+     * - a ray that touches a height of 1000 km or 2000 km: 3e-10 relative,
+     *   5e-7 TECU;
+     * - a ray next to the acceptance limit of an integration panel, where
+     *   rounding makes the adaptive integration choose other panels: 7e-3
+     *   relative, 0.52 TECU.
+     *
+     * A ray that touches the reference sphere can be refused by one
+     * arithmetic and accepted by the other.
+     */
+    SIDEREON_NEQUICK_G_ARITHMETIC_FAST = 1,
+} SidereonNequickGArithmetic;
+
 typedef enum SidereonRelposMode {
     SIDEREON_RELPOS_MODE_KINEMATIC = 0,
     SIDEREON_RELPOS_MODE_STATIC = 1,
@@ -30698,6 +30732,9 @@ typedef struct SidereonRinexSppOptions {
 /**
  * Model choices for RINEX and RTCM assembly. Initialize with
  * sidereon_rinex_spp_options_v2_default.
+ *
+ * Assembled inputs do not carry a NeQuick-G arithmetic: a solve of them is exact
+ * unless it is called with a `SidereonNequickGArithmetic` code itself.
  */
 typedef struct SidereonRinexSppOptionsV2 {
     struct SidereonRinexSppOptions base;
@@ -48202,6 +48239,22 @@ enum SidereonStatus sidereon_fde_solve_broadcast_v2(const struct SidereonBroadca
                                                     struct SidereonFdeSolution **out_solution);
 
 /**
+ * `sidereon_fde_solve_broadcast_v2` with a choice of the NeQuick-G arithmetic,
+ * a `SidereonNequickGArithmetic` code. `sidereon_fde_solve_broadcast_v2` is
+ * exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * NeQuick-G is evaluated where `inputs.galileo_nequick.present` is set, the
+ * ionosphere is corrected and no SBAS grid is given. Elsewhere both codes give
+ * the same result.
+ *
+ * Safety: as `sidereon_fde_solve_broadcast_v2`.
+ */
+enum SidereonStatus sidereon_fde_solve_broadcast_v2_with_nequick_g_arithmetic(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                              const struct SidereonSppInputsV3 *inputs,
+                                                                              const struct SidereonFdeOptions *options,
+                                                                              uint32_t nequick_g_arithmetic,
+                                                                              struct SidereonFdeSolution **out_solution);
+
+/**
  * Run fault detection and exclusion against an SP3 precise product. On success
  * writes a newly owned FDE solution handle to *out_solution (release with
  * sidereon_fde_solution_free). Uses the legacy SidereonSppInputs ABI, so this
@@ -48232,6 +48285,22 @@ enum SidereonStatus sidereon_fde_solve_spp_v2(const struct SidereonSp3 *sp3,
                                               struct SidereonFdeSolution **out_solution);
 
 /**
+ * `sidereon_fde_solve_spp_v2` with a choice of the NeQuick-G arithmetic, a
+ * `SidereonNequickGArithmetic` code. `sidereon_fde_solve_spp_v2` is exact. An
+ * unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G
+ * is evaluated where `inputs.galileo_nequick.present` is set, the ionosphere
+ * is corrected and no SBAS grid is given. Elsewhere both codes give the same
+ * result.
+ *
+ * Safety: as `sidereon_fde_solve_spp_v2`.
+ */
+enum SidereonStatus sidereon_fde_solve_spp_v2_with_nequick_g_arithmetic(const struct SidereonSp3 *sp3,
+                                                                        const struct SidereonSppInputsV3 *inputs,
+                                                                        const struct SidereonFdeOptions *options,
+                                                                        uint32_t nequick_g_arithmetic,
+                                                                        struct SidereonFdeSolution **out_solution);
+
+/**
  * Run fault detection and exclusion against any ephemeris source described by
  * `SidereonEphemerisSourceRef` using the full `SidereonSppInputsV3` struct.
  */
@@ -48239,6 +48308,22 @@ enum SidereonStatus sidereon_fde_solve_with_source(const struct SidereonEphemeri
                                                    const struct SidereonSppInputsV3 *inputs,
                                                    const struct SidereonFdeOptions *options,
                                                    struct SidereonFdeSolution **out_solution);
+
+/**
+ * `sidereon_fde_solve_with_source` with a choice of the NeQuick-G arithmetic,
+ * a `SidereonNequickGArithmetic` code. `sidereon_fde_solve_with_source` is
+ * exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * NeQuick-G is evaluated where `inputs.galileo_nequick.present` is set, the
+ * ionosphere is corrected and no SBAS grid is given. Elsewhere both codes give
+ * the same result.
+ *
+ * Safety: as `sidereon_fde_solve_with_source`.
+ */
+enum SidereonStatus sidereon_fde_solve_with_source_with_nequick_g_arithmetic(const struct SidereonEphemerisSourceRef *source,
+                                                                             const struct SidereonSppInputsV3 *inputs,
+                                                                             const struct SidereonFdeOptions *options,
+                                                                             uint32_t nequick_g_arithmetic,
+                                                                             struct SidereonFdeSolution **out_solution);
 
 /**
  * Find Moon elevation threshold crossings (moonrise / moonset) for a station
@@ -57080,6 +57165,9 @@ struct SidereonNavicL1Fields sidereon_navic_l1_fields_default(void);
 /**
  * Full NeQuick-G slant ionospheric group delay (meters) on frequency_hz.
  *
+ * The result is the exact value of the equations for the given doubles, rounded
+ * once. `sidereon_nequick_g_delay_m_with_arithmetic` offers a faster evaluation.
+ *
  * Safety: `ray` must point to one readable, aligned SidereonNequickGRay;
  * `out_delay_m` must point to one writable, aligned double that no other
  * argument aliases. A NULL argument this contract does not allow is refused
@@ -57095,7 +57183,30 @@ enum SidereonStatus sidereon_nequick_g_delay_m(double ai0,
                                                double *out_delay_m);
 
 /**
+ * `sidereon_nequick_g_delay_m` with a choice of the arithmetic, a
+ * `SidereonNequickGArithmetic` code. An unknown code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ *
+ * Safety: `ray` must point to one readable, aligned SidereonNequickGRay;
+ * `out_delay_m` must point to one writable, aligned double that no other
+ * argument aliases. A NULL argument this contract does not allow is refused
+ * with SIDEREON_STATUS_NULL_POINTER rather than dereferenced; a non-null
+ * pointer that is not valid for the whole call cannot be checked and is
+ * undefined behavior.
+ */
+enum SidereonStatus sidereon_nequick_g_delay_m_with_arithmetic(double ai0,
+                                                               double ai1,
+                                                               double ai2,
+                                                               const struct SidereonNequickGRay *ray,
+                                                               double frequency_hz,
+                                                               uint32_t nequick_g_arithmetic,
+                                                               double *out_delay_m);
+
+/**
  * Full NeQuick-G slant total electron content along the ray, in TECU.
+ *
+ * The result is the exact value of the equations for the given doubles, rounded
+ * once. `sidereon_nequick_g_stec_tecu_with_arithmetic` offers a faster evaluation.
  *
  * Safety: `ray` must point to one readable, aligned SidereonNequickGRay;
  * `out_stec_tecu` must point to one writable, aligned double that no other
@@ -57109,6 +57220,25 @@ enum SidereonStatus sidereon_nequick_g_stec_tecu(double ai0,
                                                  double ai2,
                                                  const struct SidereonNequickGRay *ray,
                                                  double *out_stec_tecu);
+
+/**
+ * `sidereon_nequick_g_stec_tecu` with a choice of the arithmetic, a
+ * `SidereonNequickGArithmetic` code. An unknown code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ *
+ * Safety: `ray` must point to one readable, aligned SidereonNequickGRay;
+ * `out_stec_tecu` must point to one writable, aligned double that no other
+ * argument aliases. A NULL argument this contract does not allow is refused
+ * with SIDEREON_STATUS_NULL_POINTER rather than dereferenced; a non-null
+ * pointer that is not valid for the whole call cannot be checked and is
+ * undefined behavior.
+ */
+enum SidereonStatus sidereon_nequick_g_stec_tecu_with_arithmetic(double ai0,
+                                                                 double ai1,
+                                                                 double ai2,
+                                                                 const struct SidereonNequickGRay *ray,
+                                                                 uint32_t nequick_g_arithmetic,
+                                                                 double *out_stec_tecu);
 
 /**
  * Scalar normalized innovation squared statistic.
@@ -64824,6 +64954,23 @@ enum SidereonStatus sidereon_rinex_spp_inputs_solve(const struct SidereonRinexSp
                                                     struct SidereonRinexSppSolutions **out_solutions);
 
 /**
+ * `sidereon_rinex_spp_inputs_solve` with a choice of the NeQuick-G arithmetic,
+ * a `SidereonNequickGArithmetic` code. `sidereon_rinex_spp_inputs_solve` is
+ * exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * NeQuick-G is evaluated where the epochs were assembled with
+ * `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and the ionosphere correction.
+ * Elsewhere both codes give the same result.
+ *
+ * Safety: as `sidereon_rinex_spp_inputs_solve`.
+ */
+enum SidereonStatus sidereon_rinex_spp_inputs_solve_with_nequick_g_arithmetic(const struct SidereonRinexSppInputs *inputs,
+                                                                              const struct SidereonBroadcastEphemeris *broadcast,
+                                                                              bool with_geodetic,
+                                                                              const struct SidereonSppSolvePolicy *policy,
+                                                                              uint32_t nequick_g_arithmetic,
+                                                                              struct SidereonRinexSppSolutions **out_solutions);
+
+/**
  * Initialize RINEX-SPP options to the engine defaults: RINEX-version-specific
  * signal selection, ionosphere and troposphere on, RINEX header initial guess,
  * standard atmosphere, and robust reweighting off.
@@ -64945,6 +65092,23 @@ enum SidereonStatus sidereon_robust_fde_solve_broadcast_v2(const struct Sidereon
                                                            const struct SidereonFdeOptions *options,
                                                            struct SidereonFdeSolution **out_solution);
 
+/**
+ * `sidereon_robust_fde_solve_broadcast_v2` with a choice of the NeQuick-G
+ * arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_robust_fde_solve_broadcast_v2` is exact. An unknown code is
+ * refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
+ * where `inputs.galileo_nequick.present` is set, the ionosphere is corrected
+ * and no SBAS grid is given. Elsewhere both codes give the same result.
+ *
+ * Safety: as `sidereon_robust_fde_solve_broadcast_v2`.
+ */
+enum SidereonStatus sidereon_robust_fde_solve_broadcast_v2_with_nequick_g_arithmetic(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                                     const struct SidereonSppInputsV3 *inputs,
+                                                                                     const struct SidereonSppRobustConfig *robust,
+                                                                                     const struct SidereonFdeOptions *options,
+                                                                                     uint32_t nequick_g_arithmetic,
+                                                                                     struct SidereonFdeSolution **out_solution);
+
 enum SidereonStatus sidereon_robust_fde_solve_spp(const struct SidereonSp3 *sp3,
                                                   const struct SidereonSppInputs *inputs,
                                                   const struct SidereonSppRobustConfig *robust,
@@ -64962,6 +65126,23 @@ enum SidereonStatus sidereon_robust_fde_solve_spp_v2(const struct SidereonSp3 *s
                                                      struct SidereonFdeSolution **out_solution);
 
 /**
+ * `sidereon_robust_fde_solve_spp_v2` with a choice of the NeQuick-G
+ * arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_robust_fde_solve_spp_v2` is exact. An unknown code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
+ * `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
+ * SBAS grid is given. Elsewhere both codes give the same result.
+ *
+ * Safety: as `sidereon_robust_fde_solve_spp_v2`.
+ */
+enum SidereonStatus sidereon_robust_fde_solve_spp_v2_with_nequick_g_arithmetic(const struct SidereonSp3 *sp3,
+                                                                               const struct SidereonSppInputsV3 *inputs,
+                                                                               const struct SidereonSppRobustConfig *robust,
+                                                                               const struct SidereonFdeOptions *options,
+                                                                               uint32_t nequick_g_arithmetic,
+                                                                               struct SidereonFdeSolution **out_solution);
+
+/**
  * Run robust fault detection and exclusion against any ephemeris source
  * described by `SidereonEphemerisSourceRef` using `SidereonSppInputsV3`.
  */
@@ -64970,6 +65151,23 @@ enum SidereonStatus sidereon_robust_fde_solve_with_source(const struct SidereonE
                                                           const struct SidereonSppRobustConfig *robust,
                                                           const struct SidereonFdeOptions *options,
                                                           struct SidereonFdeSolution **out_solution);
+
+/**
+ * `sidereon_robust_fde_solve_with_source` with a choice of the NeQuick-G
+ * arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_robust_fde_solve_with_source` is exact. An unknown code is refused
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
+ * `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
+ * SBAS grid is given. Elsewhere both codes give the same result.
+ *
+ * Safety: as `sidereon_robust_fde_solve_with_source`.
+ */
+enum SidereonStatus sidereon_robust_fde_solve_with_source_with_nequick_g_arithmetic(const struct SidereonEphemerisSourceRef *source,
+                                                                                    const struct SidereonSppInputsV3 *inputs,
+                                                                                    const struct SidereonSppRobustConfig *robust,
+                                                                                    const struct SidereonFdeOptions *options,
+                                                                                    uint32_t nequick_g_arithmetic,
+                                                                                    struct SidereonFdeSolution **out_solution);
 
 /**
  * Build a 1007 / 1008 / 1033 antenna or receiver descriptor message from fields
@@ -70866,6 +71064,25 @@ enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity_v3(const stru
                                                                       const struct SidereonDopplerVelocityOptionsV1 *options,
                                                                       struct SidereonSppDopplerSolution **out_solution);
 
+/**
+ * `sidereon_solve_broadcast_with_doppler_velocity_v3` with a choice of the
+ * NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_solve_broadcast_with_doppler_velocity_v3` is exact. An unknown
+ * code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is
+ * evaluated where `inputs.galileo_nequick.present` is set, the ionosphere is
+ * corrected and no SBAS grid is given. Elsewhere both codes give the same
+ * result.
+ *
+ * Safety: as `sidereon_solve_broadcast_with_doppler_velocity_v3`.
+ */
+enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity_v3_with_nequick_g_arithmetic(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                                                const struct SidereonSppInputsV3 *inputs,
+                                                                                                const struct SidereonSppDopplerObservation *doppler_observations,
+                                                                                                size_t doppler_count,
+                                                                                                const struct SidereonDopplerVelocityOptionsV1 *options,
+                                                                                                uint32_t nequick_g_arithmetic,
+                                                                                                struct SidereonSppDopplerSolution **out_solution);
+
 enum SidereonStatus sidereon_solve_broadcast_with_models(const struct SidereonBroadcastEphemeris *broadcast,
                                                          const struct SidereonSppInputsV2 *inputs,
                                                          const struct SidereonSppModelOptions *models,
@@ -71223,6 +71440,28 @@ enum SidereonStatus sidereon_solve_spp_batch_parallel_v3(const struct SidereonSp
                                                          struct SidereonSppBatch **out_batch);
 
 /**
+ * `sidereon_solve_spp_batch_parallel_v3` with a choice of the NeQuick-G
+ * arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_solve_spp_batch_parallel_v3` is exact. An unknown code is refused
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
+ * NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
+ * corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
+ * same result.
+ *
+ * Safety: `sp3` is a live handle; `inputs` points to `input_count`
+ * `SidereonSppInputsV3` (or NULL when 0); `policy` points to a
+ * `SidereonSppSolvePolicy`; `out_batch` points to storage for a
+ * `SidereonSppBatch*`.
+ */
+enum SidereonStatus sidereon_solve_spp_batch_parallel_v3_with_nequick_g_arithmetic(const struct SidereonSp3 *sp3,
+                                                                                   const struct SidereonSppInputsV3 *inputs,
+                                                                                   size_t input_count,
+                                                                                   bool with_geodetic,
+                                                                                   const struct SidereonSppSolvePolicy *policy,
+                                                                                   uint32_t nequick_g_arithmetic,
+                                                                                   struct SidereonSppBatch **out_batch);
+
+/**
  * Solve a batch of independent SPP epochs serially over a shared ephemeris. On
  * success writes a newly owned batch handle to *out_batch. Delegates to
  * sidereon_core::positioning::solve_spp_batch_serial.
@@ -71260,6 +71499,28 @@ enum SidereonStatus sidereon_solve_spp_batch_serial_v3(const struct SidereonSp3 
                                                        struct SidereonSppBatch **out_batch);
 
 /**
+ * `sidereon_solve_spp_batch_serial_v3` with a choice of the NeQuick-G
+ * arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_solve_spp_batch_serial_v3` is exact. An unknown code is refused
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
+ * NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
+ * corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
+ * same result.
+ *
+ * Safety: `sp3` is a live handle; `inputs` points to `input_count`
+ * `SidereonSppInputsV3` (or NULL when 0); `policy` points to a
+ * `SidereonSppSolvePolicy`; `out_batch` points to storage for a
+ * `SidereonSppBatch*`.
+ */
+enum SidereonStatus sidereon_solve_spp_batch_serial_v3_with_nequick_g_arithmetic(const struct SidereonSp3 *sp3,
+                                                                                 const struct SidereonSppInputsV3 *inputs,
+                                                                                 size_t input_count,
+                                                                                 bool with_geodetic,
+                                                                                 const struct SidereonSppSolvePolicy *policy,
+                                                                                 uint32_t nequick_g_arithmetic,
+                                                                                 struct SidereonSppBatch **out_batch);
+
+/**
  * Solve a batch of independent SPP epochs serially with per-epoch models,
  * geodetic flags, and solve policies (`SidereonSppBatchInputV2`). Use
  * `sidereon_solve_spp_batch_v3_serial` with `SidereonSppBatchInputV3` to pass
@@ -71285,6 +71546,25 @@ enum SidereonStatus sidereon_solve_spp_batch_v3_serial(const struct SidereonSp3 
                                                        const struct SidereonSppBatchInputV3 *epochs,
                                                        size_t epoch_count,
                                                        struct SidereonSppBatch **out_batch);
+
+/**
+ * `sidereon_solve_spp_batch_v3_serial` with a choice of the NeQuick-G
+ * arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_solve_spp_batch_v3_serial` is exact. An unknown code is refused
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
+ * NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
+ * corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
+ * same result.
+ *
+ * Safety: `sp3` is a live handle; `epochs` points to `epoch_count` readable
+ * `SidereonSppBatchInputV3` rows (or NULL when `epoch_count == 0`);
+ * `out_batch` points to disjoint writable handle storage.
+ */
+enum SidereonStatus sidereon_solve_spp_batch_v3_serial_with_nequick_g_arithmetic(const struct SidereonSp3 *sp3,
+                                                                                 const struct SidereonSppBatchInputV3 *epochs,
+                                                                                 size_t epoch_count,
+                                                                                 uint32_t nequick_g_arithmetic,
+                                                                                 struct SidereonSppBatch **out_batch);
 
 /**
  * Solve every usable RINEX OBS epoch serially against a broadcast NAV source.
@@ -71318,6 +71598,24 @@ enum SidereonStatus sidereon_solve_spp_from_rinex_obs_v2(const struct SidereonBr
                                                          struct SidereonRinexSppSolutions **out_solutions);
 
 /**
+ * `sidereon_solve_spp_from_rinex_obs_v2` with a choice of the NeQuick-G
+ * arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_solve_spp_from_rinex_obs_v2` is exact. An unknown code is refused
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
+ * options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and the
+ * ionosphere correction. Elsewhere both codes give the same result.
+ *
+ * Safety: handles must be live, options and policy readable or NULL, and output writable.
+ */
+enum SidereonStatus sidereon_solve_spp_from_rinex_obs_v2_with_nequick_g_arithmetic(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                                   const struct SidereonRinexObs *obs,
+                                                                                   const struct SidereonRinexSppOptionsV2 *options,
+                                                                                   bool with_geodetic,
+                                                                                   const struct SidereonSppSolvePolicy *policy,
+                                                                                   uint32_t nequick_g_arithmetic,
+                                                                                   struct SidereonRinexSppSolutions **out_solutions);
+
+/**
  * Solve RINEX epochs with full `SidereonRinexSppOptionsV3` (signal policy
  * overrides and satellite allow-list). Release the result with
  * `sidereon_rinex_spp_solutions_free`.
@@ -71331,6 +71629,25 @@ enum SidereonStatus sidereon_solve_spp_from_rinex_obs_v3(const struct SidereonBr
                                                          bool with_geodetic,
                                                          const struct SidereonSppSolvePolicy *policy,
                                                          struct SidereonRinexSppSolutions **out_solutions);
+
+/**
+ * `sidereon_solve_spp_from_rinex_obs_v3` with a choice of the NeQuick-G
+ * arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_solve_spp_from_rinex_obs_v3` is exact. An unknown code is refused
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
+ * options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and the
+ * ionosphere correction. Elsewhere both codes give the same result.
+ *
+ * Safety: handles must be live, `options` and `policy` readable or NULL, and
+ * `out_solutions` writable.
+ */
+enum SidereonStatus sidereon_solve_spp_from_rinex_obs_v3_with_nequick_g_arithmetic(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                                   const struct SidereonRinexObs *obs,
+                                                                                   const struct SidereonRinexSppOptionsV3 *options,
+                                                                                   bool with_geodetic,
+                                                                                   const struct SidereonSppSolvePolicy *policy,
+                                                                                   uint32_t nequick_g_arithmetic,
+                                                                                   struct SidereonRinexSppSolutions **out_solutions);
 
 enum SidereonStatus sidereon_solve_spp_from_rinex_obs_with_models(const struct SidereonBroadcastEphemeris *broadcast,
                                                                   const struct SidereonRinexObs *obs,
@@ -71385,6 +71702,26 @@ enum SidereonStatus sidereon_solve_spp_from_rinex_obs_with_source_v2(const struc
                                                                      struct SidereonRinexSppSolutions **out_solutions);
 
 /**
+ * `sidereon_solve_spp_from_rinex_obs_with_source_v2` with a choice of the
+ * NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_solve_spp_from_rinex_obs_with_source_v2` is exact. An unknown code
+ * is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
+ * where the options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and
+ * the ionosphere correction. Elsewhere both codes give the same result.
+ *
+ * Safety: handles must be live, `source`, `options`, and `policy` readable
+ * (`options` and `policy` may be NULL for defaults), and `out_solutions`
+ * writable.
+ */
+enum SidereonStatus sidereon_solve_spp_from_rinex_obs_with_source_v2_with_nequick_g_arithmetic(const struct SidereonEphemerisSourceRef *source,
+                                                                                               const struct SidereonRinexObs *obs,
+                                                                                               const struct SidereonRinexSppOptionsV2 *options,
+                                                                                               bool with_geodetic,
+                                                                                               const struct SidereonSppSolvePolicy *policy,
+                                                                                               uint32_t nequick_g_arithmetic,
+                                                                                               struct SidereonRinexSppSolutions **out_solutions);
+
+/**
  * Solve every usable RINEX OBS epoch serially against any
  * `SidereonEphemerisSourceRef` using `SidereonRinexSppOptionsV3` (exposing
  * per-constellation `signal_policy` overrides and `satellites` allow-list).
@@ -71400,6 +71737,26 @@ enum SidereonStatus sidereon_solve_spp_from_rinex_obs_with_source_v3(const struc
                                                                      bool with_geodetic,
                                                                      const struct SidereonSppSolvePolicy *policy,
                                                                      struct SidereonRinexSppSolutions **out_solutions);
+
+/**
+ * `sidereon_solve_spp_from_rinex_obs_with_source_v3` with a choice of the
+ * NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_solve_spp_from_rinex_obs_with_source_v3` is exact. An unknown code
+ * is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
+ * where the options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and
+ * the ionosphere correction. Elsewhere both codes give the same result.
+ *
+ * Safety: handles must be live, `source`, `options`, and `policy` readable
+ * (`options` and `policy` may be NULL for defaults), and `out_solutions`
+ * writable.
+ */
+enum SidereonStatus sidereon_solve_spp_from_rinex_obs_with_source_v3_with_nequick_g_arithmetic(const struct SidereonEphemerisSourceRef *source,
+                                                                                               const struct SidereonRinexObs *obs,
+                                                                                               const struct SidereonRinexSppOptionsV3 *options,
+                                                                                               bool with_geodetic,
+                                                                                               const struct SidereonSppSolvePolicy *policy,
+                                                                                               uint32_t nequick_g_arithmetic,
+                                                                                               struct SidereonRinexSppSolutions **out_solutions);
 
 /**
  * Run single-point positioning with extended V2 controls. On success writes a
@@ -71453,6 +71810,38 @@ enum SidereonStatus sidereon_solve_spp_v3_at_exact_epoch(const struct SidereonEp
                                                          struct SidereonSppSolution **out_solution);
 
 /**
+ * `sidereon_solve_spp_v3_at_exact_epoch` with a choice of the NeQuick-G
+ * arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_solve_spp_v3_at_exact_epoch` is exact. An unknown code is refused
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
+ * `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
+ * SBAS grid is given. Elsewhere both codes give the same result.
+ *
+ * Safety: `source`, `inputs`, and `receive_epoch` must point to live/readable
+ * values; `out_solution` must point to writable storage.
+ */
+enum SidereonStatus sidereon_solve_spp_v3_at_exact_epoch_with_nequick_g_arithmetic(const struct SidereonEphemerisSourceRef *source,
+                                                                                   const struct SidereonSppInputsV3 *inputs,
+                                                                                   const struct SidereonExactEpoch *receive_epoch,
+                                                                                   uint32_t nequick_g_arithmetic,
+                                                                                   struct SidereonSppSolution **out_solution);
+
+/**
+ * `sidereon_solve_spp_v3` with a choice of the NeQuick-G arithmetic, a
+ * `SidereonNequickGArithmetic` code. `sidereon_solve_spp_v3` is exact. An
+ * unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G
+ * is evaluated where `inputs.galileo_nequick.present` is set, the ionosphere
+ * is corrected and no SBAS grid is given. Elsewhere both codes give the same
+ * result.
+ *
+ * Safety: as `sidereon_solve_spp_v3`.
+ */
+enum SidereonStatus sidereon_solve_spp_v3_with_nequick_g_arithmetic(const struct SidereonEphemerisSourceRef *source,
+                                                                    const struct SidereonSppInputsV3 *inputs,
+                                                                    uint32_t nequick_g_arithmetic,
+                                                                    struct SidereonSppSolution **out_solution);
+
+/**
  * Solve SPP position from an SP3 source and attach a Doppler velocity solution
  * when the Doppler rows are usable.
  *
@@ -71494,6 +71883,24 @@ enum SidereonStatus sidereon_solve_spp_with_doppler_velocity_v3(const struct Sid
                                                                 struct SidereonSppDopplerSolution **out_solution);
 
 /**
+ * `sidereon_solve_spp_with_doppler_velocity_v3` with a choice of the NeQuick-G
+ * arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_solve_spp_with_doppler_velocity_v3` is exact. An unknown code is
+ * refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
+ * where `inputs.galileo_nequick.present` is set, the ionosphere is corrected
+ * and no SBAS grid is given. Elsewhere both codes give the same result.
+ *
+ * Safety: as `sidereon_solve_spp_with_doppler_velocity_v3`.
+ */
+enum SidereonStatus sidereon_solve_spp_with_doppler_velocity_v3_with_nequick_g_arithmetic(const struct SidereonSp3 *sp3,
+                                                                                          const struct SidereonSppInputsV3 *inputs,
+                                                                                          const struct SidereonSppDopplerObservation *doppler_observations,
+                                                                                          size_t doppler_count,
+                                                                                          const struct SidereonDopplerVelocityOptionsV1 *options,
+                                                                                          uint32_t nequick_g_arithmetic,
+                                                                                          struct SidereonSppDopplerSolution **out_solution);
+
+/**
  * Solve SPP with raw code for satellite placement and the observations in
  * inputs for fitting. Duplicate satellites in `placement->pseudoranges` are
  * refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
@@ -71504,6 +71911,22 @@ enum SidereonStatus sidereon_solve_spp_with_placement_pseudoranges(const struct 
                                                                    const struct SidereonSppInputsV3 *inputs,
                                                                    const struct SidereonSppPlacementOptionsV1 *placement,
                                                                    struct SidereonSppSolution **out);
+
+/**
+ * `sidereon_solve_spp_with_placement_pseudoranges` with a choice of the
+ * NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_solve_spp_with_placement_pseudoranges` is exact. An unknown code
+ * is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
+ * where `inputs.galileo_nequick.present` is set, the ionosphere is corrected
+ * and no SBAS grid is given. Elsewhere both codes give the same result.
+ *
+ * Safety: as `sidereon_solve_spp_with_placement_pseudoranges`.
+ */
+enum SidereonStatus sidereon_solve_spp_with_placement_pseudoranges_with_nequick_g_arithmetic(const struct SidereonEphemerisSourceRef *source,
+                                                                                             const struct SidereonSppInputsV3 *inputs,
+                                                                                             const struct SidereonSppPlacementOptionsV1 *placement,
+                                                                                             uint32_t nequick_g_arithmetic,
+                                                                                             struct SidereonSppSolution **out);
 
 /**
  * Solve a static multi-epoch pseudorange position from broadcast ephemeris.
@@ -71546,6 +71969,27 @@ enum SidereonStatus sidereon_solve_static_position_broadcast_v3(const struct Sid
                                                                 struct SidereonStaticPositionSolution **out_solution);
 
 /**
+ * `sidereon_solve_static_position_broadcast_v3` with a choice of the NeQuick-G
+ * arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_solve_static_position_broadcast_v3` is exact. An unknown code is
+ * refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every
+ * epoch. NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
+ * corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
+ * same result.
+ *
+ * Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
+ * entries or is NULL when `epoch_count == 0`; `options` may be NULL;
+ * `out_error` and `out_solution` must point to writable storage.
+ */
+enum SidereonStatus sidereon_solve_static_position_broadcast_v3_with_nequick_g_arithmetic(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                                          const struct SidereonStaticPositionEpochV3 *epochs,
+                                                                                          size_t epoch_count,
+                                                                                          const struct SidereonStaticPositionOptionsV2 *options,
+                                                                                          uint32_t nequick_g_arithmetic,
+                                                                                          enum SidereonStaticPositionErrorKind *out_error,
+                                                                                          struct SidereonStaticPositionSolution **out_solution);
+
+/**
  * Solve a static multi-epoch pseudorange position from a loaded SP3 source.
  *
  * Safety: sp3 must be a live handle; epochs points to epoch_count epoch
@@ -71584,6 +72028,27 @@ enum SidereonStatus sidereon_solve_static_position_sp3_v3(const struct SidereonS
                                                           const struct SidereonStaticPositionOptionsV2 *options,
                                                           enum SidereonStaticPositionErrorKind *out_error,
                                                           struct SidereonStaticPositionSolution **out_solution);
+
+/**
+ * `sidereon_solve_static_position_sp3_v3` with a choice of the NeQuick-G
+ * arithmetic, a `SidereonNequickGArithmetic` code.
+ * `sidereon_solve_static_position_sp3_v3` is exact. An unknown code is refused
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
+ * NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
+ * corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
+ * same result.
+ *
+ * Safety: `sp3` must be a live handle; `epochs` points to `epoch_count`
+ * entries or is NULL when `epoch_count == 0`; `options` may be NULL;
+ * `out_error` and `out_solution` must point to writable storage.
+ */
+enum SidereonStatus sidereon_solve_static_position_sp3_v3_with_nequick_g_arithmetic(const struct SidereonSp3 *sp3,
+                                                                                    const struct SidereonStaticPositionEpochV3 *epochs,
+                                                                                    size_t epoch_count,
+                                                                                    const struct SidereonStaticPositionOptionsV2 *options,
+                                                                                    uint32_t nequick_g_arithmetic,
+                                                                                    enum SidereonStaticPositionErrorKind *out_error,
+                                                                                    struct SidereonStaticPositionSolution **out_solution);
 
 /**
  * Solve a multi-epoch static reference-station coordinate from parsed RINEX

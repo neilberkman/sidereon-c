@@ -706,6 +706,10 @@ position and velocity evaluation.
   or `sidereon_spp_inputs_from_rtcm_msm`. Corrected Galileo measurements
   require GAL coefficients. `sidereon_rinex_spp_inputs_solve` retains the
   selected model for each epoch.
+  NeQuick-G is exact by default. The solves ending in
+  `_with_nequick_g_arithmetic` take `SIDEREON_NEQUICK_G_ARITHMETIC_FAST` for a
+  fifth of the time (see `SidereonNequickGArithmetic` for its errors).
+  Assembled inputs do not carry this choice.
 - **UTC and TAI.** `sidereon_try_find_leap_seconds` returns TAI minus UTC from
   1960 onward. `sidereon_utc_to_tai_jd` and `sidereon_tai_to_utc_jd` preserve
   the order of the two date parts, including during a leap second.

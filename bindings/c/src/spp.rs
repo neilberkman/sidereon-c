@@ -354,17 +354,63 @@ pub unsafe extern "C" fn sidereon_solve_spp_v3(
     inputs: *const SidereonSppInputsV3,
     out_solution: *mut *mut SidereonSppSolution,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_solve_spp_v3";
-    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+    solve_spp_v3_impl(
+        "sidereon_solve_spp_v3",
+        source,
+        inputs,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solution,
+    )
+}
+
+/// `sidereon_solve_spp_v3` with a choice of the NeQuick-G arithmetic, a
+/// `SidereonNequickGArithmetic` code. `sidereon_solve_spp_v3` is exact. An
+/// unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G
+/// is evaluated where `inputs.galileo_nequick.present` is set, the ionosphere
+/// is corrected and no SBAS grid is given. Elsewhere both codes give the same
+/// result.
+///
+/// Safety: as `sidereon_solve_spp_v3`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_spp_v3_with_nequick_g_arithmetic(
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    inputs: *const SidereonSppInputsV3,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonSppSolution,
+) -> SidereonStatus {
+    solve_spp_v3_impl(
+        "sidereon_solve_spp_v3_with_nequick_g_arithmetic",
+        source,
+        inputs,
+        nequick_g_arithmetic,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_spp_v3_impl(
+    operation: &'static str,
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    inputs: *const SidereonSppInputsV3,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonSppSolution,
+) -> SidereonStatus {
+    crate::engine_error::engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
         let out_ptr = out_solution;
-        let out_ref = c_try!(require_out(out_ptr, OP, "out_solution"));
+        let out_ref = c_try!(require_out(out_ptr, operation, "out_solution"));
         *out_ref = ptr::null_mut();
-        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
-        let solve_inputs = c_try!(build_spp_solve_inputs_v3(OP, inputs));
-        let policy = c_try!(crate::solve::solve_policy_from_c(OP, &inputs.base.policy));
+        let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
+        let inputs = c_try!(require_ref(inputs, operation, "inputs"));
+        let solve_inputs = c_try!(build_spp_solve_inputs_v3(operation, inputs));
+        let policy = c_try!(crate::solve::solve_policy_from_c(
+            operation,
+            &inputs.base.policy
+        ));
         let with_geodetic = inputs.base.base.with_geodetic;
-        let solve_res = crate::ephemeris_source::with_ephemeris_source(OP, source, |eph| {
-            guard(OP, SidereonStatus::Solve, || {
+        let solve_res = crate::ephemeris_source::with_ephemeris_source(operation, source, |eph| {
+            let eph = &NequickGArithmeticSource::new(eph, arithmetic);
+            guard(operation, SidereonStatus::Solve, || {
                 sidereon::solve_spp(eph, &solve_inputs, with_geodetic, policy)
             })
         });
@@ -390,23 +436,74 @@ pub unsafe extern "C" fn sidereon_solve_spp_v3_at_exact_epoch(
     receive_epoch: *const SidereonExactEpoch,
     out_solution: *mut *mut SidereonSppSolution,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_solve_spp_v3_at_exact_epoch";
-    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+    solve_spp_v3_at_exact_epoch_impl(
+        "sidereon_solve_spp_v3_at_exact_epoch",
+        source,
+        inputs,
+        receive_epoch,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solution,
+    )
+}
+
+/// `sidereon_solve_spp_v3_at_exact_epoch` with a choice of the NeQuick-G
+/// arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_solve_spp_v3_at_exact_epoch` is exact. An unknown code is refused
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
+/// `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
+/// SBAS grid is given. Elsewhere both codes give the same result.
+///
+/// Safety: `source`, `inputs`, and `receive_epoch` must point to live/readable
+/// values; `out_solution` must point to writable storage.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_spp_v3_at_exact_epoch_with_nequick_g_arithmetic(
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    inputs: *const SidereonSppInputsV3,
+    receive_epoch: *const SidereonExactEpoch,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonSppSolution,
+) -> SidereonStatus {
+    solve_spp_v3_at_exact_epoch_impl(
+        "sidereon_solve_spp_v3_at_exact_epoch_with_nequick_g_arithmetic",
+        source,
+        inputs,
+        receive_epoch,
+        nequick_g_arithmetic,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_spp_v3_at_exact_epoch_impl(
+    operation: &'static str,
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    inputs: *const SidereonSppInputsV3,
+    receive_epoch: *const SidereonExactEpoch,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonSppSolution,
+) -> SidereonStatus {
+    crate::engine_error::engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
         let out_ptr = out_solution;
-        let out_ref = c_try!(require_out(out_ptr, OP, "out_solution"));
+        let out_ref = c_try!(require_out(out_ptr, operation, "out_solution"));
         *out_ref = ptr::null_mut();
-        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
-        let receive_epoch = c_try!(require_ref(receive_epoch, OP, "receive_epoch"));
-        let mut solve_inputs = c_try!(build_spp_solve_inputs_v3(OP, inputs));
+        let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
+        let inputs = c_try!(require_ref(inputs, operation, "inputs"));
+        let receive_epoch = c_try!(require_ref(receive_epoch, operation, "receive_epoch"));
+        let mut solve_inputs = c_try!(build_spp_solve_inputs_v3(operation, inputs));
         solve_inputs.t_rx_j2000_s = receive_epoch.inner.j2000_seconds();
         let exact_inputs = sidereon_core::positioning::ExactSolveInputs {
             inputs: solve_inputs,
             receive_epoch: receive_epoch.inner,
         };
-        let policy = c_try!(crate::solve::solve_policy_from_c(OP, &inputs.base.policy));
+        let policy = c_try!(crate::solve::solve_policy_from_c(
+            operation,
+            &inputs.base.policy
+        ));
         let with_geodetic = inputs.base.base.with_geodetic;
-        let solve_res = crate::ephemeris_source::with_ephemeris_source(OP, source, |eph| {
-            guard_result(OP, SidereonStatus::Solve, || {
+        let solve_res = crate::ephemeris_source::with_ephemeris_source(operation, source, |eph| {
+            let eph = &NequickGArithmeticSource::new(eph, arithmetic);
+            guard_result(operation, SidereonStatus::Solve, || {
                 sidereon_core::positioning::solve_with_exact_epoch_and_policy(
                     eph,
                     &exact_inputs,
@@ -2447,7 +2544,62 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_with_source_v2(
     policy: *const SidereonSppSolvePolicy,
     out_solutions: *mut *mut SidereonRinexSppSolutions,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_solve_spp_from_rinex_obs_with_source_v2";
+    solve_spp_from_rinex_obs_with_source_v2_impl(
+        "sidereon_solve_spp_from_rinex_obs_with_source_v2",
+        source,
+        obs,
+        options,
+        with_geodetic,
+        policy,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solutions,
+    )
+}
+
+/// `sidereon_solve_spp_from_rinex_obs_with_source_v2` with a choice of the
+/// NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_solve_spp_from_rinex_obs_with_source_v2` is exact. An unknown code
+/// is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
+/// where the options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and
+/// the ionosphere correction. Elsewhere both codes give the same result.
+///
+/// Safety: handles must be live, `source`, `options`, and `policy` readable
+/// (`options` and `policy` may be NULL for defaults), and `out_solutions`
+/// writable.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_with_source_v2_with_nequick_g_arithmetic(
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    obs: *const SidereonRinexObs,
+    options: *const SidereonRinexSppOptionsV2,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
+    out_solutions: *mut *mut SidereonRinexSppSolutions,
+) -> SidereonStatus {
+    solve_spp_from_rinex_obs_with_source_v2_impl(
+        "sidereon_solve_spp_from_rinex_obs_with_source_v2_with_nequick_g_arithmetic",
+        source,
+        obs,
+        options,
+        with_geodetic,
+        policy,
+        nequick_g_arithmetic,
+        out_solutions,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_spp_from_rinex_obs_with_source_v2_impl(
+    operation: &'static str,
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    obs: *const SidereonRinexObs,
+    options: *const SidereonRinexSppOptionsV2,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
+    out_solutions: *mut *mut SidereonRinexSppSolutions,
+) -> SidereonStatus {
     struct Visitor<'a> {
         obs: &'a RinexObs,
         options: &'a sidereon::RinexSppOptions,
@@ -2472,15 +2624,17 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_with_source_v2(
             )
         }
     }
-    spp_handle(OP, out_solutions, "out_solutions", || {
-        let obs = require_ref(obs, OP, "obs")?;
-        let opts = spp_assembly_options(OP, Some(obs), options)?;
+    spp_handle(operation, out_solutions, "out_solutions", || {
+        let obs = require_ref(obs, operation, "obs")?;
+        let opts = spp_assembly_options(operation, Some(obs), options)?;
+        let arithmetic = nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic)?;
+        let opts = with_nequick_g_arithmetic(opts, arithmetic);
         let policy = match policy.as_ref() {
             None => SolvePolicy::default(),
-            Some(raw) => crate::solve::solve_policy_from_c(OP, raw)?,
+            Some(raw) => crate::solve::solve_policy_from_c(operation, raw)?,
         };
         let result = crate::ephemeris_source::with_rinex_spp_assembly_source(
-            OP,
+            operation,
             source,
             Visitor {
                 obs: &obs.inner,
@@ -2491,7 +2645,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_with_source_v2(
         )?;
         result
             .map(|inner| SidereonRinexSppSolutions { inner })
-            .map_err(|err| map_rinex_spp_error(OP, err))
+            .map_err(|err| map_rinex_spp_error(operation, err))
     })
 }
 
@@ -2560,7 +2714,62 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_with_source_v3(
     policy: *const SidereonSppSolvePolicy,
     out_solutions: *mut *mut SidereonRinexSppSolutions,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_solve_spp_from_rinex_obs_with_source_v3";
+    solve_spp_from_rinex_obs_with_source_v3_impl(
+        "sidereon_solve_spp_from_rinex_obs_with_source_v3",
+        source,
+        obs,
+        options,
+        with_geodetic,
+        policy,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solutions,
+    )
+}
+
+/// `sidereon_solve_spp_from_rinex_obs_with_source_v3` with a choice of the
+/// NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_solve_spp_from_rinex_obs_with_source_v3` is exact. An unknown code
+/// is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
+/// where the options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and
+/// the ionosphere correction. Elsewhere both codes give the same result.
+///
+/// Safety: handles must be live, `source`, `options`, and `policy` readable
+/// (`options` and `policy` may be NULL for defaults), and `out_solutions`
+/// writable.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_with_source_v3_with_nequick_g_arithmetic(
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    obs: *const SidereonRinexObs,
+    options: *const SidereonRinexSppOptionsV3,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
+    out_solutions: *mut *mut SidereonRinexSppSolutions,
+) -> SidereonStatus {
+    solve_spp_from_rinex_obs_with_source_v3_impl(
+        "sidereon_solve_spp_from_rinex_obs_with_source_v3_with_nequick_g_arithmetic",
+        source,
+        obs,
+        options,
+        with_geodetic,
+        policy,
+        nequick_g_arithmetic,
+        out_solutions,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_spp_from_rinex_obs_with_source_v3_impl(
+    operation: &'static str,
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    obs: *const SidereonRinexObs,
+    options: *const SidereonRinexSppOptionsV3,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
+    out_solutions: *mut *mut SidereonRinexSppSolutions,
+) -> SidereonStatus {
     struct Visitor<'a> {
         obs: &'a RinexObs,
         options: &'a sidereon::RinexSppOptions,
@@ -2585,15 +2794,17 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_with_source_v3(
             )
         }
     }
-    spp_handle(OP, out_solutions, "out_solutions", || {
-        let obs = require_ref(obs, OP, "obs")?;
-        let opts = spp_assembly_options_v3(OP, Some(obs), options)?;
+    spp_handle(operation, out_solutions, "out_solutions", || {
+        let obs = require_ref(obs, operation, "obs")?;
+        let opts = spp_assembly_options_v3(operation, Some(obs), options)?;
+        let arithmetic = nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic)?;
+        let opts = with_nequick_g_arithmetic(opts, arithmetic);
         let policy = match policy.as_ref() {
             None => SolvePolicy::default(),
-            Some(raw) => crate::solve::solve_policy_from_c(OP, raw)?,
+            Some(raw) => crate::solve::solve_policy_from_c(operation, raw)?,
         };
         let result = crate::ephemeris_source::with_rinex_spp_assembly_source(
-            OP,
+            operation,
             source,
             Visitor {
                 obs: &obs.inner,
@@ -2604,7 +2815,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_with_source_v3(
         )?;
         result
             .map(|inner| SidereonRinexSppSolutions { inner })
-            .map_err(|err| map_rinex_spp_error(OP, err))
+            .map_err(|err| map_rinex_spp_error(operation, err))
     })
 }
 
@@ -3415,12 +3626,60 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_v3_serial(
     epoch_count: usize,
     out_batch: *mut *mut SidereonSppBatch,
 ) -> SidereonStatus {
-    const FN: &str = "sidereon_solve_spp_batch_v3_serial";
-    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
-        let out_batch = c_try!(require_out(out_batch, FN, "out_batch"));
-        let out_range = c_try!(checked_output_range(FN, out_batch, 1, "out_batch"));
+    solve_spp_batch_v3_serial_impl(
+        "sidereon_solve_spp_batch_v3_serial",
+        sp3,
+        epochs,
+        epoch_count,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_batch,
+    )
+}
+
+/// `sidereon_solve_spp_batch_v3_serial` with a choice of the NeQuick-G
+/// arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_solve_spp_batch_v3_serial` is exact. An unknown code is refused
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
+/// NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
+/// corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
+/// same result.
+///
+/// Safety: `sp3` is a live handle; `epochs` points to `epoch_count` readable
+/// `SidereonSppBatchInputV3` rows (or NULL when `epoch_count == 0`);
+/// `out_batch` points to disjoint writable handle storage.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_spp_batch_v3_serial_with_nequick_g_arithmetic(
+    sp3: *const SidereonSp3,
+    epochs: *const SidereonSppBatchInputV3,
+    epoch_count: usize,
+    nequick_g_arithmetic: u32,
+    out_batch: *mut *mut SidereonSppBatch,
+) -> SidereonStatus {
+    solve_spp_batch_v3_serial_impl(
+        "sidereon_solve_spp_batch_v3_serial_with_nequick_g_arithmetic",
+        sp3,
+        epochs,
+        epoch_count,
+        nequick_g_arithmetic,
+        out_batch,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_spp_batch_v3_serial_impl(
+    operation: &'static str,
+    sp3: *const SidereonSp3,
+    epochs: *const SidereonSppBatchInputV3,
+    epoch_count: usize,
+    nequick_g_arithmetic: u32,
+    out_batch: *mut *mut SidereonSppBatch,
+) -> SidereonStatus {
+    engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
+        let out_batch = c_try!(require_out(out_batch, operation, "out_batch"));
+        let out_range = c_try!(checked_output_range(operation, out_batch, 1, "out_batch"));
         c_try!(reject_output_overlaps_handle(
-            FN,
+            operation,
             out_batch,
             "out_batch",
             sp3,
@@ -3428,22 +3687,22 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_v3_serial(
         ));
         if !epochs.is_null() && epoch_count > 0 {
             let epochs_range = c_try!(checked_output_range(
-                FN,
+                operation,
                 epochs.cast_mut(),
                 epoch_count,
                 "epochs",
             ));
             c_try!(reject_overlapping_outputs(
-                FN,
+                operation,
                 out_range,
                 epochs_range,
                 "out_batch",
                 "epochs",
             ));
-            let epoch_slice = c_try!(require_slice(epochs, epoch_count, FN, "epochs"));
+            let epoch_slice = c_try!(require_slice(epochs, epoch_count, operation, "epochs"));
             let expected_size = std::mem::size_of::<SidereonSppBatchInputV3>();
             for (index, epoch) in epoch_slice.iter().enumerate() {
-                let row_fn = format!("{FN} epoch {index}");
+                let row_fn = format!("{operation} epoch {index}");
                 c_try!(reject_output_overlaps_handle(
                     &row_fn,
                     out_batch,
@@ -3496,45 +3755,47 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_v3_serial(
             with_geodetic: bool,
             policy: SolvePolicy,
         }
-        let prepared =
-            (|| -> Result<(&SidereonSp3, Vec<PreparedSppBatchEpoch>), SidereonStatus> {
-                let sp3 = require_ref(sp3, FN, "sp3")?;
-                let epochs = require_slice(epochs, epoch_count, FN, "epochs")?;
-                let expected_size = std::mem::size_of::<SidereonSppBatchInputV3>();
-                let mut decoded = Vec::with_capacity(epochs.len());
-                for (index, epoch) in epochs.iter().enumerate() {
-                    let row_fn = format!("{FN} epoch {index}");
-                    if epoch.struct_size as usize != expected_size {
-                        set_last_error(format!(
-                            "{row_fn}: SidereonSppBatchInputV3 struct_size must be {expected_size}"
-                        ));
-                        return Err(SidereonStatus::InvalidArgument);
-                    }
-                    if epoch.abi_version != SIDEREON_SPP_BATCH_INPUT_V3_ABI_VERSION {
-                        set_last_error(format!(
-                            "{row_fn}: unsupported SidereonSppBatchInputV3 abi_version {}",
-                            epoch.abi_version
-                        ));
-                        return Err(SidereonStatus::InvalidArgument);
-                    }
-                    let solve_inputs = build_spp_solve_inputs_v3(&row_fn, &epoch.inputs)?;
-                    let policy =
-                        crate::solve::solve_policy_from_c(&row_fn, &epoch.inputs.base.policy)?;
-                    decoded.push(PreparedSppBatchEpoch {
-                        solve_inputs,
-                        with_geodetic: epoch.inputs.base.base.with_geodetic,
-                        policy,
-                    });
+        let prepared = (|| -> Result<_, SidereonStatus> {
+            let arithmetic = nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic)?;
+            let sp3 = require_ref(sp3, operation, "sp3")?;
+            let epochs = require_slice(epochs, epoch_count, operation, "epochs")?;
+            let expected_size = std::mem::size_of::<SidereonSppBatchInputV3>();
+            let mut decoded = Vec::with_capacity(epochs.len());
+            for (index, epoch) in epochs.iter().enumerate() {
+                let row_fn = format!("{operation} epoch {index}");
+                if epoch.struct_size as usize != expected_size {
+                    set_last_error(format!(
+                        "{row_fn}: SidereonSppBatchInputV3 struct_size must be {expected_size}"
+                    ));
+                    return Err(SidereonStatus::InvalidArgument);
                 }
-                Ok((sp3, decoded))
-            })();
+                if epoch.abi_version != SIDEREON_SPP_BATCH_INPUT_V3_ABI_VERSION {
+                    set_last_error(format!(
+                        "{row_fn}: unsupported SidereonSppBatchInputV3 abi_version {}",
+                        epoch.abi_version
+                    ));
+                    return Err(SidereonStatus::InvalidArgument);
+                }
+                let solve_inputs = build_spp_solve_inputs_v3(&row_fn, &epoch.inputs)?;
+                let policy = crate::solve::solve_policy_from_c(&row_fn, &epoch.inputs.base.policy)?;
+                decoded.push(PreparedSppBatchEpoch {
+                    solve_inputs,
+                    with_geodetic: epoch.inputs.base.base.with_geodetic,
+                    policy,
+                });
+            }
+            Ok((
+                NequickGArithmeticSource::new(&sp3.inner, arithmetic),
+                decoded,
+            ))
+        })();
         *out_batch = ptr::null_mut();
-        let (sp3, prepared) = c_try!(prepared);
+        let (source, prepared): (_, Vec<PreparedSppBatchEpoch>) = c_try!(prepared);
         let mut results = Vec::with_capacity(prepared.len());
         for (index, epoch) in prepared.into_iter().enumerate() {
-            let row_fn = format!("{FN} epoch {index}");
+            let row_fn = format!("{operation} epoch {index}");
             let result = sidereon::solve_spp(
-                &sp3.inner,
+                &source,
                 &epoch.solve_inputs,
                 epoch.with_geodetic,
                 epoch.policy,
@@ -6932,6 +7193,9 @@ pub enum SidereonGalileoIonosphereModel {
 
 /// Model choices for RINEX and RTCM assembly. Initialize with
 /// sidereon_rinex_spp_options_v2_default.
+///
+/// Assembled inputs do not carry a NeQuick-G arithmetic: a solve of them is exact
+/// unless it is called with a `SidereonNequickGArithmetic` code itself.
 #[repr(C)]
 #[non_exhaustive]
 #[derive(Clone, Copy)]
@@ -7147,6 +7411,20 @@ unsafe fn spp_assembly_options(
     Ok(opts.with_galileo_ionosphere(model))
 }
 
+/// The options with `arithmetic` for NeQuick-G where they select that model.
+fn with_nequick_g_arithmetic(
+    options: RinexSppOptions,
+    arithmetic: NequickGArithmetic,
+) -> RinexSppOptions {
+    use sidereon::positioning::GalileoIonosphereModel;
+    match (options.galileo_ionosphere, arithmetic) {
+        (GalileoIonosphereModel::NequickG, NequickGArithmetic::Fast) => {
+            options.with_galileo_ionosphere(GalileoIonosphereModel::NequickGFast)
+        }
+        _ => options,
+    }
+}
+
 // The handle slot may overlap caller-owned options, policy or epoch mappings.
 // Finish reading them before writing either the result or a null handle.
 unsafe fn spp_handle<T>(
@@ -7205,14 +7483,69 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_v2(
     policy: *const SidereonSppSolvePolicy,
     out_solutions: *mut *mut SidereonRinexSppSolutions,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_solve_spp_from_rinex_obs_v2";
-    spp_handle(OP, out_solutions, "out_solutions", || {
-        let obs = require_ref(obs, OP, "obs")?;
-        let nav = require_ref(broadcast, OP, "broadcast")?;
-        let opts = spp_assembly_options(OP, Some(obs), options)?;
+    solve_spp_from_rinex_obs_v2_impl(
+        "sidereon_solve_spp_from_rinex_obs_v2",
+        broadcast,
+        obs,
+        options,
+        with_geodetic,
+        policy,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solutions,
+    )
+}
+
+/// `sidereon_solve_spp_from_rinex_obs_v2` with a choice of the NeQuick-G
+/// arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_solve_spp_from_rinex_obs_v2` is exact. An unknown code is refused
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
+/// options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and the
+/// ionosphere correction. Elsewhere both codes give the same result.
+///
+/// Safety: handles must be live, options and policy readable or NULL, and output writable.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_v2_with_nequick_g_arithmetic(
+    broadcast: *const SidereonBroadcastEphemeris,
+    obs: *const SidereonRinexObs,
+    options: *const SidereonRinexSppOptionsV2,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
+    out_solutions: *mut *mut SidereonRinexSppSolutions,
+) -> SidereonStatus {
+    solve_spp_from_rinex_obs_v2_impl(
+        "sidereon_solve_spp_from_rinex_obs_v2_with_nequick_g_arithmetic",
+        broadcast,
+        obs,
+        options,
+        with_geodetic,
+        policy,
+        nequick_g_arithmetic,
+        out_solutions,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_spp_from_rinex_obs_v2_impl(
+    operation: &'static str,
+    broadcast: *const SidereonBroadcastEphemeris,
+    obs: *const SidereonRinexObs,
+    options: *const SidereonRinexSppOptionsV2,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
+    out_solutions: *mut *mut SidereonRinexSppSolutions,
+) -> SidereonStatus {
+    spp_handle(operation, out_solutions, "out_solutions", || {
+        let obs = require_ref(obs, operation, "obs")?;
+        let nav = require_ref(broadcast, operation, "broadcast")?;
+        let opts = spp_assembly_options(operation, Some(obs), options)?;
+        let arithmetic = nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic)?;
+        let opts = with_nequick_g_arithmetic(opts, arithmetic);
         let policy = match policy.as_ref() {
             None => SolvePolicy::default(),
-            Some(raw) => crate::solve::solve_policy_from_c(OP, raw)?,
+            Some(raw) => crate::solve::solve_policy_from_c(operation, raw)?,
         };
         sidereon::solve_spp_from_rinex_obs(
             nav.inner.as_ref(),
@@ -7222,7 +7555,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_v2(
             policy,
         )
         .map(|inner| SidereonRinexSppSolutions { inner })
-        .map_err(|err| map_rinex_spp_error(OP, err))
+        .map_err(|err| map_rinex_spp_error(operation, err))
     })
 }
 
@@ -7265,14 +7598,70 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_v3(
     policy: *const SidereonSppSolvePolicy,
     out_solutions: *mut *mut SidereonRinexSppSolutions,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_solve_spp_from_rinex_obs_v3";
-    spp_handle(OP, out_solutions, "out_solutions", || {
-        let obs = require_ref(obs, OP, "obs")?;
-        let nav = require_ref(broadcast, OP, "broadcast")?;
-        let opts = spp_assembly_options_v3(OP, Some(obs), options)?;
+    solve_spp_from_rinex_obs_v3_impl(
+        "sidereon_solve_spp_from_rinex_obs_v3",
+        broadcast,
+        obs,
+        options,
+        with_geodetic,
+        policy,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solutions,
+    )
+}
+
+/// `sidereon_solve_spp_from_rinex_obs_v3` with a choice of the NeQuick-G
+/// arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_solve_spp_from_rinex_obs_v3` is exact. An unknown code is refused
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
+/// options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and the
+/// ionosphere correction. Elsewhere both codes give the same result.
+///
+/// Safety: handles must be live, `options` and `policy` readable or NULL, and
+/// `out_solutions` writable.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_v3_with_nequick_g_arithmetic(
+    broadcast: *const SidereonBroadcastEphemeris,
+    obs: *const SidereonRinexObs,
+    options: *const SidereonRinexSppOptionsV3,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
+    out_solutions: *mut *mut SidereonRinexSppSolutions,
+) -> SidereonStatus {
+    solve_spp_from_rinex_obs_v3_impl(
+        "sidereon_solve_spp_from_rinex_obs_v3_with_nequick_g_arithmetic",
+        broadcast,
+        obs,
+        options,
+        with_geodetic,
+        policy,
+        nequick_g_arithmetic,
+        out_solutions,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_spp_from_rinex_obs_v3_impl(
+    operation: &'static str,
+    broadcast: *const SidereonBroadcastEphemeris,
+    obs: *const SidereonRinexObs,
+    options: *const SidereonRinexSppOptionsV3,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
+    out_solutions: *mut *mut SidereonRinexSppSolutions,
+) -> SidereonStatus {
+    spp_handle(operation, out_solutions, "out_solutions", || {
+        let obs = require_ref(obs, operation, "obs")?;
+        let nav = require_ref(broadcast, operation, "broadcast")?;
+        let opts = spp_assembly_options_v3(operation, Some(obs), options)?;
+        let arithmetic = nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic)?;
+        let opts = with_nequick_g_arithmetic(opts, arithmetic);
         let policy = match policy.as_ref() {
             None => SolvePolicy::default(),
-            Some(raw) => crate::solve::solve_policy_from_c(OP, raw)?,
+            Some(raw) => crate::solve::solve_policy_from_c(operation, raw)?,
         };
         sidereon::solve_spp_from_rinex_obs(
             nav.inner.as_ref(),
@@ -7282,7 +7671,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_v3(
             policy,
         )
         .map(|inner| SidereonRinexSppSolutions { inner })
-        .map_err(|err| map_rinex_spp_error(OP, err))
+        .map_err(|err| map_rinex_spp_error(operation, err))
     })
 }
 
@@ -7494,17 +7883,65 @@ pub unsafe extern "C" fn sidereon_rinex_spp_inputs_solve(
     policy: *const SidereonSppSolvePolicy,
     out_solutions: *mut *mut SidereonRinexSppSolutions,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_rinex_spp_inputs_solve";
-    spp_handle(OP, out_solutions, "out_solutions", || {
-        let nav = require_ref(broadcast, OP, "broadcast")?;
-        let rows = &require_ref(inputs, OP, "inputs")?.inner;
+    rinex_spp_inputs_solve_impl(
+        "sidereon_rinex_spp_inputs_solve",
+        inputs,
+        broadcast,
+        with_geodetic,
+        policy,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solutions,
+    )
+}
+
+/// `sidereon_rinex_spp_inputs_solve` with a choice of the NeQuick-G arithmetic,
+/// a `SidereonNequickGArithmetic` code. `sidereon_rinex_spp_inputs_solve` is
+/// exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// NeQuick-G is evaluated where the epochs were assembled with
+/// `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and the ionosphere correction.
+/// Elsewhere both codes give the same result.
+///
+/// Safety: as `sidereon_rinex_spp_inputs_solve`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rinex_spp_inputs_solve_with_nequick_g_arithmetic(
+    inputs: *const SidereonRinexSppInputs,
+    broadcast: *const SidereonBroadcastEphemeris,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
+    out_solutions: *mut *mut SidereonRinexSppSolutions,
+) -> SidereonStatus {
+    rinex_spp_inputs_solve_impl(
+        "sidereon_rinex_spp_inputs_solve_with_nequick_g_arithmetic",
+        inputs,
+        broadcast,
+        with_geodetic,
+        policy,
+        nequick_g_arithmetic,
+        out_solutions,
+    )
+}
+
+unsafe fn rinex_spp_inputs_solve_impl(
+    operation: &'static str,
+    inputs: *const SidereonRinexSppInputs,
+    broadcast: *const SidereonBroadcastEphemeris,
+    with_geodetic: bool,
+    policy: *const SidereonSppSolvePolicy,
+    nequick_g_arithmetic: u32,
+    out_solutions: *mut *mut SidereonRinexSppSolutions,
+) -> SidereonStatus {
+    spp_handle(operation, out_solutions, "out_solutions", || {
+        let nav = require_ref(broadcast, operation, "broadcast")?;
+        let rows = &require_ref(inputs, operation, "inputs")?.inner;
+        let arithmetic = nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic)?;
         let policy = match policy.as_ref() {
             None => SolvePolicy::default(),
-            Some(raw) => crate::solve::solve_policy_from_c(OP, raw)?,
+            Some(raw) => crate::solve::solve_policy_from_c(operation, raw)?,
         };
         let epochs = rows.iter().map(|e| e.inputs.clone()).collect::<Vec<_>>();
         let solutions = sidereon::positioning::solve_spp_batch_serial(
-            nav.inner.as_ref(),
+            &NequickGArithmeticSource::new(nav.inner.as_ref(), arithmetic),
             &epochs,
             with_geodetic,
             policy,
@@ -8491,15 +8928,69 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity_v3(
     options: *const SidereonDopplerVelocityOptionsV1,
     out_solution: *mut *mut SidereonSppDopplerSolution,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_solve_spp_with_doppler_velocity_v3";
-    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
-        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+    solve_spp_with_doppler_velocity_v3_impl(
+        "sidereon_solve_spp_with_doppler_velocity_v3",
+        sp3,
+        inputs,
+        doppler_observations,
+        doppler_count,
+        options,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solution,
+    )
+}
+
+/// `sidereon_solve_spp_with_doppler_velocity_v3` with a choice of the NeQuick-G
+/// arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_solve_spp_with_doppler_velocity_v3` is exact. An unknown code is
+/// refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
+/// where `inputs.galileo_nequick.present` is set, the ionosphere is corrected
+/// and no SBAS grid is given. Elsewhere both codes give the same result.
+///
+/// Safety: as `sidereon_solve_spp_with_doppler_velocity_v3`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity_v3_with_nequick_g_arithmetic(
+    sp3: *const SidereonSp3,
+    inputs: *const SidereonSppInputsV3,
+    doppler_observations: *const SidereonSppDopplerObservation,
+    doppler_count: usize,
+    options: *const SidereonDopplerVelocityOptionsV1,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonSppDopplerSolution,
+) -> SidereonStatus {
+    solve_spp_with_doppler_velocity_v3_impl(
+        "sidereon_solve_spp_with_doppler_velocity_v3_with_nequick_g_arithmetic",
+        sp3,
+        inputs,
+        doppler_observations,
+        doppler_count,
+        options,
+        nequick_g_arithmetic,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_spp_with_doppler_velocity_v3_impl(
+    operation: &'static str,
+    sp3: *const SidereonSp3,
+    inputs: *const SidereonSppInputsV3,
+    doppler_observations: *const SidereonSppDopplerObservation,
+    doppler_count: usize,
+    options: *const SidereonDopplerVelocityOptionsV1,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonSppDopplerSolution,
+) -> SidereonStatus {
+    crate::engine_error::engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, operation, "out_solution"));
         *out_solution = ptr::null_mut();
-        let config = c_try!(doppler_options_from_c(OP, options.as_ref()));
-        let source = c_try!(require_ref(sp3, OP, "sp3"));
+        let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
+        let config = c_try!(doppler_options_from_c(operation, options.as_ref()));
+        let source = c_try!(require_ref(sp3, operation, "sp3"));
         solve_spp_with_doppler_v3_common(
-            OP,
-            &source.inner,
+            operation,
+            &NequickGArithmeticSource::new(&source.inner, arithmetic),
             inputs,
             doppler_observations,
             doppler_count,
@@ -8523,15 +9014,70 @@ pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity_v3(
     options: *const SidereonDopplerVelocityOptionsV1,
     out_solution: *mut *mut SidereonSppDopplerSolution,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_solve_broadcast_with_doppler_velocity_v3";
-    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
-        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+    solve_broadcast_with_doppler_velocity_v3_impl(
+        "sidereon_solve_broadcast_with_doppler_velocity_v3",
+        broadcast,
+        inputs,
+        doppler_observations,
+        doppler_count,
+        options,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_solution,
+    )
+}
+
+/// `sidereon_solve_broadcast_with_doppler_velocity_v3` with a choice of the
+/// NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_solve_broadcast_with_doppler_velocity_v3` is exact. An unknown
+/// code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is
+/// evaluated where `inputs.galileo_nequick.present` is set, the ionosphere is
+/// corrected and no SBAS grid is given. Elsewhere both codes give the same
+/// result.
+///
+/// Safety: as `sidereon_solve_broadcast_with_doppler_velocity_v3`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity_v3_with_nequick_g_arithmetic(
+    broadcast: *const SidereonBroadcastEphemeris,
+    inputs: *const SidereonSppInputsV3,
+    doppler_observations: *const SidereonSppDopplerObservation,
+    doppler_count: usize,
+    options: *const SidereonDopplerVelocityOptionsV1,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonSppDopplerSolution,
+) -> SidereonStatus {
+    solve_broadcast_with_doppler_velocity_v3_impl(
+        "sidereon_solve_broadcast_with_doppler_velocity_v3_with_nequick_g_arithmetic",
+        broadcast,
+        inputs,
+        doppler_observations,
+        doppler_count,
+        options,
+        nequick_g_arithmetic,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_broadcast_with_doppler_velocity_v3_impl(
+    operation: &'static str,
+    broadcast: *const SidereonBroadcastEphemeris,
+    inputs: *const SidereonSppInputsV3,
+    doppler_observations: *const SidereonSppDopplerObservation,
+    doppler_count: usize,
+    options: *const SidereonDopplerVelocityOptionsV1,
+    nequick_g_arithmetic: u32,
+    out_solution: *mut *mut SidereonSppDopplerSolution,
+) -> SidereonStatus {
+    crate::engine_error::engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, operation, "out_solution"));
         *out_solution = ptr::null_mut();
-        let config = c_try!(doppler_options_from_c(OP, options.as_ref()));
-        let source = c_try!(require_ref(broadcast, OP, "broadcast"));
+        let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
+        let config = c_try!(doppler_options_from_c(operation, options.as_ref()));
+        let source = c_try!(require_ref(broadcast, operation, "broadcast"));
         solve_spp_with_doppler_v3_common(
-            OP,
-            source.inner.as_ref(),
+            operation,
+            &NequickGArithmeticSource::new(source.inner.as_ref(), arithmetic),
             inputs,
             doppler_observations,
             doppler_count,
@@ -8604,43 +9150,90 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_placement_pseudoranges(
     placement: *const SidereonSppPlacementOptionsV1,
     out: *mut *mut SidereonSppSolution,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_solve_spp_with_placement_pseudoranges";
-    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
-        let out = c_try!(require_out(out, OP, "out"));
+    solve_spp_with_placement_pseudoranges_impl(
+        "sidereon_solve_spp_with_placement_pseudoranges",
+        source,
+        inputs,
+        placement,
+        SidereonNequickGArithmetic::Exact as u32,
+        out,
+    )
+}
+
+/// `sidereon_solve_spp_with_placement_pseudoranges` with a choice of the
+/// NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
+/// `sidereon_solve_spp_with_placement_pseudoranges` is exact. An unknown code
+/// is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
+/// where `inputs.galileo_nequick.present` is set, the ionosphere is corrected
+/// and no SBAS grid is given. Elsewhere both codes give the same result.
+///
+/// Safety: as `sidereon_solve_spp_with_placement_pseudoranges`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_spp_with_placement_pseudoranges_with_nequick_g_arithmetic(
+    source: *const SidereonEphemerisSourceRef,
+    inputs: *const SidereonSppInputsV3,
+    placement: *const SidereonSppPlacementOptionsV1,
+    nequick_g_arithmetic: u32,
+    out: *mut *mut SidereonSppSolution,
+) -> SidereonStatus {
+    solve_spp_with_placement_pseudoranges_impl(
+        "sidereon_solve_spp_with_placement_pseudoranges_with_nequick_g_arithmetic",
+        source,
+        inputs,
+        placement,
+        nequick_g_arithmetic,
+        out,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn solve_spp_with_placement_pseudoranges_impl(
+    operation: &'static str,
+    source: *const SidereonEphemerisSourceRef,
+    inputs: *const SidereonSppInputsV3,
+    placement: *const SidereonSppPlacementOptionsV1,
+    nequick_g_arithmetic: u32,
+    out: *mut *mut SidereonSppSolution,
+) -> SidereonStatus {
+    crate::engine_error::engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, operation, "out"));
         *out = ptr::null_mut();
-        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
-        let placement = c_try!(require_ref(placement, OP, "placement"));
+        let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
+        let inputs = c_try!(require_ref(inputs, operation, "inputs"));
+        let placement = c_try!(require_ref(placement, operation, "placement"));
         c_try!(reject_non_default_solve_policy(
-            OP,
+            operation,
             &inputs.base.policy,
             "placement pseudorange solve",
         ));
         if placement.beidou_if_bias_corrected > 1 {
-            return extra_invalid_arg(OP, "invalid BeiDou bias flag");
+            return extra_invalid_arg(operation, "invalid BeiDou bias flag");
         }
         let rows = c_try!(require_slice(
             placement.pseudoranges,
             placement.count,
-            OP,
+            operation,
             "pseudoranges"
         ));
         let mut pseudoranges = BTreeMap::new();
         for (idx, row) in rows.iter().enumerate() {
-            let satellite = c_try!(parse_satellite_token(OP, row.satellite));
+            let satellite = c_try!(parse_satellite_token(operation, row.satellite));
             if pseudoranges.insert(satellite, row.pseudorange_m).is_some() {
                 return extra_invalid_arg(
-                    OP,
+                    operation,
                     format!("duplicate placement satellite {satellite} at index {idx}"),
                 );
             }
         }
-        let solve_inputs = c_try!(build_spp_solve_inputs_v3(OP, inputs));
+        let solve_inputs = c_try!(build_spp_solve_inputs_v3(operation, inputs));
         let mut options = SppPlacementOptions::new(&pseudoranges);
         options.beidou_if_bias_corrected = placement.beidou_if_bias_corrected == 1;
         let result = c_try!(crate::ephemeris_source::with_ephemeris_source(
-            OP,
+            operation,
             source,
             |eph| {
+                let eph = &NequickGArithmeticSource::new(eph, arithmetic);
                 solve_with_placement_pseudoranges(
                     eph,
                     &solve_inputs,
@@ -8650,8 +9243,8 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_placement_pseudoranges(
             }
         ));
         let inner = c_try!(result.map_err(|err| {
-            set_last_error(format!("{OP}: {err}"));
-            crate::engine_error::RecordEngineError::record_engine_error(OP, &err);
+            set_last_error(format!("{operation}: {err}"));
+            crate::engine_error::RecordEngineError::record_engine_error(operation, &err);
             SidereonStatus::Solve
         }));
         write_boxed_handle(out, SidereonSppSolution { inner });
