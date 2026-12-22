@@ -1571,6 +1571,20 @@ Default SPP uses RTKLIB demo5 `estpos` iteration; reduced-orbit fits and SPP
 trust-region stages use SciPy's unbounded trust-region reflective formulation
 with Reference BLAS/LAPACK 3.12.1.
 
+## 4.7.0 API
+
+| Area | Entry points and behavior |
+| --- | --- |
+| Terrain, geoid and geodesics | `sidereon_terrain_horizon_*`, `sidereon_horizon_mask_*`, `sidereon_geoid_grid_*`, `sidereon_geodesic_ellipsoid_*` and `sidereon_geodesic_polygon_*` compute horizon masks, read regional geoid grids and measure polygons on custom ellipsoids. |
+| Frames and Earth orientation | `sidereon_frame_catalog_plate_*`, `sidereon_frame_catalog_transform_between_epochs`, `sidereon_igs_erp_*`, `sidereon_eop_*` and `sidereon_timescales_from_scale_with_eop` apply plate motion models and read Earth orientation and leap-second files. |
+| Almanacs and split Julian dates | `sidereon_gnss_almanac_*` reads SEM and YUMA files. `sidereon_almanac_*_jd` finds eclipses, Moon phases and seasons in TT or TDB. |
+| Navigation messages | `SidereonModernNavMessage`, `SidereonModernBroadcastRecord`, `sidereon_broadcast_ephemeris_set_options_v1` and `sidereon_broadcast_beidou_*` read, write and select BeiDou-3 CNAV and NavIC L1 records. `sidereon_nmea_parse_message` and `sidereon_nmea_write_{vtg,gst}` extend NMEA. |
+| Positioning | `SidereonSppInputsV3` is accepted by the batch, DGNSS, exact-epoch, Doppler and static solvers, and `SidereonRinexSppOptionsV3` selects signals and satellites. `SidereonNequickGArithmetic` chooses exact or fast NeQuick-G arithmetic. |
+| Ionosphere and troposphere | `sidereon_ionex_slant_delay*_v2` take a receiver height, `SidereonEmissionMediaOptionsV2` and `SidereonMediaPredictOptionsV1` add media corrections, and `SidereonZwdProfile` scales the zenith wet delay with altitude. |
+| Orbit fits and satellite events | `SidereonOrbitFitOptionsV3`, `sidereon_fit_*_v3`, `sidereon_sp3_orbit_events_v2` and `sidereon_space_weather_table_with_policy` configure geometry thresholds and space weather. |
+| Passes and conjunctions | `sidereon_tle_find_exact_passes`, `sidereon_exact_pass_list_*`, `sidereon_screen_tca_catalog` and `SidereonTcaPcOptionsV2` keep full-precision epochs and screen catalogs. |
+| Least squares and integers | `sidereon_lsq_linear_bvls`, `sidereon_nnls`, `sidereon_solve_dense_qp`, `sidereon_solve_data_problem_with_options` and `sidereon_lambda_ils_search_with_options` solve bounded and quadratic problems and set search budgets. |
+
 ## 4.6.0 API
 
 | Area | Entry points and behavior |
