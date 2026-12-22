@@ -960,6 +960,13 @@ pub unsafe extern "C" fn sidereon_ssr_store_evaluate_vtec(
     query_time: *const SidereonGnssWeekTow,
     frequency_hz: f64,
     out_result: *mut SidereonSsrVtecQueryResult,
+/// Evaluate the stored SSR VTEC model for one ray. Every output is the exact value
+/// of the equations of IGS SSR Format Version 1.00, section 4.5.1, for the given
+/// doubles, rounded once to the nearest double. Layers use variable-length output.
+///
+/// Safety: `store` must be a live handle; the positions point to 3 doubles each;
+/// `query_time` must be readable; `out_result` and the counts must be writable;
+/// `out_layers` points to `layer_len` entries or is NULL when `layer_len` is 0.
     out_layers: *mut SidereonSsrVtecLayerEvaluation,
     layer_len: usize,
     out_written: *mut usize,

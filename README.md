@@ -929,8 +929,9 @@ position and velocity evaluation.
   `sidereon_constellation_merge_sat_metadata_at`).
 - **Orbital mechanics.** Classical, equinoctial, and modified-equinoctial
   element conversions, anomaly conversions, Lambert transfer solutions, initial
-  orbit determination (Gauss, Gibbs, Herrick-Gibbs) — evaluated from the
-  published equations and compared with Orekit and high-precision arithmetic —
+  orbit determination (Gauss, Gibbs, Herrick-Gibbs) — each result the
+  double nearest to the exact one, compared with Orekit and high-precision
+  arithmetic —
   and relative motion in RSW / RTN / RIC / LVLH frames with closed-form
   Hill / Clohessy-Wiltshire propagation.
 - **Geometry and events.** Coordinate-frame transforms and geocentric NEU basis
