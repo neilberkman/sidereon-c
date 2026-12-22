@@ -43935,9 +43935,10 @@ enum SidereonStatus sidereon_coe2mee(const struct SidereonClassicalElements *coe
  *
  * Input range: `p` in `[1e-9, 1e15]` km, `mu_km3_s2` in `[1e-9, 1e15]`
  * km^3/s^2, eccentricity in `[0, 1e6]`, and angles up to `1e9` rad. With an
- * eccentricity of 1 or more the true anomaly must lie short of the asymptote. A
- * circular orbit type needs an eccentricity below `1e-10`. Anything else returns
- * `SIDEREON_STATUS_INVALID_ARGUMENT` with `SIDEREON_ENGINE_ERROR_FAMILY_ELEMENTS`.
+ * eccentricity of 1 or more the true anomaly must lie short of the asymptote, with
+ * `1 + e cos(nu)` not below `5e-31`. A circular orbit type needs an eccentricity
+ * below `1e-10`. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * `SIDEREON_ENGINE_ERROR_FAMILY_ELEMENTS`.
  *
  * Safety: coe points to a SidereonClassicalElements; out_r_km and out_v_km_s
  * point to 3 doubles each.
@@ -56244,8 +56245,9 @@ enum SidereonStatus sidereon_mee2coe(const struct SidereonModifiedEquinoctialEle
  * Convert modified equinoctial elements to an inertial Cartesian state.
  *
  * Input range: `p` in `[1e-9, 1e15]` km, eccentricity up to `1e6`, true longitude
- * up to `1e9` rad, and with an eccentricity of 1 or more short of the asymptote,
- * with `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2.
+ * up to `1e9` rad, and `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2. With an
+ * eccentricity of 1 or more the true longitude must lie short of the asymptote,
+ * with `1 + e cos(nu)` not below `5e-31`, where `nu` is the true anomaly.
  * The inclination pole of the retrograde factor is refused with
  * `retrograde_pole`. Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT`.
  */
@@ -62497,9 +62499,11 @@ enum SidereonStatus sidereon_propagate_covariance_with_tide_system(const struct 
  * Input range: `p` in `[1e-9, 1e15]` km, the magnitude of the semi-major axis in
  * `[1e-21, 1e25]` km, `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2, `dt_s` zero or of
  * magnitude `[1e-9, 1e15]` s, eccentricity in `[0, 1e6]`, inclination in
- * `[0, pi]`, and angles up to `1e9` rad. The mean anomaly swept by an ellipse
- * must not exceed `1e9` rad, and the true anomaly of an open orbit must lie short
- * of the asymptote. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * `[0, pi]` or less than `1e-10` rad outside it, and angles up to `1e9` rad. The
+ * mean anomaly swept by an ellipse must not exceed `1e9` rad, and the true anomaly
+ * of an open orbit must lie short of the asymptote; the double nearest to pi
+ * counts as the asymptote of a parabola. Anything else returns
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  */
 enum SidereonStatus sidereon_propagate_kepler(const struct SidereonClassicalElements *coe,
                                               double mu_km3_s2,
@@ -78987,8 +78991,9 @@ enum SidereonStatus sidereon_tropo_zwd_zenith_wet_delay(const struct SidereonZwd
  * Convert true anomaly to eccentric, parabolic (Barker) or hyperbolic anomaly.
  *
  * Input range: eccentricity in `[0, 1e6]` and true anomaly up to `1e9` rad in
- * magnitude. A hyperbolic true anomaly must lie short of the asymptote. At or
- * beyond it the call returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * magnitude. An open-orbit true anomaly must lie short of the asymptote; the
+ * double nearest to pi counts as the asymptote of a parabola. At or beyond it the
+ * call returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
  * `beyond_asymptote`, and otherwise outside the range with
  * `inconsistent_elements`.
  */
@@ -79000,8 +79005,9 @@ enum SidereonStatus sidereon_true_to_eccentric_anomaly(double true_anomaly_rad,
  * Convert true anomaly to mean anomaly.
  *
  * Input range: eccentricity in `[0, 1e6]` and true anomaly up to `1e9` rad in
- * magnitude. A hyperbolic true anomaly must lie short of the asymptote. At or
- * beyond it the call returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * magnitude. An open-orbit true anomaly must lie short of the asymptote; the
+ * double nearest to pi counts as the asymptote of a parabola. At or beyond it the
+ * call returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
  * `beyond_asymptote`, and otherwise outside the range with
  * `inconsistent_elements`.
  */

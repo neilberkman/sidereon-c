@@ -434,9 +434,10 @@ pub unsafe extern "C" fn sidereon_rv2coe(
 ///
 /// Input range: `p` in `[1e-9, 1e15]` km, `mu_km3_s2` in `[1e-9, 1e15]`
 /// km^3/s^2, eccentricity in `[0, 1e6]`, and angles up to `1e9` rad. With an
-/// eccentricity of 1 or more the true anomaly must lie short of the asymptote. A
-/// circular orbit type needs an eccentricity below `1e-10`. Anything else returns
-/// `SIDEREON_STATUS_INVALID_ARGUMENT` with `SIDEREON_ENGINE_ERROR_FAMILY_ELEMENTS`.
+/// eccentricity of 1 or more the true anomaly must lie short of the asymptote, with
+/// `1 + e cos(nu)` not below `5e-31`. A circular orbit type needs an eccentricity
+/// below `1e-10`. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+/// `SIDEREON_ENGINE_ERROR_FAMILY_ELEMENTS`.
 ///
 /// Safety: coe points to a SidereonClassicalElements; out_r_km and out_v_km_s
 /// point to 3 doubles each.
@@ -582,8 +583,9 @@ pub unsafe extern "C" fn sidereon_eccentric_to_true_anomaly(
 /// Convert true anomaly to eccentric, parabolic (Barker) or hyperbolic anomaly.
 ///
 /// Input range: eccentricity in `[0, 1e6]` and true anomaly up to `1e9` rad in
-/// magnitude. A hyperbolic true anomaly must lie short of the asymptote. At or
-/// beyond it the call returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+/// magnitude. An open-orbit true anomaly must lie short of the asymptote; the
+/// double nearest to pi counts as the asymptote of a parabola. At or beyond it the
+/// call returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
 /// `beyond_asymptote`, and otherwise outside the range with
 /// `inconsistent_elements`.
 #[no_mangle]
@@ -637,8 +639,9 @@ pub unsafe extern "C" fn sidereon_mean_to_true_anomaly(
 /// Convert true anomaly to mean anomaly.
 ///
 /// Input range: eccentricity in `[0, 1e6]` and true anomaly up to `1e9` rad in
-/// magnitude. A hyperbolic true anomaly must lie short of the asymptote. At or
-/// beyond it the call returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
+/// magnitude. An open-orbit true anomaly must lie short of the asymptote; the
+/// double nearest to pi counts as the asymptote of a parabola. At or beyond it the
+/// call returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
 /// `beyond_asymptote`, and otherwise outside the range with
 /// `inconsistent_elements`.
 #[no_mangle]
@@ -701,9 +704,11 @@ pub unsafe extern "C" fn sidereon_solve_kepler(
 /// Input range: `p` in `[1e-9, 1e15]` km, the magnitude of the semi-major axis in
 /// `[1e-21, 1e25]` km, `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2, `dt_s` zero or of
 /// magnitude `[1e-9, 1e15]` s, eccentricity in `[0, 1e6]`, inclination in
-/// `[0, pi]`, and angles up to `1e9` rad. The mean anomaly swept by an ellipse
-/// must not exceed `1e9` rad, and the true anomaly of an open orbit must lie short
-/// of the asymptote. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// `[0, pi]` or less than `1e-10` rad outside it, and angles up to `1e9` rad. The
+/// mean anomaly swept by an ellipse must not exceed `1e9` rad, and the true anomaly
+/// of an open orbit must lie short of the asymptote; the double nearest to pi
+/// counts as the asymptote of a parabola. Anything else returns
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_propagate_kepler(
     coe: *const SidereonClassicalElements,
@@ -978,8 +983,9 @@ pub unsafe extern "C" fn sidereon_rv2mee(
 /// Convert modified equinoctial elements to an inertial Cartesian state.
 ///
 /// Input range: `p` in `[1e-9, 1e15]` km, eccentricity up to `1e6`, true longitude
-/// up to `1e9` rad, and with an eccentricity of 1 or more short of the asymptote,
-/// with `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2.
+/// up to `1e9` rad, and `mu_km3_s2` in `[1e-9, 1e15]` km^3/s^2. With an
+/// eccentricity of 1 or more the true longitude must lie short of the asymptote,
+/// with `1 + e cos(nu)` not below `5e-31`, where `nu` is the true anomaly.
 /// The inclination pole of the retrograde factor is refused with
 /// `retrograde_pole`. Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT`.
 #[no_mangle]
@@ -1784,6 +1790,134 @@ mod tests {
                     ),
                     SidereonStatus::InvalidArgument,
                     "{label}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn inclinations_and_parabolas_meet_their_documented_limits() {
+        use std::f64::consts::PI;
+        const MU: f64 = 398_600.441_8;
+        let kind = || {
+            let mut info = SidereonEngineErrorInfo {
+                family: SidereonEngineErrorFamily::None,
+                payload_len: 0,
+            };
+            assert_eq!(
+                unsafe { sidereon_last_engine_error_info(&mut info) },
+                SidereonStatus::Ok
+            );
+            let mut text = vec![0_u8; info.payload_len];
+            let (mut written, mut required) = (0, 0);
+            assert_eq!(
+                unsafe {
+                    sidereon_last_engine_error_payload(
+                        text.as_mut_ptr(),
+                        text.len(),
+                        &mut written,
+                        &mut required,
+                    )
+                },
+                SidereonStatus::Ok
+            );
+            let value: Value = serde_json::from_slice(&text[..written]).unwrap();
+            value["error"]["kind"].as_str().unwrap().to_string()
+        };
+        let ellipse = SidereonClassicalElements {
+            p: 7000.0,
+            a: 7000.0 / (1.0 - 0.1 * 0.1),
+            ecc: 0.1,
+            incl: 1.0,
+            raan: 0.2,
+            argp: 0.3,
+            nu: 0.4,
+            arglat: f64::NAN,
+            truelon: f64::NAN,
+            lonper: f64::NAN,
+            orbit_type: SidereonOrbitType::EllipticalInclined as u32,
+        };
+        let mut out = ellipse;
+        let mut eq = std::mem::MaybeUninit::<SidereonEquinoctialElements>::uninit();
+        let mut mee = std::mem::MaybeUninit::<SidereonModifiedEquinoctialElements>::uninit();
+        let (mut r, mut v) = ([0.0; 3], [0.0; 3]);
+        unsafe {
+            for (incl, status) in [
+                (-9.0e-11, SidereonStatus::Ok),
+                (PI + 9.0e-11, SidereonStatus::Ok),
+                (-1.1e-10, SidereonStatus::InvalidArgument),
+                (PI + 1.1e-10, SidereonStatus::InvalidArgument),
+            ] {
+                let mut coe = ellipse;
+                coe.incl = incl;
+                assert_eq!(
+                    sidereon_propagate_kepler(&coe, MU, 60.0, &mut out),
+                    status,
+                    "inclination {incl:e}"
+                );
+            }
+            for incl in [-0.1, 4.0] {
+                let mut coe = ellipse;
+                coe.incl = incl;
+                assert_eq!(
+                    sidereon_coe2eq(&coe, 0, eq.as_mut_ptr()),
+                    SidereonStatus::InvalidArgument
+                );
+                assert_eq!(
+                    sidereon_coe2mee(&coe, 0, mee.as_mut_ptr()),
+                    SidereonStatus::InvalidArgument
+                );
+            }
+
+            // The double before the one nearest to pi is short of the asymptote.
+            let mut value = 0.0;
+            type Convert = unsafe extern "C" fn(f64, f64, *mut f64) -> SidereonStatus;
+            let conversions: [Convert; 2] = [
+                sidereon_true_to_eccentric_anomaly,
+                sidereon_true_to_mean_anomaly,
+            ];
+            for convert in conversions {
+                assert_eq!(convert(PI.next_down(), 1.0, &mut value), SidereonStatus::Ok);
+                assert_eq!(
+                    convert(PI, 1.0, &mut value),
+                    SidereonStatus::InvalidArgument
+                );
+                assert_eq!(kind(), "beyond_asymptote");
+            }
+            let mut parabola = ellipse;
+            parabola.ecc = 1.0;
+            parabola.a = f64::INFINITY;
+            parabola.nu = PI;
+            assert_eq!(
+                sidereon_propagate_kepler(&parabola, MU, 60.0, &mut out),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(kind(), "beyond_asymptote");
+
+            // 1 + cos(nu) is 1.6e-31 at the first double below pi and 5.1e-31 at the second.
+            for (nu, status) in [
+                (PI.next_down(), SidereonStatus::InvalidArgument),
+                (PI.next_down().next_down(), SidereonStatus::Ok),
+            ] {
+                parabola.nu = nu;
+                assert_eq!(
+                    sidereon_coe2rv(&parabola, MU, r.as_mut_ptr(), v.as_mut_ptr()),
+                    status,
+                    "coe2rv at {nu:.17}"
+                );
+                let elements = SidereonModifiedEquinoctialElements {
+                    p: 7000.0,
+                    f: 1.0,
+                    g: 0.0,
+                    h: 0.1,
+                    k: 0.0,
+                    l: nu,
+                    retrograde: SidereonRetrogradeFactor::Prograde as u32,
+                };
+                assert_eq!(
+                    sidereon_mee2rv(&elements, MU, r.as_mut_ptr(), v.as_mut_ptr()),
+                    status,
+                    "mee2rv at {nu:.17}"
                 );
             }
         }
