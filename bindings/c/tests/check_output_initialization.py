@@ -88,7 +88,7 @@ OTHER_OUTPUTS = {
 
 MAX_OUTPUTS = 16
 
-PRELUDE = """#include "sidereon.h"
+PRELUDE = """#include <sidereon.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
