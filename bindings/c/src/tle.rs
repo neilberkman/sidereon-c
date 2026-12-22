@@ -2037,7 +2037,8 @@ pub unsafe extern "C" fn sidereon_exact_pass_list_free(passes: *mut SidereonExac
 /// otherwise delegates to `find_exact_passes_batch_serial_with_validity`.
 /// `options` may be NULL for strict defaults. Release the returned handle with
 /// `sidereon_tle_batch_exact_passes_free`.
-/// A satellite whose search takes more than `1e8` sampling steps fails.
+/// When the search of one satellite takes more than `1e8` sampling steps, the
+/// whole call returns `SIDEREON_STATUS_INVALID_ARGUMENT` and a NULL handle.
 ///
 /// Safety: `tles` must point to `tle_count` line pairs (or be NULL when
 /// `tle_count` is 0); `station` must point to a `SidereonGroundStation`;
