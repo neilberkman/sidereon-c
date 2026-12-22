@@ -43894,7 +43894,8 @@ enum SidereonStatus sidereon_code_dcb_to_text(const struct SidereonBiasSet *set,
  *
  * Input range: `p` in `[1e-9, 1e15]` km, eccentricity in `[0, 1e6]`, inclination
  * in `[0, pi]`, angles up to `1e9` rad, and an open-orbit true anomaly as
- * `sidereon_true_to_eccentric_anomaly`.
+ * `sidereon_true_to_eccentric_anomaly`. A circular orbit type needs an
+ * eccentricity below `1e-10`.
  * Parabolic orbits are refused with `parabolic_equinoctial`, and the inclination
  * pole of the retrograde factor with `retrograde_pole`. Refusals return
  * `SIDEREON_STATUS_INVALID_ARGUMENT`.
@@ -43908,7 +43909,8 @@ enum SidereonStatus sidereon_coe2eq(const struct SidereonClassicalElements *coe,
  *
  * Input range: `p` in `[1e-9, 1e15]` km, eccentricity in `[0, 1e6]`, inclination
  * in `[0, pi]`, angles up to `1e9` rad, and an open-orbit true anomaly as
- * `sidereon_true_to_eccentric_anomaly`.
+ * `sidereon_true_to_eccentric_anomaly`. A circular orbit type needs an
+ * eccentricity below `1e-10`.
  * The inclination pole of the retrograde factor is refused with
  * `retrograde_pole`. Refusals return `SIDEREON_STATUS_INVALID_ARGUMENT`.
  */
@@ -43925,8 +43927,8 @@ enum SidereonStatus sidereon_coe2mee(const struct SidereonClassicalElements *coe
  * Input range: `p` in `[1e-9, 1e15]` km, `mu_km3_s2` in `[1e-9, 1e15]`
  * km^3/s^2, eccentricity in `[0, 1e6]`, and angles up to `1e9` rad. A parabolic
  * or hyperbolic true anomaly must keep `1 + e cos(nu)` at `1e-9` or more, which
- * excludes the asymptote. Anything else returns
- * `SIDEREON_STATUS_INVALID_ARGUMENT` with
+ * excludes the asymptote. A circular orbit type needs an eccentricity below
+ * `1e-10`. Anything else returns `SIDEREON_STATUS_INVALID_ARGUMENT` with
  * `SIDEREON_ENGINE_ERROR_FAMILY_ELEMENTS`.
  *
  * Safety: coe points to a SidereonClassicalElements; out_r_km and out_v_km_s
