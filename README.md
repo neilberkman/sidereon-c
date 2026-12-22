@@ -731,10 +731,12 @@ position and velocity evaluation.
   `MAAST_AUTOMATIC` derives the maximum fault order from event probabilities and
   the unmonitored-risk threshold (Milestone 3 Report Annex A). Effective range
   sigmas must lie in `[1e-30, 1e30]` m (`sigma_ura_m <= 1e30` m) with integrity
-  and accuracy sigma ratios at most `1e15`, biases in `[0, 1e30]` m, fault
+  and accuracy sigma ratios at most `1e15`, no accuracy sigma may exceed the
+  integrity sigma of its satellite, biases must lie in `[0, 1e30]` m, fault
   priors `0` or in `[1e-100, 1)`, and allocation probabilities `0` where
   allowed (not both `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`) or in
-  `[1e-100, 1)`.
+  `[1e-100, 1)`. Results are exact for the given doubles and rounded once: the
+  levels of both two-pass algorithms up, all other numbers to the nearest double.
   `SidereonAraimDetailedResult` exposes the protection-level
   result, value equality (`sidereon_araim_result_equal`,
   `sidereon_araim_detailed_result_equal`), and per-mode `SidereonFaultModeStatus`

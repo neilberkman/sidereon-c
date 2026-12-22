@@ -258,6 +258,10 @@ pub unsafe extern "C" fn sidereon_source_locate_options_init(
 /// is equivalent to sidereon_locate_source_with with include_influence true. On
 /// success writes a newly owned handle to *out_solution.
 ///
+/// A solution whose cost, optimality, condition number or GDOP is beyond the
+/// range of binary64 is refused with SIDEREON_STATUS_INVALID_ARGUMENT, for
+/// example with residuals above about 1e154 s.
+///
 /// Safety: sensors and arrival_times_s point to sensor_count entries or NULL
 /// when sensor_count is 0; options is NULL or points to options; out_solution
 /// points to storage for a SidereonSourceSolution*.
@@ -1487,6 +1491,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn residuals_with_squares_beyond_binary64_are_refused() {
+        let sensors = [[0.0, 0.0], [1000.0, 0.0], [0.0, 800.0], [900.0, 900.0]].map(|[x, y]| {
+            SidereonSourceSensor {
+                dimension: 2,
+                position_m: [x, y, 0.0],
+                has_propagation_speed_m_s: false,
+                propagation_speed_m_s: 0.0,
+            }
+        });
+        let times = [5.167613720075248, 180.0, 1.0e155, 6.580201435230742];
+        let options = SidereonSourceLocateOptions {
+            mode: SidereonSourceSolveMode::Tdoa as u32,
+            timing_sigma_s: 0.001,
+            ..default_options()
+        };
+        let mut solution = ptr::null_mut();
+        let status = unsafe {
+            sidereon_locate_source(
+                sensors.as_ptr(),
+                sensors.len(),
+                times.as_ptr(),
+                1.0e-160,
+                &options,
+                &mut solution,
+            )
+        };
+        assert_eq!(status, SidereonStatus::InvalidArgument);
+        assert!(solution.is_null());
+        let (_, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        let payload: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(payload["error"]["kind"], "invalid_input");
+        assert_eq!(payload["error"]["fields"]["field"], "cost");
     }
 
     #[test]

@@ -170,7 +170,9 @@ pub struct SidereonAraimIntegrityAllocation {
     pub p_threshold_unmonitored: f64,
     /// Fault-prior threshold used for the effective monitor threshold.
     pub p_emt: f64,
-    /// Maximum enumerated satellite-fault order. Zero keeps only fault-free.
+    /// Maximum number of satellite and constellation faults in one mode. Zero keeps
+    /// only the fault-free mode. SIDEREON_ARAIM_ALGORITHM_MAAST_AUTOMATIC determines
+    /// its own maximum.
     pub max_fault_order: usize,
 }
 
@@ -179,9 +181,11 @@ pub struct SidereonAraimIntegrityAllocation {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonAraimSummary {
-    /// Horizontal protection level, meters.
+    /// Horizontal protection level, meters. Infinite when phmi_hor is zero or
+    /// available is false.
     pub hpl_m: f64,
-    /// Vertical protection level, meters.
+    /// Vertical protection level, meters. Infinite when phmi_vert is zero or
+    /// available is false.
     pub vpl_m: f64,
     /// All-in-view horizontal accuracy sigma, meters.
     pub sigma_acc_h_m: f64,
@@ -189,7 +193,8 @@ pub struct SidereonAraimSummary {
     pub sigma_acc_v_m: f64,
     /// Effective monitor threshold, meters.
     pub emt_m: f64,
-    /// Unenumerated plus unmonitorable fault probability mass.
+    /// Fault probability mass that is not monitored: modes that are not enumerated,
+    /// unmonitorable modes, and modes that the second pass removes.
     pub p_unmonitored: f64,
     /// True when ARAIM met the allocation and all roots converged.
     pub available: bool,
@@ -212,13 +217,15 @@ pub struct SidereonAraimFaultMode {
     pub excluded_constellation: u32,
     /// Fault prior probability for this mode.
     pub prior: f64,
-    /// Integrity sigma in local ENU, meters.
+    /// Integrity sigma in local ENU, meters. Infinite when monitorable is false,
+    /// as are the bias and the threshold.
     pub sigma_int_enu_m: [f64; 3],
     /// Nominal bias bound in local ENU, meters.
     pub bias_enu_m: [f64; 3],
     /// Separation monitor threshold in local ENU, meters.
     pub threshold_enu_m: [f64; 3],
-    /// True when the subset geometry is full rank.
+    /// True when the remaining satellites give a position, see
+    /// SIDEREON_FAULT_MODE_STATUS_UNMONITORABLE.
     pub monitorable: bool,
 }
 
@@ -256,12 +263,26 @@ pub unsafe extern "C" fn sidereon_araim_allocation_lpv_200(
 /// Uses the default two-pass WG-C Reference ADD v3.1 MHSS algorithm, honoring
 /// `allocation->max_fault_order`.
 ///
+/// The input doubles are taken as exact numbers, and every result is the exact
+/// one rounded once: `hpl_m` and `vpl_m` up, all other numbers to the nearest
+/// double. Results do not depend on the order of the satellites. Two jumps of the
+/// risk whose separations and biases both differ, or the risk and its target,
+/// count as equal if they agree to 3000 bits. Two different numbers of the
+/// geometry are taken as equal by chance once in about 2^186.
+///
+/// Time and memory grow with the number of fault modes: about 1 s and 0.1 GB for
+/// 150,000. Lists of millions of modes take up to 4 kB for each. A level at the
+/// jump of a fault mode, mirrored satellites, and jumps that nearly agree take up
+/// to about 50 ms for a few modes, and line-of-sight components or nominal biases
+/// that are not zero but below `1e-120` up to 0.5 s.
+///
 /// Input limits:
 /// - Effective integrity and accuracy one-sigma range errors must lie in
 ///   `[1e-30, 1e30]` m (`sigma_ura_m <= 1e30` m), with the largest-to-smallest
 ///   integrity sigma ratio and largest-to-smallest accuracy sigma ratio across
 ///   the geometry each at most `1e15`, nominal biases `b_nom_m` in `[0, 1e30]` m,
 ///   and fault priors (`p_sat`, `p_const`) equal to `0` or in `[1e-100, 1)`.
+///   The accuracy sigma of a satellite must not exceed its integrity sigma.
 ///   Inputs outside these bounds return `SIDEREON_STATUS_INVALID_ARGUMENT` with
 ///   `SIDEREON_ENGINE_ERROR_FAMILY_ARAIM` (`kind = "invalid_ism"`).
 /// - Allocation probabilities (`phmi_total`, `phmi_vert`, `phmi_hor`, `pfa_vert`,
@@ -269,9 +290,14 @@ pub unsafe extern "C" fn sidereon_araim_allocation_lpv_200(
 ///   (disabled axis, zero unmonitored threshold, or zero `pfa` on an active axis
 ///   when no fault modes are monitored; `p_emt == 0.0` defaults to `1e-5`) or in
 ///   `[1e-100, 1)`. `phmi_total` must be strictly positive, and `phmi_vert` and
-///   `phmi_hor` cannot both be zero. Violations return
+///   `phmi_hor` cannot both be zero. Their sum must not exceed `phmi_total`,
+///   `p_threshold_unmonitored` must be below `phmi_total`, and an axis with a zero
+///   `phmi` takes a zero `pfa`. Violations return
 ///   `SIDEREON_STATUS_INVALID_ARGUMENT` with `SIDEREON_ENGINE_ERROR_FAMILY_ARAIM`
 ///   (`kind = "invalid_allocation"`).
+/// - A list of fault modes that no memory can be reserved for returns
+///   `SIDEREON_STATUS_SOLVE` (`kind = "numerical_failure"`). A system that promises
+///   more memory than it has can still end the process.
 ///
 /// Safety: geometry, ism, allocation, and out_result must point to their
 /// documented storage.
@@ -481,14 +507,18 @@ pub unsafe extern "C" fn sidereon_araim_result_equal(
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SidereonAraimAlgorithm {
     /// Two-pass WG-C Reference ADD v3.1 MHSS algorithm up to the supplied
-    /// max_fault_order (default).
+    /// max_fault_order (default). The vertical level is the smallest double at
+    /// which the integrity equation holds, and the horizontal level the exact root
+    /// of the sum of squares of both horizontal levels, rounded up.
     Conservative = 0,
-    /// Single-pass WG-C Reference ADD v3.1 / v3.0 equations with Brent bracketed
-    /// search.
+    /// Single-pass WG-C Reference ADD v3.1 / v3.0 equations without the removal of
+    /// modes in a second pass. The levels are the exact ones rounded to the nearest
+    /// double.
     AddFirstPass = 1,
     /// Two-pass WG-C Reference ADD v3.1 MHSS algorithm with automatic maximum
     /// fault order derived from event probabilities and the unmonitored-risk
-    /// threshold (Milestone 3 Report Annex A).
+    /// threshold (Milestone 3 Report Annex A). The levels are rounded as those of
+    /// the conservative algorithm.
     MaastAutomatic = 2,
 }
 
@@ -511,7 +541,9 @@ pub extern "C" fn sidereon_araim_algorithm_default() -> SidereonAraimAlgorithm {
 pub enum SidereonFaultModeStatus {
     /// Retained in the final protection-level and monitor-threshold calculation.
     Monitored = 0,
-    /// Excluded because the subset geometry is rank-deficient or non-finite.
+    /// Excluded because the remaining satellites give no position: along some
+    /// direction, the line-of-sight components of the satellites of each clock
+    /// deviate from their mean by at most 2^-46 (root sum of squares).
     Unmonitorable = 1,
     /// Full-rank subset removed in the second allocation pass and moved to `p_unmonitored`.
     RemovedInAllocation = 2,
@@ -569,12 +601,18 @@ fn fault_mode_status_to_c(
 
 /// Run the ARAIM multi-hypothesis protection-level solve with an explicit algorithm.
 ///
+/// Results are exact and rounded once as in `sidereon_araim`; see
+/// `SidereonAraimAlgorithm` for the rounding of the levels.
+///
 /// Input limits match `sidereon_araim`: effective range sigmas in `[1e-30, 1e30]` m
 /// (`sigma_ura_m <= 1e30` m), integrity and accuracy sigma ratios at most `1e15`,
-/// biases `b_nom_m` in `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`
+/// no accuracy sigma above the integrity sigma of the same satellite, biases
+/// `b_nom_m` in `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`
 /// (`invalid_ism`), and allocation probabilities `0` where allowed (not both
 /// `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`; `p_emt == 0.0` defaults
-/// to `1e-5`) or in `[1e-100, 1)` (`invalid_allocation`).
+/// to `1e-5`) or in `[1e-100, 1)` (`invalid_allocation`). A list of fault modes
+/// that no memory can be reserved for returns `SIDEREON_STATUS_SOLVE`
+/// (`numerical_failure`).
 ///
 /// Safety: geometry, ism, allocation, and out_result must point to their
 /// documented storage.
@@ -610,12 +648,18 @@ pub unsafe extern "C" fn sidereon_araim_with_algorithm(
 /// Run the ARAIM multi-hypothesis protection-level solve with an explicit algorithm
 /// and retain per-mode disposition statuses.
 ///
+/// Results are exact and rounded once as in `sidereon_araim`; see
+/// `SidereonAraimAlgorithm` for the rounding of the levels.
+///
 /// Input limits match `sidereon_araim`: effective range sigmas in `[1e-30, 1e30]` m
 /// (`sigma_ura_m <= 1e30` m), integrity and accuracy sigma ratios at most `1e15`,
-/// biases `b_nom_m` in `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`
+/// no accuracy sigma above the integrity sigma of the same satellite, biases
+/// `b_nom_m` in `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`
 /// (`invalid_ism`), and allocation probabilities `0` where allowed (not both
 /// `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`; `p_emt == 0.0` defaults
-/// to `1e-5`) or in `[1e-100, 1)` (`invalid_allocation`).
+/// to `1e-5`) or in `[1e-100, 1)` (`invalid_allocation`). A list of fault modes
+/// that no memory can be reserved for returns `SIDEREON_STATUS_SOLVE`
+/// (`numerical_failure`).
 ///
 /// Safety: geometry, ism, allocation, and out_result must point to their
 /// documented storage.
@@ -1053,6 +1097,116 @@ mod tests {
     }
 
     const INV_SQRT_3: f64 = 0.577_350_269_189_625_8;
+
+    fn last_error_kind() -> Value {
+        let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        assert_eq!(info.family, SidereonEngineErrorFamily::Araim);
+        let payload: Value = serde_json::from_str(&payload).unwrap();
+        payload["error"]["kind"].clone()
+    }
+
+    #[test]
+    fn satellites_of_one_elevation_give_no_position_and_sigmas_are_checked() {
+        // Without G01 the other six have the same up component at latitude and
+        // longitude zero, where up is the x axis.
+        let tokens = [c"G01", c"G02", c"G03", c"G04", c"G05", c"G06", c"G07"];
+        let rows: Vec<_> = tokens
+            .iter()
+            .enumerate()
+            .map(|(index, token)| {
+                let elevation_rad: f64 = if index == 0 { 0.35 } else { 0.85 };
+                let azimuth = 0.9 * index as f64;
+                SidereonAraimRow {
+                    sat_id: token.as_ptr(),
+                    line_of_sight: SidereonLineOfSight {
+                        e_x: elevation_rad.sin(),
+                        e_y: elevation_rad.cos() * azimuth.sin(),
+                        e_z: elevation_rad.cos() * azimuth.cos(),
+                    },
+                    system: SidereonGnssSystem::Gps as u32,
+                    elevation_rad,
+                }
+            })
+            .collect();
+        let clock_systems = [SidereonGnssSystem::Gps as u32];
+        let geometry = SidereonAraimGeometry {
+            rows: rows.as_ptr(),
+            row_count: rows.len(),
+            receiver: SidereonGeodetic {
+                lat_rad: 0.0,
+                lon_rad: 0.0,
+                height_m: 0.0,
+            },
+            clock_systems: clock_systems.as_ptr(),
+            clock_system_count: clock_systems.len(),
+        };
+        let allocation = araim_allocation_to_c(IntegrityAllocation::lpv_200());
+        let solve = |sigma_acc_m: f64, algorithm: SidereonAraimAlgorithm| {
+            let constellation = SidereonAraimConstellationIsm {
+                system: SidereonGnssSystem::Gps as u32,
+                p_const: 1.0e-8,
+                default_sat: SidereonAraimSatelliteIsmModel {
+                    sigma_ura_m: 1.0,
+                    sigma_ure_m: 0.5,
+                    has_effective_sigma_int_m: true,
+                    effective_sigma_int_m: 1.0,
+                    has_effective_sigma_acc_m: true,
+                    effective_sigma_acc_m: sigma_acc_m,
+                    b_nom_m: 0.1,
+                    p_sat: 1.0e-5,
+                },
+            };
+            let ism = SidereonAraimIsm {
+                constellations: &constellation,
+                constellation_count: 1,
+                satellites: ptr::null(),
+                satellite_count: 0,
+            };
+            let mut detailed = ptr::null_mut();
+            let status = unsafe {
+                sidereon_araim_detailed(
+                    &geometry,
+                    &ism,
+                    &allocation,
+                    algorithm as u32,
+                    &mut detailed,
+                )
+            };
+            (status, detailed)
+        };
+        for algorithm in [
+            SidereonAraimAlgorithm::Conservative,
+            SidereonAraimAlgorithm::AddFirstPass,
+            SidereonAraimAlgorithm::MaastAutomatic,
+        ] {
+            let (status, detailed) = solve(0.5, algorithm);
+            assert_eq!(status, SidereonStatus::Ok);
+            let inner = unsafe { &(*detailed).inner };
+            let summary = araim_summary_to_c(&inner.result);
+            assert!(!summary.available && !summary.availability);
+            assert_eq!([summary.hpl_m, summary.vpl_m], [f64::INFINITY; 2]);
+            let index = inner
+                .result
+                .fault_modes
+                .iter()
+                .position(|mode| mode.excluded.len() == 1 && mode.excluded[0].prn == 1)
+                .unwrap();
+            let mode = araim_fault_mode_to_c(&inner.result.fault_modes[index]);
+            assert!(!mode.monitorable);
+            assert_eq!(mode.sigma_int_enu_m, [f64::INFINITY; 3]);
+            assert_eq!(
+                fault_mode_status_to_c("test", inner.mode_statuses[index]),
+                Ok(SidereonFaultModeStatus::Unmonitorable)
+            );
+            unsafe { sidereon_araim_detailed_result_free(detailed) };
+        }
+
+        // The accuracy sigma of a satellite must not exceed its integrity sigma.
+        let (status, detailed) = solve(1.5, SidereonAraimAlgorithm::Conservative);
+        assert_eq!(status, SidereonStatus::InvalidArgument);
+        assert!(detailed.is_null());
+        assert_eq!(last_error_kind(), "invalid_ism");
+    }
 
     #[test]
     fn araim_producer_real_refusal_valid_control_and_retention() {
