@@ -138,6 +138,28 @@ static void test_nequick_slant(void) {
     check(sidereon_nequick_g_stec_tecu(80.0, 0.1, 0.05, &ray, &stec2) == SIDEREON_STATUS_OK &&
               f64_bits(stec2) == W3M_NEQUICK_STEC_BROADCAST,
           "nequick_g_stec_tecu broadcast coeffs");
+
+    /* Exact is the arithmetic of the calls without a code; fast is close. */
+    double exact = -1.0, fast = -1.0;
+    check(sidereon_nequick_g_stec_tecu_with_arithmetic(
+              80.0, 0.1, 0.05, &ray, SIDEREON_NEQUICK_G_ARITHMETIC_EXACT, &exact) ==
+                  SIDEREON_STATUS_OK &&
+              f64_bits(exact) == f64_bits(stec2),
+          "nequick_g_stec_tecu exact arithmetic");
+    check(sidereon_nequick_g_stec_tecu_with_arithmetic(
+              80.0, 0.1, 0.05, &ray, SIDEREON_NEQUICK_G_ARITHMETIC_FAST, &fast) ==
+                  SIDEREON_STATUS_OK &&
+              fabs(fast - exact) < 1e-10 * exact,
+          "nequick_g_stec_tecu fast arithmetic");
+    check(sidereon_nequick_g_delay_m_with_arithmetic(
+              0.0, 0.0, 0.0, &ray, f_e1, SIDEREON_NEQUICK_G_ARITHMETIC_FAST, &fast) ==
+                  SIDEREON_STATUS_OK &&
+              fabs(fast - delay) < 1e-10 * delay,
+          "nequick_g_delay_m fast arithmetic");
+    check(sidereon_nequick_g_stec_tecu_with_arithmetic(80.0, 0.1, 0.05, &ray, 2, &fast) ==
+                  SIDEREON_STATUS_INVALID_ARGUMENT &&
+              fast == 0.0,
+          "nequick_g_stec_tecu unknown arithmetic");
 }
 
 /* ------------------------------------------------------------------ RAIM/FDE */

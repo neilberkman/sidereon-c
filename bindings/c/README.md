@@ -1477,6 +1477,24 @@ coefficients, `sidereon_rinex_spp_inputs_epoch_inputs_v3` to extract a complete
 QZSS/troposphere model selectors), and `sidereon_rinex_spp_inputs_solve` to
 apply them.
 
+NeQuick-G returns the exact value of the published equations for the given
+inputs, rounded once to the nearest double. One ray takes about 0.6 ms on an
+Apple M4 core. `sidereon_nequick_g_stec_tecu_with_arithmetic`,
+`sidereon_nequick_g_delay_m_with_arithmetic` and the solves ending in
+`_with_nequick_g_arithmetic` take a `SidereonNequickGArithmetic` code.
+`SIDEREON_NEQUICK_G_ARITHMETIC_FAST` is double arithmetic, about 0.1 ms per
+ray. In a million random rays from the ground to navigation satellites the
+largest error found was about 2e-12 relative and 3e-11 TECU. Rare special rays
+have larger errors, up to 7e-3 relative and 0.5 TECU, where rounding makes the
+adaptive integration choose other panels. These are the largest errors found,
+not bounds. An unknown code returns `SIDEREON_STATUS_INVALID_ARGUMENT`. The
+code has no effect where a solve does not evaluate NeQuick-G: without its
+coefficients, without the ionosphere correction or with an SBAS grid.
+
+Assembled inputs do not carry the arithmetic. State it again in
+`sidereon_rinex_spp_inputs_solve_with_nequick_g_arithmetic`;
+`sidereon_rinex_spp_inputs_solve` is exact.
+
 `sidereon_rtcm_glonass_ephemeris_to_broadcast_record` combines a decoded RTCM
 1020 message and its GPST reception epoch in seconds since J2000. It returns
 the broadcast state in metres and seconds, with UTC reference time and

@@ -7045,7 +7045,55 @@ pub struct SidereonNequickGRay {
     pub satellite_height_m: f64,
 }
 
+/// The arithmetic that evaluates NeQuick-G. Both codes follow the same equations
+/// and the same integration rule.
+#[repr(C)]
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidereonNequickGArithmetic {
+    /// The default: the exact value of the published equations for the given
+    /// inputs, rounded once to the nearest double. Every call without a code
+    /// uses it. One ray takes about 0.6 ms on an Apple M4 core.
+    Exact = 0,
+    /// Double arithmetic, about 0.1 ms per ray.
+    ///
+    /// In a million random rays from the ground to navigation satellites, at
+    /// ordinary activity, the largest error found was about 2e-12 relative and
+    /// 3e-11 TECU. Rare special rays, none of which was among these, have
+    /// larger errors. The figures are the largest errors found, not bounds:
+    ///
+    /// - a point just above a row of the MODIP grid: 4e-7 relative, 4e-6 TECU;
+    /// - an effective ionization level that cancels to nearly 0: 1e-7 to 1e-4
+    ///   relative, 3e-7 to 5e-5 TECU;
+    /// - a ray that touches a height of 1000 km or 2000 km: 3e-10 relative,
+    ///   5e-7 TECU;
+    /// - a ray next to the acceptance limit of an integration panel, where
+    ///   rounding makes the adaptive integration choose other panels: 7e-3
+    ///   relative, 0.52 TECU.
+    ///
+    /// A ray that touches the reference sphere can be refused by one
+    /// arithmetic and accepted by the other.
+    Fast = 1,
+}
+
+pub(crate) fn nequick_g_arithmetic_from_c(
+    operation: &str,
+    code: u32,
+) -> Result<NequickGArithmetic, SidereonStatus> {
+    match code {
+        x if x == SidereonNequickGArithmetic::Exact as u32 => Ok(NequickGArithmetic::Exact),
+        x if x == SidereonNequickGArithmetic::Fast as u32 => Ok(NequickGArithmetic::Fast),
+        other => Err(extra_invalid_arg(
+            operation,
+            format!("invalid nequick_g_arithmetic {other}"),
+        )),
+    }
+}
+
 /// Full NeQuick-G slant total electron content along the ray, in TECU.
+///
+/// The result is the exact value of the equations for the given doubles, rounded
+/// once. `sidereon_nequick_g_stec_tecu_with_arithmetic` offers a faster evaluation.
 ///
 /// Safety: `ray` must point to one readable, aligned SidereonNequickGRay;
 /// `out_stec_tecu` must point to one writable, aligned double that no other
@@ -7061,30 +7109,70 @@ pub unsafe extern "C" fn sidereon_nequick_g_stec_tecu(
     ray: *const SidereonNequickGRay,
     out_stec_tecu: *mut f64,
 ) -> SidereonStatus {
-    ffi_boundary(
+    nequick_g_stec_tecu_impl(
         "sidereon_nequick_g_stec_tecu",
-        SidereonStatus::Panic,
-        || {
-            let out_stec_tecu = c_try!(require_out(
-                out_stec_tecu,
-                "sidereon_nequick_g_stec_tecu",
-                "out_stec_tecu"
-            ));
-            *out_stec_tecu = 0.0;
-            let ray = c_try!(require_ref(ray, "sidereon_nequick_g_stec_tecu", "ray"));
-            let coeffs = GalileoNequickCoeffs { ai0, ai1, ai2 };
-            match nequick_g_stec_tecu(&coeffs, &nequick_g_ray_from_c(ray)) {
-                Ok(stec) => {
-                    *out_stec_tecu = stec;
-                    SidereonStatus::Ok
-                }
-                Err(err) => map_iono_error("sidereon_nequick_g_stec_tecu", err),
-            }
-        },
+        [ai0, ai1, ai2],
+        ray,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_stec_tecu,
     )
 }
 
+/// `sidereon_nequick_g_stec_tecu` with a choice of the arithmetic, a
+/// `SidereonNequickGArithmetic` code. An unknown code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
+///
+/// Safety: `ray` must point to one readable, aligned SidereonNequickGRay;
+/// `out_stec_tecu` must point to one writable, aligned double that no other
+/// argument aliases. A NULL argument this contract does not allow is refused
+/// with SIDEREON_STATUS_NULL_POINTER rather than dereferenced; a non-null
+/// pointer that is not valid for the whole call cannot be checked and is
+/// undefined behavior.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_nequick_g_stec_tecu_with_arithmetic(
+    ai0: f64,
+    ai1: f64,
+    ai2: f64,
+    ray: *const SidereonNequickGRay,
+    nequick_g_arithmetic: u32,
+    out_stec_tecu: *mut f64,
+) -> SidereonStatus {
+    nequick_g_stec_tecu_impl(
+        "sidereon_nequick_g_stec_tecu_with_arithmetic",
+        [ai0, ai1, ai2],
+        ray,
+        nequick_g_arithmetic,
+        out_stec_tecu,
+    )
+}
+
+unsafe fn nequick_g_stec_tecu_impl(
+    operation: &str,
+    [ai0, ai1, ai2]: [f64; 3],
+    ray: *const SidereonNequickGRay,
+    nequick_g_arithmetic: u32,
+    out_stec_tecu: *mut f64,
+) -> SidereonStatus {
+    ffi_boundary(operation, SidereonStatus::Panic, || {
+        let out_stec_tecu = c_try!(require_out(out_stec_tecu, operation, "out_stec_tecu"));
+        *out_stec_tecu = 0.0;
+        let ray = c_try!(require_ref(ray, operation, "ray"));
+        let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
+        let coeffs = GalileoNequickCoeffs { ai0, ai1, ai2 };
+        match nequick_g_stec_tecu_with_arithmetic(&coeffs, &nequick_g_ray_from_c(ray), arithmetic) {
+            Ok(value) => {
+                *out_stec_tecu = value;
+                SidereonStatus::Ok
+            }
+            Err(err) => map_iono_error(operation, err),
+        }
+    })
+}
+
 /// Full NeQuick-G slant ionospheric group delay (meters) on frequency_hz.
+///
+/// The result is the exact value of the equations for the given doubles, rounded
+/// once. `sidereon_nequick_g_delay_m_with_arithmetic` offers a faster evaluation.
 ///
 /// Safety: `ray` must point to one readable, aligned SidereonNequickGRay;
 /// `out_delay_m` must point to one writable, aligned double that no other
@@ -7101,21 +7189,72 @@ pub unsafe extern "C" fn sidereon_nequick_g_delay_m(
     frequency_hz: f64,
     out_delay_m: *mut f64,
 ) -> SidereonStatus {
-    ffi_boundary("sidereon_nequick_g_delay_m", SidereonStatus::Panic, || {
-        let out_delay_m = c_try!(require_out(
-            out_delay_m,
-            "sidereon_nequick_g_delay_m",
-            "out_delay_m"
-        ));
+    nequick_g_delay_m_impl(
+        "sidereon_nequick_g_delay_m",
+        [ai0, ai1, ai2],
+        ray,
+        frequency_hz,
+        SidereonNequickGArithmetic::Exact as u32,
+        out_delay_m,
+    )
+}
+
+/// `sidereon_nequick_g_delay_m` with a choice of the arithmetic, a
+/// `SidereonNequickGArithmetic` code. An unknown code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
+///
+/// Safety: `ray` must point to one readable, aligned SidereonNequickGRay;
+/// `out_delay_m` must point to one writable, aligned double that no other
+/// argument aliases. A NULL argument this contract does not allow is refused
+/// with SIDEREON_STATUS_NULL_POINTER rather than dereferenced; a non-null
+/// pointer that is not valid for the whole call cannot be checked and is
+/// undefined behavior.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_nequick_g_delay_m_with_arithmetic(
+    ai0: f64,
+    ai1: f64,
+    ai2: f64,
+    ray: *const SidereonNequickGRay,
+    frequency_hz: f64,
+    nequick_g_arithmetic: u32,
+    out_delay_m: *mut f64,
+) -> SidereonStatus {
+    nequick_g_delay_m_impl(
+        "sidereon_nequick_g_delay_m_with_arithmetic",
+        [ai0, ai1, ai2],
+        ray,
+        frequency_hz,
+        nequick_g_arithmetic,
+        out_delay_m,
+    )
+}
+
+unsafe fn nequick_g_delay_m_impl(
+    operation: &str,
+    [ai0, ai1, ai2]: [f64; 3],
+    ray: *const SidereonNequickGRay,
+    frequency_hz: f64,
+    nequick_g_arithmetic: u32,
+    out_delay_m: *mut f64,
+) -> SidereonStatus {
+    ffi_boundary(operation, SidereonStatus::Panic, || {
+        let out_delay_m = c_try!(require_out(out_delay_m, operation, "out_delay_m"));
         *out_delay_m = 0.0;
-        let ray = c_try!(require_ref(ray, "sidereon_nequick_g_delay_m", "ray"));
+        let ray = c_try!(require_ref(ray, operation, "ray"));
+        let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
         let coeffs = GalileoNequickCoeffs { ai0, ai1, ai2 };
-        match nequick_g_delay_m(&coeffs, &nequick_g_ray_from_c(ray), frequency_hz) {
-            Ok(delay) => {
-                *out_delay_m = delay;
+        match nequick_g_delay_m_with_arithmetic(
+            &coeffs,
+            &nequick_g_ray_from_c(ray),
+            frequency_hz,
+            arithmetic,
+        ) {
+            Ok(value) => {
+                *out_delay_m = value;
                 SidereonStatus::Ok
             }
-            Err(err) => map_iono_error("sidereon_nequick_g_delay_m", err),
+            Err(err) => map_iono_error(operation, err),
         }
     })
 }

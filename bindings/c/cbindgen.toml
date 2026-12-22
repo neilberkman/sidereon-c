@@ -156,6 +156,7 @@ include = [
     "SIDEREON_MAX_LAMBDA_SEARCH_ITERATIONS",
     "SidereonRelposStatus",
     "SidereonGalileoIonosphereModel",
+    "SidereonNequickGArithmetic",
     "SidereonRelposMode",
     "SidereonRelposAmbiguityMode",
     "SidereonRelposGlonassAmbiguityMode",
