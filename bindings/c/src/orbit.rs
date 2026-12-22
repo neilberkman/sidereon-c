@@ -1856,6 +1856,33 @@ mod tests {
                     "inclination {incl:e}"
                 );
             }
+            // Circular and equatorial sets of the elliptical types.
+            for (orbit_type, ecc, incl) in [
+                (SidereonOrbitType::EllipticalInclined, 0.0, 1.0),
+                (SidereonOrbitType::EllipticalInclined, 0.1, 0.0),
+                (SidereonOrbitType::EllipticalInclined, 0.0, 0.0),
+                (SidereonOrbitType::EllipticalEquatorial, 0.0, 0.0),
+            ] {
+                let mut coe = ellipse;
+                coe.orbit_type = orbit_type as u32;
+                coe.ecc = ecc;
+                coe.a = coe.p / (1.0 - ecc * ecc);
+                coe.incl = incl;
+                coe.lonper = 0.5;
+                assert_eq!(
+                    sidereon_propagate_kepler(&coe, MU, 60.0, &mut out),
+                    SidereonStatus::Ok,
+                    "{orbit_type:?} with eccentricity {ecc} and inclination {incl}"
+                );
+                assert!(out.nu > coe.nu);
+            }
+            // The semi-major axis is not an input of this conversion.
+            let mut coe = ellipse;
+            coe.a = f64::NAN;
+            assert_eq!(
+                sidereon_coe2mee(&coe, 0, mee.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
             for incl in [-0.1, 4.0] {
                 let mut coe = ellipse;
                 coe.incl = incl;
