@@ -1419,12 +1419,15 @@ solver coupling:
   `sidereon_araim_result_summary`, then release the result with
   `sidereon_araim_result_free`. Effective range sigmas must lie in
   `[1e-30, 1e30]` m (`sigma_ura_m <= 1e30` m) with largest-to-smallest integrity
-  and accuracy sigma ratios each at most `1e15`, nominal biases `b_nom_m` in
+  and accuracy sigma ratios each at most `1e15`, no accuracy sigma may exceed the
+  integrity sigma of its satellite, nominal biases `b_nom_m` in
   `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`, and allocation
   probabilities `0` where allowed (not both `phmi_vert` and `phmi_hor` zero;
   `phmi_total > 0`; `p_emt == 0.0` defaults to `1e-5`) or in `[1e-100, 1)`.
   Violations return `SIDEREON_STATUS_INVALID_ARGUMENT` with
   `SIDEREON_ENGINE_ERROR_FAMILY_ARAIM` (`invalid_ism` or `invalid_allocation`).
+  Results are exact for the given doubles and rounded once: `hpl_m` and `vpl_m`
+  up, all other numbers to the nearest double.
 
 ## Smoke test
 

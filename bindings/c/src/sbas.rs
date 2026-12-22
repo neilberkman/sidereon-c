@@ -1595,6 +1595,9 @@ pub unsafe extern "C" fn sidereon_sbas_store_iono_grid_igps(
     )
 }
 
+/// Evaluate the SBAS slant ionospheric delay in metres from the grid that the
+/// store holds for `geo_sat_id`. `out_present` is false when there is no delay, as
+/// in `sidereon_sbas_iono_grid_slant_delay_m`, or no grid.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_sbas_store_iono_slant_delay_m(
     store: *const SidereonSbasCorrectionStore,
@@ -1795,7 +1798,10 @@ pub unsafe extern "C" fn sidereon_sbas_iono_grid_igps(
 }
 
 /// Evaluate the SBAS slant ionospheric delay in metres from an owned
-/// `SidereonSbasIonoGrid`.
+/// `SidereonSbasIonoGrid`. `out_present` is false when there is no delay: without
+/// covering grid points, for a receiver at or above the shell or a line of sight
+/// that does not cross the shell ahead of it, for a frequency that is not positive
+/// and finite, and where the delay is beyond the range of binary64.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_sbas_iono_grid_slant_delay_m(
     grid: *const SidereonSbasIonoGrid,
@@ -3174,6 +3180,62 @@ pub unsafe extern "C" fn sidereon_sbas_iono_grid_slant_variance_m2_with_model(
         *has_value = u8::from(value.is_some());
         SidereonStatus::Ok
     })
+}
+
+#[test]
+fn grid_longitudes_of_many_turns_and_delays_beyond_binary64() {
+    // 40 * 2^600 degrees leave the remainder 40 on division by a full turn.
+    let delay = |west: f64, frequency_hz: f64| {
+        let igps = [(0.0, west), (0.0, 45.0), (5.0, west), (5.0, 45.0)];
+        let mut delay_m = 1.0;
+        let igps = igps.map(|(lat_deg, lon_deg)| {
+            delay_m += 1.0;
+            SidereonSbasIgpV2 {
+                base: SidereonSbasIgp {
+                    lat_deg,
+                    lon_deg,
+                    vertical_delay_m: delay_m,
+                    give_variance_m2: 0.0,
+                    has_give_variance_m2: false,
+                },
+                t0_j2000_s: 0.0,
+            }
+        });
+        let receiver = SidereonGeodetic {
+            lat_rad: 2.5_f64.to_radians(),
+            lon_rad: 42.5_f64.to_radians(),
+            height_m: 0.0,
+        };
+        let mut grid = ptr::null_mut();
+        let (mut present, mut value) = (false, 1.0);
+        unsafe {
+            assert_eq!(
+                sidereon_sbas_iono_grid_from_igps(0, igps.as_ptr(), igps.len(), &mut grid),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_sbas_iono_grid_slant_delay_m(
+                    grid,
+                    &receiver,
+                    std::f64::consts::FRAC_PI_2,
+                    0.0,
+                    frequency_hz,
+                    &mut present,
+                    &mut value,
+                ),
+                SidereonStatus::Ok
+            );
+            sidereon_sbas_iono_grid_free(grid);
+        }
+        (present, value.to_bits())
+    };
+    let near = delay(40.0, 1_575_420_000.0);
+    assert!(near.0);
+    for west in [400.0, -3560.0, 40.0 * 2.0_f64.powi(600)] {
+        assert_eq!(delay(west, 1_575_420_000.0), near, "{west}");
+    }
+    assert!(delay(40.0, 1.0e-140).0);
+    assert_eq!(delay(40.0, 1.0e-150), (false, 0.0_f64.to_bits()));
 }
 
 #[test]

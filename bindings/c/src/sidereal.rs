@@ -149,6 +149,11 @@ pub unsafe extern "C" fn sidereon_sidereal_orbit_repeat_lag(
 /// success writes a handle to *out_output; release it with
 /// sidereon_sidereal_filter_output_free.
 ///
+/// The output holds one template, count and flag per phase bin. A period of more
+/// than 2^32 sample intervals, or one for whose bins the system refuses memory, is
+/// refused with SIDEREON_STATUS_INVALID_ARGUMENT, as is a series with a filtered
+/// sample beyond the range of binary64.
+///
 /// Safety: series points to count doubles, options may be NULL for defaults,
 /// and out_output must point to SidereonSiderealFilterOutput* storage.
 #[no_mangle]
@@ -330,7 +335,8 @@ pub unsafe extern "C" fn sidereon_sidereal_filter_output_free(
     });
 }
 
-/// Score repeating components at candidate periods for 1 Hz samples. Uses the
+/// Score repeating components at candidate periods for 1 Hz samples. Only the
+/// phase bins that hold samples take memory, however long a period is. Uses the
 /// variable-length output contract.
 ///
 /// Safety: series and candidate_periods_s point to their counts; out may be
@@ -641,6 +647,50 @@ mod tests {
             assert_eq!(val["kind"], "unsupported_constellation");
             assert_eq!(val["fields"]["system"], sys_name);
         }
+    }
+
+    #[test]
+    fn periods_of_very_many_samples_are_scored_or_refused() {
+        // 1e15 phase bins at 1 Hz, and no bin holds two samples.
+        let series = [0.5, -1.0, 2.0, 0.25, 1.0];
+        let period = 1.0e15;
+        let mut score = SidereonSiderealPeriodicityStrength {
+            period_s: 0.0,
+            strength: 1.0,
+        };
+        let (mut written, mut required) = (0, 0);
+        let mut output = ptr::null_mut();
+        unsafe {
+            assert_eq!(
+                sidereon_sidereal_periodicity_strength(
+                    series.as_ptr(),
+                    series.len(),
+                    &period,
+                    1,
+                    &mut score,
+                    1,
+                    &mut written,
+                    &mut required,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!((written, score.period_s, score.strength), (1, period, 0.0));
+            assert_eq!(
+                sidereon_sidereal_filter(
+                    series.as_ptr(),
+                    series.len(),
+                    period,
+                    ptr::null(),
+                    &mut output,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+        }
+        assert!(output.is_null());
+        let (_, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+        let payload: Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(payload["error"]["kind"], "invalid_input");
+        assert_eq!(payload["error"]["fields"]["field"], "period");
     }
 
     #[test]

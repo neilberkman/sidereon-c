@@ -833,18 +833,22 @@ typedef enum SidereonAntexErrorKind {
 typedef enum SidereonAraimAlgorithm {
     /**
      * Two-pass WG-C Reference ADD v3.1 MHSS algorithm up to the supplied
-     * max_fault_order (default).
+     * max_fault_order (default). The vertical level is the smallest double at
+     * which the integrity equation holds, and the horizontal level the exact root
+     * of the sum of squares of both horizontal levels, rounded up.
      */
     SIDEREON_ARAIM_ALGORITHM_CONSERVATIVE = 0,
     /**
-     * Single-pass WG-C Reference ADD v3.1 / v3.0 equations with Brent bracketed
-     * search.
+     * Single-pass WG-C Reference ADD v3.1 / v3.0 equations without the removal of
+     * modes in a second pass. The levels are the exact ones rounded to the nearest
+     * double.
      */
     SIDEREON_ARAIM_ALGORITHM_ADD_FIRST_PASS = 1,
     /**
      * Two-pass WG-C Reference ADD v3.1 MHSS algorithm with automatic maximum
      * fault order derived from event probabilities and the unmonitored-risk
-     * threshold (Milestone 3 Report Annex A).
+     * threshold (Milestone 3 Report Annex A). The levels are rounded as those of
+     * the conservative algorithm.
      */
     SIDEREON_ARAIM_ALGORITHM_MAAST_AUTOMATIC = 2,
 } SidereonAraimAlgorithm;
@@ -858,7 +862,9 @@ typedef enum SidereonFaultModeStatus {
      */
     SIDEREON_FAULT_MODE_STATUS_MONITORED = 0,
     /**
-     * Excluded because the subset geometry is rank-deficient or non-finite.
+     * Excluded because the remaining satellites give no position: along some
+     * direction, the line-of-sight components of the satellites of each clock
+     * deviate from their mean by at most 2^-46 (root sum of squares).
      */
     SIDEREON_FAULT_MODE_STATUS_UNMONITORABLE = 1,
     /**
@@ -12193,7 +12199,9 @@ typedef struct SidereonAraimIntegrityAllocation {
      */
     double p_emt;
     /**
-     * Maximum enumerated satellite-fault order. Zero keeps only fault-free.
+     * Maximum number of satellite and constellation faults in one mode. Zero keeps
+     * only the fault-free mode. SIDEREON_ARAIM_ALGORITHM_MAAST_AUTOMATIC determines
+     * its own maximum.
      */
     size_t max_fault_order;
 } SidereonAraimIntegrityAllocation;
@@ -12232,7 +12240,8 @@ typedef struct SidereonAraimFaultMode {
      */
     double prior;
     /**
-     * Integrity sigma in local ENU, meters.
+     * Integrity sigma in local ENU, meters. Infinite when monitorable is false,
+     * as are the bias and the threshold.
      */
     double sigma_int_enu_m[3];
     /**
@@ -12244,7 +12253,8 @@ typedef struct SidereonAraimFaultMode {
      */
     double threshold_enu_m[3];
     /**
-     * True when the subset geometry is full rank.
+     * True when the remaining satellites give a position, see
+     * SIDEREON_FAULT_MODE_STATUS_UNMONITORABLE.
      */
     bool monitorable;
 } SidereonAraimFaultMode;
@@ -12255,11 +12265,13 @@ typedef struct SidereonAraimFaultMode {
  */
 typedef struct SidereonAraimSummary {
     /**
-     * Horizontal protection level, meters.
+     * Horizontal protection level, meters. Infinite when phmi_hor is zero or
+     * available is false.
      */
     double hpl_m;
     /**
-     * Vertical protection level, meters.
+     * Vertical protection level, meters. Infinite when phmi_vert is zero or
+     * available is false.
      */
     double vpl_m;
     /**
@@ -12275,7 +12287,8 @@ typedef struct SidereonAraimSummary {
      */
     double emt_m;
     /**
-     * Unenumerated plus unmonitorable fault probability mass.
+     * Fault probability mass that is not monitored: modes that are not enumerated,
+     * unmonitorable modes, and modes that the second pass removes.
      */
     double p_unmonitored;
     /**
@@ -40404,12 +40417,26 @@ enum SidereonStatus sidereon_antex_skipped_records(const struct SidereonAntex *a
  * Uses the default two-pass WG-C Reference ADD v3.1 MHSS algorithm, honoring
  * `allocation->max_fault_order`.
  *
+ * The input doubles are taken as exact numbers, and every result is the exact
+ * one rounded once: `hpl_m` and `vpl_m` up, all other numbers to the nearest
+ * double. Results do not depend on the order of the satellites. Two jumps of the
+ * risk whose separations and biases both differ, or the risk and its target,
+ * count as equal if they agree to 3000 bits. Two different numbers of the
+ * geometry are taken as equal by chance once in about 2^186.
+ *
+ * Time and memory grow with the number of fault modes: about 1 s and 0.1 GB for
+ * 150,000. Lists of millions of modes take up to 4 kB for each. A level at the
+ * jump of a fault mode, mirrored satellites, and jumps that nearly agree take up
+ * to about 50 ms for a few modes, and line-of-sight components or nominal biases
+ * that are not zero but below `1e-120` up to 0.5 s.
+ *
  * Input limits:
  * - Effective integrity and accuracy one-sigma range errors must lie in
  *   `[1e-30, 1e30]` m (`sigma_ura_m <= 1e30` m), with the largest-to-smallest
  *   integrity sigma ratio and largest-to-smallest accuracy sigma ratio across
  *   the geometry each at most `1e15`, nominal biases `b_nom_m` in `[0, 1e30]` m,
  *   and fault priors (`p_sat`, `p_const`) equal to `0` or in `[1e-100, 1)`.
+ *   The accuracy sigma of a satellite must not exceed its integrity sigma.
  *   Inputs outside these bounds return `SIDEREON_STATUS_INVALID_ARGUMENT` with
  *   `SIDEREON_ENGINE_ERROR_FAMILY_ARAIM` (`kind = "invalid_ism"`).
  * - Allocation probabilities (`phmi_total`, `phmi_vert`, `phmi_hor`, `pfa_vert`,
@@ -40417,9 +40444,14 @@ enum SidereonStatus sidereon_antex_skipped_records(const struct SidereonAntex *a
  *   (disabled axis, zero unmonitored threshold, or zero `pfa` on an active axis
  *   when no fault modes are monitored; `p_emt == 0.0` defaults to `1e-5`) or in
  *   `[1e-100, 1)`. `phmi_total` must be strictly positive, and `phmi_vert` and
- *   `phmi_hor` cannot both be zero. Violations return
+ *   `phmi_hor` cannot both be zero. Their sum must not exceed `phmi_total`,
+ *   `p_threshold_unmonitored` must be below `phmi_total`, and an axis with a zero
+ *   `phmi` takes a zero `pfa`. Violations return
  *   `SIDEREON_STATUS_INVALID_ARGUMENT` with `SIDEREON_ENGINE_ERROR_FAMILY_ARAIM`
  *   (`kind = "invalid_allocation"`).
+ * - A list of fault modes that no memory can be reserved for returns
+ *   `SIDEREON_STATUS_SOLVE` (`kind = "numerical_failure"`). A system that promises
+ *   more memory than it has can still end the process.
  *
  * Safety: geometry, ism, allocation, and out_result must point to their
  * documented storage.
@@ -40445,12 +40477,18 @@ enum SidereonStatus sidereon_araim_allocation_lpv_200(struct SidereonAraimIntegr
  * Run the ARAIM multi-hypothesis protection-level solve with an explicit algorithm
  * and retain per-mode disposition statuses.
  *
+ * Results are exact and rounded once as in `sidereon_araim`; see
+ * `SidereonAraimAlgorithm` for the rounding of the levels.
+ *
  * Input limits match `sidereon_araim`: effective range sigmas in `[1e-30, 1e30]` m
  * (`sigma_ura_m <= 1e30` m), integrity and accuracy sigma ratios at most `1e15`,
- * biases `b_nom_m` in `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`
+ * no accuracy sigma above the integrity sigma of the same satellite, biases
+ * `b_nom_m` in `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`
  * (`invalid_ism`), and allocation probabilities `0` where allowed (not both
  * `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`; `p_emt == 0.0` defaults
- * to `1e-5`) or in `[1e-100, 1)` (`invalid_allocation`).
+ * to `1e-5`) or in `[1e-100, 1)` (`invalid_allocation`). A list of fault modes
+ * that no memory can be reserved for returns `SIDEREON_STATUS_SOLVE`
+ * (`numerical_failure`).
  *
  * Safety: geometry, ism, allocation, and out_result must point to their
  * documented storage.
@@ -40568,12 +40606,18 @@ enum SidereonStatus sidereon_araim_satellite_ism_model_add_v3_0(uint32_t system,
 /**
  * Run the ARAIM multi-hypothesis protection-level solve with an explicit algorithm.
  *
+ * Results are exact and rounded once as in `sidereon_araim`; see
+ * `SidereonAraimAlgorithm` for the rounding of the levels.
+ *
  * Input limits match `sidereon_araim`: effective range sigmas in `[1e-30, 1e30]` m
  * (`sigma_ura_m <= 1e30` m), integrity and accuracy sigma ratios at most `1e15`,
- * biases `b_nom_m` in `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`
+ * no accuracy sigma above the integrity sigma of the same satellite, biases
+ * `b_nom_m` in `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`
  * (`invalid_ism`), and allocation probabilities `0` where allowed (not both
  * `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`; `p_emt == 0.0` defaults
- * to `1e-5`) or in `[1e-100, 1)` (`invalid_allocation`).
+ * to `1e-5`) or in `[1e-100, 1)` (`invalid_allocation`). A list of fault modes
+ * that no memory can be reserved for returns `SIDEREON_STATUS_SOLVE`
+ * (`numerical_failure`).
  *
  * Safety: geometry, ism, allocation, and out_result must point to their
  * documented storage.
@@ -56088,6 +56132,10 @@ enum SidereonStatus sidereon_lnav_tow(const uint8_t *bits, size_t bits_len, uint
  * is equivalent to sidereon_locate_source_with with include_influence true. On
  * success writes a newly owned handle to *out_solution.
  *
+ * A solution whose cost, optimality, condition number or GDOP is beyond the
+ * range of binary64 is refused with SIDEREON_STATUS_INVALID_ARGUMENT, for
+ * example with residuals above about 1e154 s.
+ *
  * Safety: sensors and arrival_times_s point to sensor_count entries or NULL
  * when sensor_count is 0; options is NULL or points to options; out_solution
  * points to storage for a SidereonSourceSolution*.
@@ -69162,7 +69210,10 @@ enum SidereonStatus sidereon_sbas_iono_grid_set_variance_model(struct SidereonSb
 
 /**
  * Evaluate the SBAS slant ionospheric delay in metres from an owned
- * `SidereonSbasIonoGrid`.
+ * `SidereonSbasIonoGrid`. `out_present` is false when there is no delay: without
+ * covering grid points, for a receiver at or above the shell or a line of sight
+ * that does not cross the shell ahead of it, for a frequency that is not positive
+ * and finite, and where the delay is beyond the range of binary64.
  */
 enum SidereonStatus sidereon_sbas_iono_grid_slant_delay_m(const struct SidereonSbasIonoGrid *grid,
                                                           const struct SidereonGeodetic *receiver,
@@ -69385,6 +69436,11 @@ enum SidereonStatus sidereon_sbas_store_iono_grid_igps(const struct SidereonSbas
                                                        size_t *out_written,
                                                        size_t *out_required);
 
+/**
+ * Evaluate the SBAS slant ionospheric delay in metres from the grid that the
+ * store holds for `geo_sat_id`. `out_present` is false when there is no delay, as
+ * in `sidereon_sbas_iono_grid_slant_delay_m`, or no grid.
+ */
 enum SidereonStatus sidereon_sbas_store_iono_slant_delay_m(const struct SidereonSbasCorrectionStore *store,
                                                            const char *geo_sat_id,
                                                            const struct SidereonGeodetic *receiver,
@@ -70045,6 +70101,11 @@ enum SidereonStatus sidereon_sgp4_tle_fit_statistics(const struct SidereonSgp4Tl
  * success writes a handle to *out_output; release it with
  * sidereon_sidereal_filter_output_free.
  *
+ * The output holds one template, count and flag per phase bin. A period of more
+ * than 2^32 sample intervals, or one for whose bins the system refuses memory, is
+ * refused with SIDEREON_STATUS_INVALID_ARGUMENT, as is a series with a filtered
+ * sample beyond the range of binary64.
+ *
  * Safety: series points to count doubles, options may be NULL for defaults,
  * and out_output must point to SidereonSiderealFilterOutput* storage.
  */
@@ -70125,7 +70186,8 @@ enum SidereonStatus sidereon_sidereal_orbit_repeat_lag(const struct SidereonBroa
                                                        double *out_period_s);
 
 /**
- * Score repeating components at candidate periods for 1 Hz samples. Uses the
+ * Score repeating components at candidate periods for 1 Hz samples. Only the
+ * phase bins that hold samples take memory, however long a period is. Uses the
  * variable-length output contract.
  *
  * Safety: series and candidate_periods_s point to their counts; out may be
