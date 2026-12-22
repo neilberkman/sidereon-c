@@ -510,8 +510,10 @@ pub unsafe extern "C" fn sidereon_residual_jarque_bera(
 
 /// Shapiro-Wilk W normality test on a residual set, written to *out (Shapiro
 /// and Wilk 1965 for n = 3; Royston 1992 for n >= 4). Needs at least three
-/// values; all equal values return SIDEREON_STATUS_INVALID_ARGUMENT. Delegates
-/// to the core `shapiro_wilk`.
+/// values; all equal values return SIDEREON_STATUS_INVALID_ARGUMENT. Both results
+/// are the exact values of the published equations for the given doubles, each
+/// rounded once, and do not depend on the order of the sample, its sign or a power
+/// of two as its unit. Delegates to the core `shapiro_wilk`.
 ///
 /// Safety: x must point to len readable doubles (or be NULL when len is 0); out
 /// must point to a SidereonShapiroWilk.

@@ -1432,9 +1432,9 @@ The smoke checks pin Klobuchar and IONEX delays to RTKLIB demo5, a default
 J2 propagation arc to Orekit 13.1.10 and Hipparchus 4.0.3, and Doppler
 range rates and shifts to Skyfield 1.54. SciPy supplies trust-region
 reference results, and CSPICE supplies ephemeris states. Initial orbit
-determination, Lambert transfers, and two-body element conversions are
-evaluated from the published equations and compared with Orekit and
-high-precision arithmetic.
+determination, Lambert transfers, and two-body element conversions return the
+double nearest to the exact result of the published equations and are compared
+with Orekit and high-precision arithmetic.
 
 ## Numerical API
 

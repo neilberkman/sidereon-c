@@ -157,18 +157,21 @@ pub unsafe extern "C" fn sidereon_rtn_to_eci_covariance(
 
 // --- Lambert transfer (sidereon_core::astro::lambert) ------------------------
 
-/// Battin Lambert boundary-value solve (Battin 1987), evaluated from the
-/// published equations and compared with Orekit and high-precision arithmetic.
+/// Lambert boundary-value solve. Each velocity component is the exact solution
+/// for the given doubles, rounded once to the nearest double. The gravitational
+/// parameter is exactly 398600.4415 km^3/s^2.
 /// dm: 0 short-way, 1 long-way. de: 0 low-energy, 1 high-energy. nrev: number
 /// of complete revolutions. Writes the departure and arrival transfer
 /// velocities (km/s). Delegates to sidereon_core::astro::lambert::battin.
 ///
-/// Input range: `r1_km` and `r2_km` lengths in `[1e-9, 1e15]` km with a ratio of
-/// at most `1e9`, `dtsec` in `[1e-9, 1e15]` s, `v1_km_s` zero or of length
-/// `[1e-9, 1e9]` km/s, and `nrev >= 0`. Directions closer than `1e-15` rad count
-/// as the same: parallel endpoints are refused, and antipodal endpoints take the
-/// transfer plane from `v1_km_s`, which is read only then. Anything else returns
-/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// Input range: `r1_km` and `r2_km` lengths in `[1e-9, 1e15]` km with a ratio
+/// of at most `1e9`, `dtsec` in `[1e-9, 1e15]` s, and `nrev >= 0`. Directions
+/// count as the same if the sine of the angle between them is below `1e-15`:
+/// parallel endpoints are refused. For antipodal endpoints `v1_km_s`, of length
+/// `[1e-9, 1e9]` km/s and not on the line of `r1_km`, gives the transfer plane,
+/// and `dm` is ignored; for all others any finite `v1_km_s` gives the same
+/// result. Anything else, and a `dtsec` for which no orbit with `nrev`
+/// revolutions exists, returns `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: r1/r2/v1_km(_s) point to 3 doubles each; out_v1/out_v2 point to 3.
 #[no_mangle]
@@ -385,9 +388,9 @@ pub struct SidereonClassicalElements {
     pub orbit_type: u32,
 }
 
-/// Convert an inertial Cartesian state to classical orbital elements, evaluated
-/// from the published two-body equations and compared with Orekit and
-/// high-precision arithmetic. `r_km` and `v_km_s` are the ECI position (km) and
+/// Convert an inertial Cartesian state to classical orbital elements. Every
+/// element is the double nearest to the exact result of the two-body equations
+/// for the given inputs. `r_km` and `v_km_s` are the ECI position (km) and
 /// velocity (km/s); `mu_km3_s2` is the gravitational parameter (km^3/s^2).
 /// Writes *out on success. Delegates to sidereon_core::astro::elements::rv2coe.
 ///
@@ -420,9 +423,9 @@ pub unsafe extern "C" fn sidereon_rv2coe(
     })
 }
 
-/// Convert classical orbital elements to an inertial Cartesian state, evaluated
-/// from the published two-body equations and compared with Orekit and
-/// high-precision arithmetic. Writes the position (km) to out_r_km and velocity
+/// Convert classical orbital elements to an inertial Cartesian state. Every
+/// component is the double nearest to the exact result of the two-body equations
+/// for the given inputs. Writes the position (km) to out_r_km and velocity
 /// (km/s) to out_v_km_s. Delegates to sidereon_core::astro::elements::coe2rv.
 ///
 /// Input range: `p` in `[1e-9, 1e15]` km, `mu_km3_s2` in `[1e-9, 1e15]`
@@ -656,8 +659,9 @@ pub unsafe extern "C" fn sidereon_true_to_mean_anomaly(
 }
 
 /// Solve Kepler's equation for the eccentric, parabolic (Barker) or hyperbolic
-/// anomaly. `iterations` counts the iterations to convergence and is zero for
-/// parabolic and circular orbits.
+/// anomaly, as the double nearest to the exact result. `iterations` counts the
+/// iterations to convergence from 1 and is zero for parabolic and exactly circular
+/// orbits.
 ///
 /// Input range: eccentricity in `[0, 1e6]`, elliptic mean anomaly up to `1e9` rad,
 /// and parabolic or hyperbolic mean anomaly up to `1e24` in magnitude. Anything

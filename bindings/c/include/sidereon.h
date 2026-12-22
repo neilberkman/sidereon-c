@@ -4931,7 +4931,8 @@ typedef enum SidereonTropoMappingModel {
      */
     SIDEREON_TROPO_MAPPING_MODEL_NIELL = 0,
     /**
-     * Vienna Mapping Function 1 (VMF1, Boehm 2006) site-wise form.
+     * Vienna Mapping Function 1 (VMF1, Boehm 2006) site-wise form. Each factor is
+     * the exact value of the published equations, rounded once.
      */
     SIDEREON_TROPO_MAPPING_MODEL_VMF1 = 1,
 } SidereonTropoMappingModel;
@@ -43916,9 +43917,9 @@ enum SidereonStatus sidereon_coe2mee(const struct SidereonClassicalElements *coe
                                      struct SidereonModifiedEquinoctialElements *out);
 
 /**
- * Convert classical orbital elements to an inertial Cartesian state, evaluated
- * from the published two-body equations and compared with Orekit and
- * high-precision arithmetic. Writes the position (km) to out_r_km and velocity
+ * Convert classical orbital elements to an inertial Cartesian state. Every
+ * component is the double nearest to the exact result of the two-body equations
+ * for the given inputs. Writes the position (km) to out_r_km and velocity
  * (km/s) to out_v_km_s. Delegates to sidereon_core::astro::elements::coe2rv.
  *
  * Input range: `p` in `[1e-9, 1e15]` km, `mu_km3_s2` in `[1e-9, 1e15]`
@@ -53527,13 +53528,16 @@ enum SidereonStatus sidereon_integrity_normal_q_inv(double p,
                                                     double *out_value);
 
 /**
- * Gauss angles-only initial orbit determination (Gauss 1809), evaluated from the
- * published equations and compared with Orekit and high-precision arithmetic.
+ * Gauss angles-only initial orbit determination (Gauss 1809).
  * From three topocentric right-ascension/declination observations (radians),
  * their split Julian dates, and the three site ECI position vectors (3x3,
  * row i = observation i, km), recover the middle observation's ECI position
  * (km) and velocity (km/s). Delegates to sidereon_core::astro::iod::gauss_angles.
  *
+ * The velocity is that of the Gibbs method, or of Herrick-Gibbs on short arcs.
+ * Each output is the double nearest to the exact value of these steps for the
+ * given inputs and the gravitational parameter 398600.4415 km^3/s^2, read as an
+ * exact decimal.
  * Input range: angles up to `1e9` rad in magnitude, differences between the epochs
  * of `[1e-9, 1e15]` s with a ratio of at most `1e9` (in any order), and site
  * position lengths of zero or `[1e-9, 1e15]` km with a ratio of at most `1e9`.
@@ -53554,8 +53558,10 @@ enum SidereonStatus sidereon_iod_gauss_angles(const double *decl_rad,
                                               double *out_velocity_km_s);
 
 /**
- * Gibbs three-position initial orbit determination (Gibbs 1889), evaluated from
- * the published equations and compared with Orekit and high-precision arithmetic.
+ * Gibbs three-position initial orbit determination (Gibbs 1889). Each output
+ * is the double nearest to the exact value of the published equations for the
+ * given inputs and the gravitational parameter 398600.4415 km^3/s^2, read as
+ * an exact decimal.
  * Writes the middle-epoch velocity (km/s) to out_v2_km_s and the inter-vector
  * angles (radians) to the out_* scalars. Delegates to
  * sidereon_core::astro::iod::gibbs.
@@ -53580,8 +53586,9 @@ enum SidereonStatus sidereon_iod_gibbs(const double *r1_km,
 
 /**
  * Herrick-Gibbs three-position initial orbit determination (Herrick 1971) for
- * closely spaced epochs, evaluated from the published equations and compared
- * with Orekit and high-precision arithmetic. jd1/jd2/jd3 are Julian days.
+ * closely spaced epochs. jd1/jd2/jd3 are Julian days. Each output is the double
+ * nearest to the exact value of the published equations for the given inputs and
+ * the gravitational parameter 398600.4415 km^3/s^2, read as an exact decimal.
  * Delegates to sidereon_core::astro::iod::hgibbs.
  *
  * Input range: positions as `sidereon_iod_gibbs`, and differences between the
@@ -55640,18 +55647,21 @@ enum SidereonStatus sidereon_lambda_ils_search_with_options(const double *float_
 struct SidereonLambdaSearchOptionsV1 sidereon_lambda_search_options_v1_default(void);
 
 /**
- * Battin Lambert boundary-value solve (Battin 1987), evaluated from the
- * published equations and compared with Orekit and high-precision arithmetic.
+ * Lambert boundary-value solve. Each velocity component is the exact solution
+ * for the given doubles, rounded once to the nearest double. The gravitational
+ * parameter is exactly 398600.4415 km^3/s^2.
  * dm: 0 short-way, 1 long-way. de: 0 low-energy, 1 high-energy. nrev: number
  * of complete revolutions. Writes the departure and arrival transfer
  * velocities (km/s). Delegates to sidereon_core::astro::lambert::battin.
  *
- * Input range: `r1_km` and `r2_km` lengths in `[1e-9, 1e15]` km with a ratio of
- * at most `1e9`, `dtsec` in `[1e-9, 1e15]` s, `v1_km_s` zero or of length
- * `[1e-9, 1e9]` km/s, and `nrev >= 0`. Directions closer than `1e-15` rad count
- * as the same: parallel endpoints are refused, and antipodal endpoints take the
- * transfer plane from `v1_km_s`, which is read only then. Anything else returns
- * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * Input range: `r1_km` and `r2_km` lengths in `[1e-9, 1e15]` km with a ratio
+ * of at most `1e9`, `dtsec` in `[1e-9, 1e15]` s, and `nrev >= 0`. Directions
+ * count as the same if the sine of the angle between them is below `1e-15`:
+ * parallel endpoints are refused. For antipodal endpoints `v1_km_s`, of length
+ * `[1e-9, 1e9]` km/s and not on the line of `r1_km`, gives the transfer plane,
+ * and `dm` is ignored; for all others any finite `v1_km_s` gives the same
+ * result. Anything else, and a `dtsec` for which no orbit with `nrev`
+ * revolutions exists, returns `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: r1/r2/v1_km(_s) point to 3 doubles each; out_v1/out_v2 point to 3.
  */
@@ -63392,8 +63402,10 @@ enum SidereonStatus sidereon_residual_moments(const double *x,
 /**
  * Shapiro-Wilk W normality test on a residual set, written to *out (Shapiro
  * and Wilk 1965 for n = 3; Royston 1992 for n >= 4). Needs at least three
- * values; all equal values return SIDEREON_STATUS_INVALID_ARGUMENT. Delegates
- * to the core `shapiro_wilk`.
+ * values; all equal values return SIDEREON_STATUS_INVALID_ARGUMENT. Both results
+ * are the exact values of the published equations for the given doubles, each
+ * rounded once, and do not depend on the order of the sample, its sign or a power
+ * of two as its unit. Delegates to the core `shapiro_wilk`.
  *
  * Safety: x must point to len readable doubles (or be NULL when len is 0); out
  * must point to a SidereonShapiroWilk.
@@ -67727,9 +67739,9 @@ enum SidereonStatus sidereon_rtn_to_eci_covariance(const double *cov_rtn,
                                                    double *out_cov_eci);
 
 /**
- * Convert an inertial Cartesian state to classical orbital elements, evaluated
- * from the published two-body equations and compared with Orekit and
- * high-precision arithmetic. `r_km` and `v_km_s` are the ECI position (km) and
+ * Convert an inertial Cartesian state to classical orbital elements. Every
+ * element is the double nearest to the exact result of the two-body equations
+ * for the given inputs. `r_km` and `v_km_s` are the ECI position (km) and
  * velocity (km/s); `mu_km3_s2` is the gravitational parameter (km^3/s^2).
  * Writes *out on success. Delegates to sidereon_core::astro::elements::rv2coe.
  *
@@ -71147,8 +71159,9 @@ enum SidereonStatus sidereon_solve_dense_qp(const struct SidereonDenseQpProblem 
 
 /**
  * Solve Kepler's equation for the eccentric, parabolic (Barker) or hyperbolic
- * anomaly. `iterations` counts the iterations to convergence and is zero for
- * parabolic and circular orbits.
+ * anomaly, as the double nearest to the exact result. `iterations` counts the
+ * iterations to convergence from 1 and is zero for parabolic and exactly circular
+ * orbits.
  *
  * Input range: eccentricity in `[0, 1e6]`, elliptic mean anomaly up to `1e9` rad,
  * and parabolic or hyperbolic mean anomaly up to `1e24` in magnitude. Anything
@@ -75372,6 +75385,15 @@ enum SidereonStatus sidereon_ssr_store_code_bias_m(const struct SidereonSsrCorre
                                                    double *out_bias_m);
 
 enum SidereonStatus sidereon_ssr_store_evaluate_vtec(const struct SidereonSsrCorrectionStore *store,
+/**
+ * Evaluate the stored SSR VTEC model for one ray. Every output is the exact value
+ * of the equations of IGS SSR Format Version 1.00, section 4.5.1, for the given
+ * doubles, rounded once to the nearest double. Layers use variable-length output.
+ *
+ * Safety: `store` must be a live handle; the positions point to 3 doubles each;
+ * `query_time` must be readable; `out_result` and the counts must be writable;
+ * `out_layers` points to `layer_len` entries or is NULL when `layer_len` is 0.
+ */
                                                      const double *receiver_ecef_m,
                                                      const double *satellite_transmit_ecef_m,
                                                      const struct SidereonGnssWeekTow *query_time,

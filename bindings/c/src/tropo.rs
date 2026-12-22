@@ -738,7 +738,8 @@ pub unsafe extern "C" fn sidereon_tropo_slant_delay(
 pub enum SidereonTropoMappingModel {
     /// Niell (1996) mapping functions (NMF).
     Niell = 0,
-    /// Vienna Mapping Function 1 (VMF1, Boehm 2006) site-wise form.
+    /// Vienna Mapping Function 1 (VMF1, Boehm 2006) site-wise form. Each factor is
+    /// the exact value of the published equations, rounded once.
     Vmf1 = 1,
 }
 

@@ -12,8 +12,10 @@ fn map_iod_error(fn_name: &str, error: sidereon_core::astro::iod::IodError) -> S
 
 // --- Initial orbit determination (sidereon_core::astro::iod) ------------------
 
-/// Gibbs three-position initial orbit determination (Gibbs 1889), evaluated from
-/// the published equations and compared with Orekit and high-precision arithmetic.
+/// Gibbs three-position initial orbit determination (Gibbs 1889). Each output
+/// is the double nearest to the exact value of the published equations for the
+/// given inputs and the gravitational parameter 398600.4415 km^3/s^2, read as
+/// an exact decimal.
 /// Writes the middle-epoch velocity (km/s) to out_v2_km_s and the inter-vector
 /// angles (radians) to the out_* scalars. Delegates to
 /// sidereon_core::astro::iod::gibbs.
@@ -86,8 +88,9 @@ pub unsafe extern "C" fn sidereon_iod_gibbs(
 }
 
 /// Herrick-Gibbs three-position initial orbit determination (Herrick 1971) for
-/// closely spaced epochs, evaluated from the published equations and compared
-/// with Orekit and high-precision arithmetic. jd1/jd2/jd3 are Julian days.
+/// closely spaced epochs. jd1/jd2/jd3 are Julian days. Each output is the double
+/// nearest to the exact value of the published equations for the given inputs and
+/// the gravitational parameter 398600.4415 km^3/s^2, read as an exact decimal.
 /// Delegates to sidereon_core::astro::iod::hgibbs.
 ///
 /// Input range: positions as `sidereon_iod_gibbs`, and differences between the
@@ -158,8 +161,7 @@ pub unsafe extern "C" fn sidereon_iod_hgibbs(
 
 // --- Angles-only IOD (sidereon_core::astro::iod) -----------------------------
 
-/// Gauss angles-only initial orbit determination (Gauss 1809), evaluated from the
-/// published equations and compared with Orekit and high-precision arithmetic.
+/// Gauss angles-only initial orbit determination (Gauss 1809).
 /// From three topocentric right-ascension/declination observations (radians),
 /// their split Julian dates, and the three site ECI position vectors (3x3,
 /// row i = observation i, km), recover the middle observation's ECI position
@@ -172,6 +174,10 @@ pub unsafe extern "C" fn sidereon_iod_hgibbs(
 /// `SIDEREON_ENGINE_ERROR_FAMILY_IOD`.
 ///
 /// Safety: decl/rtasc/jd/jdf point to 3 doubles each; rseci_km points to 9
+/// The velocity is that of the Gibbs method, or of Herrick-Gibbs on short arcs.
+/// Each output is the double nearest to the exact value of these steps for the
+/// given inputs and the gravitational parameter 398600.4415 km^3/s^2, read as an
+/// exact decimal.
 /// doubles (row-major, row i = site i); out_position_km and out_velocity_km_s
 /// point to disjoint 3-double ranges. Inputs are copied before outputs are
 /// initialized, so an input array may be used as an output array.
