@@ -189,3 +189,157 @@ fn nothing_is_cleared_when_an_output_shares_memory() {
     };
     assert_eq!(bytes, [FILL, 0, 0, 0, 0, FILL, FILL, FILL, FILL]);
 }
+
+/// 4.6.0 read every input before it wrote an output, so these calls worked with
+/// the output in the memory of an input.
+#[test]
+fn accepted_calls_work_in_place() {
+    use crate::data_distribution::*;
+    use crate::ephemeris_source::*;
+    use crate::geodesic::*;
+
+    // The analysis center and the sampling are read from the identity that is written.
+    unsafe {
+        let mut id: SidereonProductIdentity = std::mem::zeroed();
+        let sp3 = SidereonProductFamily::Sp3 as u32;
+        let no_text = ptr::null();
+        let status = sidereon_data_product_identity(
+            c"esa".as_ptr(),
+            sp3,
+            2026,
+            7,
+            16,
+            no_text,
+            no_text,
+            &mut id,
+        );
+        assert_eq!(status, SidereonStatus::Ok);
+        let place = ptr::addr_of_mut!(id);
+        let status = sidereon_data_product_identity(
+            ptr::addr_of!((*place).analysis_center).cast(),
+            (*place).family,
+            (*place).year,
+            (*place).month,
+            17,
+            ptr::addr_of!((*place).sample).cast(),
+            no_text,
+            place,
+        );
+        assert_eq!(status, SidereonStatus::Ok);
+        let name = CStr::from_ptr(ptr::addr_of!((*place).official_filename).cast());
+        assert_eq!(name, c"ESA0MGNFIN_20261980000_01D_05M_ORB.SP3");
+    }
+
+    // The satellite is read from the source reference that is written.
+    unsafe {
+        let nav = include_bytes!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+        let mut broadcast = ptr::null_mut();
+        let status = crate::broadcast::sidereon_broadcast_ephemeris_parse_nav(
+            nav.as_ptr(),
+            nav.len(),
+            &mut broadcast,
+        );
+        assert_eq!(status, SidereonStatus::Ok);
+        let mut store = ptr::null_mut();
+        assert_eq!(
+            crate::sbas::sidereon_sbas_store_new(&mut store),
+            SidereonStatus::Ok
+        );
+        let mut source: SidereonEphemerisSourceRef = std::mem::zeroed();
+        let place = ptr::addr_of_mut!(source);
+        for satellite in [
+            c"S20".as_ptr(),
+            ptr::addr_of!((*place).sbas_geo_sat.bytes).cast(),
+        ] {
+            let status = sidereon_ephemeris_source_ref_sbas(broadcast, store, satellite, 0, place);
+            assert_eq!(status, SidereonStatus::Ok);
+            let written = CStr::from_ptr(ptr::addr_of!((*place).sbas_geo_sat.bytes).cast());
+            assert_eq!(written, c"S20");
+        }
+        crate::sbas::sidereon_sbas_store_free(store);
+        crate::broadcast::sidereon_broadcast_ephemeris_free(broadcast);
+    }
+
+    // The vertices are named by a structure that is passed by value.
+    unsafe {
+        let ring = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+        let measure = |vertices: *const [f64; 2], out| {
+            let exterior = SidereonGeodesicRing {
+                vertices_deg: vertices,
+                count: 4,
+            };
+            sidereon_geodesic_polygon_with_holes_area_perimeter(
+                ptr::null(),
+                exterior,
+                ptr::null(),
+                0,
+                ptr::null(),
+                out,
+            )
+        };
+        let mut expected: SidereonGeodesicPolygonWithHolesResult = std::mem::zeroed();
+        assert_eq!(measure(ring.as_ptr(), &mut expected), SidereonStatus::Ok);
+        assert!(expected.perimeter_m > 4.0e5);
+        let mut memory = ring;
+        let place = memory.as_mut_ptr();
+        assert_eq!(measure(place, place.cast()), SidereonStatus::Ok);
+        let written = ptr::read(place.cast::<SidereonGeodesicPolygonWithHolesResult>());
+        assert_eq!(written.area_m2, expected.area_m2);
+        assert_eq!(written.perimeter_m, expected.perimeter_m);
+    }
+}
+
+#[test]
+fn an_accepted_call_leaves_the_rest_of_a_larger_buffer() {
+    use crate::almanac::*;
+    use crate::broadcast::*;
+
+    type Batch =
+        unsafe extern "C" fn(*const i64, usize, *mut f64, usize, *mut f64, usize) -> SidereonStatus;
+    let batches: [Batch; 2] = [sidereon_sun_moon_eci_batch, sidereon_sun_moon_ecef_batch];
+    for batch in batches {
+        let epochs = [1_600_000_000_000_000_i64];
+        let (mut sun, mut moon) = ([1.0; 6], [1.0; 5]);
+        let status = unsafe {
+            batch(
+                epochs.as_ptr(),
+                1,
+                sun.as_mut_ptr(),
+                6,
+                moon.as_mut_ptr(),
+                5,
+            )
+        };
+        assert_eq!(status, SidereonStatus::Ok);
+        assert!(sun[..3].iter().chain(&moon[..3]).all(|value| *value != 1.0));
+        assert!(sun[3..].iter().chain(&moon[3..]).all(|value| *value == 1.0));
+    }
+
+    const LENGTH: usize = SIDEREON_LNAV_SUBFRAME_LENGTH;
+    let mut subframes = [[FILL; LENGTH + 4]; 3];
+    let [first, second, third] = &mut subframes;
+    let status = unsafe {
+        sidereon_lnav_encode(
+            &std::mem::zeroed(),
+            &std::mem::zeroed(),
+            first.as_mut_ptr(),
+            second.as_mut_ptr(),
+            third.as_mut_ptr(),
+            LENGTH + 4,
+        )
+    };
+    assert_eq!(status, SidereonStatus::Ok);
+    for subframe in subframes {
+        assert!(subframe[..LENGTH].iter().all(|bit| *bit <= 1));
+        assert_eq!(subframe[LENGTH..], [FILL; 4]);
+    }
+}
+
+#[test]
+fn a_text_counts_as_an_input_up_to_its_end() {
+    let text = [b'G' as c_char, b'0' as c_char, b'1' as c_char, 0, 5, 5];
+    let start = text.as_ptr();
+    let held = |limit| unsafe { text_ranges(limit, [start, ptr::null()]) };
+    assert_eq!(held(16)[0], byte_range(start, 4));
+    assert_eq!(held(2)[0], byte_range(start, 2));
+}
