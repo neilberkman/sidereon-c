@@ -145,6 +145,13 @@ pub unsafe extern "C" fn sidereon_raim_normalized_residuals(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [
+            used_sat_ids => count, residuals_m => count, variances_m2 => count,
+            weights => weight_count
+        ]
+    );
     quality_operation_boundary(
         "sidereon_raim_normalized_residuals",
         SidereonStatus::Panic,

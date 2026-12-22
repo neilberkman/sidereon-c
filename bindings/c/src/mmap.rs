@@ -119,6 +119,7 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_from_dted_tile_list(
     out_terrain: *mut *mut SidereonMmapTerrain,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_mmap_terrain_from_dted_tile_list";
+    clear_outputs!([out_terrain], [entries => entry_count]);
     terrain_store_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_terrain, OP, "out_terrain"));
         *out = ptr::null_mut();
@@ -424,6 +425,7 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_height_batch(
     options: *const SidereonDtedLookupOptions,
     out: *mut SidereonTerrainHeightResult,
 ) -> SidereonStatus {
+    clear_outputs!([out => count], [terrain, points => count, options]);
     ffi_boundary(
         "sidereon_mmap_terrain_height_batch",
         SidereonStatus::Panic,
@@ -499,6 +501,7 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_orthometric_height_batch(
     options: *const SidereonDtedLookupOptions,
     out: *mut SidereonTerrainHeightResult,
 ) -> SidereonStatus {
+    clear_outputs!([out => count], [terrain, points => count, options]);
     ffi_boundary(
         "sidereon_mmap_terrain_orthometric_height_batch",
         SidereonStatus::Panic,
@@ -737,6 +740,7 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_tile_index(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [terrain]);
     ffi_boundary(
         "sidereon_mmap_terrain_tile_index",
         SidereonStatus::Panic,
@@ -901,6 +905,7 @@ pub unsafe extern "C" fn sidereon_mmap_terrain_to_bytes(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [terrain]);
     ffi_boundary(
         "sidereon_mmap_terrain_to_bytes",
         SidereonStatus::Panic,

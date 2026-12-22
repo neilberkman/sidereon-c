@@ -517,6 +517,7 @@ pub unsafe extern "C" fn sidereon_tdm_write_policy_as_read(
     policy: SidereonTdmWritePolicy,
     out_policy: *mut SidereonTdmPolicy,
 ) -> SidereonStatus {
+    clear_outputs!([out_policy], []);
     engine_error_operation_boundary(
         "sidereon_tdm_write_policy_as_read",
         SidereonStatus::Panic,
@@ -548,6 +549,7 @@ pub unsafe extern "C" fn sidereon_tdm_parse_kvn_with_policy(
     out_tdm: *mut *mut SidereonTdm,
     out_warnings: *mut *mut SidereonTdmWarnings,
 ) -> SidereonStatus {
+    clear_outputs!([out_tdm, out_warnings], [data => len]);
     engine_error_operation_boundary(
         "sidereon_tdm_parse_kvn_with_policy",
         SidereonStatus::Panic,
@@ -621,6 +623,7 @@ pub unsafe extern "C" fn sidereon_tdm_to_kvn(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tdm]);
     engine_error_operation_boundary("sidereon_tdm_to_kvn", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_tdm_to_kvn",
@@ -681,6 +684,7 @@ pub unsafe extern "C" fn sidereon_tdm_to_kvn_with_policy(
     out_required: *mut usize,
     out_departures: *mut *mut SidereonTdmDepartures,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required, out_departures; out => len], [tdm]);
     engine_error_operation_boundary(
         "sidereon_tdm_to_kvn_with_policy",
         SidereonStatus::Panic,
@@ -856,6 +860,7 @@ pub unsafe extern "C" fn sidereon_tdm_warning_detail(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [warnings]);
     ffi_boundary("sidereon_tdm_warning_detail", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_tdm_warning_detail",
@@ -915,6 +920,7 @@ pub unsafe extern "C" fn sidereon_tdm_departure_detail(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [departures]);
     ffi_boundary(
         "sidereon_tdm_departure_detail",
         SidereonStatus::Panic,
@@ -990,6 +996,7 @@ pub unsafe extern "C" fn sidereon_tdm_create(
     version_len: usize,
     out_tdm: *mut *mut SidereonTdm,
 ) -> SidereonStatus {
+    clear_outputs!([out_tdm], [version => version_len]);
     ffi_boundary("sidereon_tdm_create", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_tdm, "sidereon_tdm_create", "out_tdm"));
         *out = ptr::null_mut();
@@ -1022,6 +1029,7 @@ pub unsafe extern "C" fn sidereon_tdm_header(
     tdm: *const SidereonTdm,
     out_header: *mut SidereonTdmHeader,
 ) -> SidereonStatus {
+    clear_outputs!([out_header], [tdm]);
     ffi_boundary("sidereon_tdm_header", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_tdm_header",
@@ -1094,6 +1102,7 @@ pub unsafe extern "C" fn sidereon_tdm_header_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tdm]);
     ffi_boundary("sidereon_tdm_header_text", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_tdm_header_text",
@@ -1155,6 +1164,7 @@ pub unsafe extern "C" fn sidereon_tdm_comments(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tdm]);
     ffi_boundary("sidereon_tdm_comments", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_tdm_comments",
@@ -1227,6 +1237,7 @@ pub unsafe extern "C" fn sidereon_tdm_comment_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tdm]);
     ffi_boundary("sidereon_tdm_comment_text", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_tdm_comment_text",
@@ -1286,6 +1297,7 @@ pub unsafe extern "C" fn sidereon_tdm_fields(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tdm]);
     ffi_boundary("sidereon_tdm_fields", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_tdm_fields",
@@ -1358,6 +1370,7 @@ pub unsafe extern "C" fn sidereon_tdm_field_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tdm]);
     ffi_boundary("sidereon_tdm_field_text", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_tdm_field_text",
@@ -1798,6 +1811,7 @@ pub unsafe extern "C" fn sidereon_tdm_segments(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tdm]);
     ffi_boundary("sidereon_tdm_segments", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_tdm_segments",
@@ -1866,6 +1880,7 @@ pub unsafe extern "C" fn sidereon_tdm_participants(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tdm]);
     ffi_boundary("sidereon_tdm_participants", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_tdm_participants",
@@ -1932,6 +1947,7 @@ pub unsafe extern "C" fn sidereon_tdm_paths(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tdm]);
     ffi_boundary("sidereon_tdm_paths", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_tdm_paths",
@@ -1998,6 +2014,7 @@ pub unsafe extern "C" fn sidereon_tdm_records(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tdm]);
     ffi_boundary("sidereon_tdm_records", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_tdm_records",
@@ -2064,6 +2081,7 @@ pub unsafe extern "C" fn sidereon_tdm_record_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tdm]);
     ffi_boundary("sidereon_tdm_record_text", SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             "sidereon_tdm_record_text",

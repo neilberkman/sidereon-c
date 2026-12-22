@@ -39,6 +39,10 @@ pub unsafe extern "C" fn sidereon_iod_gibbs(
     out_theta23_rad: *mut f64,
     out_coplanar_rad: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_v2_km_s => 3, out_theta12_rad, out_theta23_rad, out_coplanar_rad],
+        [r1_km => 3, r2_km => 3, r3_km => 3]
+    );
     ffi_boundary("sidereon_iod_gibbs", SidereonStatus::Panic, || {
         c_try!(copy_exact_f64s(
             "sidereon_iod_gibbs",
@@ -111,6 +115,10 @@ pub unsafe extern "C" fn sidereon_iod_hgibbs(
     out_theta23_rad: *mut f64,
     out_coplanar_rad: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_v2_km_s => 3, out_theta12_rad, out_theta23_rad, out_coplanar_rad],
+        [r1_km => 3, r2_km => 3, r3_km => 3]
+    );
     ffi_boundary("sidereon_iod_hgibbs", SidereonStatus::Panic, || {
         c_try!(copy_exact_f64s(
             "sidereon_iod_hgibbs",
@@ -166,6 +174,10 @@ pub unsafe extern "C" fn sidereon_iod_hgibbs(
 /// their split Julian dates, and the three site ECI position vectors (3x3,
 /// row i = observation i, km), recover the middle observation's ECI position
 /// (km) and velocity (km/s). Delegates to sidereon_core::astro::iod::gauss_angles.
+/// The velocity is that of the Gibbs method, or of Herrick-Gibbs on short arcs.
+/// Each output is the double nearest to the exact value of these steps for the
+/// given inputs and the gravitational parameter 398600.4415 km^3/s^2, read as an
+/// exact decimal.
 ///
 /// Input range: angles up to `1e9` rad in magnitude, differences between the epochs
 /// of `[1e-9, 1e15]` s with a ratio of at most `1e9` (in any order), and site
@@ -174,10 +186,6 @@ pub unsafe extern "C" fn sidereon_iod_hgibbs(
 /// `SIDEREON_ENGINE_ERROR_FAMILY_IOD`.
 ///
 /// Safety: decl/rtasc/jd/jdf point to 3 doubles each; rseci_km points to 9
-/// The velocity is that of the Gibbs method, or of Herrick-Gibbs on short arcs.
-/// Each output is the double nearest to the exact value of these steps for the
-/// given inputs and the gravitational parameter 398600.4415 km^3/s^2, read as an
-/// exact decimal.
 /// doubles (row-major, row i = site i); out_position_km and out_velocity_km_s
 /// point to disjoint 3-double ranges. Inputs are copied before outputs are
 /// initialized, so an input array may be used as an output array.
@@ -191,6 +199,10 @@ pub unsafe extern "C" fn sidereon_iod_gauss_angles(
     out_position_km: *mut f64,
     out_velocity_km_s: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_position_km => 3, out_velocity_km_s => 3],
+        [decl_rad => 3, rtasc_rad => 3, jd => 3, jdf => 3, rseci_km => 9]
+    );
     ffi_boundary("sidereon_iod_gauss_angles", SidereonStatus::Panic, || {
         if !out_position_km.is_null() && !out_velocity_km_s.is_null() {
             let outputs = [

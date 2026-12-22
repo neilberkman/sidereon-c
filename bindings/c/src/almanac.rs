@@ -540,6 +540,7 @@ pub unsafe extern "C" fn sidereon_sun_moon_eci(
     out_sun_m: *mut f64,
     out_moon_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_sun_m => 3, out_moon_m => 3], []);
     engine_error_operation_boundary("sidereon_sun_moon_eci", SidereonStatus::Panic, || {
         c_try!(copy_exact_f64s(
             "sidereon_sun_moon_eci",
@@ -605,6 +606,7 @@ pub unsafe extern "C" fn sidereon_sun_moon_ecef(
     out_sun_m: *mut f64,
     out_moon_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_sun_m => 3, out_moon_m => 3], []);
     engine_error_operation_boundary("sidereon_sun_moon_ecef", SidereonStatus::Panic, || {
         c_try!(copy_exact_f64s(
             "sidereon_sun_moon_ecef",
@@ -662,6 +664,7 @@ pub unsafe extern "C" fn sidereon_sun_moon_eci_batch(
     out_moon_m: *mut f64,
     moon_len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_sun_m => sun_len, out_moon_m => moon_len], [epochs_unix_us => count]);
     engine_error_operation_boundary("sidereon_sun_moon_eci_batch", SidereonStatus::Panic, || {
         sun_moon_epoch_batch(
             "sidereon_sun_moon_eci_batch",
@@ -693,6 +696,7 @@ pub unsafe extern "C" fn sidereon_sun_moon_ecef_batch(
     out_moon_m: *mut f64,
     moon_len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_sun_m => sun_len, out_moon_m => moon_len], [epochs_unix_us => count]);
     engine_error_operation_boundary(
         "sidereon_sun_moon_ecef_batch",
         SidereonStatus::Panic,
@@ -724,6 +728,7 @@ pub unsafe extern "C" fn sidereon_nutation_iau2000a_radians(
     out_dpsi_rad: *mut f64,
     out_deps_rad: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_dpsi_rad, out_deps_rad], []);
     ffi_boundary(
         "sidereon_nutation_iau2000a_radians",
         SidereonStatus::Panic,
@@ -948,6 +953,7 @@ pub unsafe extern "C" fn sidereon_precession_matrix(
 pub unsafe extern "C" fn sidereon_precession_icrs_to_j2000_matrix(
     out_matrix: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_matrix => 9], []);
     ffi_boundary(
         "sidereon_precession_icrs_to_j2000_matrix",
         SidereonStatus::Panic,
@@ -979,6 +985,7 @@ pub unsafe extern "C" fn sidereon_solid_earth_tide(
     moon_ecef_m: *const f64,
     out_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_m => 3], [station_ecef_m => 3, sun_ecef_m => 3, moon_ecef_m => 3]);
     ffi_boundary("sidereon_solid_earth_tide", SidereonStatus::Panic, || {
         let station = c_try!(read_vec3(
             "sidereon_solid_earth_tide",
@@ -1026,6 +1033,7 @@ pub unsafe extern "C" fn sidereon_ocean_tide_loading(
     blq: *const SidereonOceanLoadingBlq,
     out_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_m => 3], [station_ecef_m => 3, blq]);
     ffi_boundary("sidereon_ocean_tide_loading", SidereonStatus::Panic, || {
         let station = c_try!(read_vec3(
             "sidereon_ocean_tide_loading",
@@ -1104,6 +1112,7 @@ pub unsafe extern "C" fn sidereon_solid_earth_pole_tide(
     yp_arcsec: f64,
     out_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_m => 3], [station_ecef_m => 3]);
     ffi_boundary(
         "sidereon_solid_earth_pole_tide",
         SidereonStatus::Panic,
@@ -1235,6 +1244,7 @@ pub unsafe extern "C" fn sidereon_observe_spk_body(
     naif_id: i32,
     out: *mut SidereonBodyObservation,
 ) -> SidereonStatus {
+    clear_outputs!([out], [station, spk]);
     engine_error_operation_boundary("sidereon_observe_spk_body", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_observe_spk_body", "out"));
         let station = c_try!(require_ref(station, "sidereon_observe_spk_body", "station"));
@@ -1375,6 +1385,7 @@ pub unsafe extern "C" fn sidereon_almanac_seasons(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [spk]);
     engine_error_operation_boundary("sidereon_almanac_seasons", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_almanac_seasons",
@@ -1425,6 +1436,7 @@ pub unsafe extern "C" fn sidereon_almanac_moon_phases(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [spk]);
     engine_error_operation_boundary(
         "sidereon_almanac_moon_phases",
         SidereonStatus::Panic,
@@ -1481,6 +1493,7 @@ pub unsafe extern "C" fn sidereon_almanac_planetary_events(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [spk]);
     engine_error_operation_boundary(
         "sidereon_almanac_planetary_events",
         SidereonStatus::Panic,
@@ -1558,6 +1571,7 @@ pub unsafe extern "C" fn sidereon_almanac_meridian_transits(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [spk, station]);
     engine_error_operation_boundary(
         "sidereon_almanac_meridian_transits",
         SidereonStatus::Panic,
@@ -1650,6 +1664,7 @@ pub unsafe extern "C" fn sidereon_almanac_lunar_solar_eclipses(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [spk]);
     engine_error_operation_boundary(
         "sidereon_almanac_lunar_solar_eclipses",
         SidereonStatus::Panic,
@@ -1723,6 +1738,7 @@ pub unsafe extern "C" fn sidereon_sub_solar_point(
     sun_ecef: *const f64,
     out: *mut SidereonSurfacePoint,
 ) -> SidereonStatus {
+    clear_outputs!([out], [sun_ecef => 3]);
     ffi_boundary("sidereon_sub_solar_point", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_sub_solar_point", "out"));
         let sun = c_try!(read_vec3("sidereon_sub_solar_point", "sun_ecef", sun_ecef));
@@ -1820,6 +1836,7 @@ pub unsafe extern "C" fn sidereon_sub_observer_point(
     prime_meridian_deg: f64,
     out: *mut SidereonSurfacePoint,
 ) -> SidereonStatus {
+    clear_outputs!([out], [observer_from_body => 3]);
     ffi_boundary("sidereon_sub_observer_point", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_sub_observer_point", "out"));
         let observer = c_try!(read_vec3(
@@ -2094,6 +2111,7 @@ pub unsafe extern "C" fn sidereon_find_moon_elevation_crossings(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [station, options]);
     engine_error_operation_boundary(
         "sidereon_find_moon_elevation_crossings",
         SidereonStatus::Panic,
@@ -2168,6 +2186,7 @@ pub unsafe extern "C" fn sidereon_find_moon_transits(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [station]);
     engine_error_operation_boundary("sidereon_find_moon_transits", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_find_moon_transits",
@@ -2225,6 +2244,10 @@ pub unsafe extern "C" fn sidereon_observe(
     options: *const SidereonObserveOptions,
     out: *mut SidereonBodyObservation,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out],
+        [station, spk, barycentric_position_km => 3, barycentric_velocity_km_s => 3, options]
+    );
     engine_error_operation_boundary("sidereon_observe", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_observe", "out"));
         let station = c_try!(require_ref(station, "sidereon_observe", "station"));
@@ -3938,6 +3961,7 @@ pub unsafe extern "C" fn sidereon_ocean_tide_loading_arg2(
     out_m: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ocean_tide_loading_arg2";
+    clear_outputs!([out_m => 3], [station_ecef_m => 3, blq]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out_f64_array::<3>(out_m, OP, "out_m"));
         let station = c_try!(read_vec3(OP, "station_ecef_m", station_ecef_m));
@@ -4072,6 +4096,7 @@ pub unsafe extern "C" fn sidereon_almanac_seasons_jd(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_almanac_seasons_jd";
+    clear_outputs!([out_written, out_required; out => len], [spk, window]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let source = c_try!(almanac_source_from_c(OP, spk));
@@ -4125,6 +4150,7 @@ pub unsafe extern "C" fn sidereon_almanac_moon_phases_jd(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_almanac_moon_phases_jd";
+    clear_outputs!([out_written, out_required; out => len], [spk, window]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let source = c_try!(almanac_source_from_c(OP, spk));
@@ -4182,6 +4208,7 @@ pub unsafe extern "C" fn sidereon_almanac_lunar_solar_eclipses_jd(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_almanac_lunar_solar_eclipses_jd";
+    clear_outputs!([out_written, out_required; out => len], [spk, window]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let source = c_try!(almanac_source_from_c(OP, spk));
@@ -4229,6 +4256,7 @@ pub unsafe extern "C" fn sidereon_almanac_moon_phase_deg_jd(
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_almanac_moon_phase_deg_jd";
+    clear_outputs!([out], [spk]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let source = c_try!(almanac_source_from_c(OP, spk));
         let scale = c_try!(almanac_scale(OP, scale));

@@ -229,7 +229,10 @@ static void test_lnav(void) {
           "lnav_encode subframes");
 
     /* A too-small output buffer must be rejected, not truncate. */
-    check(sidereon_lnav_encode(&params, &opts, sf1, sf2, sf3, SIDEREON_LNAV_SUBFRAME_LENGTH - 1) ==
+    uint8_t short1[SIDEREON_LNAV_SUBFRAME_LENGTH - 1];
+    uint8_t short2[sizeof(short1)];
+    uint8_t short3[sizeof(short1)];
+    check(sidereon_lnav_encode(&params, &opts, short1, short2, short3, sizeof(short1)) ==
               SIDEREON_STATUS_INVALID_ARGUMENT,
           "lnav_encode rejects short buffer");
 

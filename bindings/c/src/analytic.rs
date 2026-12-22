@@ -103,6 +103,7 @@ pub unsafe extern "C" fn sidereon_analytic_theory_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_analytic_theory_text";
+    clear_outputs!([out_written, out_required; out_text => capacity], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let theory = match theory {
@@ -263,6 +264,7 @@ pub unsafe extern "C" fn sidereon_circular_elements_from_cartesian(
     mu_km3_s2: f64,
     out: *mut SidereonCircularElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_analytic("sidereon_circular_elements_from_cartesian", out, || {
         CircularElements::from_cartesian(state.position_km, state.velocity_km_s, mu_km3_s2)
             .map(Into::into)
@@ -278,6 +280,7 @@ pub unsafe extern "C" fn sidereon_circular_elements_to_cartesian(
     mu_km3_s2: f64,
     out: *mut SidereonAnalyticCartesian,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_analytic("sidereon_circular_elements_to_cartesian", out, || {
         let (position_km, velocity_km_s) =
             CircularElements::from(elements).to_cartesian(mu_km3_s2)?;
@@ -341,6 +344,7 @@ pub unsafe extern "C" fn sidereon_analytic_keplerian_elements_from_cartesian(
     mu_km3_s2: f64,
     out: *mut SidereonAnalyticKeplerianElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_analytic(
         "sidereon_analytic_keplerian_elements_from_cartesian",
         out,
@@ -360,6 +364,7 @@ pub unsafe extern "C" fn sidereon_analytic_keplerian_elements_to_cartesian(
     mu_km3_s2: f64,
     out: *mut SidereonAnalyticCartesian,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_analytic(
         "sidereon_analytic_keplerian_elements_to_cartesian",
         out,
@@ -469,6 +474,7 @@ pub unsafe extern "C" fn sidereon_eckstein_hechler_mean_elements(
     options: SidereonMeanConversionOptions,
     out: *mut SidereonEcksteinHechlerMeanElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_analytic("sidereon_eckstein_hechler_mean_elements", out, || {
         let state = CartesianState::new(0.0, state.position_km, state.velocity_km_s);
         let value =
@@ -489,6 +495,7 @@ pub unsafe extern "C" fn sidereon_eckstein_hechler_osculating_elements(
     gravity: SidereonZonalHarmonics,
     out: *mut SidereonCircularElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_analytic("sidereon_eckstein_hechler_osculating_elements", out, || {
         analytic::eckstein_hechler_osculating_elements(&mean.into(), &gravity.into())
             .map(Into::into)
@@ -559,6 +566,7 @@ pub unsafe extern "C" fn sidereon_eckstein_hechler_propagator_epoch_tdb_seconds(
     propagator: *const SidereonEcksteinHechlerPropagator,
     out: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out], [propagator]);
     analytic_query(
         "sidereon_eckstein_hechler_propagator_epoch_tdb_seconds",
         propagator,
@@ -575,6 +583,7 @@ pub unsafe extern "C" fn sidereon_eckstein_hechler_propagator_mean_elements(
     propagator: *const SidereonEcksteinHechlerPropagator,
     out: *mut SidereonCircularElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], [propagator]);
     analytic_query(
         "sidereon_eckstein_hechler_propagator_mean_elements",
         propagator,
@@ -591,6 +600,7 @@ pub unsafe extern "C" fn sidereon_eckstein_hechler_propagator_gravity(
     propagator: *const SidereonEcksteinHechlerPropagator,
     out: *mut SidereonZonalHarmonics,
 ) -> SidereonStatus {
+    clear_outputs!([out], [propagator]);
     analytic_query(
         "sidereon_eckstein_hechler_propagator_gravity",
         propagator,
@@ -608,6 +618,7 @@ pub unsafe extern "C" fn sidereon_eckstein_hechler_propagator_osculating_element
     epoch_tdb_seconds: f64,
     out: *mut SidereonCircularElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], [propagator]);
     analytic_query(
         "sidereon_eckstein_hechler_propagator_osculating_elements",
         propagator,
@@ -630,6 +641,7 @@ pub unsafe extern "C" fn sidereon_eckstein_hechler_propagator_propagate(
     epoch_tdb_seconds: f64,
     out: *mut SidereonCartesianState,
 ) -> SidereonStatus {
+    clear_outputs!([out], [propagator]);
     analytic_query(
         "sidereon_eckstein_hechler_propagator_propagate",
         propagator,
@@ -659,6 +671,10 @@ pub unsafe extern "C" fn sidereon_eckstein_hechler_propagator_ephemeris(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_eckstein_hechler_propagator_ephemeris";
+    clear_outputs!(
+        [out_written, out_required; out_states => capacity],
+        [propagator, epochs_tdb_seconds => epoch_count]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -719,6 +735,7 @@ pub unsafe extern "C" fn sidereon_brouwer_lyddane_mean_elements(
     options: SidereonMeanConversionOptions,
     out: *mut SidereonBrouwerLyddaneMeanElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_analytic("sidereon_brouwer_lyddane_mean_elements", out, || {
         let state = CartesianState::new(0.0, state.position_km, state.velocity_km_s);
         let value =
@@ -739,6 +756,7 @@ pub unsafe extern "C" fn sidereon_brouwer_lyddane_osculating_elements(
     gravity: SidereonZonalHarmonics,
     out: *mut SidereonAnalyticKeplerianElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_analytic("sidereon_brouwer_lyddane_osculating_elements", out, || {
         analytic::brouwer_lyddane_osculating_elements(&mean.into(), &gravity.into()).map(Into::into)
     })
@@ -803,6 +821,7 @@ pub unsafe extern "C" fn sidereon_brouwer_lyddane_mean_elements_with_orekit_term
     options: SidereonMeanConversionOptions,
     out: *mut SidereonBrouwerLyddaneMeanElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_analytic(
         "sidereon_brouwer_lyddane_mean_elements_with_orekit_terms",
         out,
@@ -831,6 +850,7 @@ pub unsafe extern "C" fn sidereon_brouwer_lyddane_osculating_elements_with_oreki
     gravity: SidereonZonalHarmonics,
     out: *mut SidereonAnalyticKeplerianElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_analytic(
         "sidereon_brouwer_lyddane_osculating_elements_with_orekit_terms",
         out,
@@ -918,6 +938,7 @@ pub unsafe extern "C" fn sidereon_brouwer_lyddane_propagator_epoch_tdb_seconds(
     propagator: *const SidereonBrouwerLyddanePropagator,
     out: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out], [propagator]);
     analytic_query(
         "sidereon_brouwer_lyddane_propagator_epoch_tdb_seconds",
         propagator,
@@ -934,6 +955,7 @@ pub unsafe extern "C" fn sidereon_brouwer_lyddane_propagator_mean_elements(
     propagator: *const SidereonBrouwerLyddanePropagator,
     out: *mut SidereonAnalyticKeplerianElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], [propagator]);
     analytic_query(
         "sidereon_brouwer_lyddane_propagator_mean_elements",
         propagator,
@@ -950,6 +972,7 @@ pub unsafe extern "C" fn sidereon_brouwer_lyddane_propagator_gravity(
     propagator: *const SidereonBrouwerLyddanePropagator,
     out: *mut SidereonZonalHarmonics,
 ) -> SidereonStatus {
+    clear_outputs!([out], [propagator]);
     analytic_query(
         "sidereon_brouwer_lyddane_propagator_gravity",
         propagator,
@@ -967,6 +990,7 @@ pub unsafe extern "C" fn sidereon_brouwer_lyddane_propagator_osculating_elements
     epoch_tdb_seconds: f64,
     out: *mut SidereonAnalyticKeplerianElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], [propagator]);
     analytic_query(
         "sidereon_brouwer_lyddane_propagator_osculating_elements",
         propagator,
@@ -989,6 +1013,7 @@ pub unsafe extern "C" fn sidereon_brouwer_lyddane_propagator_propagate(
     epoch_tdb_seconds: f64,
     out: *mut SidereonCartesianState,
 ) -> SidereonStatus {
+    clear_outputs!([out], [propagator]);
     analytic_query(
         "sidereon_brouwer_lyddane_propagator_propagate",
         propagator,
@@ -1010,6 +1035,7 @@ pub unsafe extern "C" fn sidereon_brouwer_lyddane_propagator_m2_rad_s2(
     propagator: *const SidereonBrouwerLyddanePropagator,
     out: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out], [propagator]);
     analytic_query(
         "sidereon_brouwer_lyddane_propagator_m2_rad_s2",
         propagator,
@@ -1034,6 +1060,10 @@ pub unsafe extern "C" fn sidereon_brouwer_lyddane_propagator_ephemeris(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_brouwer_lyddane_propagator_ephemeris";
+    clear_outputs!(
+        [out_written, out_required; out_states => capacity],
+        [propagator, epochs_tdb_seconds => epoch_count]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -1240,6 +1270,7 @@ pub unsafe extern "C" fn sidereon_eckstein_hechler_propagator_terms(
     propagator: *const SidereonEcksteinHechlerPropagator,
     out: *mut SidereonEcksteinHechlerTerms,
 ) -> SidereonStatus {
+    clear_outputs!([out], [propagator]);
     analytic_query(
         "sidereon_eckstein_hechler_propagator_terms",
         propagator,
@@ -1263,6 +1294,7 @@ pub unsafe extern "C" fn sidereon_eckstein_hechler_mean_elements_with_terms(
     terms: u32,
     out: *mut SidereonEcksteinHechlerMeanElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_analytic(
         "sidereon_eckstein_hechler_mean_elements_with_terms",
         out,
@@ -1289,6 +1321,7 @@ pub unsafe extern "C" fn sidereon_eckstein_hechler_osculating_elements_with_term
     terms: u32,
     out: *mut SidereonCircularElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_analytic(
         "sidereon_eckstein_hechler_osculating_elements_with_terms",
         out,

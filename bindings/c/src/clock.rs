@@ -385,6 +385,7 @@ pub unsafe extern "C" fn sidereon_clock_allan_curve(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [curves]);
     ffi_boundary("sidereon_clock_allan_curve", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_clock_allan_curve",
@@ -443,6 +444,10 @@ pub unsafe extern "C" fn sidereon_clock_allan_deviation(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [samples => count, averaging_factors => averaging_factor_count]
+    );
     engine_error_operation_boundary(
         "sidereon_clock_allan_deviation",
         SidereonStatus::Panic,
@@ -483,6 +488,10 @@ pub unsafe extern "C" fn sidereon_clock_overlapping_adev(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [samples => count, averaging_factors => averaging_factor_count]
+    );
     engine_error_operation_boundary(
         "sidereon_clock_overlapping_adev",
         SidereonStatus::Panic,
@@ -523,6 +532,10 @@ pub unsafe extern "C" fn sidereon_clock_modified_adev(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [samples => count, averaging_factors => averaging_factor_count]
+    );
     engine_error_operation_boundary(
         "sidereon_clock_modified_adev",
         SidereonStatus::Panic,
@@ -563,6 +576,10 @@ pub unsafe extern "C" fn sidereon_clock_hadamard_deviation(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [samples => count, averaging_factors => averaging_factor_count]
+    );
     engine_error_operation_boundary(
         "sidereon_clock_hadamard_deviation",
         SidereonStatus::Panic,
@@ -602,6 +619,10 @@ pub unsafe extern "C" fn sidereon_clock_time_deviation(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [samples => count, averaging_factors => averaging_factor_count]
+    );
     engine_error_operation_boundary(
         "sidereon_clock_time_deviation",
         SidereonStatus::Panic,
@@ -662,6 +683,10 @@ pub unsafe extern "C" fn sidereon_clock_power_law_noise_slopes(
     out_mdev_slope: *mut f64,
     out_variance_tau_exponent: *mut i32,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_adev_slope, out_mdev_slope, out_variance_tau_exponent],
+        []
+    );
     ffi_boundary(
         "sidereon_clock_power_law_noise_slopes",
         SidereonStatus::Panic,
@@ -749,6 +774,7 @@ pub unsafe extern "C" fn sidereon_clock_fit_power_law_noise(
     options: *const SidereonPowerLawNoiseOptions,
     out_fit: *mut *mut SidereonPowerLawNoiseFit,
 ) -> SidereonStatus {
+    clear_outputs!([out_fit], [adev_points => adev_count, mdev_points => mdev_count, options]);
     engine_error_operation_boundary(
         "sidereon_clock_fit_power_law_noise",
         SidereonStatus::Panic,
@@ -795,6 +821,7 @@ pub unsafe extern "C" fn sidereon_clock_power_law_noise_fit_coefficients(
     fit: *const SidereonPowerLawNoiseFit,
     out_coefficients: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_coefficients => 5], [fit]);
     ffi_boundary(
         "sidereon_clock_power_law_noise_fit_coefficients",
         SidereonStatus::Panic,
@@ -828,6 +855,7 @@ pub unsafe extern "C" fn sidereon_clock_power_law_noise_fit_octaves(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [fit]);
     ffi_boundary(
         "sidereon_clock_power_law_noise_fit_octaves",
         SidereonStatus::Panic,
@@ -873,6 +901,7 @@ pub unsafe extern "C" fn sidereon_clock_power_law_noise_fit_regions(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [fit]);
     ffi_boundary(
         "sidereon_clock_power_law_noise_fit_regions",
         SidereonStatus::Panic,

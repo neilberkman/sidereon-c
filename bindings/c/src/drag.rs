@@ -24,6 +24,7 @@ pub unsafe extern "C" fn sidereon_drag_parameters_from_area_mass(
     cutoff_altitude_km: f64,
     out_drag: *mut SidereonDragParameters,
 ) -> SidereonStatus {
+    clear_outputs!([out_drag], []);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_drag_parameters_from_area_mass",
         SidereonStatus::Panic,
@@ -68,6 +69,7 @@ pub unsafe extern "C" fn sidereon_drag_parameters_from_bc_factor(
     cutoff_altitude_km: f64,
     out_drag: *mut SidereonDragParameters,
 ) -> SidereonStatus {
+    clear_outputs!([out_drag], []);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_drag_parameters_from_bc_factor",
         SidereonStatus::Panic,
@@ -110,6 +112,7 @@ pub unsafe extern "C" fn sidereon_drag_parameters_from_ballistic_coefficient(
     cutoff_altitude_km: f64,
     out_drag: *mut SidereonDragParameters,
 ) -> SidereonStatus {
+    clear_outputs!([out_drag], []);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_drag_parameters_from_ballistic_coefficient",
         SidereonStatus::Panic,
@@ -246,10 +249,22 @@ mod propagation_error_tests {
         assert!(snapshot_engine_error_for_test().is_none());
     }
 
-    fn seed_real_drag_refusal(params: &mut SidereonDragParameters) {
+    fn seed_real_drag_refusal() {
+        let mut params = SidereonDragParameters {
+            bc_factor_m2_kg: 0.0,
+            space_weather: weather(),
+            cutoff_altitude_km: 100.0,
+        };
         assert_eq!(
             unsafe {
-                sidereon_drag_parameters_from_area_mass(0.0, 1.0, 10.0, weather(), 100.0, params)
+                sidereon_drag_parameters_from_area_mass(
+                    0.0,
+                    1.0,
+                    10.0,
+                    weather(),
+                    100.0,
+                    &mut params,
+                )
             },
             SidereonStatus::InvalidArgument
         );
@@ -329,7 +344,7 @@ mod propagation_error_tests {
                 ptr::null_mut(),
             )
         });
-        seed_real_drag_refusal(&mut params);
+        seed_real_drag_refusal();
         assert_eq!(
             unsafe {
                 sidereon_drag_parameters_from_area_mass(
@@ -379,7 +394,7 @@ mod propagation_error_tests {
         assert_early_null_clears(|| unsafe {
             sidereon_drag_parameters_from_bc_factor(0.01, weather(), 100.0, ptr::null_mut())
         });
-        seed_real_drag_refusal(&mut params);
+        seed_real_drag_refusal();
         assert_eq!(
             unsafe { sidereon_drag_parameters_from_bc_factor(0.01, weather(), 100.0, &mut params) },
             SidereonStatus::Ok
@@ -409,7 +424,7 @@ mod propagation_error_tests {
                 ptr::null_mut(),
             )
         });
-        seed_real_drag_refusal(&mut params);
+        seed_real_drag_refusal();
         assert_eq!(
             unsafe {
                 sidereon_drag_parameters_from_ballistic_coefficient(
@@ -460,7 +475,7 @@ mod propagation_error_tests {
         assert_early_null_clears(|| unsafe {
             sidereon_drag_force_acceleration(&params, &valid_state, ptr::null_mut())
         });
-        seed_real_drag_refusal(&mut params);
+        seed_real_drag_refusal();
         assert_eq!(
             unsafe { sidereon_drag_force_acceleration(&params, &valid_state, accel.as_mut_ptr()) },
             SidereonStatus::Ok

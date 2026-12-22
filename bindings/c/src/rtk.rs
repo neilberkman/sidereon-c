@@ -459,6 +459,7 @@ pub unsafe extern "C" fn sidereon_rtk_float_solution_baseline_ecef(
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [sol]);
     ffi_boundary(
         "sidereon_rtk_float_solution_baseline_ecef",
         SidereonStatus::Panic,
@@ -497,6 +498,7 @@ pub unsafe extern "C" fn sidereon_rtk_float_solution_baseline_enu(
     out_enu: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_enu => len.min(3)], [sol]);
     ffi_boundary(
         "sidereon_rtk_float_solution_baseline_enu",
         SidereonStatus::Panic,
@@ -581,6 +583,7 @@ pub unsafe extern "C" fn sidereon_rtk_float_solution_ambiguities(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_rtk_float_solution_ambiguities",
         SidereonStatus::Panic,
@@ -624,6 +627,7 @@ pub unsafe extern "C" fn sidereon_rtk_float_solution_used_sat_ids(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_rtk_float_solution_used_sat_ids",
         SidereonStatus::Panic,
@@ -663,6 +667,7 @@ pub unsafe extern "C" fn sidereon_rtk_fixed_solution_fixed_baseline_ecef(
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [sol]);
     ffi_boundary(
         "sidereon_rtk_fixed_solution_fixed_baseline_ecef",
         SidereonStatus::Panic,
@@ -701,6 +706,7 @@ pub unsafe extern "C" fn sidereon_rtk_fixed_solution_fixed_baseline_enu(
     out_enu: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_enu => len.min(3)], [sol]);
     ffi_boundary(
         "sidereon_rtk_fixed_solution_fixed_baseline_enu",
         SidereonStatus::Panic,
@@ -739,6 +745,7 @@ pub unsafe extern "C" fn sidereon_rtk_fixed_solution_float_baseline_ecef(
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [sol]);
     ffi_boundary(
         "sidereon_rtk_fixed_solution_float_baseline_ecef",
         SidereonStatus::Panic,
@@ -831,6 +838,7 @@ pub unsafe extern "C" fn sidereon_rtk_fixed_solution_free_ambiguities(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_rtk_fixed_solution_free_ambiguities",
         SidereonStatus::Panic,
@@ -874,6 +882,7 @@ pub unsafe extern "C" fn sidereon_rtk_fixed_solution_fixed_ambiguities(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_rtk_fixed_solution_fixed_ambiguities",
         SidereonStatus::Panic,
@@ -920,6 +929,7 @@ pub unsafe extern "C" fn sidereon_rtk_fixed_solution_used_sat_ids(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_rtk_fixed_solution_used_sat_ids",
         SidereonStatus::Panic,
@@ -2288,6 +2298,7 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_float_baseline_ecef(
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [solution]);
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_float_baseline_ecef",
         SidereonStatus::Panic,
@@ -2318,6 +2329,7 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_fixed_baseline_ecef(
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [solution]);
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_fixed_baseline_ecef",
         SidereonStatus::Panic,
@@ -2348,6 +2360,7 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_float_metadata(
     solution: *const SidereonRtkStaticArcSolution,
     out_metadata: *mut SidereonRtkFloatMetadata,
 ) -> SidereonStatus {
+    clear_outputs!([out_metadata], [solution]);
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_float_metadata",
         SidereonStatus::Panic,
@@ -2377,6 +2390,7 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_fixed_metadata(
     solution: *const SidereonRtkStaticArcSolution,
     out_metadata: *mut SidereonRtkFixedMetadata,
 ) -> SidereonStatus {
+    clear_outputs!([out_metadata], [solution]);
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_fixed_metadata",
         SidereonStatus::Panic,
@@ -2441,6 +2455,7 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_float_ambiguities(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_float_ambiguities",
         SidereonStatus::Panic,
@@ -2483,6 +2498,7 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_fixed_free_ambiguities
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_fixed_free_ambiguities",
         SidereonStatus::Panic,
@@ -2531,6 +2547,7 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_fixed_ambiguities(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_fixed_ambiguities",
         SidereonStatus::Panic,
@@ -2575,6 +2592,7 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_ambiguity_ids(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_ambiguity_ids",
         SidereonStatus::Panic,
@@ -2623,6 +2641,7 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_ambiguity_satellites(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_ambiguity_satellites",
         SidereonStatus::Panic,
@@ -2665,6 +2684,7 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_references(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_references",
         SidereonStatus::Panic,
@@ -2715,6 +2735,7 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_dropped_sats(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_dropped_sats",
         SidereonStatus::Panic,
@@ -2761,6 +2782,7 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_split_cycle_slip_arcs(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_split_cycle_slip_arcs",
         SidereonStatus::Panic,
@@ -2808,6 +2830,7 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_elevation_masked_sats(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_static_arc_solution_elevation_masked_sats",
         SidereonStatus::Panic,
@@ -2850,6 +2873,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_arc_solution_epoch_count(
     solution: *const SidereonRtkWideLaneArcSolution,
     out_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_count], [solution]);
     ffi_boundary(
         "sidereon_rtk_wide_lane_arc_solution_epoch_count",
         SidereonStatus::Panic,
@@ -2914,6 +2938,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_arc_solution_wide_lane_cycles(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_wide_lane_arc_solution_wide_lane_cycles",
         SidereonStatus::Panic,
@@ -2956,6 +2981,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_arc_solution_references(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_wide_lane_arc_solution_references",
         SidereonStatus::Panic,
@@ -3006,6 +3032,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_arc_solution_dropped_sats(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_wide_lane_arc_solution_dropped_sats",
         SidereonStatus::Panic,
@@ -3052,6 +3079,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_arc_solution_split_cycle_slip_ar
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_wide_lane_arc_solution_split_cycle_slip_arcs",
         SidereonStatus::Panic,
@@ -3094,6 +3122,7 @@ pub unsafe extern "C" fn sidereon_rtk_ionosphere_free_arc_solution_epoch_count(
     solution: *const SidereonRtkIonosphereFreeArcSolution,
     out_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_count], [solution]);
     ffi_boundary(
         "sidereon_rtk_ionosphere_free_arc_solution_epoch_count",
         SidereonStatus::Panic,
@@ -3127,6 +3156,7 @@ pub unsafe extern "C" fn sidereon_rtk_ionosphere_free_arc_solution_references(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_ionosphere_free_arc_solution_references",
         SidereonStatus::Panic,
@@ -3176,6 +3206,7 @@ pub unsafe extern "C" fn sidereon_rtk_ionosphere_free_arc_solution_wavelengths_m
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_ionosphere_free_arc_solution_wavelengths_m",
         SidereonStatus::Panic,
@@ -3217,6 +3248,7 @@ pub unsafe extern "C" fn sidereon_rtk_ionosphere_free_arc_solution_offsets_m(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_ionosphere_free_arc_solution_offsets_m",
         SidereonStatus::Panic,
@@ -3256,6 +3288,7 @@ pub unsafe extern "C" fn sidereon_rtk_ionosphere_free_arc_solution_epoch_metadat
     index: usize,
     out: *mut SidereonRtkArcEpochOutMetadata,
 ) -> SidereonStatus {
+    clear_outputs!([out], [solution]);
     ffi_boundary(
         "sidereon_rtk_ionosphere_free_arc_solution_epoch_metadata",
         SidereonStatus::Panic,
@@ -3301,6 +3334,7 @@ pub unsafe extern "C" fn sidereon_rtk_ionosphere_free_arc_solution_epoch_base_ob
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_ionosphere_free_arc_solution_epoch_base_observations",
         SidereonStatus::Panic,
@@ -3336,6 +3370,7 @@ pub unsafe extern "C" fn sidereon_rtk_ionosphere_free_arc_solution_epoch_rover_o
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_ionosphere_free_arc_solution_epoch_rover_observations",
         SidereonStatus::Panic,
@@ -3371,6 +3406,7 @@ pub unsafe extern "C" fn sidereon_rtk_ionosphere_free_arc_solution_epoch_satelli
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_ionosphere_free_arc_solution_epoch_satellite_positions",
         SidereonStatus::Panic,
@@ -3406,6 +3442,7 @@ pub unsafe extern "C" fn sidereon_rtk_ionosphere_free_arc_solution_epoch_base_sa
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_ionosphere_free_arc_solution_epoch_base_satellite_positions",
         SidereonStatus::Panic,
@@ -3441,6 +3478,7 @@ pub unsafe extern "C" fn sidereon_rtk_ionosphere_free_arc_solution_epoch_rover_s
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_ionosphere_free_arc_solution_epoch_rover_satellite_positions",
         SidereonStatus::Panic,
@@ -3470,6 +3508,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_rinex_solution_float_basel
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [solution]);
     ffi_boundary(
         "sidereon_rtk_wide_lane_fixed_rinex_solution_float_baseline_ecef",
         SidereonStatus::Panic,
@@ -3500,6 +3539,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_rinex_solution_fixed_basel
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [solution]);
     ffi_boundary(
         "sidereon_rtk_wide_lane_fixed_rinex_solution_fixed_baseline_ecef",
         SidereonStatus::Panic,
@@ -3535,6 +3575,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_rinex_solution_float_metad
     solution: *const SidereonRtkWideLaneFixedRinexSolution,
     out_metadata: *mut SidereonRtkFloatMetadata,
 ) -> SidereonStatus {
+    clear_outputs!([out_metadata], [solution]);
     ffi_boundary(
         "sidereon_rtk_wide_lane_fixed_rinex_solution_float_metadata",
         SidereonStatus::Panic,
@@ -3564,6 +3605,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_rinex_solution_fixed_metad
     solution: *const SidereonRtkWideLaneFixedRinexSolution,
     out_metadata: *mut SidereonRtkFixedMetadata,
 ) -> SidereonStatus {
+    clear_outputs!([out_metadata], [solution]);
     ffi_boundary(
         "sidereon_rtk_wide_lane_fixed_rinex_solution_fixed_metadata",
         SidereonStatus::Panic,
@@ -3593,6 +3635,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_rinex_solution_metadata(
     solution: *const SidereonRtkWideLaneFixedRinexSolution,
     out_metadata: *mut SidereonRtkWideLaneFixedRinexMetadata,
 ) -> SidereonStatus {
+    clear_outputs!([out_metadata], [solution]);
     ffi_boundary(
         "sidereon_rtk_wide_lane_fixed_rinex_solution_metadata",
         SidereonStatus::Panic,
@@ -3626,6 +3669,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_rinex_solution_wide_lane_c
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_wide_lane_fixed_rinex_solution_wide_lane_cycles",
         SidereonStatus::Panic,
@@ -3695,6 +3739,7 @@ pub unsafe extern "C" fn sidereon_static_reference_station_solution_position_ece
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [solution]);
     ffi_boundary(
         "sidereon_static_reference_station_solution_position_ecef",
         SidereonStatus::Panic,
@@ -3725,6 +3770,7 @@ pub unsafe extern "C" fn sidereon_static_reference_station_solution_baseline_ece
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [solution]);
     ffi_boundary(
         "sidereon_static_reference_station_solution_baseline_ecef",
         SidereonStatus::Panic,
@@ -3755,6 +3801,7 @@ pub unsafe extern "C" fn sidereon_static_reference_station_solution_covariance_e
     out_cov: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_cov => len.min(9)], [solution]);
     ffi_boundary(
         "sidereon_static_reference_station_solution_covariance_ecef",
         SidereonStatus::Panic,
@@ -3786,6 +3833,7 @@ pub unsafe extern "C" fn sidereon_static_reference_station_solution_covariance_e
     out_cov: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_cov => len.min(9)], [solution]);
     ffi_boundary(
         "sidereon_static_reference_station_solution_covariance_enu",
         SidereonStatus::Panic,
@@ -3822,6 +3870,7 @@ pub unsafe extern "C" fn sidereon_static_reference_station_solution_diagnostics(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_static_reference_station_solution_diagnostics",
         SidereonStatus::Panic,
@@ -3870,6 +3919,7 @@ pub unsafe extern "C" fn sidereon_static_reference_station_solution_mode_reports
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_static_reference_station_solution_mode_reports",
         SidereonStatus::Panic,
@@ -3987,6 +4037,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_metadata(
     out_metadata: *mut SidereonRtkWideLaneFixedArcMetadata,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_metadata";
+    clear_outputs!([out_metadata], [solution]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_metadata, OP, "out_metadata"));
         let solution = c_try!(require_ref(solution, OP, "solution"));
@@ -4021,6 +4072,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_wide_lane_cyc
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_wide_lane_cycles";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let solution = c_try!(require_ref(solution, OP, "solution"));
@@ -4050,6 +4102,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_dropped_cycle
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_dropped_cycle_slip_sats";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let solution = c_try!(require_ref(solution, OP, "solution"));
@@ -4083,6 +4136,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_split_cycle_s
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_split_cycle_slip_arcs";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let solution = c_try!(require_ref(solution, OP, "solution"));
@@ -4161,6 +4215,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_static(
     out_static: *mut *mut SidereonRtkStaticArcSolution,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_static";
+    clear_outputs!([out_present, out_static], [solution]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         *out_present = false;
@@ -4192,6 +4247,7 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_solution_sequential(
     out_sequential: *mut *mut SidereonRtkArcSolution,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_solution_sequential";
+    clear_outputs!([out_present, out_sequential], [solution]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         *out_present = false;
@@ -4240,6 +4296,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_epoch_count(
     solution: *const SidereonRtkArcSolution,
     out_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_count], [solution]);
     ffi_boundary(
         "sidereon_rtk_arc_solution_epoch_count",
         SidereonStatus::Panic,
@@ -4269,6 +4326,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_epoch_metadata(
     index: usize,
     out: *mut SidereonRtkArcEpochMetadata,
 ) -> SidereonStatus {
+    clear_outputs!([out], [solution]);
     ffi_boundary(
         "sidereon_rtk_arc_solution_epoch_metadata",
         SidereonStatus::Panic,
@@ -4319,6 +4377,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_epoch_used_satellites(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_arc_solution_epoch_used_satellites",
         SidereonStatus::Panic,
@@ -4362,6 +4421,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_epoch_reference_satellites(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_arc_solution_epoch_reference_satellites",
         SidereonStatus::Panic,
@@ -4415,6 +4475,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_epoch_elevation_masked_satell
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_arc_solution_epoch_elevation_masked_satellites",
         SidereonStatus::Panic,
@@ -4487,6 +4548,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_epoch_released_holds(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_rtk_arc_solution_epoch_released_holds";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN,
@@ -4534,6 +4596,7 @@ pub unsafe extern "C" fn sidereon_rtk_static_arc_solution_elevation_mask_converg
     out: *mut bool,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_rtk_static_arc_solution_elevation_mask_converged";
+    clear_outputs!([out], [solution]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             FN, out, "out", solution, "solution"
@@ -4560,6 +4623,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_epoch_sd_ambiguities(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_arc_solution_epoch_sd_ambiguities",
         SidereonStatus::Panic,
@@ -4604,6 +4668,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_epoch_string_ids(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_arc_solution_epoch_string_ids",
         SidereonStatus::Panic,
@@ -4660,6 +4725,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_references(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_arc_solution_references",
         SidereonStatus::Panic,
@@ -4710,6 +4776,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_dropped_sats(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_arc_solution_dropped_sats",
         SidereonStatus::Panic,
@@ -4757,6 +4824,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_split_cycle_slip_arcs(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_arc_solution_split_cycle_slip_arcs",
         SidereonStatus::Panic,
@@ -4804,6 +4872,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_elevation_masked_sats(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_arc_solution_elevation_masked_sats",
         SidereonStatus::Panic,
@@ -4851,6 +4920,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_measurement_covariance(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_rtk_arc_solution_measurement_covariance",
         SidereonStatus::Panic,
@@ -4888,6 +4958,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_final_baseline(
     out_baseline: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_baseline => len.min(3)], [solution]);
     ffi_boundary(
         "sidereon_rtk_arc_solution_final_baseline",
         SidereonStatus::Panic,
@@ -4917,6 +4988,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_solution_final_epoch_count(
     solution: *const SidereonRtkArcSolution,
     out_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_count], [solution]);
     ffi_boundary(
         "sidereon_rtk_arc_solution_final_epoch_count",
         SidereonStatus::Panic,
@@ -5084,6 +5156,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_arc_epoch_count(
     arc: *const SidereonRtkRinexArc,
     out_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_count], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_arc_epoch_count",
         SidereonStatus::Panic,
@@ -5113,6 +5186,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_arc_skipped_epoch_count(
     arc: *const SidereonRtkRinexArc,
     out_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_count], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_arc_skipped_epoch_count",
         SidereonStatus::Panic,
@@ -5150,6 +5224,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_arc_unresolved_carriers(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rtk_rinex_arc_unresolved_carriers";
+    clear_outputs!([out_written, out_required; out => len], [arc]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let arc = c_try!(require_ref(arc, FN_NAME, "arc"));
@@ -5180,6 +5255,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_arc_epoch_metadata(
     index: usize,
     out: *mut SidereonRtkArcEpochOutMetadata,
 ) -> SidereonStatus {
+    clear_outputs!([out], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_arc_epoch_metadata",
         SidereonStatus::Panic,
@@ -5213,6 +5289,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_arc_epoch_base_observations(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_arc_epoch_base_observations",
         SidereonStatus::Panic,
@@ -5246,6 +5323,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_arc_epoch_rover_observations(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_arc_epoch_rover_observations",
         SidereonStatus::Panic,
@@ -5279,6 +5357,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_arc_epoch_satellite_positions(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_arc_epoch_satellite_positions",
         SidereonStatus::Panic,
@@ -5313,6 +5392,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_arc_epoch_base_satellite_positions(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_arc_epoch_base_satellite_positions",
         SidereonStatus::Panic,
@@ -5347,6 +5427,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_arc_epoch_rover_satellite_positions(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_arc_epoch_rover_satellite_positions",
         SidereonStatus::Panic,
@@ -5380,6 +5461,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_arc_wavelengths_m(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_arc_wavelengths_m",
         SidereonStatus::Panic,
@@ -5422,6 +5504,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_arc_offsets_m(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_arc_offsets_m",
         SidereonStatus::Panic,
@@ -5464,6 +5547,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_dual_frequency_arc_epoch_count(
     arc: *const SidereonRtkRinexDualFrequencyArc,
     out_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_count], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_dual_frequency_arc_epoch_count",
         SidereonStatus::Panic,
@@ -5492,6 +5576,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_dual_frequency_arc_skipped_epoch_cou
     arc: *const SidereonRtkRinexDualFrequencyArc,
     out_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_count], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_dual_frequency_arc_skipped_epoch_count",
         SidereonStatus::Panic,
@@ -5530,6 +5615,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_dual_frequency_arc_unresolved_carrie
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rtk_rinex_dual_frequency_arc_unresolved_carriers";
+    clear_outputs!([out_written, out_required; out => len], [arc]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let arc = c_try!(require_ref(arc, FN_NAME, "arc"));
@@ -5561,6 +5647,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_dual_frequency_arc_epoch_metadata(
     index: usize,
     out: *mut SidereonRtkRinexDualFrequencyArcEpochOutMetadata,
 ) -> SidereonStatus {
+    clear_outputs!([out], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_dual_frequency_arc_epoch_metadata",
         SidereonStatus::Panic,
@@ -5595,6 +5682,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_dual_frequency_arc_epoch_sort_key(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_dual_frequency_arc_epoch_sort_key",
         SidereonStatus::Panic,
@@ -5637,6 +5725,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_dual_frequency_arc_epoch_observation
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_dual_frequency_arc_epoch_observations",
         SidereonStatus::Panic,
@@ -5679,6 +5768,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_dual_frequency_arc_epoch_satellite_p
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_dual_frequency_arc_epoch_satellite_positions",
         SidereonStatus::Panic,
@@ -5713,6 +5803,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_dual_frequency_arc_epoch_base_satell
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_dual_frequency_arc_epoch_base_satellite_positions",
         SidereonStatus::Panic,
@@ -5747,6 +5838,7 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_dual_frequency_arc_epoch_rover_satel
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [arc]);
     ffi_boundary(
         "sidereon_rtk_rinex_dual_frequency_arc_epoch_rover_satellite_positions",
         SidereonStatus::Panic,

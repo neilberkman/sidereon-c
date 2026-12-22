@@ -94,6 +94,10 @@ pub unsafe extern "C" fn sidereon_precise_interpolant_transmit_epoch_clock_at_ep
     out_degraded: *mut bool,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_interpolant_transmit_epoch_clock_at_epoch_queries";
+    clear_outputs!(
+        [out_has_clock, out_clock_s, out_degraded],
+        [interpolant, transmit_epoch, selection_epoch]
+    );
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_has_clock.is_null() && !out_clock_s.is_null() && !out_degraded.is_null() {
             let outputs = [
@@ -169,6 +173,7 @@ pub unsafe extern "C" fn sidereon_precise_interpolant_clock_relativity_at_epoch_
     out_term_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_interpolant_clock_relativity_at_epoch_query";
+    clear_outputs!([out_kind, out_term_s], [interpolant, epoch, position_ecef_m => 3]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_kind.is_null() && !out_term_s.is_null() {
             let outputs = [
@@ -263,6 +268,7 @@ pub unsafe extern "C" fn sidereon_precise_interpolant_query_time_scale(
     out_time_scale: *mut u32,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_interpolant_query_time_scale";
+    clear_outputs!([out_has_time_scale, out_time_scale], [interpolant]);
     write_optional_time_scale_result(FN_NAME, out_has_time_scale, out_time_scale, || {
         let interpolant = require_ref(interpolant, FN_NAME, "interpolant")?;
         Ok(sidereon_core::positioning::EphemerisSource::query_time_scale(&interpolant.inner))
@@ -284,6 +290,7 @@ pub unsafe extern "C" fn sidereon_precise_interpolant_velocity_selected_at_epoch
     out_velocity_ecef_m_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_interpolant_velocity_selected_at_epoch_query";
+    clear_outputs!([out_velocity_ecef_m_s => 3], [interpolant, epoch]);
     crate::engine_error::observables_error_operation_boundary(
         FN_NAME,
         SidereonStatus::Panic,
@@ -317,6 +324,7 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_samples_velocity_selected_at
     out_velocity_ecef_m_s: *mut f64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_ephemeris_samples_velocity_selected_at_epoch_query";
+    clear_outputs!([out_velocity_ecef_m_s => 3], [samples, epoch]);
     crate::engine_error::observables_error_operation_boundary(
         FN_NAME,
         SidereonStatus::Panic,
@@ -467,6 +475,7 @@ pub unsafe extern "C" fn sidereon_sp3_precise_ephemeris_accuracy_samples(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_precise_ephemeris_accuracy_samples";
+    clear_outputs!([out_written, out_required; out => len], [sp3]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
@@ -510,6 +519,7 @@ pub unsafe extern "C" fn sidereon_sp3_precise_ephemeris_accuracy_samples_v2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_sp3_precise_ephemeris_accuracy_samples_v2";
+    clear_outputs!([out_written, out_required; out => len], [sp3]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
@@ -664,6 +674,7 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_samples_from_samples_with_ac
     out_error: *mut SidereonPreciseSamplesError,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_ephemeris_samples_from_samples_with_accuracy";
+    clear_outputs!([out_handle, out_error], [samples, accuracy => count]);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_handle = c_try!(require_out(out_handle, FN_NAME, "out_handle"));
         *out_handle = ptr::null_mut();
@@ -702,6 +713,7 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_interpolant_from_samples_wit
     out_error: *mut SidereonPreciseSamplesError,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_ephemeris_interpolant_from_samples_with_accuracy";
+    clear_outputs!([out_handle, out_error], [samples, accuracy => count]);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_handle = c_try!(require_out(out_handle, FN_NAME, "out_handle"));
         *out_handle = ptr::null_mut();
@@ -738,6 +750,7 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_samples_from_samples_with_ac
     out_error: *mut SidereonPreciseSamplesError,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_ephemeris_samples_from_samples_with_accuracy_v2";
+    clear_outputs!([out_handle, out_error], [samples, accuracy => count]);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_handle = c_try!(require_out(out_handle, FN_NAME, "out_handle"));
         *out_handle = ptr::null_mut();
@@ -842,6 +855,7 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_samples_records_v2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_ephemeris_samples_records_v2";
+    clear_outputs!([out_written, out_required; out => len], [samples]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let samples = c_try!(require_ref(samples, FN_NAME, "samples"));
@@ -873,6 +887,7 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_samples_accuracy_records_v2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_ephemeris_samples_accuracy_records_v2";
+    clear_outputs!([out_written, out_required; out => len], [samples]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let samples = c_try!(require_ref(samples, FN_NAME, "samples"));
@@ -905,6 +920,7 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_interpolant_from_samples_wit
     out_error: *mut SidereonPreciseSamplesError,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_precise_ephemeris_interpolant_from_samples_with_accuracy_v2";
+    clear_outputs!([out_handle, out_error], [samples, accuracy => count]);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_handle = c_try!(require_out(out_handle, FN_NAME, "out_handle"));
         *out_handle = ptr::null_mut();
@@ -1278,6 +1294,10 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_samples_sample(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [samples, satellites => satellite_count]
+    );
     crate::engine_error::observables_error_operation_boundary(
         "sidereon_precise_ephemeris_samples_sample",
         SidereonStatus::Panic,
@@ -1322,6 +1342,7 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_samples_predict_ranges(
     options: *const SidereonObservablesOptions,
     out: *mut SidereonRangePrediction,
 ) -> SidereonStatus {
+    clear_outputs!([out => count], [samples, requests => count, options]);
     crate::engine_error::observables_error_operation_boundary(
         "sidereon_precise_ephemeris_samples_predict_ranges",
         SidereonStatus::Panic,
@@ -1571,6 +1592,17 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_samples_observable_states_at
         "sidereon_precise_ephemeris_samples_observable_states_at_j2000_s",
         SidereonStatus::Panic,
         || {
+            if samples.is_null() {
+                let _ = initialize_observable_state_outputs(
+                    "sidereon_precise_ephemeris_samples_observable_states_at_j2000_s",
+                    count,
+                    out_positions_ecef_m,
+                    out_clocks_s,
+                    out_has_clocks_s,
+                    out_element_statuses,
+                    out_result_statuses,
+                );
+            }
             let samples = c_try!(require_ref(
                 samples,
                 "sidereon_precise_ephemeris_samples_observable_states_at_j2000_s",
@@ -1613,6 +1645,17 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_samples_observable_states_at
         "sidereon_precise_ephemeris_samples_observable_states_at_shared_j2000_s",
         SidereonStatus::Panic,
         || {
+            if samples.is_null() {
+                let _ = initialize_observable_state_outputs(
+                    "sidereon_precise_ephemeris_samples_observable_states_at_shared_j2000_s",
+                    satellite_count,
+                    out_positions_ecef_m,
+                    out_clocks_s,
+                    out_has_clocks_s,
+                    out_element_statuses,
+                    out_result_statuses,
+                );
+            }
             let samples = c_try!(require_ref(
                 samples,
                 "sidereon_precise_ephemeris_samples_observable_states_at_shared_j2000_s",
@@ -1656,6 +1699,17 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_interpolant_observable_state
         "sidereon_precise_ephemeris_interpolant_observable_states_at_j2000_s",
         SidereonStatus::Panic,
         || {
+            if interpolant.is_null() {
+                let _ = initialize_observable_state_outputs(
+                    "sidereon_precise_ephemeris_interpolant_observable_states_at_j2000_s",
+                    count,
+                    out_positions_ecef_m,
+                    out_clocks_s,
+                    out_has_clocks_s,
+                    out_element_statuses,
+                    out_result_statuses,
+                );
+            }
             let interpolant = c_try!(require_ref(
                 interpolant,
                 "sidereon_precise_ephemeris_interpolant_observable_states_at_j2000_s",
@@ -1698,6 +1752,17 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_interpolant_observable_state
         "sidereon_precise_ephemeris_interpolant_observable_states_at_shared_j2000_s",
         SidereonStatus::Panic,
         || {
+            if interpolant.is_null() {
+                let _ = initialize_observable_state_outputs(
+                    "sidereon_precise_ephemeris_interpolant_observable_states_at_shared_j2000_s",
+                    satellite_count,
+                    out_positions_ecef_m,
+                    out_clocks_s,
+                    out_has_clocks_s,
+                    out_element_statuses,
+                    out_result_statuses,
+                );
+            }
             let interpolant = c_try!(require_ref(
                 interpolant,
                 "sidereon_precise_ephemeris_interpolant_observable_states_at_shared_j2000_s",

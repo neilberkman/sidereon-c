@@ -16,6 +16,7 @@ pub unsafe extern "C" fn sidereon_antenna_pco(
     frequency: *const c_char,
     out_neu: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_neu => 3], [antenna]);
     ffi_boundary("sidereon_antenna_pco", SidereonStatus::Panic, || {
         let antenna = c_try!(require_ref(antenna, "sidereon_antenna_pco", "antenna"));
         c_try!(require_out(out_neu, "sidereon_antenna_pco", "out_neu"));

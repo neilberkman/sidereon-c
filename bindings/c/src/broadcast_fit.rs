@@ -427,6 +427,7 @@ pub unsafe extern "C" fn sidereon_broadcast_fit_options_default(
     out: *mut SidereonBroadcastFitOptions,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_fit_options_default";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         out.write(fit_options_to_c(&CoreBroadcastFitOptions::default()));
@@ -442,6 +443,7 @@ pub unsafe extern "C" fn sidereon_broadcast_fit_options_for_message(
     out: *mut SidereonBroadcastFitOptions,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_fit_options_for_message";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         let msg = c_try!(fit_message_from_c(OP, message));

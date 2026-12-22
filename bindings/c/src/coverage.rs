@@ -32,6 +32,7 @@ pub unsafe extern "C" fn sidereon_coverage_grid_look_angle_error_payload(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_coverage_grid_look_angle_error_payload";
+    clear_outputs!([out_written, out_required; out_payload => len], [grid]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let grid = c_try!(require_ref(grid, FN_NAME, "grid"));
@@ -86,6 +87,11 @@ pub unsafe extern "C" fn sidereon_coverage_look_angles(
     epoch_unix_us: i64,
     out_grid: *mut *mut SidereonCoverageGrid,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_grid],
+        [tles => tle_count, stations => station_count],
+        [crate::pointee_ranges(tles, tle_count)]
+    );
     ffi_boundary(
         "sidereon_coverage_look_angles",
         SidereonStatus::Panic,
@@ -145,6 +151,7 @@ pub unsafe extern "C" fn sidereon_coverage_grid_dimensions(
     out_sat_count: *mut usize,
     out_station_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_sat_count, out_station_count], [grid]);
     ffi_boundary(
         "sidereon_coverage_grid_dimensions",
         SidereonStatus::Panic,
@@ -266,6 +273,7 @@ pub unsafe extern "C" fn sidereon_coverage_grid_visible_mask(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [grid]);
     ffi_boundary(
         "sidereon_coverage_grid_visible_mask",
         SidereonStatus::Panic,
@@ -314,6 +322,7 @@ pub unsafe extern "C" fn sidereon_coverage_grid_access_counts(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [grid]);
     ffi_boundary(
         "sidereon_coverage_grid_access_counts",
         SidereonStatus::Panic,
@@ -361,6 +370,7 @@ pub unsafe extern "C" fn sidereon_coverage_grid_max_elevation_deg(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [grid]);
     ffi_boundary(
         "sidereon_coverage_grid_max_elevation_deg",
         SidereonStatus::Panic,
@@ -414,6 +424,7 @@ pub unsafe extern "C" fn sidereon_coverage_grid_try_visible_mask(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [grid]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_coverage_grid_try_visible_mask",
         SidereonStatus::Panic,
@@ -475,6 +486,7 @@ pub unsafe extern "C" fn sidereon_coverage_grid_try_access_counts(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [grid]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_coverage_grid_try_access_counts",
         SidereonStatus::Panic,

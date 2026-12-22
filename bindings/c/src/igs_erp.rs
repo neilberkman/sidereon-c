@@ -154,6 +154,7 @@ pub unsafe extern "C" fn sidereon_igs_erp_evaluate_at_utc_mjd(
     out: *mut SidereonIgsErpValue,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_igs_erp_evaluate_at_utc_mjd";
+    clear_outputs!([out], [erp, options]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let erp = c_try!(require_ref(erp, OP, "erp"));
         let out = c_try!(require_out(out, OP, "out"));
@@ -199,6 +200,7 @@ pub unsafe extern "C" fn sidereon_igs_erp_records_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_igs_erp_records_json";
+    clear_outputs!([out_written, out_required; out => len], [erp]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let erp = c_try!(require_ref(erp, OP, "erp"));

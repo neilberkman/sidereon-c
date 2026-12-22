@@ -1126,6 +1126,7 @@ pub unsafe extern "C" fn sidereon_data_next_issue_due_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_data_next_issue_due_json";
+    clear_outputs!([out_written, out_required; out => out_len], []);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         if let Err(status) = init_copy_counts(FN_NAME, out_written, out_required) {
             return status;
@@ -1211,6 +1212,7 @@ pub unsafe extern "C" fn sidereon_data_publication_listing_urls_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_data_publication_listing_urls_json";
+    clear_outputs!([out_written, out_required; out => out_len], []);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         if let Err(status) = init_copy_counts(FN_NAME, out_written, out_required) {
             return status;
@@ -1276,6 +1278,7 @@ pub unsafe extern "C" fn sidereon_data_newest_published_product_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_data_newest_published_product_json";
+    clear_outputs!([out_written, out_required; out => out_len], []);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         if let Err(status) = init_copy_counts(FN_NAME, out_written, out_required) {
             return status;
@@ -1366,6 +1369,7 @@ pub unsafe extern "C" fn sidereon_data_predicted_ionex_line_candidates_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_data_predicted_ionex_line_candidates_json";
+    clear_outputs!([out_written, out_required; out => out_len], []);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         if let Err(status) = init_copy_counts(FN_NAME, out_written, out_required) {
             return status;
@@ -1486,6 +1490,7 @@ pub unsafe extern "C" fn sidereon_data_default_sample_for_date(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_data_default_sample_for_date";
+    clear_outputs!([out_written, out_required; out => out_len], []);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         if let Err(status) = init_copy_counts(FN_NAME, out_written, out_required) {
             return status;
@@ -1553,6 +1558,7 @@ pub unsafe extern "C" fn sidereon_data_supported_samples(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_data_supported_samples";
+    clear_outputs!([out_written, out_required; out => out_len], []);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         if let Err(status) = init_copy_counts(FN_NAME, out_written, out_required) {
             return status;
@@ -1629,6 +1635,7 @@ pub unsafe extern "C" fn sidereon_data_sp3_content_start_convention(
     out_content_start_offset_s: *mut i64,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_data_sp3_content_start_convention";
+    clear_outputs!([out_convention, out_content_start_offset_s], []);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_convention = match require_out(out_convention, FN_NAME, "out_convention") {
             Ok(out) => out,
@@ -1702,6 +1709,7 @@ pub unsafe extern "C" fn sidereon_data_product_identity(
     out_identity: *mut SidereonProductIdentity,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_data_product_identity";
+    clear_outputs!([out_identity], []);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = match require_out(out_identity, FN_NAME, "out_identity") {
             Ok(out) => out,
@@ -1752,6 +1760,7 @@ pub unsafe extern "C" fn sidereon_data_product_identity_cache_key(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_data_product_identity_cache_key";
+    clear_outputs!([out_written, out_required; out => out_len], [identity]);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         if let Err(status) = init_copy_counts(FN_NAME, out_written, out_required) {
             return status;
@@ -1853,6 +1862,7 @@ pub unsafe extern "C" fn sidereon_data_distribution_location(
     out_location: *mut SidereonDistributionLocation,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_data_distribution_location";
+    clear_outputs!([out_location], []);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = match require_out(out_location, FN_NAME, "out_location") {
             Ok(out) => out,
@@ -2185,6 +2195,7 @@ pub unsafe extern "C" fn sidereon_exact_cache_read(
     out_entry: *mut *mut SidereonExactCacheEntry,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_exact_cache_read";
+    clear_outputs!([out_hit, out_entry], [cache]);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let cache = match require_ref(cache, FN_NAME, "cache") {
             Ok(cache) => cache,
@@ -2237,6 +2248,7 @@ pub unsafe extern "C" fn sidereon_exact_cache_read_unlocked(
     out_entry: *mut *mut SidereonExactCacheEntry,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_exact_cache_read_unlocked";
+    clear_outputs!([out_hit, out_entry], [identity]);
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let hit = match require_out(out_hit, FN_NAME, "out_hit") {
             Ok(hit) => hit,
@@ -2299,6 +2311,10 @@ pub unsafe extern "C" fn sidereon_exact_cache_publish(
     out_entry: *mut *mut SidereonExactCacheEntry,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_exact_cache_publish";
+    clear_outputs!(
+        [out_entry],
+        [cache, product => product_len, archive => archive_len, provenance => provenance_len]
+    );
     engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let cache = match require_ref(cache, FN_NAME, "cache") {
             Ok(cache) => cache,
@@ -2423,6 +2439,7 @@ pub unsafe extern "C" fn sidereon_exact_cache_entry_copy_bytes(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_exact_cache_entry_copy_bytes";
+    clear_outputs!([out_written, out_required; out => out_len], [entry]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if let Err(status) = init_copy_counts(FN_NAME, out_written, out_required) {
             return status;
@@ -2466,6 +2483,7 @@ pub unsafe extern "C" fn sidereon_exact_cache_entry_copy_path(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_exact_cache_entry_copy_path";
+    clear_outputs!([out_written, out_required; out => out_len], [entry]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if let Err(status) = init_copy_counts(FN_NAME, out_written, out_required) {
             return status;
@@ -2510,6 +2528,7 @@ pub unsafe extern "C" fn sidereon_exact_cache_entry_copy_id(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_exact_cache_entry_copy_id";
+    clear_outputs!([out_written, out_required; out => out_len], [entry]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if let Err(status) = init_copy_counts(FN_NAME, out_written, out_required) {
             return status;
@@ -2597,6 +2616,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_source_entry(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], []);
     ffi_boundary(
         "sidereon_celestrak_gp_source_entry",
         SidereonStatus::Panic,
@@ -2634,6 +2654,7 @@ pub unsafe extern "C" fn sidereon_navcen_source_entry(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], []);
     ffi_boundary(
         "sidereon_navcen_source_entry",
         SidereonStatus::Panic,
@@ -2670,6 +2691,7 @@ pub unsafe extern "C" fn sidereon_navcen_constellation_url(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], []);
     ffi_boundary(
         "sidereon_navcen_constellation_url",
         SidereonStatus::Panic,
@@ -2734,6 +2756,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_url(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_gp_url";
+    clear_outputs!([out_written, out_required; out => out_len], [value => value_len]);
     engine_error_operation_boundary(NAME, SidereonStatus::Panic, || {
         if !value.is_null() && value_len != 0 {
             let input = c_try!(super::checked_output_range(
@@ -2829,6 +2852,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_catalog_number_url(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_gp_catalog_number_url";
+    clear_outputs!([out_written, out_required; out => out_len], []);
     engine_error_operation_boundary(NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(NAME, out_written, out_required));
         let format = c_try!(gp_format(format));
@@ -2885,6 +2909,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_special_url(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_gp_special_url";
+    clear_outputs!([out_written, out_required; out => out_len], []);
     engine_error_operation_boundary(NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(NAME, out_written, out_required));
         let format = c_try!(gp_format(format));
@@ -2987,6 +3012,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_response_counts(
     records: *mut usize,
     rejected: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([records, rejected], [response]);
     ffi_boundary(
         "sidereon_celestrak_gp_response_counts",
         SidereonStatus::Panic,
@@ -3055,6 +3081,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_response_equal(
     right: *const SidereonCelestrakGpResponse,
     out: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out], [left, right]);
     ffi_boundary(
         "sidereon_celestrak_gp_response_equal",
         SidereonStatus::Panic,
@@ -3110,6 +3137,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_response_raw(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_gp_response_raw";
+    clear_outputs!([out_written, out_required; out => out_len], [response]);
     ffi_boundary(NAME, SidereonStatus::Panic, || {
         c_try!(super::reject_outputs_overlapping_handle(
             NAME,
@@ -3215,6 +3243,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_response_record_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_gp_response_record_json";
+    clear_outputs!([out_written, out_required; out => out_len], [response]);
     ffi_boundary(NAME, SidereonStatus::Panic, || {
         c_try!(super::reject_outputs_overlapping_handle(
             NAME,
@@ -3374,6 +3403,7 @@ pub unsafe extern "C" fn sidereon_celestrak_group(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_group";
+    clear_outputs!([out_written, out_required; out => out_len], []);
     ffi_boundary(NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(NAME, out_written, out_required));
         let system = c_try!(super::gnss_system_from_c_code(NAME, "system", system));
@@ -3405,6 +3435,7 @@ pub unsafe extern "C" fn sidereon_celestrak_constellation_url(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_constellation_url";
+    clear_outputs!([out_written, out_required; out => out_len], []);
     engine_error_operation_boundary(NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(NAME, out_written, out_required));
         let system = c_try!(super::gnss_system_from_c_code(NAME, "system", system));
@@ -3436,6 +3467,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_record_to_element_set(
     out: *mut crate::omm::SidereonOmmElementSet,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_gp_record_to_element_set";
+    clear_outputs!([out], [response]);
     engine_error_operation_boundary(NAME, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, NAME, "out"));
         c_try!(super::reject_output_overlaps_handle(
@@ -3481,6 +3513,7 @@ pub unsafe extern "C" fn sidereon_data_allowed_hosts(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_data_allowed_hosts";
+    clear_outputs!([out_written, out_required; out => out_len], []);
     ffi_boundary(NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(NAME, out_written, out_required));
         let json = match serde_json::to_vec(core_data::allowed_hosts()) {
@@ -3513,6 +3546,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_format_as_str(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_gp_format_as_str";
+    clear_outputs!([out_written, out_required; out => out_len], []);
     ffi_boundary(NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(NAME, out_written, out_required));
         let format = c_try!(gp_format(format));
@@ -3542,6 +3576,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_special_as_str(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_gp_special_as_str";
+    clear_outputs!([out_written, out_required; out => out_len], []);
     engine_error_operation_boundary(NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(NAME, out_written, out_required));
         use core_data::CelestrakGpSpecial as S;
@@ -3585,6 +3620,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_record_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_gp_record_equal";
+    clear_outputs!([out], [left, right]);
     ffi_boundary(NAME, SidereonStatus::Panic, || {
         c_try!(super::reject_output_overlaps_handle(
             NAME, out, "out", left, "left"
@@ -3629,6 +3665,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_payload_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_gp_payload_equal";
+    clear_outputs!([out], [left, right]);
     ffi_boundary(NAME, SidereonStatus::Panic, || {
         c_try!(super::reject_output_overlaps_handle(
             NAME, out, "out", left, "left"
@@ -3665,6 +3702,7 @@ pub unsafe extern "C" fn sidereon_celestrak_tle_record_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_tle_record_equal";
+    clear_outputs!([out], [left, right]);
     ffi_boundary(NAME, SidereonStatus::Panic, || {
         c_try!(super::reject_output_overlaps_handle(
             NAME, out, "out", left, "left"
@@ -3707,6 +3745,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_rejection_reason_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_gp_rejection_reason_equal";
+    clear_outputs!([out], [left, right]);
     ffi_boundary(NAME, SidereonStatus::Panic, || {
         c_try!(super::reject_output_overlaps_handle(
             NAME, out, "out", left, "left"
@@ -3744,6 +3783,7 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_structural_error_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const NAME: &str = "sidereon_celestrak_gp_structural_error_equal";
+    clear_outputs!([out], [left, right]);
     ffi_boundary(NAME, SidereonStatus::Panic, || {
         c_try!(super::reject_output_overlaps_handle(
             NAME, out, "out", left, "left"
@@ -5468,6 +5508,7 @@ mod tests {
         assert_eq!(info.payload_len, 0);
         assert!(payload_str.is_empty());
 
+        let mut refused = MaybeUninit::<SidereonProductIdentity>::uninit();
         let status = unsafe {
             sidereon_data_product_identity(
                 center.as_ptr(),
@@ -5477,7 +5518,7 @@ mod tests {
                 12,
                 ptr::null(),
                 ptr::null(),
-                out.as_mut_ptr(),
+                refused.as_mut_ptr(),
             )
         };
         assert_eq!(status, SidereonStatus::InvalidArgument);
@@ -7083,6 +7124,7 @@ pub unsafe extern "C" fn sidereon_data_earth_orientation_product_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_data_earth_orientation_product_json";
+    clear_outputs!([out_written, out_required; out => len], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let code = c_try!(parse_bounded_c_string(OP, "code", code, 64));

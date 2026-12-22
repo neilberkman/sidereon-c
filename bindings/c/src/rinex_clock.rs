@@ -1650,6 +1650,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_parse(
     out_clock: *mut *mut SidereonRinexClock,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_parse";
+    clear_outputs!([out_clock], [text => len]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_clock = c_try!(require_out(out_clock, FN_NAME, "out_clock"));
         let text = clock_text_from_c(FN_NAME, text, len).map(str::to_owned);
@@ -1687,6 +1688,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_parse_result(
     out_result: *mut *mut SidereonRinexClockResult,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_parse_result";
+    clear_outputs!([out_clock, out_result], [text => len]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if out_clock.is_null() || out_result.is_null() {
             if !out_clock.is_null() {
@@ -1739,6 +1741,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_parse_lossy(
     out_clock: *mut *mut SidereonRinexClock,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_parse_lossy";
+    clear_outputs!([out_clock], [text => len]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out_clock = c_try!(require_out(out_clock, FN_NAME, "out_clock"));
         let text = clock_text_from_c(FN_NAME, text, len).map(str::to_owned);
@@ -1959,6 +1962,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_time_system_label(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_time_system_label";
+    clear_outputs!([out_written, out_required; out => len], [clock]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -2010,6 +2014,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_source_line(
     out_present: *mut bool,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_source_line";
+    clear_outputs!([out_written, out_required, out_present; out => len], [clock]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             FN_NAME,
@@ -2146,6 +2151,7 @@ pub unsafe extern "C" fn sidereon_clock_header_records_get(
     out_record: *mut SidereonClockHeaderRecord,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_clock_header_records_get";
+    clear_outputs!([out_record], [records]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_record, FN_NAME, "out_record"));
         c_try!(reject_output_overlaps_handle(
@@ -2178,6 +2184,7 @@ pub unsafe extern "C" fn sidereon_clock_header_records_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_clock_header_records_text";
+    clear_outputs!([out_written, out_required; out => len], [records]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -2231,6 +2238,7 @@ pub unsafe extern "C" fn sidereon_clock_header_records_field_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_clock_header_records_field_text";
+    clear_outputs!([out_written, out_required; out => len], [records]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -2375,6 +2383,7 @@ pub unsafe extern "C" fn sidereon_clock_records_copy(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_clock_records_copy";
+    clear_outputs!([out_written, out_required; out => len], [records]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -2417,6 +2426,7 @@ pub unsafe extern "C" fn sidereon_clock_records_get(
     out_record: *mut SidereonClockRecord,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_clock_records_get";
+    clear_outputs!([out_record], [records]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_record, FN_NAME, "out_record"));
         c_try!(reject_output_overlaps_handle(
@@ -2452,6 +2462,7 @@ pub unsafe extern "C" fn sidereon_clock_records_name(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_clock_records_name";
+    clear_outputs!([out_written, out_required; out => len], [records]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -2508,6 +2519,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_skipped_records(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_skipped_records";
+    clear_outputs!([out_written, out_required; out => len], [clock]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -2565,6 +2577,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_diagnostics(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_diagnostics";
+    clear_outputs!([out_written, out_required; out => len], [clock]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -2617,6 +2630,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_diagnostic_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_diagnostic_text";
+    clear_outputs!([out_written, out_required; out => len], [clock]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -2666,6 +2680,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_notices(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_notices";
+    clear_outputs!([out_written, out_required; out => len], [clock]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -2710,6 +2725,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_satellites(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_satellites";
+    clear_outputs!([out_written, out_required; out => len], [clock]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -2945,6 +2961,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_series_samples(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_series_samples";
+    clear_outputs!([out_written, out_required; out => len], [series]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -3600,6 +3617,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_to_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_to_text";
+    clear_outputs!([out_written, out_required; out => len], [clock]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -3743,6 +3761,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_result_error_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_result_error_text";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -3800,6 +3819,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_result_get_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_result_get_text";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -3845,6 +3865,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_result_departures(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_result_departures";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -3895,6 +3916,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_result_departure_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_result_departure_text";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,
@@ -3941,6 +3963,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_result_record(
     out_record: *mut SidereonClockRecord,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_result_record";
+    clear_outputs!([out_present, out_record], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if !out_present.is_null() && !out_record.is_null() {
             let present_range =
@@ -3997,6 +4020,7 @@ pub unsafe extern "C" fn sidereon_rinex_clock_result_record_name(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_clock_result_record_name";
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             FN_NAME,

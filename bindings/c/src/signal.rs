@@ -95,6 +95,7 @@ pub unsafe extern "C" fn sidereon_carrier_band_label(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary("sidereon_carrier_band_label", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_carrier_band_label",
@@ -414,6 +415,7 @@ pub unsafe extern "C" fn sidereon_default_iono_free_pair(
     out_pair: *mut SidereonCarrierPair,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_pair, out_present], []);
     ffi_boundary(
         "sidereon_default_iono_free_pair",
         SidereonStatus::Panic,
@@ -961,6 +963,7 @@ pub unsafe extern "C" fn sidereon_signal_ca_code(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_signal_ca_code",
         SidereonStatus::Panic,
@@ -1002,6 +1005,7 @@ pub unsafe extern "C" fn sidereon_signal_replica(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [options]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_signal_replica",
         SidereonStatus::Panic,
@@ -1098,6 +1102,7 @@ pub unsafe extern "C" fn sidereon_signal_correlate_against(
     out_i: *mut f64,
     out_q: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_i, out_q], [iq => count, code => code_len]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_signal_correlate_against",
         SidereonStatus::Panic,
@@ -1158,6 +1163,10 @@ pub unsafe extern "C" fn sidereon_signal_acquire(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_result, out_written, out_required; out_doppler_hz => len],
+        [samples => count, options]
+    );
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_signal_acquire",
         SidereonStatus::Panic,
@@ -1232,6 +1241,7 @@ pub unsafe extern "C" fn sidereon_signal_correlation_at(
     lag: i64,
     out: *mut i32,
 ) -> SidereonStatus {
+    clear_outputs!([out], [code_a => count, code_b => count]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_signal_correlation_at",
         SidereonStatus::Panic,
@@ -1277,6 +1287,7 @@ pub unsafe extern "C" fn sidereon_signal_cross_correlation(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [code_a => count, code_b => count]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_signal_cross_correlation",
         SidereonStatus::Panic,
@@ -1331,6 +1342,7 @@ pub unsafe extern "C" fn sidereon_signal_autocorrelation(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [code => count]);
     ffi_boundary(
         "sidereon_signal_autocorrelation",
         SidereonStatus::Panic,
@@ -1514,6 +1526,7 @@ pub struct SidereonSignalAnalysisMultipathEnvelopePoint {
 /// Safety: out must point to a double.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_signal_reference_chip_rate_hz(out: *mut f64) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary(
         "sidereon_signal_reference_chip_rate_hz",
         SidereonStatus::Panic,
@@ -1536,6 +1549,7 @@ pub unsafe extern "C" fn sidereon_signal_reference_chip_rate_hz(out: *mut f64) -
 pub unsafe extern "C" fn sidereon_signal_betz_l1_receiver_bandwidth_hz(
     out: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary(
         "sidereon_signal_betz_l1_receiver_bandwidth_hz",
         SidereonStatus::Panic,
@@ -1564,6 +1578,7 @@ pub unsafe extern "C" fn sidereon_signal_modulation_label(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [modulation]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_signal_modulation_label",
         SidereonStatus::Panic,
@@ -2212,6 +2227,10 @@ pub unsafe extern "C" fn sidereon_signal_multipath_error_envelope(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [modulation, options, delay_chips => delay_count]
+    );
     signal_multipath_envelope_impl(
         "sidereon_signal_multipath_error_envelope",
         SignalMultipathEnvelopeRequest {
@@ -2244,6 +2263,10 @@ pub unsafe extern "C" fn sidereon_signal_analysis_multipath_envelope(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [modulation, options, delay_chips => delay_count]
+    );
     signal_multipath_envelope_impl(
         "sidereon_signal_analysis_multipath_envelope",
         SignalMultipathEnvelopeRequest {

@@ -588,6 +588,7 @@ pub unsafe extern "C" fn sidereon_bias_sinex_to_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [set]);
     bias_write_to_c(
         "sidereon_bias_sinex_to_text",
         set,
@@ -611,6 +612,7 @@ pub unsafe extern "C" fn sidereon_bias_sinex_to_bytes(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [set]);
     bias_write_to_c(
         "sidereon_bias_sinex_to_bytes",
         set,
@@ -635,6 +637,7 @@ pub unsafe extern "C" fn sidereon_code_dcb_to_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [set]);
     bias_write_to_c(
         "sidereon_code_dcb_to_text",
         set,
@@ -658,6 +661,7 @@ pub unsafe extern "C" fn sidereon_code_dcb_to_bytes(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [set]);
     bias_write_to_c(
         "sidereon_code_dcb_to_bytes",
         set,
@@ -753,6 +757,7 @@ pub unsafe extern "C" fn sidereon_bias_set_mode(
     out_has_time_scale: *mut bool,
     out_time_scale: *mut u32,
 ) -> SidereonStatus {
+    clear_outputs!([out_mode, out_has_time_scale, out_time_scale], [set]);
     ffi_boundary("sidereon_bias_set_mode", SidereonStatus::Panic, || {
         clear_last_bias_error();
         let out_mode = c_try!(require_out(out_mode, "sidereon_bias_set_mode", "out_mode"));
@@ -1250,6 +1255,7 @@ pub unsafe extern "C" fn sidereon_last_bias_error(
     out_error: *mut SidereonBiasErrorInfo,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_last_bias_error";
+    clear_outputs!([out_error], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_error, FN_NAME, "out_error"));
         *out = LAST_BIAS_ERROR.with(|slot| {
@@ -1276,6 +1282,7 @@ pub unsafe extern "C" fn sidereon_last_bias_error_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_last_bias_error_text";
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let part = match part {
@@ -1326,6 +1333,7 @@ pub unsafe extern "C" fn sidereon_bias_set_notice(
     index: usize,
     out_notice: *mut SidereonBiasNotice,
 ) -> SidereonStatus {
+    clear_outputs!([out_notice], [set]);
     let fn_name = "sidereon_bias_set_notice";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         clear_last_bias_error();
@@ -1354,6 +1362,7 @@ pub unsafe extern "C" fn sidereon_bias_set_notice_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [set]);
     let fn_name = "sidereon_bias_set_notice_text";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         clear_last_bias_error();
@@ -1403,6 +1412,7 @@ pub unsafe extern "C" fn sidereon_bias_set_record(
     index: usize,
     out_record: *mut SidereonBiasRecord,
 ) -> SidereonStatus {
+    clear_outputs!([out_record], [set]);
     ffi_boundary("sidereon_bias_set_record", SidereonStatus::Panic, || {
         clear_last_bias_error();
         let out = c_try!(require_out(
@@ -1447,6 +1457,10 @@ pub unsafe extern "C" fn sidereon_bias_set_code_osb_seconds(
     out_overridden: *mut usize,
     overridden_len: usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_lookup; out_records => records_len, out_overridden => overridden_len],
+        [set]
+    );
     let fn_name = "sidereon_bias_set_code_osb_seconds";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         clear_last_bias_error();
@@ -1501,6 +1515,10 @@ pub unsafe extern "C" fn sidereon_bias_set_phase_osb_cycles(
     out_overridden: *mut usize,
     overridden_len: usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_lookup; out_records => records_len, out_overridden => overridden_len],
+        [set]
+    );
     let fn_name = "sidereon_bias_set_phase_osb_cycles";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         clear_last_bias_error();
@@ -1553,6 +1571,10 @@ pub unsafe extern "C" fn sidereon_bias_set_code_dsb_seconds(
     out_overridden: *mut usize,
     overridden_len: usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_lookup; out_records => records_len, out_overridden => overridden_len],
+        [set]
+    );
     let fn_name = "sidereon_bias_set_code_dsb_seconds";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         clear_last_bias_error();

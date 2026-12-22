@@ -246,6 +246,7 @@ pub unsafe extern "C" fn sidereon_velocity_solution_velocity(
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [solution]);
     ffi_boundary(
         "sidereon_velocity_solution_velocity",
         SidereonStatus::Panic,
@@ -346,6 +347,7 @@ pub unsafe extern "C" fn sidereon_velocity_solution_state_covariance(
     out_m2: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_m2 => len.min(16)], [solution]);
     ffi_boundary(
         "sidereon_velocity_solution_state_covariance",
         SidereonStatus::Panic,
@@ -412,6 +414,7 @@ pub unsafe extern "C" fn sidereon_velocity_solution_used_sat_ids(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_velocity_solution_used_sat_ids",
         SidereonStatus::Panic,
@@ -462,6 +465,7 @@ pub unsafe extern "C" fn sidereon_velocity_solution_residuals(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_velocity_solution_residuals",
         SidereonStatus::Panic,
@@ -728,6 +732,7 @@ pub unsafe extern "C" fn sidereon_ppp_receiver_velocity_state_stationary_at(
     out_state: *mut SidereonPppReceiverVelocityState,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_receiver_velocity_state_stationary_at";
+    clear_outputs!([out_state], [position_m => 3]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         let position = c_try!(require_slice(position_m, 3, FN, "position_m"));
         let out = c_try!(require_out(out_state, FN, "out_state"));
@@ -934,6 +939,13 @@ pub unsafe extern "C" fn sidereon_ppp_velocity_solution_values(
     out_robust_scale_m_s: *mut f64,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_velocity_solution_values";
+    clear_outputs!(
+        [
+            out_velocity_m_s => 3, out_clock_drift_m_s, out_residual_rms_m_s,
+            out_robust_iterations, out_has_robust_scale, out_robust_scale_m_s
+        ],
+        [solution]
+    );
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             FN,
@@ -1070,6 +1082,7 @@ pub unsafe extern "C" fn sidereon_ppp_velocity_solution_used_sats(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_velocity_solution_used_sats";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             FN, out, "out", solution, "solution"
@@ -1110,6 +1123,7 @@ pub unsafe extern "C" fn sidereon_ppp_velocity_solution_downweighted_sats(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_ppp_velocity_solution_downweighted_sats";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(reject_output_overlaps_handle(
             FN, out, "out", solution, "solution"

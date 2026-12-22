@@ -418,6 +418,7 @@ pub unsafe extern "C" fn sidereon_variational_trajectory_state(
     out: *mut SidereonVariationalState,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_variational_trajectory_state";
+    clear_outputs!([out], [trajectory]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(
@@ -453,6 +454,7 @@ pub unsafe extern "C" fn sidereon_variational_trajectory_sensitivity(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_variational_trajectory_sensitivity";
+    clear_outputs!([out_written, out_required; out_matrix => capacity], [trajectory]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -491,6 +493,7 @@ pub unsafe extern "C" fn sidereon_variational_trajectory_count(
     out: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_variational_trajectory_count";
+    clear_outputs!([out], [trajectory]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         c_try!(reject_output_overlaps_handle(

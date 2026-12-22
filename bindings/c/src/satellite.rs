@@ -140,6 +140,7 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_build(
     count: usize,
     out_constellation: *mut *mut SidereonSatelliteConstellation,
 ) -> SidereonStatus {
+    clear_outputs!([out_constellation], [tles => count], [crate::pointee_ranges(tles, count)]);
     ffi_boundary(
         "sidereon_satellite_constellation_build",
         SidereonStatus::Panic,
@@ -668,6 +669,7 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_look_angles_values(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [arcs]);
     ffi_boundary(
         "sidereon_satellite_constellation_look_angles_values",
         SidereonStatus::Panic,
@@ -850,6 +852,7 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_ground_tracks_values(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [tracks]);
     ffi_boundary(
         "sidereon_satellite_constellation_ground_tracks_values",
         SidereonStatus::Panic,
@@ -1003,6 +1006,7 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_passes_values(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [passes]);
     ffi_boundary(
         "sidereon_satellite_constellation_passes_values",
         SidereonStatus::Panic,
@@ -1047,6 +1051,7 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_look_angles_error_payl
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_satellite_constellation_look_angles_error_payload";
+    clear_outputs!([out_written, out_required; out_payload => len], [arcs]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let arcs = c_try!(require_ref(arcs, FN_NAME, "arcs"));
@@ -1077,6 +1082,7 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_ground_tracks_error_pa
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_satellite_constellation_ground_tracks_error_payload";
+    clear_outputs!([out_written, out_required; out_payload => len], [tracks]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let tracks = c_try!(require_ref(tracks, FN_NAME, "tracks"));
@@ -1107,6 +1113,7 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_passes_error_payload(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_satellite_constellation_passes_error_payload";
+    clear_outputs!([out_written, out_required; out_payload => len], [passes]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let passes = c_try!(require_ref(passes, FN_NAME, "passes"));
@@ -1295,6 +1302,7 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_exact_passes_values(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_constellation_exact_passes_values";
+    clear_outputs!([out_written, out_required; out => len], [passes]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let passes = c_try!(require_ref(passes, OP, "passes"));
@@ -1335,6 +1343,7 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_exact_passes_to_utc_pa
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_constellation_exact_passes_to_utc_passes";
+    clear_outputs!([out_written, out_required; out => len], [passes]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let passes = c_try!(require_ref(passes, OP, "passes"));
@@ -1409,6 +1418,7 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_exact_passes_error_pay
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_constellation_exact_passes_error_payload";
+    clear_outputs!([out_written, out_required; out_payload => len], [passes]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let passes = c_try!(require_ref(passes, OP, "passes"));

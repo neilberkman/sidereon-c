@@ -177,6 +177,7 @@ pub unsafe extern "C" fn sidereon_data_problem_init(
     kind: u32,
     out_problem: *mut SidereonDataProblem,
 ) -> SidereonStatus {
+    clear_outputs!([out_problem], []);
     ffi_boundary("sidereon_data_problem_init", SidereonStatus::Panic, || {
         let out_problem = c_try!(require_out(
             out_problem,
@@ -227,6 +228,7 @@ pub unsafe extern "C" fn sidereon_trls_solution_summary(
     sol: *const SidereonTrlsSolution,
     out_summary: *mut SidereonTrlsSummary,
 ) -> SidereonStatus {
+    clear_outputs!([out_summary], [sol]);
     ffi_boundary(
         "sidereon_trls_solution_summary",
         SidereonStatus::Panic,
@@ -268,6 +270,7 @@ pub unsafe extern "C" fn sidereon_trls_solution_x(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary("sidereon_trls_solution_x", SidereonStatus::Panic, || {
         c_try!(reject_outputs_overlapping_handle(
             "sidereon_trls_solution_x",
@@ -326,6 +329,7 @@ pub unsafe extern "C" fn sidereon_trls_solution_residuals(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_trls_solution_residuals",
         SidereonStatus::Panic,
@@ -378,6 +382,7 @@ pub unsafe extern "C" fn sidereon_trls_solution_gradient(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_trls_solution_gradient",
         SidereonStatus::Panic,
@@ -430,6 +435,7 @@ pub unsafe extern "C" fn sidereon_trls_solution_jacobian(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_trls_solution_jacobian",
         SidereonStatus::Panic,
@@ -525,6 +531,7 @@ pub unsafe extern "C" fn sidereon_trls_drop_one_base_summary(
     report: *const SidereonTrlsDropOne,
     out_summary: *mut SidereonTrlsSummary,
 ) -> SidereonStatus {
+    clear_outputs!([out_summary], [report]);
     ffi_boundary(
         "sidereon_trls_drop_one_base_summary",
         SidereonStatus::Panic,
@@ -563,6 +570,7 @@ pub unsafe extern "C" fn sidereon_trls_drop_one_drop_summary(
     index: usize,
     out_summary: *mut SidereonTrlsSummary,
 ) -> SidereonStatus {
+    clear_outputs!([out_summary], [report]);
     ffi_boundary(
         "sidereon_trls_drop_one_drop_summary",
         SidereonStatus::Panic,
@@ -611,6 +619,7 @@ pub unsafe extern "C" fn sidereon_trls_drop_one_drop_x(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_trls_drop_one_drop_x",
         SidereonStatus::Panic,
@@ -671,6 +680,7 @@ pub unsafe extern "C" fn sidereon_trls_drop_one_cost_delta(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_trls_drop_one_cost_delta",
         SidereonStatus::Panic,

@@ -145,6 +145,7 @@ pub unsafe extern "C" fn sidereon_dgnss_correction(
     out_value: *mut f64,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_value, out_present], [corrections]);
     ffi_boundary("sidereon_dgnss_correction", SidereonStatus::Panic, || {
         if !out_value.is_null() && !out_present.is_null() {
             let value_range = c_try!(super::checked_output_range(
@@ -419,6 +420,7 @@ pub unsafe extern "C" fn sidereon_dgnss_applied_counts(
     out_corrected_count: *mut usize,
     out_dropped_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_corrected_count, out_dropped_count], [applied]);
     ffi_boundary(
         "sidereon_dgnss_applied_counts",
         SidereonStatus::Panic,
@@ -452,6 +454,7 @@ pub unsafe extern "C" fn sidereon_dgnss_applied_corrected(
     sat_id_len: usize,
     out_pseudorange_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_pseudorange_m; out_sat_id => sat_id_len], [applied]);
     ffi_boundary(
         "sidereon_dgnss_applied_corrected",
         SidereonStatus::Panic,
@@ -583,6 +586,7 @@ pub unsafe extern "C" fn sidereon_dgnss_solution_baseline(
     len: usize,
     out_baseline_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_vector_m => len.min(3), out_baseline_m], [solution]);
     ffi_boundary(
         "sidereon_dgnss_solution_baseline",
         SidereonStatus::Panic,
@@ -625,6 +629,7 @@ pub unsafe extern "C" fn sidereon_dgnss_solution_dropped_sats(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_dgnss_solution_dropped_sats",
         SidereonStatus::Panic,

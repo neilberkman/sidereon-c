@@ -298,6 +298,7 @@ pub unsafe extern "C" fn sidereon_reliability_report_observations(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_reliability_report_observations",
         SidereonStatus::Panic,

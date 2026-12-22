@@ -391,6 +391,10 @@ pub unsafe extern "C" fn sidereon_frame_teme_to_gcrs(
     out_position_km: *mut f64,
     out_velocity_km_s: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_position_km => 3, out_velocity_km_s => 3],
+        [position_km => 3, velocity_km_s => 3, ts]
+    );
     engine_error_operation_boundary("sidereon_frame_teme_to_gcrs", SidereonStatus::Panic, || {
         if !out_position_km.is_null() && !out_velocity_km_s.is_null() {
             let outputs = [
@@ -1067,6 +1071,7 @@ pub unsafe extern "C" fn sidereon_frame_geocentric_neu_basis(
     out_up: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_frame_geocentric_neu_basis";
+    clear_outputs!([out_north => 3, out_east => 3, out_up => 3], [position_ecef_m => 3]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_north.is_null() && !out_east.is_null() && !out_up.is_null() {
             let outputs = [

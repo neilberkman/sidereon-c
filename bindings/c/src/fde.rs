@@ -910,6 +910,7 @@ pub unsafe extern "C" fn sidereon_fde_solution_excluded_sats(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_fde_solution_excluded_sats",
         SidereonStatus::Panic,
@@ -977,6 +978,7 @@ pub unsafe extern "C" fn sidereon_fde_solution_raim_normalized_residuals(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_fde_solution_raim_normalized_residuals";
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let sol = c_try!(require_ref(sol, FN_NAME, "sol"));
@@ -1004,6 +1006,7 @@ pub unsafe extern "C" fn sidereon_last_fde_unresolved(
     out_info: *mut SidereonFdeUnresolvedInfo,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_last_fde_unresolved";
+    clear_outputs!([out_info], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_info, FN_NAME, "out_info"));
         *out = SidereonFdeUnresolvedInfo {
@@ -1037,6 +1040,7 @@ pub unsafe extern "C" fn sidereon_last_fde_unresolved_solution(
     out_solution: *mut *mut SidereonSppSolution,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_last_fde_unresolved_solution";
+    clear_outputs!([out_solution], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_solution, FN_NAME, "out_solution"));
         *out = ptr::null_mut();
@@ -1066,6 +1070,7 @@ pub unsafe extern "C" fn sidereon_last_fde_unresolved_excluded_sats(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_last_fde_unresolved_excluded_sats";
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let values: Vec<SidereonSatelliteToken> = LAST_FDE_UNRESOLVED.with(|slot| {
@@ -1108,6 +1113,7 @@ pub unsafe extern "C" fn sidereon_last_fde_unresolved_raim_normalized_residuals(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_last_fde_unresolved_raim_normalized_residuals";
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let rows = LAST_FDE_UNRESOLVED.with(|slot| {

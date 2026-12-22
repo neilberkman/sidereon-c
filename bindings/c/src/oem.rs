@@ -142,6 +142,7 @@ pub unsafe extern "C" fn sidereon_oem_skipped_state(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [oem]);
     ffi_boundary("sidereon_oem_skipped_state", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_oem_skipped_state",
@@ -194,6 +195,7 @@ pub unsafe extern "C" fn sidereon_oem_to_kvn(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [oem]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_oem_to_kvn",
         SidereonStatus::Panic,
@@ -248,6 +250,7 @@ pub unsafe extern "C" fn sidereon_oem_to_xml(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [oem]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_oem_to_xml",
         SidereonStatus::Panic,

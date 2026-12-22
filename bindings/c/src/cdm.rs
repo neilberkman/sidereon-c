@@ -101,6 +101,7 @@ pub unsafe extern "C" fn sidereon_cdm_to_kvn(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [cdm]);
     engine_error_operation_boundary("sidereon_cdm_to_kvn", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_cdm_to_kvn",
@@ -138,6 +139,7 @@ pub unsafe extern "C" fn sidereon_cdm_to_xml(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [cdm]);
     engine_error_operation_boundary("sidereon_cdm_to_xml", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_cdm_to_xml",
@@ -177,6 +179,7 @@ pub unsafe extern "C" fn sidereon_cdm_string_field(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [cdm]);
     ffi_boundary("sidereon_cdm_string_field", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_cdm_string_field",
@@ -237,6 +240,15 @@ pub unsafe extern "C" fn sidereon_cdm_numbers(
     out_collision_probability: *mut f64,
     out_hard_body_radius_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [
+            out_miss_distance_m,
+            out_relative_speed_m_s,
+            out_collision_probability,
+            out_hard_body_radius_m
+        ],
+        [cdm]
+    );
     ffi_boundary("sidereon_cdm_numbers", SidereonStatus::Panic, || {
         let cdm = c_try!(require_ref(cdm, "sidereon_cdm_numbers", "cdm"));
         let c = &cdm.inner;
@@ -270,6 +282,7 @@ pub unsafe extern "C" fn sidereon_cdm_object_state(
     out_velocity: *mut f64,
     out_covariance_rtn: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_position => 3, out_velocity => 3, out_covariance_rtn => 6], [cdm]);
     ffi_boundary("sidereon_cdm_object_state", SidereonStatus::Panic, || {
         let cdm = c_try!(require_ref(cdm, "sidereon_cdm_object_state", "cdm"));
         let obj = match object_index {
@@ -381,6 +394,7 @@ pub unsafe extern "C" fn sidereon_cdm_object_string_field(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [cdm]);
     ffi_boundary(
         "sidereon_cdm_object_string_field",
         SidereonStatus::Panic,
@@ -489,6 +503,7 @@ pub unsafe extern "C" fn sidereon_cdm_object_velocity_covariance(
     out_covariance: *mut f64,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_covariance => 15, out_present], [cdm]);
     ffi_boundary(
         "sidereon_cdm_object_velocity_covariance",
         SidereonStatus::Panic,

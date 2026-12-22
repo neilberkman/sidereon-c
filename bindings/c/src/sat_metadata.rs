@@ -479,6 +479,7 @@ pub unsafe extern "C" fn sidereon_svn_new(
     out: *mut SidereonSvn,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_svn_new";
+    clear_outputs!([out], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         let sys = c_try!(gnss_system_from_c_code(OP, "system", system));
@@ -499,6 +500,7 @@ pub unsafe extern "C" fn sidereon_svn_parse(
     out: *mut SidereonSvn,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_svn_parse";
+    clear_outputs!([out], [text => len]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         let bytes = c_try!(require_slice(text, len, OP, "text"));
@@ -526,6 +528,7 @@ pub unsafe extern "C" fn sidereon_svn_format(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_svn_format";
+    clear_outputs!([out_written, out_required; out => len], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let svn = c_try!(svn_from_c(OP, svn));
@@ -555,6 +558,7 @@ pub unsafe extern "C" fn sidereon_metadata_epoch_new(
     out: *mut SidereonMetadataEpoch,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_metadata_epoch_new";
+    clear_outputs!([out], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         let epoch = match CoreMetadataEpoch::new(year, day_of_year, second_of_day) {
@@ -577,6 +581,7 @@ pub unsafe extern "C" fn sidereon_metadata_epoch_from_calendar(
     out: *mut SidereonMetadataEpoch,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_metadata_epoch_from_calendar";
+    clear_outputs!([out], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         let epoch = match CoreMetadataEpoch::from_calendar(year, month, day, second_of_day) {
@@ -596,6 +601,7 @@ pub unsafe extern "C" fn sidereon_metadata_epoch_from_utc_unix_us(
     out: *mut SidereonMetadataEpoch,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_metadata_epoch_from_utc_unix_us";
+    clear_outputs!([out], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         let epoch = match CoreMetadataEpoch::from_utc_instant(UtcInstant::from_unix_microseconds(
@@ -636,6 +642,7 @@ pub unsafe extern "C" fn sidereon_metadata_epoch_calendar_date(
     out_day: *mut u8,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_metadata_epoch_calendar_date";
+    clear_outputs!([out_year, out_month, out_day], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_year = c_try!(require_out(out_year, OP, "out_year"));
         let out_month = c_try!(require_out(out_month, OP, "out_month"));
@@ -660,6 +667,7 @@ pub unsafe extern "C" fn sidereon_metadata_epoch_parse(
     out: *mut SidereonMetadataEpoch,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_metadata_epoch_parse";
+    clear_outputs!([out], [text => len]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out, OP, "out"));
         let bytes = c_try!(require_slice(text, len, OP, "text"));
@@ -687,6 +695,7 @@ pub unsafe extern "C" fn sidereon_metadata_epoch_format(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_metadata_epoch_format";
+    clear_outputs!([out_written, out_required; out => len], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let epoch = c_try!(epoch_from_c(OP, epoch));
@@ -825,6 +834,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_header_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_header_text";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -869,6 +879,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_identifier_at(
     out_meta: *mut SidereonSatelliteIdentifierMeta,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_identifier_at";
+    clear_outputs!([out_meta], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out_meta, OP, "out_meta"));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -901,6 +912,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_identifier_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_identifier_text";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -931,6 +943,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_prn_assignments(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_prn_assignments";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -969,6 +982,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_prn_assignment_comment(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_prn_assignment_comment";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -990,6 +1004,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_orbital_slots(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_orbital_slots";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -1029,6 +1044,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_orbital_slot_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_orbital_slot_text";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -1058,6 +1074,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_frequency_channels(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_frequency_channels";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -1095,6 +1112,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_masses(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_masses";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -1132,6 +1150,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_centers_of_mass(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_centers_of_mass";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -1169,6 +1188,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_eccentricities(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_eccentricities";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -1209,6 +1229,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_eccentricity_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_eccentricity_text";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -1238,6 +1259,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_transmit_powers(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_transmit_powers";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -1290,6 +1312,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_other_block_info(
     out_line_count: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_other_block_info";
+    clear_outputs!([out_line, out_line_count], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_line = c_try!(require_out(out_line, OP, "out_line"));
         let out_line_count = c_try!(require_out(out_line_count, OP, "out_line_count"));
@@ -1318,6 +1341,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_other_block_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_other_block_text";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -1349,6 +1373,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_other_block_line(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_other_block_line";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -1375,6 +1400,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_identifier_index(
     out_index: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_identifier_index";
+    clear_outputs!([out_present, out_index], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_index = c_try!(require_out(out_index, OP, "out_index"));
@@ -1402,6 +1428,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_cospar_id(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_cospar_id";
+    clear_outputs!([out_present, out_written, out_required; out => len], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         *out_present = false;
@@ -1433,6 +1460,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_norad_id(
     out_norad_id: *mut u32,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_norad_id";
+    clear_outputs!([out_present, out_norad_id], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_norad_id = c_try!(require_out(out_norad_id, OP, "out_norad_id"));
@@ -1460,6 +1488,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_block(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_block";
+    clear_outputs!([out_present, out_written, out_required; out => len], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         *out_present = false;
@@ -1491,6 +1520,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_svn_for_norad_id(
     out_svn: *mut SidereonSvn,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_svn_for_norad_id";
+    clear_outputs!([out_present, out_svn], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_svn = c_try!(require_out(out_svn, OP, "out_svn"));
@@ -1518,6 +1548,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_svn_for_cospar_id(
     out_svn: *mut SidereonSvn,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_svn_for_cospar_id";
+    clear_outputs!([out_present, out_svn], [metadata, cospar_id => cospar_len]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_svn = c_try!(require_out(out_svn, OP, "out_svn"));
@@ -1549,6 +1580,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_launch_date(
     out_epoch: *mut SidereonMetadataEpoch,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_launch_date";
+    clear_outputs!([out_present, out_epoch], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_epoch = c_try!(require_out(out_epoch, OP, "out_epoch"));
@@ -1574,6 +1606,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_decommission_epoch(
     out_epoch: *mut SidereonMetadataEpoch,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_decommission_epoch";
+    clear_outputs!([out_present, out_epoch], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_epoch = c_try!(require_out(out_epoch, OP, "out_epoch"));
@@ -1599,6 +1632,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_prn_at(
     out_prn: *mut SidereonSatelliteToken,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_prn_at";
+    clear_outputs!([out_present, out_prn], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_prn = c_try!(require_out(out_prn, OP, "out_prn"));
@@ -1627,6 +1661,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_svn_at(
     out_svn: *mut SidereonSvn,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_svn_at";
+    clear_outputs!([out_present, out_svn], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_svn = c_try!(require_out(out_svn, OP, "out_svn"));
@@ -1658,6 +1693,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_prn_history(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_prn_history";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -1699,6 +1735,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_prn_reassignments(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_prn_reassignments";
+    clear_outputs!([out_written, out_required; out => len], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -1740,6 +1777,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_orbital_slot_at(
     out_index: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_orbital_slot_at";
+    clear_outputs!([out_present, out_index], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_index = c_try!(require_out(out_index, OP, "out_index"));
@@ -1772,6 +1810,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_frequency_channel_at(
     out_channel: *mut i8,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_frequency_channel_at";
+    clear_outputs!([out_present, out_channel], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_channel = c_try!(require_out(out_channel, OP, "out_channel"));
@@ -1799,6 +1838,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_mass_kg_at(
     out_mass_kg: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_mass_kg_at";
+    clear_outputs!([out_present, out_mass_kg], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_mass_kg = c_try!(require_out(out_mass_kg, OP, "out_mass_kg"));
@@ -1826,6 +1866,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_center_of_mass_at(
     out_position_m: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_center_of_mass_at";
+    clear_outputs!([out_present, out_position_m => 3], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         *out_present = false;
@@ -1854,6 +1895,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_tx_power_w_at(
     out_power_w: *mut u16,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_tx_power_w_at";
+    clear_outputs!([out_present, out_power_w], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_power_w = c_try!(require_out(out_power_w, OP, "out_power_w"));
@@ -1882,6 +1924,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_eccentricities_of(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_eccentricities_of";
+    clear_outputs!([out_written, out_required; out_indices => len], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let md = c_try!(require_ref(metadata, OP, "metadata"));
@@ -1917,6 +1960,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_identity_at(
     out_identity: *mut SidereonSatelliteIdentityMeta,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_identity_at";
+    clear_outputs!([out_present, out_identity], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_identity = c_try!(require_out(out_identity, OP, "out_identity"));
@@ -1944,6 +1988,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_identity_for_prn_at(
     out_identity: *mut SidereonSatelliteIdentityMeta,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_metadata_identity_for_prn_at";
+    clear_outputs!([out_present, out_identity], [metadata]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_identity = c_try!(require_out(out_identity, OP, "out_identity"));
@@ -2030,6 +2075,7 @@ pub unsafe extern "C" fn sidereon_satellite_identity_list_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_satellite_identity_list_text";
+    clear_outputs!([out_written, out_required; out => len], [list]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let list = c_try!(require_ref(list, OP, "list"));
@@ -2129,6 +2175,7 @@ pub unsafe extern "C" fn sidereon_dated_catalog_epoch(
     out_epoch: *mut SidereonMetadataEpoch,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_dated_catalog_epoch";
+    clear_outputs!([out_has_epoch, out_epoch], [dated]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_has = c_try!(require_out(out_has_epoch, OP, "out_has_epoch"));
         let out_ep = c_try!(require_out(out_epoch, OP, "out_epoch"));
@@ -2167,6 +2214,7 @@ pub unsafe extern "C" fn sidereon_dated_catalog_record_at(
     out_record: *mut SidereonConstellationRecord,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_dated_catalog_record_at";
+    clear_outputs!([out_record], [dated]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out_record, OP, "out_record"));
         let dated = c_try!(require_ref(dated, OP, "dated"));
@@ -2201,6 +2249,7 @@ pub unsafe extern "C" fn sidereon_dated_catalog_record_source_meta(
     out_meta: *mut SidereonSatMetadataSourceMeta,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_dated_catalog_record_source_meta";
+    clear_outputs!([out_present, out_meta], [dated]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_present = c_try!(require_out(out_present, OP, "out_present"));
         let out_meta = c_try!(require_out(out_meta, OP, "out_meta"));
@@ -2239,6 +2288,7 @@ pub unsafe extern "C" fn sidereon_dated_catalog_record_source_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_dated_catalog_record_source_text";
+    clear_outputs!([out_written, out_required; out => len], [dated]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let dated = c_try!(require_ref(dated, OP, "dated"));
@@ -2275,6 +2325,7 @@ pub unsafe extern "C" fn sidereon_dated_catalog_without_norad_id(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_dated_catalog_without_norad_id";
+    clear_outputs!([out_written, out_required; out => len], [dated]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let dated = c_try!(require_ref(dated, OP, "dated"));

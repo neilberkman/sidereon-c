@@ -542,6 +542,7 @@ pub unsafe extern "C" fn sidereon_geodetic_trajectory_components(
     trajectory: *const SidereonGeodeticTrajectory,
     out_components: *mut SidereonGeodeticTrajectoryComponent,
 ) -> SidereonStatus {
+    clear_outputs!([out_components], [trajectory]);
     ffi_boundary(
         "sidereon_geodetic_trajectory_components",
         SidereonStatus::Panic,
@@ -576,6 +577,7 @@ pub unsafe extern "C" fn sidereon_geodetic_trajectory_terms(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [trajectory]);
     ffi_boundary(
         "sidereon_geodetic_trajectory_terms",
         SidereonStatus::Panic,
@@ -623,6 +625,7 @@ pub unsafe extern "C" fn sidereon_geodetic_trajectory_offsets(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [trajectory]);
     ffi_boundary(
         "sidereon_geodetic_trajectory_offsets",
         SidereonStatus::Panic,
@@ -668,6 +671,7 @@ pub unsafe extern "C" fn sidereon_geodetic_trajectory_parameter_covariance(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [trajectory]);
     ffi_boundary(
         "sidereon_geodetic_trajectory_parameter_covariance",
         SidereonStatus::Panic,
@@ -748,6 +752,7 @@ pub unsafe extern "C" fn sidereon_geodetic_detect_steps(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [series, options]);
     engine_error_operation_boundary(
         "sidereon_geodetic_detect_steps",
         SidereonStatus::Panic,
@@ -874,6 +879,7 @@ pub unsafe extern "C" fn sidereon_geodetic_motion_field_common_mode(
     field: *const SidereonGeodeticMotionField,
     out_common_mode: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_common_mode => 3], [field]);
     ffi_boundary(
         "sidereon_geodetic_motion_field_common_mode",
         SidereonStatus::Panic,
@@ -907,6 +913,7 @@ pub unsafe extern "C" fn sidereon_geodetic_motion_field_stations(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [field]);
     ffi_boundary(
         "sidereon_geodetic_motion_field_stations",
         SidereonStatus::Panic,

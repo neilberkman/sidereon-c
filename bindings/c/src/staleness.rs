@@ -167,6 +167,11 @@ pub unsafe extern "C" fn sidereon_select_sp3_over_range(
     out_selection: *mut *mut SidereonSp3,
     out_metadata: *mut SidereonStalenessMetadata,
 ) -> SidereonSelectionStatus {
+    clear_outputs!(
+        [out_selection, out_metadata],
+        [products => product_count],
+        [crate::pointee_ranges(products, product_count)]
+    );
     engine_error_operation_boundary(
         "sidereon_select_sp3_over_range",
         SidereonSelectionStatus::Panic,
@@ -220,6 +225,11 @@ pub unsafe extern "C" fn sidereon_select_sp3(
     out_selection: *mut *mut SidereonSp3,
     out_metadata: *mut SidereonStalenessMetadata,
 ) -> SidereonSelectionStatus {
+    clear_outputs!(
+        [out_selection, out_metadata],
+        [products => product_count],
+        [crate::pointee_ranges(products, product_count)]
+    );
     sidereon_select_sp3_over_range(
         products,
         product_count,
@@ -252,6 +262,11 @@ pub unsafe extern "C" fn sidereon_select_ionex_over_range(
     out_selection: *mut *mut SidereonIonex,
     out_metadata: *mut SidereonStalenessMetadata,
 ) -> SidereonSelectionStatus {
+    clear_outputs!(
+        [out_selection, out_metadata],
+        [products => product_count],
+        [crate::pointee_ranges(products, product_count)]
+    );
     engine_error_operation_boundary(
         "sidereon_select_ionex_over_range",
         SidereonSelectionStatus::Panic,
@@ -310,6 +325,11 @@ pub unsafe extern "C" fn sidereon_select_ionex(
     out_selection: *mut *mut SidereonIonex,
     out_metadata: *mut SidereonStalenessMetadata,
 ) -> SidereonSelectionStatus {
+    clear_outputs!(
+        [out_selection, out_metadata],
+        [products => product_count],
+        [crate::pointee_ranges(products, product_count)]
+    );
     sidereon_select_ionex_over_range(
         products,
         product_count,
@@ -337,6 +357,11 @@ pub unsafe extern "C" fn sidereon_select_ionex_over_instant_range(
     out_epoch_error: *mut SidereonIonexEpochError,
 ) -> SidereonSelectionStatus {
     const FN: &str = "sidereon_select_ionex_over_instant_range";
+    clear_outputs!(
+        [out_selection, out_metadata, out_epoch_error],
+        [products => product_count, start, end],
+        [crate::pointee_ranges(products, product_count)]
+    );
     engine_error_operation_boundary(FN, SidereonSelectionStatus::Panic, || {
         if !out_epoch_error.is_null() {
             *out_epoch_error = no_ionex_epoch_error();
@@ -403,6 +428,11 @@ pub unsafe extern "C" fn sidereon_select_ionex_at_instant(
     out_metadata: *mut SidereonStalenessMetadata,
     out_epoch_error: *mut SidereonIonexEpochError,
 ) -> SidereonSelectionStatus {
+    clear_outputs!(
+        [out_selection, out_metadata, out_epoch_error],
+        [products => product_count, requested],
+        [crate::pointee_ranges(products, product_count)]
+    );
     sidereon_select_ionex_over_instant_range(
         products,
         product_count,

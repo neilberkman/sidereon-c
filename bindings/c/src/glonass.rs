@@ -24,6 +24,7 @@ pub unsafe extern "C" fn sidereon_glonass_g1_frequency_hz(
     channel: i8,
     out: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary(
         "sidereon_glonass_g1_frequency_hz",
         SidereonStatus::Panic,

@@ -65,6 +65,7 @@ pub unsafe extern "C" fn sidereon_last_terrain_error_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     let fn_name = "sidereon_last_terrain_error_text";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(fn_name, out_written, out_required));
@@ -425,6 +426,7 @@ pub unsafe extern "C" fn sidereon_last_terrain_batch_error_text(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_last_terrain_batch_error_text";
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         if part > SidereonTerrainErrorText::Remediation as u32 {
@@ -470,6 +472,7 @@ pub unsafe extern "C" fn sidereon_last_terrain_lookup_error(
     out_error: *mut SidereonTerrainLookupError,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_last_terrain_lookup_error";
+    clear_outputs!([out_error], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_error, FN_NAME, "out_error"));
         *out = LAST_TERRAIN_LOOKUP_ERROR
@@ -511,6 +514,7 @@ pub unsafe extern "C" fn sidereon_vertical_datum_label(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(
         "sidereon_vertical_datum_label",
         SidereonStatus::Panic,
@@ -550,6 +554,7 @@ pub unsafe extern "C" fn sidereon_terrain_geoid_model_label(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(
         "sidereon_terrain_geoid_model_label",
         SidereonStatus::Panic,
@@ -764,6 +769,7 @@ pub struct SidereonTerrainStoreTileIndex {
 pub unsafe extern "C" fn sidereon_last_terrain_store_error(
     out_error: *mut SidereonTerrainStoreError,
 ) -> SidereonStatus {
+    clear_outputs!([out_error], []);
     ffi_boundary(
         "sidereon_last_terrain_store_error",
         SidereonStatus::Panic,
@@ -789,6 +795,7 @@ pub unsafe extern "C" fn sidereon_last_terrain_store_error(
 pub unsafe extern "C" fn sidereon_last_terrain_datum_error(
     out_error: *mut SidereonTerrainDatumError,
 ) -> SidereonStatus {
+    clear_outputs!([out_error], []);
     ffi_boundary(
         "sidereon_last_terrain_datum_error",
         SidereonStatus::Panic,
@@ -816,6 +823,7 @@ pub unsafe extern "C" fn sidereon_terrain_store_checksum64(
     len: usize,
     out_checksum64: *mut u64,
 ) -> SidereonStatus {
+    clear_outputs!([out_checksum64], [bytes => len]);
     ffi_boundary(
         "sidereon_terrain_store_checksum64",
         SidereonStatus::Panic,

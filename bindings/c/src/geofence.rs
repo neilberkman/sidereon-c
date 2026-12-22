@@ -172,6 +172,7 @@ pub unsafe extern "C" fn sidereon_geofence_create(
     out_error: *mut SidereonGeofenceErrorKind,
     out_fence: *mut *mut SidereonGeofence,
 ) -> SidereonStatus {
+    clear_outputs!([out_error, out_fence], [vertices => count]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_geofence_create",
         SidereonStatus::Panic,
@@ -218,6 +219,7 @@ pub unsafe extern "C" fn sidereon_geofence_contains(
     out_error: *mut SidereonGeofenceErrorKind,
     out_contains: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_error, out_contains], [fence]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_geofence_contains",
         SidereonStatus::Panic,
@@ -262,6 +264,7 @@ pub unsafe extern "C" fn sidereon_geofence_distance_to_boundary(
     out_error: *mut SidereonGeofenceErrorKind,
     out_distance_m: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_error, out_distance_m], [fence]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_geofence_distance_to_boundary",
         SidereonStatus::Panic,
@@ -316,6 +319,7 @@ pub unsafe extern "C" fn sidereon_geofence_containment_probability(
     out_error: *mut SidereonGeofenceErrorKind,
     out_probability: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_error, out_probability], [fence, uncertainty]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_geofence_containment_probability",
         SidereonStatus::Panic,
@@ -379,6 +383,7 @@ pub unsafe extern "C" fn sidereon_geofence_containment_probability_with_options(
     out_error: *mut SidereonGeofenceErrorKind,
     out_probability: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_error, out_probability], [fence, uncertainty, options]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_geofence_containment_probability_with_options",
         SidereonStatus::Panic,
@@ -459,6 +464,10 @@ pub unsafe extern "C" fn sidereon_geofence_crossing_probability(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_error, out_written, out_required; out => len],
+        [fence, samples => count, hysteresis]
+    );
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_geofence_crossing_probability",
         SidereonStatus::Panic,
@@ -500,6 +509,10 @@ pub unsafe extern "C" fn sidereon_geofence_crossing_probability_with_options(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_error, out_written, out_required; out => len],
+        [fence, samples => count, hysteresis, options]
+    );
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_geofence_crossing_probability_with_options",
         SidereonStatus::Panic,

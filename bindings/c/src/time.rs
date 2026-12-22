@@ -145,6 +145,7 @@ pub unsafe extern "C" fn sidereon_rtklib_epoch_seconds_since(
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtklib_epoch_seconds_since";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = 0.0;
@@ -307,6 +308,7 @@ pub unsafe extern "C" fn sidereon_time_scale_abbrev(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], []);
     ffi_boundary("sidereon_time_scale_abbrev", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_time_scale_abbrev",
@@ -342,6 +344,7 @@ pub unsafe extern "C" fn sidereon_leap_seconds(
     day: i32,
     out_leap_seconds: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_leap_seconds], []);
     ffi_boundary("sidereon_leap_seconds", SidereonStatus::Panic, || {
         let out = c_try!(require_out(
             out_leap_seconds,
@@ -362,6 +365,7 @@ pub unsafe extern "C" fn sidereon_leap_seconds(
 pub unsafe extern "C" fn sidereon_leap_second_table_info(
     out: *mut SidereonLeapSecondTableInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary(
         "sidereon_leap_second_table_info",
         SidereonStatus::Panic,
@@ -390,6 +394,7 @@ pub unsafe extern "C" fn sidereon_leap_second_table_source(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], []);
     ffi_boundary(
         "sidereon_leap_second_table_source",
         SidereonStatus::Panic,
@@ -421,6 +426,7 @@ pub unsafe extern "C" fn sidereon_leap_second_table_source(
 pub unsafe extern "C" fn sidereon_ut1_coverage_info(
     out: *mut SidereonUt1CoverageInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary("sidereon_ut1_coverage_info", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_ut1_coverage_info", "out"));
         let info = ut1_coverage();
@@ -447,6 +453,7 @@ pub unsafe extern "C" fn sidereon_ut1_coverage_source(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => out_len], []);
     ffi_boundary(
         "sidereon_ut1_coverage_source",
         SidereonStatus::Panic,
@@ -479,6 +486,7 @@ pub unsafe extern "C" fn sidereon_ut1_coverage_covers_jd_tt(
     jd_tt: f64,
     out: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary(
         "sidereon_ut1_coverage_covers_jd_tt",
         SidereonStatus::Panic,
@@ -624,6 +632,7 @@ pub unsafe extern "C" fn sidereon_gnss_week_epoch_julian_day_number(
     out_present: *mut bool,
     out_jdn: *mut i64,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_jdn], []);
     ffi_boundary(
         "sidereon_gnss_week_epoch_julian_day_number",
         SidereonStatus::Panic,
@@ -699,6 +708,7 @@ pub unsafe extern "C" fn sidereon_gnss_week_from_calendar(
     out_present: *mut bool,
     out_week: *mut u32,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_week], []);
     ffi_boundary(
         "sidereon_gnss_week_from_calendar",
         SidereonStatus::Panic,
@@ -815,6 +825,7 @@ pub unsafe extern "C" fn sidereon_gnss_week_and_seconds_of_week(
     out_week: *mut f64,
     out_sow_s: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_week, out_sow_s], []);
     ffi_boundary(
         "sidereon_gnss_week_and_seconds_of_week",
         SidereonStatus::Panic,
@@ -872,6 +883,7 @@ pub unsafe extern "C" fn sidereon_gnss_system_label(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary("sidereon_gnss_system_label", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_gnss_system_label",
@@ -910,6 +922,7 @@ pub unsafe extern "C" fn sidereon_second_of_day(
     second: f64,
     out: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary("sidereon_second_of_day", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_second_of_day", "out"));
         *out = sidereon_core::astro::time::civil::second_of_day(hour, minute, second);
@@ -1009,6 +1022,7 @@ pub unsafe extern "C" fn sidereon_civil_to_j2000_seconds(
     second: f64,
     out: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary(
         "sidereon_civil_to_j2000_seconds",
         SidereonStatus::Panic,
@@ -1032,6 +1046,7 @@ pub unsafe extern "C" fn sidereon_split_jd_to_j2000_seconds(
     jd_fraction: f64,
     out: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary(
         "sidereon_split_jd_to_j2000_seconds",
         SidereonStatus::Panic,
@@ -1062,6 +1077,10 @@ pub unsafe extern "C" fn sidereon_j2000_seconds_to_civil(
     out_minute: *mut i64,
     out_second: *mut i64,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_year, out_month, out_day, out_hour, out_minute, out_second],
+        []
+    );
     ffi_boundary(
         "sidereon_j2000_seconds_to_civil",
         SidereonStatus::Panic,
@@ -1130,6 +1149,7 @@ pub unsafe extern "C" fn sidereon_civil_to_gps_seconds(
     out_gps_seconds: *mut f64,
     out_available: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_gps_seconds, out_available], []);
     ffi_boundary(
         "sidereon_civil_to_gps_seconds",
         SidereonStatus::Panic,
@@ -1341,6 +1361,7 @@ pub unsafe extern "C" fn sidereon_timescales_from_tt_split_validated(
     out_degraded: *mut u32,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_timescales_from_tt_split_validated";
+    clear_outputs!([out, out_degraded], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out.is_null() && !out_degraded.is_null() {
             let out_range = c_try!(checked_output_range(OP, out, 1, "out"));
@@ -1673,6 +1694,7 @@ pub unsafe extern "C" fn sidereon_iso8601_parse_options_v1_default(
     out: *mut SidereonIso8601ParseOptionsV1,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_iso8601_parse_options_v1_default";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let d = sidereon_core::astro::time::Iso8601Options::default();
@@ -1696,6 +1718,7 @@ pub unsafe extern "C" fn sidereon_iso8601_parse_options_v1_rfc3339(
     out: *mut SidereonIso8601ParseOptionsV1,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_iso8601_parse_options_v1_rfc3339";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let d = sidereon_core::astro::time::Iso8601Options::rfc3339();
@@ -1719,6 +1742,7 @@ pub unsafe extern "C" fn sidereon_iso8601_format_options_v1_full(
     out: *mut SidereonIso8601FormatOptionsV1,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_iso8601_format_options_v1_full";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = SidereonIso8601FormatOptionsV1 {
@@ -1742,6 +1766,7 @@ pub unsafe extern "C" fn sidereon_iso8601_format_options_v1_fixed(
     out: *mut SidereonIso8601FormatOptionsV1,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_iso8601_format_options_v1_fixed";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = SidereonIso8601FormatOptionsV1 {
@@ -1910,6 +1935,7 @@ pub unsafe extern "C" fn sidereon_instant_to_iso8601(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_instant_to_iso8601";
+    clear_outputs!([out_written, out_required; out => out_len], [instant]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let instant = c_try!(require_ref(instant, OP, "instant"));
@@ -1949,6 +1975,7 @@ pub unsafe extern "C" fn sidereon_instant_to_iso8601_full_precision(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_instant_to_iso8601_full_precision";
+    clear_outputs!([out_written, out_required; out => out_len], [instant]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let instant = c_try!(require_ref(instant, OP, "instant"));
@@ -1990,6 +2017,7 @@ pub unsafe extern "C" fn sidereon_instant_to_iso8601_with_options(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_instant_to_iso8601_with_options";
+    clear_outputs!([out_written, out_required; out => out_len], [instant, options]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let instant = c_try!(require_ref(instant, OP, "instant"));
@@ -3008,6 +3036,7 @@ pub unsafe extern "C" fn sidereon_ccsds_cds_decode_options_v1_default(
     out: *mut SidereonCcsdsCdsDecodeOptionsV1,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ccsds_cds_decode_options_v1_default";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = SidereonCcsdsCdsDecodeOptionsV1 {
@@ -3134,6 +3163,7 @@ pub unsafe extern "C" fn sidereon_ccsds_cds_encode(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ccsds_cds_encode";
+    clear_outputs!([out_written, out_required; out => out_len], [time]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let time = c_try!(require_ref(time, OP, "time"));
@@ -3224,6 +3254,7 @@ pub unsafe extern "C" fn sidereon_ccsds_cuc_decode_options_v1_default(
     out: *mut SidereonCcsdsCucDecodeOptionsV1,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ccsds_cuc_decode_options_v1_default";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         *out = SidereonCcsdsCucDecodeOptionsV1 {
@@ -3253,6 +3284,7 @@ pub unsafe extern "C" fn sidereon_ccsds_cuc_p_field_from_bytes(
     out_p_field_len: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ccsds_cuc_p_field_from_bytes";
+    clear_outputs!([out, out_p_field_len], [bytes]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out.is_null() && !out_p_field_len.is_null() {
             let out_range = c_try!(checked_output_range(OP, out, 1, "out"));
@@ -3304,6 +3336,7 @@ pub unsafe extern "C" fn sidereon_ccsds_cuc_p_field_to_bytes(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ccsds_cuc_p_field_to_bytes";
+    clear_outputs!([out_written, out_required; out => out_len], [p_field]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let p_field = c_try!(require_ref(p_field, OP, "p_field"));
@@ -3398,6 +3431,7 @@ pub unsafe extern "C" fn sidereon_ccsds_cuc_encode(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ccsds_cuc_encode";
+    clear_outputs!([out_written, out_required; out => out_len], [time]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let time = c_try!(require_ref(time, OP, "time"));
@@ -3503,6 +3537,7 @@ pub unsafe extern "C" fn sidereon_instant_from_utc_civil(
     out_jd_fraction: *mut f64,
     out_j2000_seconds: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_jd_whole, out_jd_fraction, out_j2000_seconds], []);
     ffi_boundary(
         "sidereon_instant_from_utc_civil",
         SidereonStatus::Panic,
@@ -3545,6 +3580,7 @@ pub unsafe extern "C" fn sidereon_instant_from_utc_civil(
 /// Safety: out must point to a double.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_gps_utc_offset_s(jd_utc: f64, out: *mut f64) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary("sidereon_gps_utc_offset_s", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_gps_utc_offset_s", "out"));
         *out = core_gps_utc_offset_s(jd_utc);
@@ -3560,6 +3596,7 @@ pub unsafe extern "C" fn sidereon_gps_utc_offset_s(jd_utc: f64, out: *mut f64) -
 /// Safety: out must point to a double.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_tai_utc_offset_s(jd_utc: f64, out: *mut f64) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary("sidereon_tai_utc_offset_s", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_tai_utc_offset_s", "out"));
         *out = core_tai_utc_offset_s(jd_utc);
@@ -3755,6 +3792,7 @@ pub unsafe extern "C" fn sidereon_exact_epoch_new(
 pub unsafe extern "C" fn sidereon_exact_epoch_j2000(
     out_epoch: *mut *mut SidereonExactEpoch,
 ) -> SidereonStatus {
+    clear_outputs!([out_epoch], []);
     ffi_boundary("sidereon_exact_epoch_j2000", SidereonStatus::Panic, || {
         let out_epoch = c_try!(require_out(
             out_epoch,
@@ -3776,6 +3814,7 @@ pub unsafe extern "C" fn sidereon_exact_epoch_j2000(
 pub unsafe extern "C" fn sidereon_exact_epoch_attoseconds_per_second(
     out_attoseconds: *mut u64,
 ) -> SidereonStatus {
+    clear_outputs!([out_attoseconds], []);
     ffi_boundary(
         "sidereon_exact_epoch_attoseconds_per_second",
         SidereonStatus::Panic,
@@ -4088,6 +4127,15 @@ pub unsafe extern "C" fn sidereon_exact_epoch_components(
     out_residue_digits: *mut i64,
     out_residue_places: *mut u16,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [
+            out_seconds,
+            out_attoseconds,
+            out_residue_digits,
+            out_residue_places
+        ],
+        [epoch]
+    );
     ffi_boundary(
         "sidereon_exact_epoch_components",
         SidereonStatus::Panic,
@@ -4255,6 +4303,7 @@ pub unsafe extern "C" fn sidereon_exact_epoch_split_julian_date(
     out_jd_whole: *mut f64,
     out_fraction: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_jd_whole, out_fraction], [epoch]);
     ffi_boundary(
         "sidereon_exact_epoch_split_julian_date",
         SidereonStatus::Panic,

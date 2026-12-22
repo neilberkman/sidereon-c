@@ -202,6 +202,7 @@ pub unsafe extern "C" fn sidereon_sidereal_filter_output_filtered(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; output, out => len], []);
     sidereal_output_f64(
         "sidereon_sidereal_filter_output_filtered",
         output,
@@ -225,6 +226,7 @@ pub unsafe extern "C" fn sidereon_sidereal_filter_output_template(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; output, out => len], []);
     sidereal_output_f64(
         "sidereon_sidereal_filter_output_template",
         output,
@@ -247,6 +249,7 @@ pub unsafe extern "C" fn sidereon_sidereal_filter_output_coverage(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; output, out => len], []);
     ffi_boundary(
         "sidereon_sidereal_filter_output_coverage",
         SidereonStatus::Panic,
@@ -286,6 +289,7 @@ pub unsafe extern "C" fn sidereon_sidereal_filter_output_under_covered(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; output, out => len], []);
     ffi_boundary(
         "sidereon_sidereal_filter_output_under_covered",
         SidereonStatus::Panic,
@@ -342,6 +346,10 @@ pub unsafe extern "C" fn sidereon_sidereal_periodicity_strength(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [series => count, candidate_periods_s => candidate_count]
+    );
     engine_error_operation_boundary(
         "sidereon_sidereal_periodicity_strength",
         SidereonStatus::Panic,

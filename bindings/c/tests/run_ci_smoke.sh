@@ -394,6 +394,10 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
 "${target_dir}/catalog_refusal_smoke_ci"
 python3 "${here}/check_catalog_refusal_coverage.py"
 
+python3 "${here}/check_output_initialization.py" \
+    --header "${binding_root}/include/sidereon.h" \
+    --lib-dir "${lib_dir}" --work-dir "${target_dir}"
+
 cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -I"${binding_root}/include" "${here}/parity_refusal_smoke.c" \
     -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \

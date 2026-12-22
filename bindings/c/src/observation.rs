@@ -253,6 +253,7 @@ pub unsafe extern "C" fn sidereon_observation_qc_summary(
     report: *const SidereonObservationQcReport,
     out_summary: *mut SidereonObservationQcSummary,
 ) -> SidereonStatus {
+    clear_outputs!([out_summary], [report]);
     ffi_boundary(
         "sidereon_observation_qc_summary",
         SidereonStatus::Panic,
@@ -281,6 +282,7 @@ pub unsafe extern "C" fn sidereon_observation_qc_gaps(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_observation_qc_gaps",
         SidereonStatus::Panic,
@@ -329,6 +331,7 @@ pub unsafe extern "C" fn sidereon_observation_qc_satellites(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_observation_qc_satellites",
         SidereonStatus::Panic,
@@ -375,6 +378,7 @@ pub unsafe extern "C" fn sidereon_observation_qc_satellite_signals(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_observation_qc_satellite_signals",
         SidereonStatus::Panic,
@@ -426,6 +430,7 @@ pub unsafe extern "C" fn sidereon_observation_qc_system_signals(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_observation_qc_system_signals",
         SidereonStatus::Panic,
@@ -477,6 +482,7 @@ pub unsafe extern "C" fn sidereon_observation_qc_clock_jumps(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_observation_qc_clock_jumps",
         SidereonStatus::Panic,
@@ -520,6 +526,7 @@ pub unsafe extern "C" fn sidereon_observation_qc_cycle_slips(
     report: *const SidereonObservationQcReport,
     out_cycle_slips: *mut SidereonObservationQcCycleSlips,
 ) -> SidereonStatus {
+    clear_outputs!([out_cycle_slips], [report]);
     ffi_boundary(
         "sidereon_observation_qc_cycle_slips",
         SidereonStatus::Panic,
@@ -548,6 +555,7 @@ pub unsafe extern "C" fn sidereon_observation_qc_cycle_slip_systems(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_observation_qc_cycle_slip_systems",
         SidereonStatus::Panic,
@@ -591,6 +599,7 @@ pub unsafe extern "C" fn sidereon_observation_qc_multipath_satellites(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_observation_qc_multipath_satellites",
         SidereonStatus::Panic,
@@ -644,6 +653,7 @@ pub unsafe extern "C" fn sidereon_observation_qc_multipath_systems(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_observation_qc_multipath_systems",
         SidereonStatus::Panic,
@@ -702,6 +712,7 @@ pub unsafe extern "C" fn sidereon_observation_qc_render_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_observation_qc_render_text",
         SidereonStatus::Panic,
@@ -741,6 +752,7 @@ pub unsafe extern "C" fn sidereon_observation_qc_render_html(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_observation_qc_render_html",
         SidereonStatus::Panic,
@@ -779,6 +791,7 @@ pub unsafe extern "C" fn sidereon_observation_qc_to_json(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_observation_qc_to_json",
         SidereonStatus::Panic,

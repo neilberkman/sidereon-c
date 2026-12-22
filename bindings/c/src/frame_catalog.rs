@@ -95,6 +95,7 @@ pub struct SidereonHelmertTransform {
 /// Safety: out_count must point to writable size_t storage.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_frame_catalog_count(out_count: *mut usize) -> SidereonStatus {
+    clear_outputs!([out_count], []);
     ffi_boundary(
         "sidereon_frame_catalog_count",
         SidereonStatus::Panic,
@@ -121,6 +122,7 @@ pub unsafe extern "C" fn sidereon_frame_catalog_entries(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(
         "sidereon_frame_catalog_entries",
         SidereonStatus::Panic,
@@ -1095,6 +1097,7 @@ pub unsafe extern "C" fn sidereon_frame_catalog_plate_motion_poles(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_frame_catalog_plate_motion_poles";
+    clear_outputs!([out_written, out_required; out => len], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let model = c_try!(pmm_model(OP, model));
@@ -1172,6 +1175,7 @@ pub unsafe extern "C" fn sidereon_frame_catalog_plate_displacement(
     to_epoch_year: f64,
     out: *mut SidereonTerrestrialPosition,
 ) -> SidereonStatus {
+    clear_outputs!([out], [position]);
     pmm_vector(
         "sidereon_frame_catalog_plate_displacement",
         position,
@@ -1195,6 +1199,7 @@ pub unsafe extern "C" fn sidereon_frame_catalog_propagate_position_on_plate(
     to_epoch_year: f64,
     out: *mut SidereonTerrestrialPosition,
 ) -> SidereonStatus {
+    clear_outputs!([out], [position]);
     pmm_vector(
         "sidereon_frame_catalog_propagate_position_on_plate",
         position,
@@ -1219,6 +1224,7 @@ pub unsafe extern "C" fn sidereon_frame_catalog_plate_velocity(
     out: *mut SidereonTerrestrialVelocity,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_frame_catalog_plate_velocity";
+    clear_outputs!([out], [position]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let position = c_try!(terrestrial_position_from_c(OP, position));
         let plate = c_try!(pmm_plate(OP, plate));
@@ -1253,6 +1259,7 @@ pub unsafe extern "C" fn sidereon_frame_catalog_transform_between_epochs(
     out: *mut SidereonTerrestrialState,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_frame_catalog_transform_between_epochs";
+    clear_outputs!([out], [position]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let position = c_try!(terrestrial_position_from_c(OP, position));
         let from = c_try!(terrestrial_frame_from_c(OP, "from", from));

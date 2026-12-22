@@ -382,6 +382,10 @@ pub unsafe extern "C" fn sidereon_smooth_code(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [arc => count, options => hatch_window_cap]
+    );
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_smooth_code",
         SidereonStatus::Panic,
@@ -436,6 +440,10 @@ pub unsafe extern "C" fn sidereon_smooth_code_v2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_smooth_code_v2";
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [arc => count, options => hatch_window_cap]
+    );
     crate::engine_error::engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let (arc, opts) = c_try!(arc_v2_from_c(FN_NAME, arc, count, options));
@@ -483,6 +491,10 @@ pub unsafe extern "C" fn sidereon_smooth_iono_free_code(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [arc => count, options => hatch_window_cap]
+    );
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_smooth_iono_free_code",
         SidereonStatus::Panic,
@@ -547,6 +559,10 @@ pub unsafe extern "C" fn sidereon_smooth_iono_free_code_v2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_smooth_iono_free_code_v2";
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [arc => count, options => hatch_window_cap]
+    );
     crate::engine_error::engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let (arc, opts) = c_try!(arc_v2_from_c(FN_NAME, arc, count, options));
@@ -739,6 +755,10 @@ pub unsafe extern "C" fn sidereon_combination_ionosphere_free_pseudoranges(
     override_count: usize,
     out: *mut *mut SidereonIonoFreePseudoranges,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out],
+        [band1 => band1_count, band2 => band2_count, overrides => override_count]
+    );
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_combination_ionosphere_free_pseudoranges",
         SidereonStatus::Panic,
@@ -795,6 +815,7 @@ pub unsafe extern "C" fn sidereon_iono_free_pseudoranges_combined(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(
         "sidereon_iono_free_pseudoranges_combined",
         SidereonStatus::Panic,
@@ -847,6 +868,7 @@ pub unsafe extern "C" fn sidereon_iono_free_pseudoranges_dropped(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     ffi_boundary(
         "sidereon_iono_free_pseudoranges_dropped",
         SidereonStatus::Panic,
@@ -921,6 +943,7 @@ pub unsafe extern "C" fn sidereon_detect_cycle_slips(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [arc => count, options]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_detect_cycle_slips",
         SidereonStatus::Panic,
@@ -980,6 +1003,7 @@ pub unsafe extern "C" fn sidereon_detect_cycle_slips_v2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_detect_cycle_slips_v2";
+    clear_outputs!([out_written, out_required; out => len], [arc => count, options]);
     crate::engine_error::engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let (arc, opts) = c_try!(arc_v2_from_c(FN_NAME, arc, count, options));

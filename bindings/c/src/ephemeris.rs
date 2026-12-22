@@ -281,6 +281,7 @@ pub unsafe extern "C" fn sidereon_ephemeris_times_s(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ephemeris]);
     ffi_boundary("sidereon_ephemeris_times_s", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_ephemeris_times_s",
@@ -319,6 +320,7 @@ pub unsafe extern "C" fn sidereon_ephemeris_states(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [ephemeris]);
     ffi_boundary("sidereon_ephemeris_states", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_ephemeris_states",
@@ -558,6 +560,14 @@ pub unsafe extern "C" fn sidereon_propagate_state_with_dense_output(
     out_dense: *mut *mut SidereonDenseOutput,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_propagate_state_with_dense_output";
+    clear_outputs!(
+        [out_final_state, out_dense],
+        [config, environment, additional_forces => additional_force_count],
+        [
+            crate::environment_ranges(environment),
+            crate::pointee_ranges(additional_forces, additional_force_count)
+        ]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_final_state = c_try!(require_out(out_final_state, OP, "out_final_state"));
         let out_dense = c_try!(require_out(out_dense, OP, "out_dense"));
@@ -705,6 +715,14 @@ pub unsafe extern "C" fn sidereon_propagate_state_with_dense_output_and_method(
     out_dense: *mut *mut SidereonDenseOutput,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_propagate_state_with_dense_output_and_method";
+    clear_outputs!(
+        [out_final_state, out_dense],
+        [config, environment, additional_forces => additional_force_count],
+        [
+            crate::environment_ranges(environment),
+            crate::pointee_ranges(additional_forces, additional_force_count)
+        ]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_final_state = c_try!(require_out(out_final_state, OP, "out_final_state"));
         let out_dense = c_try!(require_out(out_dense, OP, "out_dense"));

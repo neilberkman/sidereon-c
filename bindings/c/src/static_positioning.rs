@@ -362,14 +362,14 @@ pub unsafe extern "C" fn sidereon_solve_static_position_sp3(
     out_error: *mut SidereonStaticPositionErrorKind,
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
+    clear_outputs!([out_error, out_solution], [sp3, epochs => epoch_count, options]);
     engine_error_operation_boundary(
         "sidereon_solve_static_position_sp3",
         SidereonStatus::Panic,
         || {
-            let sp3 = c_try!(require_ref(
-                sp3,
-                "sidereon_solve_static_position_sp3",
-                "sp3"
+            let sp3 = c_try!(static_position_validation(
+                out_error,
+                require_ref(sp3, "sidereon_solve_static_position_sp3", "sp3")
             ));
             solve_static_position_common(
                 "sidereon_solve_static_position_sp3",
@@ -398,14 +398,18 @@ pub unsafe extern "C" fn sidereon_solve_static_position_broadcast(
     out_error: *mut SidereonStaticPositionErrorKind,
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
+    clear_outputs!([out_error, out_solution], [broadcast, epochs => epoch_count, options]);
     engine_error_operation_boundary(
         "sidereon_solve_static_position_broadcast",
         SidereonStatus::Panic,
         || {
-            let broadcast = c_try!(require_ref(
-                broadcast,
-                "sidereon_solve_static_position_broadcast",
-                "broadcast"
+            let broadcast = c_try!(static_position_validation(
+                out_error,
+                require_ref(
+                    broadcast,
+                    "sidereon_solve_static_position_broadcast",
+                    "broadcast"
+                )
             ));
             solve_static_position_common(
                 "sidereon_solve_static_position_broadcast",
@@ -430,8 +434,12 @@ pub unsafe extern "C" fn sidereon_solve_static_position_sp3_v2(
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_solve_static_position_sp3_v2";
+    clear_outputs!([out_error, out_solution], [sp3, epochs => epoch_count, options]);
     engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
-        let sp3 = c_try!(require_ref(sp3, FN, "sp3"));
+        let sp3 = c_try!(static_position_validation(
+            out_error,
+            require_ref(sp3, FN, "sp3")
+        ));
         solve_static_position_v2_common(
             FN,
             &sp3.inner,
@@ -454,8 +462,12 @@ pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v2(
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_solve_static_position_broadcast_v2";
+    clear_outputs!([out_error, out_solution], [broadcast, epochs => epoch_count, options]);
     engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
-        let broadcast = c_try!(require_ref(broadcast, FN, "broadcast"));
+        let broadcast = c_try!(static_position_validation(
+            out_error,
+            require_ref(broadcast, FN, "broadcast")
+        ));
         solve_static_position_v2_common(
             FN,
             broadcast.inner.as_ref(),
@@ -487,6 +499,7 @@ pub unsafe extern "C" fn sidereon_solve_static_position_sp3_v3(
     out_error: *mut SidereonStaticPositionErrorKind,
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
+    clear_outputs!([out_error, out_solution], [sp3, epochs => epoch_count, options]);
     solve_static_position_sp3_v3_impl(
         "sidereon_solve_static_position_sp3_v3",
         sp3,
@@ -521,6 +534,7 @@ pub unsafe extern "C" fn sidereon_solve_static_position_sp3_v3_with_nequick_g_ar
     out_error: *mut SidereonStaticPositionErrorKind,
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
+    clear_outputs!([out_error, out_solution], [sp3, epochs => epoch_count, options]);
     solve_static_position_sp3_v3_impl(
         "sidereon_solve_static_position_sp3_v3_with_nequick_g_arithmetic",
         sp3,
@@ -545,7 +559,10 @@ unsafe fn solve_static_position_sp3_v3_impl(
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
     engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
-        let sp3 = c_try!(require_ref(sp3, operation, "sp3"));
+        let sp3 = c_try!(static_position_validation(
+            out_error,
+            require_ref(sp3, operation, "sp3")
+        ));
         solve_static_position_v3_common(
             operation,
             &sp3.inner,
@@ -578,6 +595,7 @@ pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v3(
     out_error: *mut SidereonStaticPositionErrorKind,
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
+    clear_outputs!([out_error, out_solution], [broadcast, epochs => epoch_count, options]);
     solve_static_position_broadcast_v3_impl(
         "sidereon_solve_static_position_broadcast_v3",
         broadcast,
@@ -612,6 +630,7 @@ pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v3_with_nequic
     out_error: *mut SidereonStaticPositionErrorKind,
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
+    clear_outputs!([out_error, out_solution], [broadcast, epochs => epoch_count, options]);
     solve_static_position_broadcast_v3_impl(
         "sidereon_solve_static_position_broadcast_v3_with_nequick_g_arithmetic",
         broadcast,
@@ -636,7 +655,10 @@ unsafe fn solve_static_position_broadcast_v3_impl(
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
     engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
-        let broadcast = c_try!(require_ref(broadcast, operation, "broadcast"));
+        let broadcast = c_try!(static_position_validation(
+            out_error,
+            require_ref(broadcast, operation, "broadcast")
+        ));
         solve_static_position_v3_common(
             operation,
             broadcast.inner.as_ref(),
@@ -773,6 +795,7 @@ pub unsafe extern "C" fn sidereon_static_position_solution_position(
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [solution]);
     ffi_boundary(
         "sidereon_static_position_solution_position",
         SidereonStatus::Panic,
@@ -805,6 +828,7 @@ pub unsafe extern "C" fn sidereon_static_position_solution_geodetic(
     out_geodetic: *mut SidereonGeodetic,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_geodetic, out_present], [solution]);
     ffi_boundary(
         "sidereon_static_position_solution_geodetic",
         SidereonStatus::Panic,
@@ -902,6 +926,7 @@ pub unsafe extern "C" fn sidereon_static_position_solution_position_covariance_e
     out_m2: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_m2 => len.min(9)], [solution]);
     ffi_boundary(
         "sidereon_static_position_solution_position_covariance_ecef_m2",
         SidereonStatus::Panic,
@@ -934,6 +959,7 @@ pub unsafe extern "C" fn sidereon_static_position_solution_position_covariance_e
     out_m2: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_m2 => len.min(9)], [solution]);
     ffi_boundary(
         "sidereon_static_position_solution_position_covariance_enu_m2",
         SidereonStatus::Panic,
@@ -969,6 +995,7 @@ pub unsafe extern "C" fn sidereon_static_position_solution_state_covariance_m2(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_static_position_solution_state_covariance_m2",
         SidereonStatus::Panic,
@@ -1016,6 +1043,7 @@ pub unsafe extern "C" fn sidereon_static_position_solution_clock_biases(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_static_position_solution_clock_biases",
         SidereonStatus::Panic,
@@ -1057,6 +1085,7 @@ pub unsafe extern "C" fn sidereon_static_position_solution_residuals(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_static_position_solution_residuals",
         SidereonStatus::Panic,
@@ -1100,6 +1129,7 @@ pub unsafe extern "C" fn sidereon_static_position_solution_rejected_sats(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_static_position_solution_rejected_sats",
         SidereonStatus::Panic,
@@ -1152,6 +1182,7 @@ pub unsafe extern "C" fn sidereon_static_position_solution_rejected_sats_v2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_static_position_solution_rejected_sats_v2";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN, out_written, out_required));
         let solution = c_try!(require_ref(solution, FN, "solution"));
@@ -1185,6 +1216,7 @@ pub unsafe extern "C" fn sidereon_static_position_solution_epoch_influence(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_static_position_solution_epoch_influence",
         SidereonStatus::Panic,
@@ -1227,6 +1259,7 @@ pub unsafe extern "C" fn sidereon_static_position_solution_satellite_influence(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_static_position_solution_satellite_influence",
         SidereonStatus::Panic,
@@ -1269,6 +1302,7 @@ pub unsafe extern "C" fn sidereon_static_position_solution_satellite_batch_influ
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(
         "sidereon_static_position_solution_satellite_batch_influence",
         SidereonStatus::Panic,

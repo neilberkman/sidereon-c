@@ -677,6 +677,7 @@ pub unsafe extern "C" fn sidereon_has_validity_interval_s(
     out_seconds: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_validity_interval_s";
+    clear_outputs!([out_has_value, out_seconds], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_has_value.is_null() && !out_seconds.is_null() {
             let outputs = [
@@ -762,6 +763,7 @@ pub unsafe extern "C" fn sidereon_has_phase_bias_m(
     out_bias_m: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_phase_bias_m";
+    clear_outputs!([out_has_bias, out_bias_m], [record]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_has_bias.is_null() && !out_bias_m.is_null() {
             let outputs = [
@@ -868,6 +870,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_decode_with_context(
     out_yielded_context: *mut *mut SidereonHasMt1Context,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_decode_with_context";
+    clear_outputs!([out_message, out_yielded_context], [body => body_len, context]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_message.is_null() && !out_yielded_context.is_null() {
             let outputs = [
@@ -944,6 +947,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_encode(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_encode";
+    clear_outputs!([out_written, out_required; out_bytes => out_len], [message]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let message = c_try!(require_ref(message, OP, "message"));
         match message.inner.encode() {
@@ -981,6 +985,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_encode_with_context(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_encode_with_context";
+    clear_outputs!([out_written, out_required; out_bytes => out_len], [message, context]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let message = c_try!(require_ref(message, OP, "message"));
         let ctx_ref = if context.is_null() {
@@ -1336,6 +1341,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_mask_summary(
     out_system_count: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_mask_summary";
+    clear_outputs!([out_has_mask, out_reserved, out_system_count], [message]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_has_mask.is_null() && !out_reserved.is_null() && !out_system_count.is_null() {
             let outputs = [
@@ -1403,6 +1409,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_mask_system_satellites(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_mask_system_satellites";
+    clear_outputs!([out_written, out_required; out => len], [message]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let message = c_try!(require_ref(message, OP, "message"));
@@ -1438,6 +1445,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_mask_system_signals(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_mask_system_signals";
+    clear_outputs!([out_written, out_required; out => len], [message]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let message = c_try!(require_ref(message, OP, "message"));
@@ -1465,6 +1473,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_mask_system_cell_mask(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_mask_system_cell_mask";
+    clear_outputs!([out_written, out_required; out => len], [message]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let message = c_try!(require_ref(message, OP, "message"));
@@ -1490,6 +1499,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_context_ids(
     out_iod_set_id: *mut u8,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_context_ids";
+    clear_outputs!([out_mask_id, out_iod_set_id], [context]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_mask_id.is_null() && !out_iod_set_id.is_null() {
             let outputs = [
@@ -1528,6 +1538,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_context_mask_summary(
     out_system_count: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_context_mask_summary";
+    clear_outputs!([out_reserved, out_system_count], [context]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_reserved.is_null() && !out_system_count.is_null() {
             let outputs = [
@@ -1585,6 +1596,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_context_mask_system_satellites(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_context_mask_system_satellites";
+    clear_outputs!([out_written, out_required; out => len], [context]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let context = c_try!(require_ref(context, OP, "context"));
@@ -1615,6 +1627,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_context_mask_system_signals(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_context_mask_system_signals";
+    clear_outputs!([out_written, out_required; out => len], [context]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let context = c_try!(require_ref(context, OP, "context"));
@@ -1638,6 +1651,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_context_mask_system_cell_mask(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_context_mask_system_cell_mask";
+    clear_outputs!([out_written, out_required; out => len], [context]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let context = c_try!(require_ref(context, OP, "context"));
@@ -1659,6 +1673,10 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_orbit_meta(
     out_record_count: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_orbit_meta";
+    clear_outputs!(
+        [out_has_orbit, out_validity_interval, out_record_count],
+        [message]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_has_orbit = c_try!(require_out(out_has_orbit, OP, "out_has_orbit"));
         let out_vi = c_try!(require_out(
@@ -1690,6 +1708,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_orbit_records(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_orbit_records";
+    clear_outputs!([out_written, out_required; out => len], [message]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let message = c_try!(require_ref(message, OP, "message"));
         let records: Vec<SidereonHasOrbitCorrection> = message
@@ -1714,6 +1733,15 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_clock_meta(
     out_record_count: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_clock_meta";
+    clear_outputs!(
+        [
+            out_has_block,
+            out_validity_interval,
+            out_system_count,
+            out_record_count
+        ],
+        [message]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_has = c_try!(require_out(out_has_block, OP, "out_has_block"));
         let out_vi = c_try!(require_out(
@@ -1754,6 +1782,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_clock_systems(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_clock_systems";
+    clear_outputs!([out_written, out_required; out => len], [message]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let message = c_try!(require_ref(message, OP, "message"));
         let block = if is_subset {
@@ -1785,6 +1814,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_clock_records(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_clock_records";
+    clear_outputs!([out_written, out_required; out => len], [message]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let message = c_try!(require_ref(message, OP, "message"));
         let block = if is_subset {
@@ -1808,6 +1838,10 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_code_bias_meta(
     out_record_count: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_code_bias_meta";
+    clear_outputs!(
+        [out_has_block, out_validity_interval, out_record_count],
+        [message]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_has = c_try!(require_out(out_has_block, OP, "out_has_block"));
         let out_vi = c_try!(require_out(
@@ -1839,6 +1873,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_code_bias_records(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_code_bias_records";
+    clear_outputs!([out_written, out_required; out => len], [message]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let message = c_try!(require_ref(message, OP, "message"));
         let records: Vec<SidereonHasCodeBias> = message
@@ -1860,6 +1895,10 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_phase_bias_meta(
     out_record_count: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_phase_bias_meta";
+    clear_outputs!(
+        [out_has_block, out_validity_interval, out_record_count],
+        [message]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_has = c_try!(require_out(out_has_block, OP, "out_has_block"));
         let out_vi = c_try!(require_out(
@@ -1891,6 +1930,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_phase_bias_records(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_phase_bias_records";
+    clear_outputs!([out_written, out_required; out => len], [message]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let message = c_try!(require_ref(message, OP, "message"));
         let records: Vec<SidereonHasPhaseBias> = message
@@ -1913,6 +1953,7 @@ pub unsafe extern "C" fn sidereon_has_mt1_message_padding_bits(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_mt1_message_padding_bits";
+    clear_outputs!([out_written, out_required; out => len], [message]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let message = c_try!(require_ref(message, OP, "message"));
         copy_has_slice(
@@ -2021,6 +2062,7 @@ pub unsafe extern "C" fn sidereon_has_ingestion_report_code_records(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_ingestion_report_code_records";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let report = c_try!(require_ref(report, OP, "report"));
         let rows: Vec<SidereonHasCodeBiasIngestionRecord> = report
@@ -2043,6 +2085,7 @@ pub unsafe extern "C" fn sidereon_has_ingestion_report_phase_records(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_has_ingestion_report_phase_records";
+    clear_outputs!([out_written, out_required; out => len], [report]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let report = c_try!(require_ref(report, OP, "report"));
         let rows: Vec<SidereonHasPhaseBiasIngestionRecord> = report

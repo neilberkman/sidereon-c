@@ -227,6 +227,7 @@ pub unsafe extern "C" fn sidereon_eop_file_info_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_eop_file_info_json";
+    clear_outputs!([out_written, out_required; out => len], [file]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let file = c_try!(require_ref(file, OP, "file"));
@@ -270,6 +271,7 @@ pub unsafe extern "C" fn sidereon_eop_file_row_json(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_eop_file_row_json";
+    clear_outputs!([out_written, out_required; out => len], [file]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let file = c_try!(require_ref(file, OP, "file"));
@@ -299,6 +301,7 @@ pub unsafe extern "C" fn sidereon_eop_tai_minus_utc_at_mjd(
     has_value: *mut u8,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_eop_tai_minus_utc_at_mjd";
+    clear_outputs!([out, has_value], [file]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let file = c_try!(require_ref(file, OP, "file"));
         let out = c_try!(require_out(out, OP, "out"));
@@ -598,6 +601,7 @@ pub unsafe extern "C" fn sidereon_timescales_from_scale_with_eop(
     out: *mut SidereonTimeScales,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_timescales_from_scale_with_eop";
+    clear_outputs!([out], [file, leap_file, options]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let file = c_try!(require_ref(file, OP, "file"));
         let out = c_try!(require_out(out, OP, "out"));
@@ -753,6 +757,7 @@ pub unsafe extern "C" fn sidereon_eop_polar_motion_provider_orientation_at_tdb_s
     out: *mut SidereonEarthOrientation,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_eop_polar_motion_provider_orientation_at_tdb_seconds";
+    clear_outputs!([out], [provider]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let provider = c_try!(require_ref(provider, OP, "provider"));
         let out = c_try!(require_out(out, OP, "out"));

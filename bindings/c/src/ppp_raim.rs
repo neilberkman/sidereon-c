@@ -278,6 +278,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_geometry_row_equal(
     right: *const SidereonPppRaimGeometryRow,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_ppp_raim_geometry_row_equal";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(geometry_from_c(fn_name, left, 1));
@@ -389,6 +390,7 @@ fn result_info(value: &core::RaimResult) -> SidereonPppRaimResultInfo {
 pub unsafe extern "C" fn sidereon_ppp_raim_config_default(
     out: *mut SidereonPppRaimConfig,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     let fn_name = "sidereon_ppp_raim_config_default";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         *c_try!(require_out(out, fn_name, "out")) = config_from_core(core::RaimConfig::default());
@@ -405,6 +407,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_error_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     let fn_name = "sidereon_ppp_raim_error_text";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let error = match kind {
@@ -454,6 +457,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_fde_error_text(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     let fn_name = "sidereon_ppp_raim_fde_error_text";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let text = match kind {
@@ -485,6 +489,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_global_test(
     config: SidereonPppRaimConfig,
     out: *mut *mut SidereonPppRaimResult,
 ) -> SidereonStatus {
+    clear_outputs!([out], [residuals => residual_count]);
     let fn_name = "sidereon_ppp_raim_global_test";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let rows = c_try!(residuals_from_c(fn_name, residuals, residual_count));
@@ -505,6 +510,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_global_test_with_geometry(
     config: SidereonPppRaimConfig,
     out: *mut *mut SidereonPppRaimResult,
 ) -> SidereonStatus {
+    clear_outputs!([out], [residuals => residual_count, geometry => geometry_count]);
     let fn_name = "sidereon_ppp_raim_global_test_with_geometry";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let residuals = c_try!(residuals_from_c(fn_name, residuals, residual_count));
@@ -526,6 +532,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_per_satellite_statistics(
     config: SidereonPppRaimConfig,
     out: *mut *mut SidereonPppRaimIdentification,
 ) -> SidereonStatus {
+    clear_outputs!([out], [residuals => residual_count, geometry => geometry_count]);
     let fn_name = "sidereon_ppp_raim_per_satellite_statistics";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let residuals = c_try!(residuals_from_c(fn_name, residuals, residual_count));
@@ -550,6 +557,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_protection_levels(
     config: SidereonPppRaimConfig,
     out: *mut SidereonPppRaimProtectionLevels,
 ) -> SidereonStatus {
+    clear_outputs!([out], [geometry => geometry_count]);
     let fn_name = "sidereon_ppp_raim_protection_levels";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let geometry = c_try!(geometry_from_c(fn_name, geometry, geometry_count));
@@ -578,6 +586,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_protection_levels_with_weights(
     config: SidereonPppRaimConfig,
     out: *mut SidereonPppRaimProtectionLevels,
 ) -> SidereonStatus {
+    clear_outputs!([out], [geometry => count, weights => count]);
     let fn_name = "sidereon_ppp_raim_protection_levels_with_weights";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let _ = c_try!(require_out(out, fn_name, "out"));
@@ -642,6 +651,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_fault_free_accuracy_bounds(
     config: SidereonPppRaimConfig,
     out: *mut SidereonPppRaimProtectionLevels,
 ) -> SidereonStatus {
+    clear_outputs!([out], [geometry => count, weights => count]);
     let fn_name = "sidereon_ppp_raim_fault_free_accuracy_bounds";
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let _ = c_try!(require_out(out, fn_name, "out"));
@@ -701,6 +711,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_result_info(
     result: *const SidereonPppRaimResult,
     out: *mut SidereonPppRaimResultInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let fn_name = "sidereon_ppp_raim_result_info";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let result = c_try!(require_ref(result, fn_name, "result"));
@@ -740,6 +751,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_result_most_likely_fault(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let fn_name = "sidereon_ppp_raim_result_most_likely_fault";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let result = c_try!(require_ref(result, fn_name, "result"));
@@ -758,6 +770,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_result_satellite_statistic(
     index: usize,
     out: *mut SidereonPppRaimSatelliteStatistic,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let fn_name = "sidereon_ppp_raim_result_satellite_statistic";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let result = c_try!(require_ref(result, fn_name, "result"));
@@ -786,6 +799,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_result_satellite_id(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let fn_name = "sidereon_ppp_raim_result_satellite_id";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let result = c_try!(require_ref(result, fn_name, "result"));
@@ -811,6 +825,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_result_equal(
     right: *const SidereonPppRaimResult,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_ppp_raim_result_equal";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(require_ref(left, fn_name, "left"));
@@ -837,6 +852,10 @@ pub unsafe extern "C" fn sidereon_ppp_raim_identification_info(
     out_statistic_count: *mut usize,
     out_has_most_likely_fault: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_statistic_count, out_has_most_likely_fault],
+        [identification]
+    );
     let fn_name = "sidereon_ppp_raim_identification_info";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let value = c_try!(require_ref(identification, fn_name, "identification"));
@@ -861,6 +880,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_identification_statistic(
     index: usize,
     out: *mut SidereonPppRaimSatelliteStatistic,
 ) -> SidereonStatus {
+    clear_outputs!([out], [identification]);
     let fn_name = "sidereon_ppp_raim_identification_statistic";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let value = c_try!(require_ref(identification, fn_name, "identification"));
@@ -889,6 +909,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_identification_satellite_id(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [identification]);
     let fn_name = "sidereon_ppp_raim_identification_satellite_id";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let value = c_try!(require_ref(identification, fn_name, "identification"));
@@ -916,6 +937,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_identification_most_likely_fault(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [identification]);
     let fn_name = "sidereon_ppp_raim_identification_most_likely_fault";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let value = c_try!(require_ref(identification, fn_name, "identification"));
@@ -934,6 +956,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_identification_equal(
     right: *const SidereonPppRaimIdentification,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_ppp_raim_identification_equal";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(require_ref(left, fn_name, "left"));
@@ -1049,6 +1072,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_fde_result_info(
     result: *const SidereonPppRaimFdeResult,
     out: *mut SidereonPppRaimFdeInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let fn_name = "sidereon_ppp_raim_fde_result_info";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let result = c_try!(require_ref(result, fn_name, "result"));
@@ -1070,6 +1094,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_fde_result_excluded_satellite(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [result]);
     let fn_name = "sidereon_ppp_raim_fde_result_excluded_satellite";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let result = c_try!(require_ref(result, fn_name, "result"));
@@ -1087,6 +1112,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_fde_result_solution(
     result: *const SidereonPppRaimFdeResult,
     out: *mut *mut SidereonPppFloatSolution,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let fn_name = "sidereon_ppp_raim_fde_result_solution";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let result = c_try!(require_ref(result, fn_name, "result"));
@@ -1106,6 +1132,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_fde_result_raim(
     result: *const SidereonPppRaimFdeResult,
     out: *mut *mut SidereonPppRaimResult,
 ) -> SidereonStatus {
+    clear_outputs!([out], [result]);
     let fn_name = "sidereon_ppp_raim_fde_result_raim";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let result = c_try!(require_ref(result, fn_name, "result"));
@@ -1126,6 +1153,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_fde_result_equal(
     right: *const SidereonPppRaimFdeResult,
     out_equal: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_equal], [left, right]);
     let fn_name = "sidereon_ppp_raim_fde_result_equal";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         let left = c_try!(require_ref(left, fn_name, "left"));

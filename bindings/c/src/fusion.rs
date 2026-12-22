@@ -80,6 +80,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_kind_label(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(
         "sidereon_fusion_filter_kind_label",
         SidereonStatus::Panic,
@@ -119,6 +120,7 @@ pub unsafe extern "C" fn sidereon_fusion_error_state_layout_label(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(
         "sidereon_fusion_error_state_layout_label",
         SidereonStatus::Panic,
@@ -186,6 +188,7 @@ pub unsafe extern "C" fn sidereon_fusion_gnss_fix_status_label(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(
         "sidereon_fusion_gnss_fix_status_label",
         SidereonStatus::Panic,
@@ -757,6 +760,7 @@ pub unsafe extern "C" fn sidereon_fusion_imu_spec_preset(
     grade: u32,
     out: *mut SidereonFusionImuSpec,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     ffi_boundary(
         "sidereon_fusion_imu_spec_preset",
         SidereonStatus::Panic,
@@ -968,6 +972,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_state(
     filter: *const SidereonFusionFilter,
     out: *mut SidereonFusionState,
 ) -> SidereonStatus {
+    clear_outputs!([out], [filter]);
     ffi_boundary(
         "sidereon_fusion_filter_state",
         SidereonStatus::Panic,
@@ -999,6 +1004,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_covariance(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [filter]);
     ffi_boundary(
         "sidereon_fusion_filter_covariance",
         SidereonStatus::Panic,
@@ -1115,6 +1121,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_loose(
     measurement: *const SidereonFusionLooseMeasurement,
     out_update: *mut SidereonFusionUpdate,
 ) -> SidereonStatus {
+    clear_outputs!([out_update], [filter, measurement]);
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_loose",
         SidereonStatus::Panic,
@@ -1157,6 +1164,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_loose_recorded(
     history: *mut SidereonFusionRtsHistoryBuilder,
     out_update: *mut SidereonFusionUpdate,
 ) -> SidereonStatus {
+    clear_outputs!([out_update], [filter, measurement, history]);
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_loose_recorded",
         SidereonStatus::Panic,
@@ -1207,6 +1215,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_loose_time_sync(
     measurement: *const SidereonFusionLooseMeasurement,
     out_update: *mut SidereonFusionTimeSyncUpdate,
 ) -> SidereonStatus {
+    clear_outputs!([out_update], [filter, measurement]);
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_loose_time_sync",
         SidereonStatus::Panic,
@@ -1249,6 +1258,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_stationary(
     out_update: *mut SidereonFusionUpdate,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_update, out_present], [filter]);
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_stationary",
         SidereonStatus::Panic,
@@ -1301,6 +1311,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_stationary_recorded(
     out_update: *mut SidereonFusionUpdate,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_update, out_present], [filter, history]);
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_stationary_recorded",
         SidereonStatus::Panic,
@@ -1359,6 +1370,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_non_holonomic(
     out_update: *mut SidereonFusionUpdate,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_update, out_present], [filter]);
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_non_holonomic",
         SidereonStatus::Panic,
@@ -1412,6 +1424,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_non_holonomic_recorded(
     out_update: *mut SidereonFusionUpdate,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_update, out_present], [filter, history]);
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_non_holonomic_recorded",
         SidereonStatus::Panic,
@@ -1472,6 +1485,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_sp3(
     epoch: *const SidereonFusionTightEpoch,
     out_update: *mut SidereonFusionUpdate,
 ) -> SidereonStatus {
+    clear_outputs!([out_update], [filter, sp3, epoch]);
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_tight_sp3",
         SidereonStatus::Panic,
@@ -1519,6 +1533,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_broadcast(
     epoch: *const SidereonFusionTightEpoch,
     out_update: *mut SidereonFusionUpdate,
 ) -> SidereonStatus {
+    clear_outputs!([out_update], [filter, broadcast, epoch]);
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_tight_broadcast",
         SidereonStatus::Panic,
@@ -1567,6 +1582,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_sp3_recorded(
     history: *mut SidereonFusionRtsHistoryBuilder,
     out_update: *mut SidereonFusionUpdate,
 ) -> SidereonStatus {
+    clear_outputs!([out_update], [filter, sp3, epoch, history]);
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_tight_sp3_recorded",
         SidereonStatus::Panic,
@@ -1625,6 +1641,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_broadcast_recorded(
     history: *mut SidereonFusionRtsHistoryBuilder,
     out_update: *mut SidereonFusionUpdate,
 ) -> SidereonStatus {
+    clear_outputs!([out_update], [filter, broadcast, epoch, history]);
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_tight_broadcast_recorded",
         SidereonStatus::Panic,
@@ -1684,6 +1701,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_sp3_time_sync(
     epoch: *const SidereonFusionTightEpoch,
     out_update: *mut SidereonFusionTimeSyncUpdate,
 ) -> SidereonStatus {
+    clear_outputs!([out_update], [filter, sp3, epoch]);
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_tight_sp3_time_sync",
         SidereonStatus::Panic,
@@ -1734,6 +1752,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_broadcast_time_sync
     epoch: *const SidereonFusionTightEpoch,
     out_update: *mut SidereonFusionTimeSyncUpdate,
 ) -> SidereonStatus {
+    clear_outputs!([out_update], [filter, broadcast, epoch]);
     engine_error_operation_boundary(
         "sidereon_fusion_filter_update_tight_broadcast_time_sync",
         SidereonStatus::Panic,
@@ -1814,6 +1833,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_time_sync_status(
     filter: *const SidereonFusionFilter,
     out: *mut SidereonFusionTimeSyncStatus,
 ) -> SidereonStatus {
+    clear_outputs!([out], [filter]);
     ffi_boundary(
         "sidereon_fusion_filter_time_sync_status",
         SidereonStatus::Panic,
@@ -1847,6 +1867,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_encode_state(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [filter]);
     engine_error_operation_boundary(
         "sidereon_fusion_filter_encode_state",
         SidereonStatus::Panic,
@@ -1923,6 +1944,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_restore_state(
 pub unsafe extern "C" fn sidereon_fusion_rts_history_builder_new(
     out_history: *mut *mut SidereonFusionRtsHistoryBuilder,
 ) -> SidereonStatus {
+    clear_outputs!([out_history], []);
     ffi_boundary(
         "sidereon_fusion_rts_history_builder_new",
         SidereonStatus::Panic,
@@ -2041,6 +2063,7 @@ pub unsafe extern "C" fn sidereon_fusion_rts_history_epoch_count(
     history: *const SidereonFusionRtsHistory,
     out_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_count], [history]);
     ffi_boundary(
         "sidereon_fusion_rts_history_epoch_count",
         SidereonStatus::Panic,
@@ -2071,6 +2094,7 @@ pub unsafe extern "C" fn sidereon_fusion_rts_history_epoch(
     index: usize,
     out_epoch: *mut SidereonFusionRtsEpoch,
 ) -> SidereonStatus {
+    clear_outputs!([out_epoch], [history]);
     ffi_boundary(
         "sidereon_fusion_rts_history_epoch",
         SidereonStatus::Panic,
@@ -2110,6 +2134,7 @@ pub unsafe extern "C" fn sidereon_fusion_rts_history_epoch_predicted_position_ec
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [history]);
     ffi_boundary(
         "sidereon_fusion_rts_history_epoch_predicted_position_ecef_m",
         SidereonStatus::Panic,
@@ -2156,6 +2181,7 @@ pub unsafe extern "C" fn sidereon_fusion_rts_history_epoch_updated_position_ecef
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [history]);
     ffi_boundary(
         "sidereon_fusion_rts_history_epoch_updated_position_ecef_m",
         SidereonStatus::Panic,
@@ -2202,6 +2228,7 @@ pub unsafe extern "C" fn sidereon_fusion_rts_history_epoch_transition_from_previ
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [history]);
     ffi_boundary(
         "sidereon_fusion_rts_history_epoch_transition_from_previous",
         SidereonStatus::Panic,
@@ -2300,6 +2327,10 @@ pub unsafe extern "C" fn sidereon_fusion_velocity_match_outage(
     out_required: *mut usize,
     out_trajectory: *mut SidereonFusionVelocityMatchedTrajectory,
 ) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required, out_trajectory; out_states => out_state_len],
+        [states => state_count, first_good_fix, config]
+    );
     engine_error_operation_boundary(
         "sidereon_fusion_velocity_match_outage",
         SidereonStatus::Panic,
@@ -2387,6 +2418,7 @@ pub unsafe extern "C" fn sidereon_smoothed_fusion_trajectory_epoch_count(
     smoothed: *const SidereonSmoothedFusionTrajectory,
     out_count: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_count], [smoothed]);
     ffi_boundary(
         "sidereon_smoothed_fusion_trajectory_epoch_count",
         SidereonStatus::Panic,
@@ -2417,6 +2449,7 @@ pub unsafe extern "C" fn sidereon_smoothed_fusion_trajectory_epoch(
     index: usize,
     out_epoch: *mut SidereonSmoothedFusionEpoch,
 ) -> SidereonStatus {
+    clear_outputs!([out_epoch], [smoothed]);
     ffi_boundary(
         "sidereon_smoothed_fusion_trajectory_epoch",
         SidereonStatus::Panic,
@@ -2456,6 +2489,7 @@ pub unsafe extern "C" fn sidereon_smoothed_fusion_trajectory_epoch_position_ecef
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [smoothed]);
     ffi_boundary(
         "sidereon_smoothed_fusion_trajectory_epoch_position_ecef_m",
         SidereonStatus::Panic,
@@ -2502,6 +2536,7 @@ pub unsafe extern "C" fn sidereon_smoothed_fusion_trajectory_epoch_error_state_c
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [smoothed]);
     ffi_boundary(
         "sidereon_smoothed_fusion_trajectory_epoch_error_state_correction",
         SidereonStatus::Panic,
@@ -2548,6 +2583,7 @@ pub unsafe extern "C" fn sidereon_smoothed_fusion_trajectory_epoch_covariance(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [smoothed]);
     ffi_boundary(
         "sidereon_smoothed_fusion_trajectory_epoch_covariance",
         SidereonStatus::Panic,
@@ -2595,6 +2631,7 @@ pub unsafe extern "C" fn sidereon_smoothed_fusion_trajectory_epoch_rts_gain_to_n
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [smoothed]);
     ffi_boundary(
         "sidereon_smoothed_fusion_trajectory_epoch_rts_gain_to_next",
         SidereonStatus::Panic,

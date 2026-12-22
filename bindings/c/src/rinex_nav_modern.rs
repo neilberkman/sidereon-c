@@ -771,6 +771,7 @@ pub unsafe extern "C" fn sidereon_modern_nav_message_from_rinex(
     out_message: *mut u32,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_modern_nav_message_from_rinex";
+    clear_outputs!([out_found, out_message], []);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_found.is_null() && !out_message.is_null() {
             let outputs = [
@@ -814,6 +815,7 @@ pub unsafe extern "C" fn sidereon_modern_nav_message_rinex_token(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_modern_nav_message_rinex_token";
+    clear_outputs!([out_written, out_required; out => len], []);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let message = c_try!(modern_nav_message_from_c(OP, message));
@@ -841,6 +843,7 @@ pub unsafe extern "C" fn sidereon_beidou_satellite_type_from_code(
     out_type: *mut u8,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_beidou_satellite_type_from_code";
+    clear_outputs!([out_found, out_type], []);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_found.is_null() && !out_type.is_null() {
             let outputs = [
@@ -947,6 +950,7 @@ pub unsafe extern "C" fn sidereon_modern_broadcast_record_to_rinex(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_modern_broadcast_record_to_rinex";
+    clear_outputs!([out_written, out_required; out => len], [record]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let record = c_try!(require_ref(record, OP, "record"));
@@ -1072,6 +1076,7 @@ pub unsafe extern "C" fn sidereon_encode_rinex_nav_v4_modern(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_encode_rinex_nav_v4_modern";
+    clear_outputs!([out_written, out_required; out => len], [records => record_count]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let records = c_try!(require_slice(records, record_count, OP, "records"));
@@ -1211,6 +1216,7 @@ pub unsafe extern "C" fn sidereon_modern_broadcast_record_issue(
     out_issue: *mut u8,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_modern_broadcast_record_issue";
+    clear_outputs!([out_present, out_issue], [record]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_present.is_null() && !out_issue.is_null() {
             let outputs = [
@@ -1251,6 +1257,7 @@ pub unsafe extern "C" fn sidereon_modern_broadcast_record_validity_limit_s(
     out_limit_s: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_modern_broadcast_record_validity_limit_s";
+    clear_outputs!([out_present, out_limit_s], [record]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_present.is_null() && !out_limit_s.is_null() {
             let outputs = [
@@ -1311,6 +1318,7 @@ pub unsafe extern "C" fn sidereon_modern_broadcast_record_delta_a_m(
     out_delta_a_m: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_modern_broadcast_record_delta_a_m";
+    clear_outputs!([out_present, out_delta_a_m], [record]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_present.is_null() && !out_delta_a_m.is_null() {
             let outputs = [
@@ -1351,6 +1359,7 @@ pub unsafe extern "C" fn sidereon_modern_broadcast_record_transmission_time_sow(
     out_sow: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_modern_broadcast_record_transmission_time_sow";
+    clear_outputs!([out_present, out_sow], [record]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_present.is_null() && !out_sow.is_null() {
             let outputs = [
@@ -1453,6 +1462,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_from_modern_records(
     out_broadcast: *mut *mut SidereonBroadcastEphemeris,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_ephemeris_from_modern_records";
+    clear_outputs!([out_broadcast], [records => record_count]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_broadcast = c_try!(require_out(out_broadcast, OP, "out_broadcast"));
         *out_broadcast = ptr::null_mut();
@@ -1517,6 +1527,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_modern_records(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_ephemeris_modern_records";
+    clear_outputs!([out_written, out_required; out => len], [broadcast]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let broadcast = c_try!(require_ref(broadcast, OP, "broadcast"));
@@ -1591,6 +1602,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_select_modern_record_at(
     out_present: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_ephemeris_select_modern_record_at";
+    clear_outputs!([out_record, out_present], [broadcast]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_record.is_null() && !out_present.is_null() {
             let outputs = [
@@ -1635,6 +1647,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_select_modern_by_issue_at(
     out_present: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_broadcast_ephemeris_select_modern_by_issue_at";
+    clear_outputs!([out_record, out_present], [broadcast]);
     crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         if !out_record.is_null() && !out_present.is_null() {
             let outputs = [

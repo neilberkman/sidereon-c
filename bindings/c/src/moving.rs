@@ -138,6 +138,7 @@ pub unsafe extern "C" fn sidereon_moving_baseline_solution_epoch(
     index: usize,
     out: *mut SidereonMovingBaselineEpochSummary,
 ) -> SidereonStatus {
+    clear_outputs!([out], [solution]);
     ffi_boundary(
         "sidereon_moving_baseline_solution_epoch",
         SidereonStatus::Panic,

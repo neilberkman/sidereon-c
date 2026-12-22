@@ -301,6 +301,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_fit(
     out_elements: *mut SidereonReducedOrbitElements,
     out_stats: *mut SidereonReducedOrbitFitStats,
 ) -> SidereonStatus {
+    clear_outputs!([out_elements, out_stats], [samples => count]);
     engine_error_operation_boundary("sidereon_reduced_orbit_fit", SidereonStatus::Panic, || {
         let out_elements = c_try!(require_out(
             out_elements,
@@ -357,6 +358,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_fit_sp3_source(
     out_elements: *mut SidereonReducedOrbitElements,
     out_stats: *mut SidereonReducedOrbitSourceFitStats,
 ) -> SidereonStatus {
+    clear_outputs!([out_elements, out_stats], [sp3, options]);
     engine_error_operation_boundary(
         "sidereon_reduced_orbit_fit_sp3_source",
         SidereonStatus::Panic,
@@ -428,6 +430,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_fit_tle_source(
     out_elements: *mut SidereonReducedOrbitElements,
     out_stats: *mut SidereonReducedOrbitSourceFitStats,
 ) -> SidereonStatus {
+    clear_outputs!([out_elements, out_stats], [tle, options]);
     engine_error_operation_boundary(
         "sidereon_reduced_orbit_fit_tle_source",
         SidereonStatus::Panic,
@@ -499,6 +502,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_position(
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [elements, epoch]);
     engine_error_operation_boundary(
         "sidereon_reduced_orbit_position",
         SidereonStatus::Panic,
@@ -565,6 +569,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_position_velocity(
     out_pos: *mut f64,
     out_vel: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_pos => 3, out_vel => 3], [elements, epoch]);
     engine_error_operation_boundary(
         "sidereon_reduced_orbit_position_velocity",
         SidereonStatus::Panic,
@@ -681,6 +686,10 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_fit_gcrs_trust_region(
     out_stats: *mut SidereonReducedOrbitFitStats,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_reduced_orbit_fit_gcrs_trust_region";
+    clear_outputs!(
+        [out_elements, out_stats],
+        [samples => sample_count, initial, parameter_scales => parameter_scale_count, options]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_elements = c_try!(require_out(out_elements, OP, "out_elements"));
         let out_stats = c_try!(require_out(out_stats, OP, "out_stats"));
@@ -759,6 +768,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_position_velocity_gcrs_at_offset
     out_velocity_m_s: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_reduced_orbit_position_velocity_gcrs_at_offset";
+    clear_outputs!([out_position_m => 3, out_velocity_m_s => 3], [elements]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_pos = c_try!(require_out_f64_array::<3>(
             out_position_m,
@@ -1020,6 +1030,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_drift_report_entries(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [report]);
     ffi_boundary(
         "sidereon_reduced_orbit_drift_report_entries",
         SidereonStatus::Panic,
@@ -1067,6 +1078,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_drift_report_summary(
     report: *const SidereonReducedOrbitDriftReport,
     out_summary: *mut SidereonReducedOrbitDriftSummary,
 ) -> SidereonStatus {
+    clear_outputs!([out_summary], [report]);
     ffi_boundary(
         "sidereon_reduced_orbit_drift_report_summary",
         SidereonStatus::Panic,
@@ -1271,6 +1283,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_piecewise_info(
     piecewise: *const SidereonReducedOrbitPiecewise,
     out_info: *mut SidereonReducedOrbitPiecewiseInfo,
 ) -> SidereonStatus {
+    clear_outputs!([out_info], [piecewise]);
     ffi_boundary(
         "sidereon_reduced_orbit_piecewise_info",
         SidereonStatus::Panic,
@@ -1305,6 +1318,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_piecewise_segments(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [piecewise]);
     ffi_boundary(
         "sidereon_reduced_orbit_piecewise_segments",
         SidereonStatus::Panic,
@@ -1351,6 +1365,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_piecewise_select_segment(
     out_index: *mut usize,
     out_segment: *mut SidereonReducedOrbitPiecewiseSegment,
 ) -> SidereonStatus {
+    clear_outputs!([out_index, out_segment], [piecewise, epoch]);
     engine_error_operation_boundary(
         "sidereon_reduced_orbit_piecewise_select_segment",
         SidereonStatus::Panic,
@@ -1414,6 +1429,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_piecewise_position(
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [piecewise, epoch]);
     engine_error_operation_boundary(
         "sidereon_reduced_orbit_piecewise_position",
         SidereonStatus::Panic,
@@ -1472,6 +1488,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_piecewise_position_velocity(
     out_pos: *mut f64,
     out_vel: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_pos => 3, out_vel => 3], [piecewise, epoch]);
     engine_error_operation_boundary(
         "sidereon_reduced_orbit_piecewise_position_velocity",
         SidereonStatus::Panic,
@@ -1601,6 +1618,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_fit_piecewise_sp3_source(
     out_piecewise: *mut *mut SidereonReducedOrbitPiecewise,
     out_stats: *mut SidereonReducedOrbitPiecewiseSourceFitStats,
 ) -> SidereonStatus {
+    clear_outputs!([out_piecewise, out_stats], [sp3, options]);
     engine_error_operation_boundary(
         "sidereon_reduced_orbit_fit_piecewise_sp3_source",
         SidereonStatus::Panic,
@@ -1681,6 +1699,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_fit_piecewise_tle_source(
     out_piecewise: *mut *mut SidereonReducedOrbitPiecewise,
     out_stats: *mut SidereonReducedOrbitPiecewiseSourceFitStats,
 ) -> SidereonStatus {
+    clear_outputs!([out_piecewise, out_stats], [tle, options]);
     engine_error_operation_boundary(
         "sidereon_reduced_orbit_fit_piecewise_tle_source",
         SidereonStatus::Panic,

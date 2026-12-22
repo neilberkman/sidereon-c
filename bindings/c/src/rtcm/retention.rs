@@ -245,6 +245,7 @@ pub unsafe extern "C" fn sidereon_rtcm_message_ssr_info_v2(
     out_info: *mut SidereonRtcmSsrInfoV2,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rtcm_message_ssr_info_v2";
+    clear_outputs!([out_info], [messages]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_info, FN_NAME, "out_info"));
         let message = c_try!(rtcm_message_at(FN_NAME, messages, index));
@@ -383,6 +384,7 @@ pub unsafe extern "C" fn sidereon_rtcm_message_trailing_bits(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rtcm_message_trailing_bits";
+    clear_outputs!([out_written, out_required; out => len], [messages]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let message = c_try!(rtcm_message_at(FN_NAME, messages, index));
@@ -514,6 +516,7 @@ pub unsafe extern "C" fn sidereon_rtcm_message_unsupported_body(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rtcm_message_unsupported_body";
+    clear_outputs!([out_written, out_required; out => len], [messages]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let message = c_try!(rtcm_message_at(FN_NAME, messages, index));
@@ -551,6 +554,7 @@ pub unsafe extern "C" fn sidereon_rtcm_build_unsupported(
     out_messages: *mut *mut SidereonRtcmMessages,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rtcm_build_unsupported";
+    clear_outputs!([out_messages], [body => body_len]);
     rtcm_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_messages, FN_NAME, "out_messages"));
         *out = ptr::null_mut();

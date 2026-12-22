@@ -3780,6 +3780,7 @@ pub unsafe extern "C" fn sidereon_last_engine_error_info(
     out: *mut SidereonEngineErrorInfo,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_last_engine_error_info";
+    clear_outputs!([out], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = match require_out(out, FN_NAME, "out") {
             Ok(out) => out,
@@ -3808,6 +3809,7 @@ pub unsafe extern "C" fn sidereon_last_engine_error_payload(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_last_engine_error_payload";
+    clear_outputs!([out_written, out_required; out => len], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let payload = LAST_ENGINE_ERROR.with(|slot| {
             slot.borrow()
@@ -3838,6 +3840,7 @@ pub unsafe extern "C" fn sidereon_observable_row_errors_snapshot(
     out: *mut *mut SidereonObservableRowErrors,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_observable_row_errors_snapshot";
+    clear_outputs!([out], []);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let out = match require_out(out, FN_NAME, "out") {
             Ok(out) => out,
@@ -3857,6 +3860,7 @@ pub unsafe extern "C" fn sidereon_observable_row_errors_count(
     out_count: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_observable_row_errors_count";
+    clear_outputs!([out_count], [errors]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let errors = match crate::require_ref(errors, FN_NAME, "errors") {
             Ok(errors) => errors,
@@ -3879,6 +3883,7 @@ pub unsafe extern "C" fn sidereon_observable_row_errors_info(
     out: *mut SidereonObservableRowErrorInfo,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_observable_row_errors_info";
+    clear_outputs!([out], [errors]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         let errors = match crate::require_ref(errors, FN_NAME, "errors") {
             Ok(errors) => errors,
@@ -3913,6 +3918,7 @@ pub unsafe extern "C" fn sidereon_observable_row_errors_payload(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_observable_row_errors_payload";
+    clear_outputs!([out_written, out_required; out => len], [errors]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         if let Err(status) = init_copy_counts(FN_NAME, out_written, out_required) {
             return status;

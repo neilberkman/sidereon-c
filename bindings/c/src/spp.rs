@@ -821,6 +821,7 @@ pub unsafe extern "C" fn sidereon_spp_solution_position(
     out_xyz: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_xyz => len.min(3)], [sol]);
     ffi_boundary(
         "sidereon_spp_solution_position",
         SidereonStatus::Panic,
@@ -861,6 +862,7 @@ pub unsafe extern "C" fn sidereon_spp_solution_geodetic(
     out_geodetic: *mut SidereonGeodetic,
     out_present: *mut bool,
 ) -> SidereonStatus {
+    clear_outputs!([out_geodetic, out_present], [sol]);
     ffi_boundary(
         "sidereon_spp_solution_geodetic",
         SidereonStatus::Panic,
@@ -936,6 +938,7 @@ pub unsafe extern "C" fn sidereon_spp_solution_rx_clock_drift_s_s(
     out_present: *mut bool,
     out_drift_s_s: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_present, out_drift_s_s], [sol]);
     ffi_boundary(
         "sidereon_spp_solution_rx_clock_drift_s_s",
         SidereonStatus::Panic,
@@ -976,6 +979,7 @@ pub unsafe extern "C" fn sidereon_spp_solution_position_covariance_ecef_m2(
     out_m2: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_m2 => len.min(9)], [sol]);
     ffi_boundary(
         "sidereon_spp_solution_position_covariance_ecef_m2",
         SidereonStatus::Panic,
@@ -1008,6 +1012,7 @@ pub unsafe extern "C" fn sidereon_spp_solution_position_covariance_enu_m2(
     out_m2: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_m2 => len.min(9)], [sol]);
     ffi_boundary(
         "sidereon_spp_solution_position_covariance_enu_m2",
         SidereonStatus::Panic,
@@ -1074,6 +1079,7 @@ pub unsafe extern "C" fn sidereon_spp_solution_used_sat_ids(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_spp_solution_used_sat_ids",
         SidereonStatus::Panic,
@@ -1123,6 +1129,7 @@ pub unsafe extern "C" fn sidereon_spp_solution_rejected_sats(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_spp_solution_rejected_sats",
         SidereonStatus::Panic,
@@ -1176,6 +1183,7 @@ pub unsafe extern "C" fn sidereon_spp_solution_rejected_sats_v2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_spp_solution_rejected_sats_v2";
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN, out_written, out_required));
         let sol = c_try!(require_ref(sol, FN, "solution"));
@@ -1207,6 +1215,7 @@ pub unsafe extern "C" fn sidereon_spp_solution_system_clocks(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_spp_solution_system_clocks",
         SidereonStatus::Panic,
@@ -1261,6 +1270,7 @@ pub unsafe extern "C" fn sidereon_spp_solution_system_tdops(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_spp_solution_system_tdops",
         SidereonStatus::Panic,
@@ -1317,6 +1327,7 @@ pub unsafe extern "C" fn sidereon_spp_solution_residuals(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(
         "sidereon_spp_solution_residuals",
         SidereonStatus::Panic,
@@ -1393,6 +1404,7 @@ pub unsafe extern "C" fn sidereon_spp_solution_pseudorange_variances(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_spp_solution_pseudorange_variances";
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         copy_solution_f64s(
             FN_NAME,
@@ -1422,6 +1434,7 @@ pub unsafe extern "C" fn sidereon_spp_solution_weights(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_spp_solution_weights";
+    clear_outputs!([out_written, out_required; out => len], [sol]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         copy_solution_f64s(
             FN_NAME,
@@ -1599,6 +1612,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity(
     doppler_count: usize,
     out_solution: *mut *mut SidereonSppDopplerSolution,
 ) -> SidereonStatus {
+    clear_outputs!([out_solution], [sp3, inputs, doppler_observations => doppler_count]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_solve_spp_with_doppler_velocity",
         SidereonStatus::Panic,
@@ -1636,6 +1650,7 @@ pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity(
     doppler_count: usize,
     out_solution: *mut *mut SidereonSppDopplerSolution,
 ) -> SidereonStatus {
+    clear_outputs!([out_solution], [broadcast, inputs, doppler_observations => doppler_count]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_solve_broadcast_with_doppler_velocity",
         SidereonStatus::Panic,
@@ -1836,6 +1851,7 @@ pub unsafe extern "C" fn sidereon_spp_doppler_solution_velocity_error_payload(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_spp_doppler_solution_velocity_error_payload";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
     ffi_boundary(FN, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN, out_written, out_required));
         let solution = c_try!(require_ref(solution, FN, "solution"));
@@ -3192,6 +3208,7 @@ pub unsafe extern "C" fn sidereon_rinex_spp_solution_error(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [solutions]);
     ffi_boundary(
         "sidereon_rinex_spp_solution_error",
         SidereonStatus::Panic,
@@ -3277,6 +3294,7 @@ pub unsafe extern "C" fn sidereon_rinex_spp_solution_error_payload(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_rinex_spp_solution_error_payload";
+    clear_outputs!([out_written, out_required; out => len], [solutions]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let solutions = c_try!(require_ref(solutions, FN_NAME, "solutions"));
@@ -3432,6 +3450,7 @@ pub unsafe extern "C" fn sidereon_spp_batch_error(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [batch]);
     ffi_boundary("sidereon_spp_batch_error", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_spp_batch_error",
@@ -3529,6 +3548,7 @@ pub unsafe extern "C" fn sidereon_spp_batch_error_payload(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const FN_NAME: &str = "sidereon_spp_batch_error_payload";
+    clear_outputs!([out_written, out_required; out => len], [batch]);
     ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(FN_NAME, out_written, out_required));
         let batch = c_try!(require_ref(batch, FN_NAME, "batch"));
@@ -4617,6 +4637,7 @@ pub unsafe extern "C" fn sidereon_rtklib_spp_solution_summary(
     out_summary: *mut SidereonRtklibSppSummary,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtklib_spp_solution_summary";
+    clear_outputs!([out_summary], [solution]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_summary, OP, "out_summary"));
         c_try!(reject_output_overlaps_handle(
@@ -4660,6 +4681,7 @@ pub unsafe extern "C" fn sidereon_rtklib_spp_solution_used_satellites(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtklib_spp_solution_used_satellites";
+    clear_outputs!([out_written, out_required; out => capacity], [solution]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -4705,6 +4727,7 @@ pub unsafe extern "C" fn sidereon_rtklib_spp_solution_residuals_m(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtklib_spp_solution_residuals_m";
+    clear_outputs!([out_written, out_required; out => capacity], [solution]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -4743,6 +4766,7 @@ pub unsafe extern "C" fn sidereon_rtklib_spp_solution_variances_m2(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_rtklib_spp_solution_variances_m2";
+    clear_outputs!([out_written, out_required; out => capacity], [solution]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,

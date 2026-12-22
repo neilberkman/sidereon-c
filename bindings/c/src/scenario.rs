@@ -483,6 +483,7 @@ pub unsafe extern "C" fn sidereon_scenario_simulation_summary(
     simulation: *const SidereonScenarioSimulation,
     out: *mut SidereonScenarioSummary,
 ) -> SidereonStatus {
+    clear_outputs!([out], [simulation]);
     ffi_boundary(
         "sidereon_scenario_simulation_summary",
         SidereonStatus::Panic,
@@ -523,6 +524,7 @@ pub unsafe extern "C" fn sidereon_scenario_simulation_json(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [simulation]);
     ffi_boundary(
         "sidereon_scenario_simulation_json",
         SidereonStatus::Panic,
@@ -564,6 +566,7 @@ pub unsafe extern "C" fn sidereon_scenario_epoch_offsets(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [simulation]);
     ffi_boundary(
         "sidereon_scenario_epoch_offsets",
         SidereonStatus::Panic,
@@ -604,6 +607,7 @@ pub unsafe extern "C" fn sidereon_scenario_receiver_truth(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [simulation]);
     ffi_boundary(
         "sidereon_scenario_receiver_truth",
         SidereonStatus::Panic,
@@ -650,6 +654,7 @@ pub unsafe extern "C" fn sidereon_scenario_observations(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [simulation]);
     ffi_boundary(
         "sidereon_scenario_observations",
         SidereonStatus::Panic,
@@ -691,6 +696,7 @@ pub unsafe extern "C" fn sidereon_scenario_terms(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [simulation]);
     ffi_boundary("sidereon_scenario_terms", SidereonStatus::Panic, || {
         c_try!(init_copy_counts(
             "sidereon_scenario_terms",

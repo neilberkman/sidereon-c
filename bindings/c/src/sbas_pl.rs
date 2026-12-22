@@ -140,6 +140,7 @@ pub struct SidereonDegradationParams {
 pub unsafe extern "C" fn sidereon_sbas_k_multipliers_precision_approach(
     out_k: *mut SidereonSbasKMultipliers,
 ) -> SidereonStatus {
+    clear_outputs!([out_k], []);
     ffi_boundary(
         "sidereon_sbas_k_multipliers_precision_approach",
         SidereonStatus::Panic,
@@ -162,6 +163,7 @@ pub unsafe extern "C" fn sidereon_sbas_k_multipliers_precision_approach(
 pub unsafe extern "C" fn sidereon_sbas_k_multipliers_en_route_npa(
     out_k: *mut SidereonSbasKMultipliers,
 ) -> SidereonStatus {
+    clear_outputs!([out_k], []);
     ffi_boundary(
         "sidereon_sbas_k_multipliers_en_route_npa",
         SidereonStatus::Panic,
@@ -184,6 +186,7 @@ pub unsafe extern "C" fn sidereon_sbas_k_multipliers_en_route_npa(
 pub unsafe extern "C" fn sidereon_sbas_airborne_model_aad_a(
     out_model: *mut SidereonAirborneModel,
 ) -> SidereonStatus {
+    clear_outputs!([out_model], []);
     ffi_boundary(
         "sidereon_sbas_airborne_model_aad_a",
         SidereonStatus::Panic,
@@ -206,6 +209,7 @@ pub unsafe extern "C" fn sidereon_sbas_airborne_model_aad_a(
 pub unsafe extern "C" fn sidereon_sbas_degradation_params_none(
     out_params: *mut SidereonDegradationParams,
 ) -> SidereonStatus {
+    clear_outputs!([out_params], []);
     ffi_boundary(
         "sidereon_sbas_degradation_params_none",
         SidereonStatus::Panic,
@@ -375,6 +379,7 @@ pub unsafe extern "C" fn sidereon_sbas_protection_levels(
     out_protection: *mut SidereonSbasProtection,
     out_error: *mut SidereonSbasPlError,
 ) -> SidereonStatus {
+    clear_outputs!([out_protection, out_error], [geometry, model]);
     ffi_boundary(
         "sidereon_sbas_protection_levels",
         SidereonStatus::Panic,

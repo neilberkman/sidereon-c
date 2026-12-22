@@ -115,6 +115,7 @@ pub unsafe extern "C" fn sidereon_rtn_to_eci_covariance(
     v_km_s: *const f64,
     out_cov_eci: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_cov_eci => 9], [cov_rtn => 9, r_km => 3, v_km_s => 3]);
     engine_error_operation_boundary(
         "sidereon_rtn_to_eci_covariance",
         SidereonStatus::Panic,
@@ -186,6 +187,7 @@ pub unsafe extern "C" fn sidereon_lambert_battin(
     out_v1_km_s: *mut f64,
     out_v2_km_s: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_v1_km_s => 3, out_v2_km_s => 3], [r1_km => 3, r2_km => 3, v1_km_s => 3]);
     ffi_boundary("sidereon_lambert_battin", SidereonStatus::Panic, || {
         c_try!(copy_exact_f64s(
             "sidereon_lambert_battin",
@@ -409,6 +411,7 @@ pub unsafe extern "C" fn sidereon_rv2coe(
     mu_km3_s2: f64,
     out: *mut SidereonClassicalElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], [r_km => 3, v_km_s => 3]);
     engine_error_operation_boundary("sidereon_rv2coe", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_rv2coe", "out"));
         let r = c_try!(read_vec3("sidereon_rv2coe", "r_km", r_km));
@@ -444,6 +447,7 @@ pub unsafe extern "C" fn sidereon_coe2rv(
     out_r_km: *mut f64,
     out_v_km_s: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_r_km => 3, out_v_km_s => 3], [coe]);
     engine_error_operation_boundary("sidereon_coe2rv", SidereonStatus::Panic, || {
         c_try!(copy_exact_f64s(
             "sidereon_coe2rv",
@@ -707,6 +711,7 @@ pub unsafe extern "C" fn sidereon_propagate_kepler(
     dt_s: f64,
     out: *mut SidereonClassicalElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], [coe]);
     engine_error_operation_boundary("sidereon_propagate_kepler", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_propagate_kepler", "out"));
         let coe = c_try!(require_ref(coe, "sidereon_propagate_kepler", "coe"));
@@ -768,6 +773,7 @@ pub unsafe extern "C" fn sidereon_coe2eq(
     retrograde: u32,
     out: *mut SidereonEquinoctialElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], [coe]);
     engine_error_operation_boundary("sidereon_coe2eq", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_coe2eq", "out"));
         let coe = c_try!(require_ref(coe, "sidereon_coe2eq", "coe"));
@@ -796,6 +802,7 @@ pub unsafe extern "C" fn sidereon_eq2coe(
     eq: *const SidereonEquinoctialElements,
     out: *mut SidereonClassicalElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], [eq]);
     engine_error_operation_boundary("sidereon_eq2coe", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_eq2coe", "out"));
         let eq = c_try!(require_ref(eq, "sidereon_eq2coe", "eq"));
@@ -823,6 +830,7 @@ pub unsafe extern "C" fn sidereon_coe2mee(
     retrograde: u32,
     out: *mut SidereonModifiedEquinoctialElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], [coe]);
     engine_error_operation_boundary("sidereon_coe2mee", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_coe2mee", "out"));
         let coe = c_try!(require_ref(coe, "sidereon_coe2mee", "coe"));
@@ -850,6 +858,7 @@ pub unsafe extern "C" fn sidereon_mee2coe(
     mee: *const SidereonModifiedEquinoctialElements,
     out: *mut SidereonClassicalElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], [mee]);
     engine_error_operation_boundary("sidereon_mee2coe", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_mee2coe", "out"));
         let mee = c_try!(require_ref(mee, "sidereon_mee2coe", "mee"));
@@ -878,6 +887,7 @@ pub unsafe extern "C" fn sidereon_rv2eq(
     retrograde: u32,
     out: *mut SidereonEquinoctialElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], [r_km => 3, v_km_s => 3]);
     engine_error_operation_boundary("sidereon_rv2eq", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_rv2eq", "out"));
         let r = c_try!(read_vec3("sidereon_rv2eq", "r_km", r_km));
@@ -908,6 +918,7 @@ pub unsafe extern "C" fn sidereon_eq2rv(
     out_r_km: *mut f64,
     out_v_km_s: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_r_km => 3, out_v_km_s => 3], [eq]);
     engine_error_operation_boundary("sidereon_eq2rv", SidereonStatus::Panic, || {
         let eq = c_try!(require_ref(eq, "sidereon_eq2rv", "eq"));
         let eq = c_try!(equinoctial_from_c("sidereon_eq2rv", eq));
@@ -947,6 +958,7 @@ pub unsafe extern "C" fn sidereon_rv2mee(
     retrograde: u32,
     out: *mut SidereonModifiedEquinoctialElements,
 ) -> SidereonStatus {
+    clear_outputs!([out], [r_km => 3, v_km_s => 3]);
     engine_error_operation_boundary("sidereon_rv2mee", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_rv2mee", "out"));
         let r = c_try!(read_vec3("sidereon_rv2mee", "r_km", r_km));
@@ -976,6 +988,7 @@ pub unsafe extern "C" fn sidereon_mee2rv(
     out_r_km: *mut f64,
     out_v_km_s: *mut f64,
 ) -> SidereonStatus {
+    clear_outputs!([out_r_km => 3, out_v_km_s => 3], [mee]);
     engine_error_operation_boundary("sidereon_mee2rv", SidereonStatus::Panic, || {
         let mee = c_try!(require_ref(mee, "sidereon_mee2rv", "mee"));
         let mee = c_try!(modified_equinoctial_from_c("sidereon_mee2rv", mee));
@@ -1079,6 +1092,7 @@ pub unsafe extern "C" fn sidereon_absolute_from_relative(
     rel: *const SidereonCartesianState,
     out: *mut SidereonCartesianState,
 ) -> SidereonStatus {
+    clear_outputs!([out], [chief, rel]);
     engine_error_operation_boundary(
         "sidereon_absolute_from_relative",
         SidereonStatus::Panic,
@@ -1117,6 +1131,7 @@ pub unsafe extern "C" fn sidereon_cw_stm(
     out_row_major: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_row_major => len.min(36)], []);
     engine_error_operation_boundary("sidereon_cw_stm", SidereonStatus::Panic, || {
         match sidereon_core::astro::relative::cw_stm(mean_motion_rad_s, dt_s) {
             Ok(matrix) => {
@@ -1153,6 +1168,7 @@ pub unsafe extern "C" fn sidereon_cw_propagate(
     dt_s: f64,
     out: *mut SidereonCartesianState,
 ) -> SidereonStatus {
+    clear_outputs!([out], [rel]);
     engine_error_operation_boundary("sidereon_cw_propagate", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_cw_propagate", "out"));
         let rel = c_try!(require_ref(rel, "sidereon_cw_propagate", "rel"));
@@ -1236,6 +1252,7 @@ pub unsafe extern "C" fn sidereon_relative_rotation(
     out_row_major: *mut f64,
     len: usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_row_major => len.min(9)], [chief]);
     engine_error_operation_boundary("sidereon_relative_rotation", SidereonStatus::Panic, || {
         let frame = c_try!(relative_frame_from_c("sidereon_relative_rotation", frame));
         let chief = c_try!(require_ref(chief, "sidereon_relative_rotation", "chief"));
@@ -1287,6 +1304,7 @@ pub unsafe extern "C" fn sidereon_relative_state(
     deputy: *const SidereonCartesianState,
     out: *mut SidereonCartesianState,
 ) -> SidereonStatus {
+    clear_outputs!([out], [chief, deputy]);
     engine_error_operation_boundary("sidereon_relative_state", SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, "sidereon_relative_state", "out"));
         let chief = c_try!(require_ref(chief, "sidereon_relative_state", "chief"));

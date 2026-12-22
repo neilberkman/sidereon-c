@@ -393,6 +393,7 @@ pub unsafe extern "C" fn sidereon_horizon_mask_sectors(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_horizon_mask_sectors";
+    clear_outputs!([out_written, out_required; out => len], [mask]);
     horizon_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let mask = c_try!(require_ref(mask, OP, "mask"));
@@ -424,6 +425,7 @@ pub unsafe extern "C" fn sidereon_horizon_mask_sector_at_azimuth(
     out: *mut SidereonHorizonSector,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_horizon_mask_sector_at_azimuth";
+    clear_outputs!([out], [mask]);
     horizon_operation_boundary(OP, SidereonStatus::Panic, || {
         let mask = c_try!(require_ref(mask, OP, "mask"));
         let out = c_try!(require_out(out, OP, "out"));
@@ -447,6 +449,7 @@ pub unsafe extern "C" fn sidereon_horizon_mask_verdict(
     out: *mut SidereonHorizonVerdict,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_horizon_mask_verdict";
+    clear_outputs!([out], [mask]);
     horizon_operation_boundary(OP, SidereonStatus::Panic, || {
         let mask = c_try!(require_ref(mask, OP, "mask"));
         let out = c_try!(require_out(out, OP, "out"));
@@ -470,6 +473,7 @@ pub unsafe extern "C" fn sidereon_horizon_mask_verdict_for_target(
     out: *mut SidereonHorizonVerdict,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_horizon_mask_verdict_for_target";
+    clear_outputs!([out], [mask]);
     horizon_operation_boundary(OP, SidereonStatus::Panic, || {
         let mask = c_try!(require_ref(mask, OP, "mask"));
         let out = c_try!(require_out(out, OP, "out"));

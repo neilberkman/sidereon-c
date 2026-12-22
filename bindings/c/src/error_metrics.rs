@@ -102,6 +102,7 @@ pub unsafe extern "C" fn sidereon_error_metrics_from_enu_covariance_m2(
     out_metrics: *mut SidereonPositionErrorMetrics,
     out_error: *mut SidereonErrorMetricsErrorKind,
 ) -> SidereonStatus {
+    clear_outputs!([out_metrics, out_error], [covariance_enu_m2]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_error_metrics_from_enu_covariance_m2",
         SidereonStatus::Panic,
@@ -149,6 +150,7 @@ pub unsafe extern "C" fn sidereon_error_metrics_from_ecef_covariance_m2(
     out_metrics: *mut SidereonPositionErrorMetrics,
     out_error: *mut SidereonErrorMetricsErrorKind,
 ) -> SidereonStatus {
+    clear_outputs!([out_metrics, out_error], [covariance_ecef_m2]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_error_metrics_from_ecef_covariance_m2",
         SidereonStatus::Panic,
@@ -201,6 +203,7 @@ pub unsafe extern "C" fn sidereon_error_metrics_from_position_covariance(
     out_metrics: *mut SidereonPositionErrorMetrics,
     out_error: *mut SidereonErrorMetricsErrorKind,
 ) -> SidereonStatus {
+    clear_outputs!([out_metrics, out_error], [covariance]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_error_metrics_from_position_covariance",
         SidereonStatus::Panic,
@@ -251,6 +254,7 @@ pub unsafe extern "C" fn sidereon_error_metrics_from_kinematic_solution(
     out_metrics: *mut SidereonPositionErrorMetrics,
     out_error: *mut SidereonErrorMetricsErrorKind,
 ) -> SidereonStatus {
+    clear_outputs!([out_metrics, out_error], [solution]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_error_metrics_from_kinematic_solution",
         SidereonStatus::Panic,
@@ -311,6 +315,7 @@ pub unsafe extern "C" fn sidereon_error_metrics_error_ellipse_from_enu_m2(
     out_ellipse: *mut SidereonErrorEllipse,
     out_error: *mut SidereonErrorMetricsErrorKind,
 ) -> SidereonStatus {
+    clear_outputs!([out_ellipse, out_error], [covariance_enu_m2]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_error_metrics_error_ellipse_from_enu_m2",
         SidereonStatus::Panic,
@@ -358,6 +363,7 @@ pub unsafe extern "C" fn sidereon_error_metrics_horizontal_radius_at(
     out_radius: *mut SidereonPercentileRadius,
     out_error: *mut SidereonErrorMetricsErrorKind,
 ) -> SidereonStatus {
+    clear_outputs!([out_radius, out_error], [covariance_enu_m2]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_error_metrics_horizontal_radius_at",
         SidereonStatus::Panic,
@@ -406,6 +412,7 @@ pub unsafe extern "C" fn sidereon_error_metrics_spherical_radius_at(
     out_radius: *mut SidereonPercentileRadius,
     out_error: *mut SidereonErrorMetricsErrorKind,
 ) -> SidereonStatus {
+    clear_outputs!([out_radius, out_error], [covariance_enu_m2]);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_error_metrics_spherical_radius_at",
         SidereonStatus::Panic,
@@ -453,6 +460,7 @@ pub unsafe extern "C" fn sidereon_error_metrics_vertical_radius_at(
     out_radius_m: *mut f64,
     out_error: *mut SidereonErrorMetricsErrorKind,
 ) -> SidereonStatus {
+    clear_outputs!([out_radius_m, out_error], []);
     crate::engine_error::engine_error_operation_boundary(
         "sidereon_error_metrics_vertical_radius_at",
         SidereonStatus::Panic,
@@ -919,7 +927,7 @@ mod engine_error_tests {
     }
 
     #[test]
-    fn output_pair_overlap_is_refused_before_reset_and_null_error_preserves_first_output() {
+    fn output_pair_overlap_is_refused_before_reset_and_null_error_clears_first_output() {
         let covariance = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
         let mut metrics = empty_position_error_metrics();
         metrics.sigma_e_m = 42.0;
@@ -947,8 +955,8 @@ mod engine_error_tests {
             },
             SidereonStatus::NullPointer
         );
-        // Output-pair validation now precedes resetting either output.
-        assert_eq!(metrics.sigma_e_m, 42.0);
+        // The output that can be written is cleared although the other is null.
+        assert_eq!(metrics.sigma_e_m, 0.0);
     }
 
     #[test]

@@ -74,6 +74,7 @@ pub unsafe extern "C" fn sidereon_acceleration_partials_position_only(
     out: *mut SidereonAccelerationPartials,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_acceleration_partials_position_only";
+    clear_outputs!([out], [wrt_position => 9]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let position = c_try!(require_f64_array::<9>(wrt_position, OP, "wrt_position"));
@@ -253,6 +254,7 @@ pub unsafe extern "C" fn sidereon_composite_force_model_new(
     out: *mut *mut SidereonForceModel,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_composite_force_model_new";
+    clear_outputs!([out], [models => count], [crate::pointee_ranges(models, count)]);
     write_guarded_force_model(
         OP,
         out,
@@ -355,6 +357,7 @@ pub unsafe extern "C" fn sidereon_two_body_gravity_new(
     mu_km3_s2: f64,
     out: *mut *mut SidereonForceModel,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_force_model("sidereon_two_body_gravity_new", out, || {
         Ok(Arc::new(TwoBodyGravity { mu: mu_km3_s2 }))
     })
@@ -370,6 +373,7 @@ pub unsafe extern "C" fn sidereon_j2_gravity_new(
     j2: f64,
     out: *mut *mut SidereonForceModel,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_force_model("sidereon_j2_gravity_new", out, || {
         Ok(Arc::new(J2Gravity {
             mu: mu_km3_s2,
@@ -388,6 +392,7 @@ pub unsafe extern "C" fn sidereon_third_body_gravity_new(
     moon: bool,
     out: *mut *mut SidereonForceModel,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_force_model("sidereon_third_body_gravity_new", out, || {
         Ok(Arc::new(ThirdBodyGravity {
             bodies: ThirdBodyBodies { sun, moon },
@@ -491,6 +496,7 @@ pub unsafe extern "C" fn sidereon_force_model_parameter_count(
     model: *const SidereonForceModel,
     out: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out], [model]);
     force_query(
         "sidereon_force_model_parameter_count",
         model,
@@ -515,6 +521,7 @@ pub unsafe extern "C" fn sidereon_force_model_parameter(
     out_value: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_force_model_parameter";
+    clear_outputs!([out_written, out_required, out_value; out_name => capacity], [model]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(check_named_value_outputs(
             OP,
@@ -582,6 +589,7 @@ pub unsafe extern "C" fn sidereon_force_model_acceleration(
     out: *mut SidereonVector3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_force_model_acceleration";
+    clear_outputs!([out], [model, context], [crate::context_ranges(context)]);
     force_query(OP, model, out, |model| {
         let context = force_context_from_c(context, PropagationContext::default());
         model
@@ -610,6 +618,11 @@ pub unsafe extern "C" fn sidereon_force_model_parameter_partials(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_force_model_parameter_partials";
+    clear_outputs!(
+        [out_written, out_required; out_partials => capacity],
+        [model, parameters => parameter_count, context],
+        [crate::context_ranges(context)]
+    );
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -655,6 +668,11 @@ pub unsafe extern "C" fn sidereon_force_model_acceleration_with_parameters(
     out: *mut SidereonVector3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_force_model_acceleration_with_parameters";
+    clear_outputs!(
+        [out],
+        [model, parameters => parameter_count, context],
+        [crate::context_ranges(context)]
+    );
     force_query(OP, model, out, |model| {
         let parameters = require_slice(parameters, parameter_count, OP, "parameters")?;
         let context = force_context_from_c(context, PropagationContext::default());
@@ -679,6 +697,11 @@ pub unsafe extern "C" fn sidereon_force_model_acceleration_partials(
     out: *mut SidereonAccelerationPartials,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_force_model_acceleration_partials";
+    clear_outputs!(
+        [out],
+        [model, parameters => parameter_count, context],
+        [crate::context_ranges(context)]
+    );
     force_query(OP, model, out, |model| {
         let parameters = require_slice(parameters, parameter_count, OP, "parameters")?;
         let context = force_context_from_c(context, PropagationContext::default());
@@ -760,6 +783,7 @@ pub unsafe extern "C" fn sidereon_ecom1_coefficients_from_array(
     out: *mut SidereonEcom1Coefficients,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_coefficients_from_array";
+    clear_outputs!([out], [values => 9]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let values = *c_try!(require_f64_array::<9>(values, OP, "values"));
@@ -777,6 +801,7 @@ pub unsafe extern "C" fn sidereon_ecom1_coefficients_to_array(
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_coefficients_to_array";
+    clear_outputs!([out => 9], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out_f64_array::<9>(out, OP, "out"));
         out.write(Ecom1Coefficients::from(coefficients).to_array());
@@ -847,6 +872,7 @@ pub unsafe extern "C" fn sidereon_ecom2_d2b1_coefficients_from_array(
     out: *mut SidereonEcom2D2b1Coefficients,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_d2b1_coefficients_from_array";
+    clear_outputs!([out], [values => 7]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let values = *c_try!(require_f64_array::<7>(values, OP, "values"));
@@ -864,6 +890,7 @@ pub unsafe extern "C" fn sidereon_ecom2_d2b1_coefficients_to_array(
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_d2b1_coefficients_to_array";
+    clear_outputs!([out => 7], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out_f64_array::<7>(out, OP, "out"));
         out.write(Ecom2D2b1Coefficients::from(coefficients).to_array());
@@ -942,6 +969,7 @@ pub unsafe extern "C" fn sidereon_ecom2_d4b1_coefficients_from_array(
     out: *mut SidereonEcom2D4b1Coefficients,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_d4b1_coefficients_from_array";
+    clear_outputs!([out], [values => 9]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let values = *c_try!(require_f64_array::<9>(values, OP, "values"));
@@ -959,6 +987,7 @@ pub unsafe extern "C" fn sidereon_ecom2_d4b1_coefficients_to_array(
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_d4b1_coefficients_to_array";
+    clear_outputs!([out => 9], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out_f64_array::<9>(out, OP, "out"));
         out.write(Ecom2D4b1Coefficients::from(coefficients).to_array());
@@ -975,6 +1004,7 @@ pub unsafe extern "C" fn sidereon_ecom1_solar_radiation_pressure_new(
     out: *mut *mut SidereonForceModel,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_solar_radiation_pressure_new";
+    clear_outputs!([out], []);
     write_force_model(OP, out, || {
         let value = Ecom1SolarRadiationPressure::new(coefficients.into())
             .map_err(|err| map_propagation_error(OP, err))?;
@@ -992,6 +1022,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_d2b1(
     out: *mut *mut SidereonForceModel,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_d2b1";
+    clear_outputs!([out], []);
     write_force_model(OP, out, || {
         let value = Ecom2SolarRadiationPressure::d2b1(coefficients.into())
             .map_err(|err| map_propagation_error(OP, err))?;
@@ -1009,6 +1040,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_d4b1(
     out: *mut *mut SidereonForceModel,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_d4b1";
+    clear_outputs!([out], []);
     write_force_model(OP, out, || {
         let value = Ecom2SolarRadiationPressure::d4b1(coefficients.into())
             .map_err(|err| map_propagation_error(OP, err))?;
@@ -1108,6 +1140,7 @@ pub unsafe extern "C" fn sidereon_empirical_rtn_acceleration_new(
     out: *mut *mut SidereonForceModel,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_empirical_rtn_acceleration_new";
+    clear_outputs!([out], [terms => count]);
     write_force_model(OP, out, || {
         let mut model = EmpiricalRtnAcceleration::new();
         for term in require_slice(terms, count, OP, "terms")? {
@@ -1127,6 +1160,7 @@ pub unsafe extern "C" fn sidereon_empirical_rtn_acceleration_new(
 pub unsafe extern "C" fn sidereon_empirical_rtn_acceleration_constant_terms(
     out: *mut *mut SidereonForceModel,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_force_model(
         "sidereon_empirical_rtn_acceleration_constant_terms",
         out,
@@ -1141,6 +1175,7 @@ pub unsafe extern "C" fn sidereon_empirical_rtn_acceleration_constant_terms(
 pub unsafe extern "C" fn sidereon_empirical_rtn_acceleration_all_terms(
     out: *mut *mut SidereonForceModel,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_force_model("sidereon_empirical_rtn_acceleration_all_terms", out, || {
         Ok(Arc::new(EmpiricalRtnAcceleration::all_terms()))
     })
@@ -1160,6 +1195,7 @@ pub unsafe extern "C" fn sidereon_empirical_rtn_acceleration_parameter_name(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_empirical_rtn_acceleration_parameter_name";
+    clear_outputs!([out_written, out_required; out_name => capacity], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let (axis, harmonic) = c_try!(rtn_term_from_c(OP, axis, harmonic));
@@ -1355,6 +1391,7 @@ pub unsafe extern "C" fn sidereon_ecom_geometry(
     out: *mut SidereonEcomGeometry,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom_geometry";
+    clear_outputs!([out], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let result = c_try!(sidereon_core::astro::forces::ecom_geometry(
@@ -1381,6 +1418,7 @@ pub unsafe extern "C" fn sidereon_ecom_geometry_with_shadow(
     out: *mut SidereonEcomGeometry,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom_geometry_with_shadow";
+    clear_outputs!([out], [moon_position_km]);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let earth_shadow_model = c_try!(crate::almanac::earth_shadow_model_from_c(
@@ -1410,6 +1448,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_coefficient_cou
     out: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_coefficient_count";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
         let Some(count) = Ecom2SolarRadiationPressure::coefficient_count(n_d, n_b) else {
@@ -1431,6 +1470,7 @@ pub unsafe extern "C" fn sidereon_ecom1_solar_radiation_pressure_acceleration_wi
     out: *mut SidereonVector3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_solar_radiation_pressure_acceleration_with_sun";
+    clear_outputs!([out], [model]);
 
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom1SolarRadiationPressure>(
@@ -1461,6 +1501,7 @@ pub unsafe extern "C" fn sidereon_ecom1_solar_radiation_pressure_acceleration_wi
     out: *mut SidereonVector3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_solar_radiation_pressure_acceleration_with_sun_moon";
+    clear_outputs!([out], [model]);
 
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom1SolarRadiationPressure>(
@@ -1491,6 +1532,7 @@ pub unsafe extern "C" fn sidereon_ecom1_solar_radiation_pressure_acceleration_pa
     out: *mut SidereonAccelerationPartials,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_solar_radiation_pressure_acceleration_partials_with_sun";
+    clear_outputs!([out], [model]);
 
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom1SolarRadiationPressure>(
@@ -1521,6 +1563,7 @@ pub unsafe extern "C" fn sidereon_ecom1_solar_radiation_pressure_acceleration_pa
     out: *mut SidereonAccelerationPartials,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_solar_radiation_pressure_acceleration_partials_with_sun_moon";
+    clear_outputs!([out], [model]);
 
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom1SolarRadiationPressure>(
@@ -1555,6 +1598,7 @@ pub unsafe extern "C" fn sidereon_ecom1_solar_radiation_pressure_parameter_parti
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_solar_radiation_pressure_parameter_partials_with_sun";
+    clear_outputs!([out_written, out_required; out => capacity], [model]);
 
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
@@ -1609,6 +1653,7 @@ pub unsafe extern "C" fn sidereon_ecom1_solar_radiation_pressure_parameter_parti
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_solar_radiation_pressure_parameter_partials_with_sun_moon";
+    clear_outputs!([out_written, out_required; out => capacity], [model]);
 
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
@@ -1659,6 +1704,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_acceleration_wi
     out: *mut SidereonVector3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_acceleration_with_sun";
+    clear_outputs!([out], [model]);
 
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom2SolarRadiationPressure>(
@@ -1689,6 +1735,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_acceleration_wi
     out: *mut SidereonVector3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_acceleration_with_sun_moon";
+    clear_outputs!([out], [model]);
 
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom2SolarRadiationPressure>(
@@ -1719,6 +1766,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_acceleration_pa
     out: *mut SidereonAccelerationPartials,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_acceleration_partials_with_sun";
+    clear_outputs!([out], [model]);
 
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom2SolarRadiationPressure>(
@@ -1749,6 +1797,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_acceleration_pa
     out: *mut SidereonAccelerationPartials,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_acceleration_partials_with_sun_moon";
+    clear_outputs!([out], [model]);
 
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom2SolarRadiationPressure>(
@@ -1783,6 +1832,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_parameter_parti
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_parameter_partials_with_sun";
+    clear_outputs!([out_written, out_required; out => capacity], [model]);
 
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
@@ -1837,6 +1887,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_parameter_parti
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_parameter_partials_with_sun_moon";
+    clear_outputs!([out_written, out_required; out => capacity], [model]);
 
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
@@ -1887,6 +1938,7 @@ pub unsafe extern "C" fn sidereon_solar_radiation_pressure_acceleration_with_sun
     out: *mut SidereonVector3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_solar_radiation_pressure_acceleration_with_sun_moon";
+    clear_outputs!([out], [model]);
 
     force_query(OP, model, out, |model| {
         let model = concrete_model::<SolarRadiationPressure>(OP, model, "SolarRadiationPressure")?;
@@ -1914,6 +1966,7 @@ pub unsafe extern "C" fn sidereon_solar_radiation_pressure_acceleration_with_ore
     out: *mut SidereonVector3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_solar_radiation_pressure_acceleration_with_orekit_eclipse_m";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<SolarRadiationPressure>(OP, model, "SolarRadiationPressure")?;
         model
@@ -1938,6 +1991,7 @@ pub unsafe extern "C" fn sidereon_earth_radiation_pressure_acceleration_with_sun
     out: *mut SidereonVector3,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_earth_radiation_pressure_acceleration_with_sun_moon";
+    clear_outputs!([out], [model]);
 
     force_query(OP, model, out, |model| {
         let model = concrete_model::<EarthRadiationPressure>(OP, model, "EarthRadiationPressure")?;
@@ -1975,6 +2029,7 @@ pub unsafe extern "C" fn sidereon_solar_radiation_pressure_shadow_function(
     out: *mut SidereonShadowFunction,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_solar_radiation_pressure_shadow_function";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<SolarRadiationPressure>(OP, model, "SolarRadiationPressure")?;
         Ok(match model.shadow_function() {
@@ -1994,6 +2049,7 @@ pub unsafe extern "C" fn sidereon_solar_radiation_pressure_earth_shadow_model(
     out: *mut SidereonEarthShadowModel,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_solar_radiation_pressure_earth_shadow_model";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<SolarRadiationPressure>(OP, model, "SolarRadiationPressure")?;
         Ok(match model.earth_shadow_model() {
@@ -2016,6 +2072,7 @@ pub unsafe extern "C" fn sidereon_solar_radiation_pressure_moon_eclipse_enabled(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_solar_radiation_pressure_moon_eclipse_enabled";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<SolarRadiationPressure>(OP, model, "SolarRadiationPressure")?;
         Ok(model.moon_eclipse_enabled())
@@ -2083,6 +2140,7 @@ pub unsafe extern "C" fn sidereon_ecom1_solar_radiation_pressure_shadow_function
     out: *mut SidereonShadowFunction,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_solar_radiation_pressure_shadow_function";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom1SolarRadiationPressure>(
             OP,
@@ -2106,6 +2164,7 @@ pub unsafe extern "C" fn sidereon_ecom1_solar_radiation_pressure_earth_shadow_mo
     out: *mut SidereonEarthShadowModel,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_solar_radiation_pressure_earth_shadow_model";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom1SolarRadiationPressure>(
             OP,
@@ -2132,6 +2191,7 @@ pub unsafe extern "C" fn sidereon_ecom1_solar_radiation_pressure_moon_eclipse_en
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_solar_radiation_pressure_moon_eclipse_enabled";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom1SolarRadiationPressure>(
             OP,
@@ -2215,6 +2275,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_shadow_function
     out: *mut SidereonShadowFunction,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_shadow_function";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom2SolarRadiationPressure>(
             OP,
@@ -2238,6 +2299,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_earth_shadow_mo
     out: *mut SidereonEarthShadowModel,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_earth_shadow_model";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom2SolarRadiationPressure>(
             OP,
@@ -2264,6 +2326,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_moon_eclipse_en
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_moon_eclipse_enabled";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom2SolarRadiationPressure>(
             OP,
@@ -2347,6 +2410,7 @@ pub unsafe extern "C" fn sidereon_earth_radiation_pressure_moon_eclipse_enabled(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_earth_radiation_pressure_moon_eclipse_enabled";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<EarthRadiationPressure>(OP, model, "EarthRadiationPressure")?;
         Ok(model.moon_eclipse_enabled())
@@ -2378,6 +2442,7 @@ pub unsafe extern "C" fn sidereon_ecom1_solar_radiation_pressure_coefficients(
     out: *mut SidereonEcom1Coefficients,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_solar_radiation_pressure_coefficients";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom1SolarRadiationPressure>(
             OP,
@@ -2397,6 +2462,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_n_d(
     out: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_n_d";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom2SolarRadiationPressure>(
             OP,
@@ -2416,6 +2482,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_n_b(
     out: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_n_b";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<Ecom2SolarRadiationPressure>(
             OP,
@@ -2440,6 +2507,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_coefficients(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_coefficients";
+    clear_outputs!([out_written, out_required; out => capacity], [model]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -2484,6 +2552,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_parameter_name(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_parameter_name";
+    clear_outputs!([out_written, out_required; out_name => capacity], []);
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let names = c_try!(Ecom2SolarRadiationPressure::parameter_names(n_d, n_b)
@@ -2538,6 +2607,7 @@ pub unsafe extern "C" fn sidereon_empirical_rtn_acceleration_terms(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_empirical_rtn_acceleration_terms";
+    clear_outputs!([out_written, out_required; out => capacity], [model]);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_handle_copy_counts(
             OP,
@@ -2597,6 +2667,7 @@ pub unsafe extern "C" fn sidereon_empirical_rtn_acceleration_coefficient_km_s2(
     out: *mut SidereonOptionalOrbitScalar,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_empirical_rtn_acceleration_coefficient_km_s2";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model = concrete_model::<EmpiricalRtnAcceleration>(OP, model, "empirical RTN")?;
         let (axis, harmonic) = rtn_term_from_c(OP, axis, harmonic)?;
@@ -2614,6 +2685,7 @@ pub unsafe extern "C" fn sidereon_ecom1_solar_radiation_pressure_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_solar_radiation_pressure_equal";
+    clear_outputs!([out], [left, right]);
     force_query(OP, left, out, |left| {
         reject_output_overlaps_handle(OP, out, "out", right, "right")?;
         let right = require_ref(right, OP, "right")?;
@@ -2638,6 +2710,7 @@ pub unsafe extern "C" fn sidereon_ecom2_solar_radiation_pressure_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_solar_radiation_pressure_equal";
+    clear_outputs!([out], [left, right]);
     force_query(OP, left, out, |left| {
         reject_output_overlaps_handle(OP, out, "out", right, "right")?;
         let right = require_ref(right, OP, "right")?;
@@ -2662,6 +2735,7 @@ pub unsafe extern "C" fn sidereon_empirical_rtn_acceleration_equal(
     out: *mut bool,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_empirical_rtn_acceleration_equal";
+    clear_outputs!([out], [left, right]);
     force_query(OP, left, out, |left| {
         reject_output_overlaps_handle(OP, out, "out", right, "right")?;
         let right = require_ref(right, OP, "right")?;
@@ -2685,6 +2759,7 @@ pub unsafe extern "C" fn sidereon_solar_radiation_pressure_cr(
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_solar_radiation_pressure_cr";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model =
             concrete_model::<SolarRadiationPressure>(OP, model, "solar radiation pressure")?;
@@ -2701,6 +2776,7 @@ pub unsafe extern "C" fn sidereon_solar_radiation_pressure_au_km(
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_solar_radiation_pressure_au_km";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model =
             concrete_model::<SolarRadiationPressure>(OP, model, "solar radiation pressure")?;
@@ -2717,6 +2793,7 @@ pub unsafe extern "C" fn sidereon_solar_radiation_pressure_area_to_mass_m2_kg(
     out: *mut f64,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_solar_radiation_pressure_area_to_mass_m2_kg";
+    clear_outputs!([out], [model]);
     force_query(OP, model, out, |model| {
         let model =
             concrete_model::<SolarRadiationPressure>(OP, model, "solar radiation pressure")?;
@@ -2737,6 +2814,7 @@ pub unsafe extern "C" fn sidereon_ecom1_coefficients_names(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_coefficients_names";
+    clear_outputs!([out_written, out_required; out_name => capacity], []);
     copy_radiation_name(
         OP,
         &Ecom1Coefficients::NAMES,
@@ -2761,6 +2839,7 @@ pub unsafe extern "C" fn sidereon_ecom1_coefficients_parameter_names(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom1_coefficients_parameter_names";
+    clear_outputs!([out_written, out_required; out_name => capacity], []);
     copy_radiation_name(
         OP,
         &Ecom1Coefficients::PARAMETER_NAMES,
@@ -2785,6 +2864,7 @@ pub unsafe extern "C" fn sidereon_ecom2_d2b1_coefficients_names(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_d2b1_coefficients_names";
+    clear_outputs!([out_written, out_required; out_name => capacity], []);
     copy_radiation_name(
         OP,
         &Ecom2D2b1Coefficients::NAMES,
@@ -2809,6 +2889,7 @@ pub unsafe extern "C" fn sidereon_ecom2_d2b1_coefficients_parameter_names(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_d2b1_coefficients_parameter_names";
+    clear_outputs!([out_written, out_required; out_name => capacity], []);
     copy_radiation_name(
         OP,
         &Ecom2D2b1Coefficients::PARAMETER_NAMES,
@@ -2833,6 +2914,7 @@ pub unsafe extern "C" fn sidereon_ecom2_d4b1_coefficients_names(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_d4b1_coefficients_names";
+    clear_outputs!([out_written, out_required; out_name => capacity], []);
     copy_radiation_name(
         OP,
         &Ecom2D4b1Coefficients::NAMES,
@@ -2857,6 +2939,7 @@ pub unsafe extern "C" fn sidereon_ecom2_d4b1_coefficients_parameter_names(
     out_required: *mut usize,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_ecom2_d4b1_coefficients_parameter_names";
+    clear_outputs!([out_written, out_required; out_name => capacity], []);
     copy_radiation_name(
         OP,
         &Ecom2D4b1Coefficients::PARAMETER_NAMES,
@@ -2906,6 +2989,7 @@ pub unsafe extern "C" fn sidereon_solar_radiation_pressure_cr_parameter(
     out_written: *mut usize,
     out_required: *mut usize,
 ) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out_name => capacity], []);
     copy_radiation_name(
         "sidereon_solar_radiation_pressure_cr_parameter",
         &[SolarRadiationPressure::CR_PARAMETER],
@@ -2937,6 +3021,7 @@ pub unsafe extern "C" fn sidereon_empirical_rtn_acceleration_with_zero_terms(
     out: *mut *mut SidereonForceModel,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_empirical_rtn_acceleration_with_zero_terms";
+    clear_outputs!([out], [terms => count]);
     write_force_model(OP, out, || {
         let terms = require_slice(terms, count, OP, "terms")?
             .iter()
@@ -2956,6 +3041,7 @@ pub unsafe extern "C" fn sidereon_schwarzschild_relativity_new(
     c_km_s: f64,
     out: *mut *mut SidereonForceModel,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_force_model("sidereon_schwarzschild_relativity_new", out, || {
         Ok(Arc::new(SchwarzschildRelativity::new(mu_km3_s2, c_km_s)))
     })
@@ -3015,6 +3101,7 @@ pub unsafe extern "C" fn sidereon_solid_earth_tide_gravity_new(
 pub unsafe extern "C" fn sidereon_solid_earth_pole_tide_gravity_new(
     out: *mut *mut SidereonForceModel,
 ) -> SidereonStatus {
+    clear_outputs!([out], []);
     write_force_model("sidereon_solid_earth_pole_tide_gravity_new", out, || {
         Ok(Arc::new(SolidEarthPoleTideGravity::default()))
     })
@@ -3026,6 +3113,7 @@ pub unsafe extern "C" fn sidereon_solid_earth_pole_tide_gravity_new(
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_rtn_axis_all(out: *mut SidereonRtnAxis) -> SidereonStatus {
     const OP: &str = "sidereon_rtn_axis_all";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out.cast::<[SidereonRtnAxis; 3]>(), OP, "out"));
         out.write(RtnAxis::ALL.map(|axis| match axis {
@@ -3045,6 +3133,7 @@ pub unsafe extern "C" fn sidereon_empirical_harmonic_all(
     out: *mut SidereonEmpiricalHarmonic,
 ) -> SidereonStatus {
     const OP: &str = "sidereon_empirical_harmonic_all";
+    clear_outputs!([out], []);
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(
             out.cast::<[SidereonEmpiricalHarmonic; 3]>(),
