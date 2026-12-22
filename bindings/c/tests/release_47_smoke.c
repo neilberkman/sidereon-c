@@ -452,6 +452,25 @@ int main(int argc, char **argv) {
         SidereonDenseQpSummary qsum = {0};
         CHECK_OK(sidereon_dense_qp_summary(qp, &qsum));
         CHECK(isfinite(qsum.objective));
+        uint32_t qp_status = UINT32_MAX;
+        CHECK_OK(sidereon_dense_qp_status(qp, &qp_status));
+        CHECK(qp_status == SIDEREON_DENSE_QP_STATUS_OPTIMAL);
+        sidereon_dense_qp_free(qp);
+        qp = NULL;
+
+        /* 0.1 + 0.2 differs from 0.3: the rows contradict each other by rounding. */
+        double free_lb[2] = {-INFINITY, -INFINITY};
+        double free_ub[2] = {INFINITY, INFINITY};
+        double eq_rows[6] = {1.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+        double eq_rhs[3] = {0.1, 0.2, 0.3};
+        qp_prob.lower_bounds = free_lb;
+        qp_prob.upper_bounds = free_ub;
+        qp_prob.equalities = (SidereonDenseQpConstraintBlock){eq_rows, eq_rhs, 3};
+        CHECK_OK(sidereon_solve_dense_qp(&qp_prob, NULL, &qp));
+        CHECK_OK(sidereon_dense_qp_status(qp, &qp_status));
+        CHECK(qp_status == SIDEREON_DENSE_QP_STATUS_RELAXED);
+        CHECK(sidereon_dense_qp_status(NULL, &qp_status) == SIDEREON_STATUS_NULL_POINTER);
+        CHECK(qp_status == SIDEREON_DENSE_QP_STATUS_NONE);
         sidereon_dense_qp_free(qp);
 
         size_t len = 0;

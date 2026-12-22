@@ -3147,7 +3147,10 @@ pub unsafe extern "C" fn sidereon_sbas_iono_grid_set_variance_model(
 }
 
 /// Evaluate slant delay variance using a SidereonSbasIonoVarianceModel.
-/// has_value is 0 when the grid did not supply a variance.
+/// has_value is 0 when the grid did not supply a variance, where
+/// sidereon_sbas_iono_grid_slant_delay_m gives no delay for another reason than
+/// its size, for an epoch that is not finite, and where the variance is beyond the
+/// range of binary64.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_sbas_iono_grid_slant_variance_m2_with_model(
     grid: *const SidereonSbasIonoGrid,

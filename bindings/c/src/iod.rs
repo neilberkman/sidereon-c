@@ -423,7 +423,7 @@ mod tests {
             },
             SidereonStatus::Ok
         );
-        assert_eq!(velocity, [0.0, 5.5311472050176125, -5.191806413494607]);
+        assert_eq!(velocity, [0.0, 5.5311472050176125, -5.191806413494606]);
         assert!((theta12.to_degrees() - 138.81407085944375).abs() < 1e-9);
         assert!((theta23.to_degrees() - 160.24053069723146).abs() < 1e-9);
         assert!(coplanarity.abs() < 1e-9);

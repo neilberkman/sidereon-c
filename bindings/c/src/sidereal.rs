@@ -149,10 +149,12 @@ pub unsafe extern "C" fn sidereon_sidereal_orbit_repeat_lag(
 /// success writes a handle to *out_output; release it with
 /// sidereon_sidereal_filter_output_free.
 ///
-/// The output holds one template, count and flag per phase bin. A period of more
-/// than 2^32 sample intervals, or one for whose bins the system refuses memory, is
-/// refused with SIDEREON_STATUS_INVALID_ARGUMENT, as is a series with a filtered
-/// sample beyond the range of binary64.
+/// The output holds one template, count and flag per phase bin, 17 bytes on a
+/// 64-bit target. A period of more than 2^32 sample intervals, or one for whose
+/// bins the system refuses memory, is refused with
+/// SIDEREON_STATUS_INVALID_ARGUMENT, as is a series with a filtered sample beyond
+/// the range of binary64. A system can grant more memory than it can provide; a
+/// long period below the limit can then still end the process.
 ///
 /// Safety: series points to count doubles, options may be NULL for defaults,
 /// and out_output must point to SidereonSiderealFilterOutput* storage.
