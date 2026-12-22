@@ -2423,7 +2423,7 @@ mod tests {
             SidereonStatus::InvalidArgument
         );
         assert_eq!(invalid_info.row_index, 0);
-        assert_eq!(invalid_info.status, SidereonStatus::Ok);
+        assert_eq!(invalid_info.status, SidereonStatus::InvalidArgument);
         assert_eq!(invalid_info.payload_len, 0);
         let mut canary = [0xA5u8; 8];
         written = usize::MAX;

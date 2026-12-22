@@ -190,8 +190,8 @@ fn nothing_is_cleared_when_an_output_shares_memory() {
     assert_eq!(bytes, [FILL, 0, 0, 0, 0, FILL, FILL, FILL, FILL]);
 }
 
-/// 4.6.0 read every input before it wrote an output, so these calls worked with
-/// the output in the memory of an input.
+/// These calls read every input before they write the output, so the output may
+/// lie in the memory of an input, as in 4.6.0 for the first two.
 #[test]
 fn accepted_calls_work_in_place() {
     use crate::data_distribution::*;
