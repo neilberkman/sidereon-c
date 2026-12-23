@@ -368,7 +368,11 @@ fn map_state_propagation_error(fn_name: &str, err: PropagationError) -> Sidereon
         crate::covariance::covariance_propagation_error_value(&err),
     );
     set_last_error(format!("{fn_name}: {err}"));
-    SidereonStatus::Solve
+    if crate::covariance::is_conflicting_gravity(&err) {
+        SidereonStatus::InvalidArgument
+    } else {
+        SidereonStatus::Solve
+    }
 }
 
 pub(crate) fn default_state_propagation_config() -> SidereonStatePropagationConfig {
@@ -970,7 +974,7 @@ mod tests {
                     &mut out,
                 )
             };
-            assert_conflicting_gravity_refusal(status, SidereonStatus::Solve);
+            assert_conflicting_gravity_refusal(status);
             assert!(out.is_null());
         }
         {

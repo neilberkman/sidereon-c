@@ -3652,8 +3652,8 @@ pub unsafe extern "C" fn sidereon_last_error_message(buf: *mut c_char, len: usiz
 
 /// The engine refuses zonal together with spherical-harmonic gravity.
 #[cfg(test)]
-fn assert_conflicting_gravity_refusal(status: SidereonStatus, expected: SidereonStatus) {
-    assert_eq!(status, expected);
+fn assert_conflicting_gravity_refusal(status: SidereonStatus) {
+    assert_eq!(status, SidereonStatus::InvalidArgument);
     let mut message = [0u8; 512];
     unsafe { sidereon_last_error_message(message.as_mut_ptr().cast(), message.len()) };
     let message = CStr::from_bytes_until_nul(&message)
@@ -3661,7 +3661,7 @@ fn assert_conflicting_gravity_refusal(status: SidereonStatus, expected: Sidereon
         .to_str()
         .unwrap();
     assert!(
-        message.contains("zonal and spherical harmonic gravity cannot both be selected"),
+        message.contains(crate::covariance::CONFLICTING_GRAVITY),
         "{message}"
     );
 }

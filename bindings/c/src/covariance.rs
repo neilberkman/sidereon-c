@@ -887,6 +887,16 @@ pub(crate) fn covariance_propagation_error_value(error: &PropagationError) -> Va
     }
 }
 
+/// The engine's text for zonal together with spherical-harmonic gravity.
+pub(crate) const CONFLICTING_GRAVITY: &str =
+    "zonal and spherical harmonic gravity cannot both be selected";
+
+/// Whether the engine refused the choice of gravity models. That is a mistake
+/// in the options, also where other propagation errors are solve failures.
+pub(crate) fn is_conflicting_gravity(err: &PropagationError) -> bool {
+    matches!(err, PropagationError::InvalidInput(reason) if reason == CONFLICTING_GRAVITY)
+}
+
 pub fn map_propagation_error(fn_name: &str, err: PropagationError) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::Propagation,
@@ -1112,7 +1122,7 @@ mod tests {
                 &mut out,
             )
         };
-        assert_conflicting_gravity_refusal(status, SidereonStatus::InvalidArgument);
+        assert_conflicting_gravity_refusal(status);
         assert!(out.is_null());
         {
             let (config, reason) = (zero_step, "initial_step_s must be positive");
