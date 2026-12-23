@@ -34040,6 +34040,7 @@ typedef struct SidereonRtkRinexStaticBaselineConfig {
 /**
  * Static dual-frequency wide-lane fixed RTK solve config for paired raw RINEX
  * OBS plus SP3. Initialize with sidereon_rtk_rinex_wide_lane_fixed_config_init.
+ * A satellite with a detected cycle slip is left out of the solve.
  */
 typedef struct SidereonRtkRinexWideLaneFixedConfig {
     /**

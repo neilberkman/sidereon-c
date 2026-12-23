@@ -1459,6 +1459,7 @@ pub struct SidereonRtkRinexStaticBaselineConfig {
 
 /// Static dual-frequency wide-lane fixed RTK solve config for paired raw RINEX
 /// OBS plus SP3. Initialize with sidereon_rtk_rinex_wide_lane_fixed_config_init.
+/// A satellite with a detected cycle slip is left out of the solve.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonRtkRinexWideLaneFixedConfig {
@@ -6490,10 +6491,21 @@ fn default_rtk_arc_update_options_value() -> SidereonRtkArcUpdateOptions {
     }
 }
 
+/// The cycle-slip policy the init functions write.
+const DEFAULT_CYCLE_SLIP_POLICY: CycleSlipPolicy = CycleSlipPolicy::SplitArc;
+
+fn rtk_cycle_slip_policy_to_c(policy: CycleSlipPolicy) -> u32 {
+    match policy {
+        CycleSlipPolicy::Error => SidereonRtkCycleSlipPolicy::Error as u32,
+        CycleSlipPolicy::DropSatellite => SidereonRtkCycleSlipPolicy::DropSatellite as u32,
+        CycleSlipPolicy::SplitArc => SidereonRtkCycleSlipPolicy::SplitArc as u32,
+    }
+}
+
 pub(crate) fn default_rtk_arc_preprocessing() -> SidereonRtkArcPreprocessing {
     SidereonRtkArcPreprocessing {
         has_cycle_slip: false,
-        cycle_slip: SidereonRtkCycleSlipPolicy::Error as u32,
+        cycle_slip: rtk_cycle_slip_policy_to_c(DEFAULT_CYCLE_SLIP_POLICY),
         has_hatch_window_cap: false,
         hatch_window_cap: 0,
         has_elevation_mask_deg: false,
@@ -6518,7 +6530,7 @@ pub(crate) fn default_rtk_wide_lane_options() -> SidereonRtkWideLaneOptions {
 pub(crate) fn default_rtk_dual_cycle_slip_config() -> SidereonRtkDualCycleSlipConfig {
     let defaults = sidereon_core::rtk_filter::CycleSlipOptions::default();
     SidereonRtkDualCycleSlipConfig {
-        policy: SidereonRtkCycleSlipPolicy::SplitArc as u32,
+        policy: rtk_cycle_slip_policy_to_c(DEFAULT_CYCLE_SLIP_POLICY),
         options: SidereonCycleSlipOptions {
             gf_threshold_m: defaults.gf_threshold_m,
             mw_threshold_cycles: defaults.mw_threshold_cycles,
@@ -9686,5 +9698,12 @@ mod tests {
             sidereon_rtk_arc_solution_free(seq_handle);
             sidereon_rtk_wide_lane_fixed_arc_solution_free(c_seq_sol);
         }
+    }
+
+    #[test]
+    fn the_init_functions_write_the_split_arc_policy() {
+        let split = SidereonRtkCycleSlipPolicy::SplitArc as u32;
+        assert_eq!(default_rtk_arc_preprocessing().cycle_slip, split);
+        assert_eq!(default_rtk_dual_cycle_slip_config().policy, split);
     }
 }
