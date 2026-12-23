@@ -317,22 +317,17 @@ unsafe fn compute_horizon(
     let station = c_try!(station_from_c(op, station));
     let mut converted = HorizonMaskOptions::default();
     if let Some(options) = options.as_ref() {
-        converted.azimuth_step_deg = options.azimuth_step_deg;
-        converted.min_range_m = options.min_range_m;
-        converted.max_range_m = options.max_range_m;
-        converted.range_step_m = options.range_step_m;
-        converted.antenna_height_m = options.antenna_height_m;
-        converted.interpolation = match options.interpolation {
+        let interpolation = match options.interpolation {
             0 => DtedInterpolation::NearestPosting,
             1 => DtedInterpolation::Bilinear,
             _ => return invalid_horizon_argument(op, "DTED interpolation"),
         };
-        converted.coverage = match options.coverage {
+        let coverage = match options.coverage {
             0 => HorizonCoveragePolicy::RequireComplete,
             1 => HorizonCoveragePolicy::AllowPartial,
             _ => return invalid_horizon_argument(op, "coverage policy"),
         };
-        converted.earth_model = match (
+        let earth_model = match (
             options.geoid_grid.as_ref(),
             options.egm96_fifteen_minute.as_ref(),
         ) {
@@ -341,6 +336,15 @@ unsafe fn compute_horizon(
             (None, None) => HorizonEarthModel::Wgs84Egm96OneDegree,
             (Some(_), Some(_)) => return invalid_horizon_argument(op, "geoid handles"),
         };
+        converted = converted
+            .with_azimuth_step_deg(options.azimuth_step_deg)
+            .with_min_range_m(options.min_range_m)
+            .with_max_range_m(options.max_range_m)
+            .with_range_step_m(options.range_step_m)
+            .with_antenna_height_m(options.antenna_height_m)
+            .with_interpolation(interpolation)
+            .with_coverage(coverage)
+            .with_earth_model(earth_model);
     }
     let inner =
         c_try!(horizon_mask(terrain, station, &converted).map_err(|e| horizon_error(op, e)));

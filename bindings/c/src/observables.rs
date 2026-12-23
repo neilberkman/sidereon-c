@@ -673,17 +673,18 @@ unsafe fn emission_media_options_from_c<'a>(
             Some(ObservableIonosphereCorrection::Ionex(&ionex.inner))
         }
     };
-    let mut media = ObservableMediaOptions::default();
-    media.troposphere = troposphere;
-    media.ionosphere = ionosphere;
+    let media = ObservableMediaOptions::default()
+        .with_troposphere(troposphere)
+        .with_ionosphere(ionosphere);
 
-    let mut o = EmissionMediaBatchOptions::default();
-    o.carrier_hz = options.carrier_hz;
-    o.media = media;
-    o.min_elevation_rad = options
-        .min_elevation_enabled
-        .then_some(options.min_elevation_rad);
-    Ok(o)
+    Ok(EmissionMediaBatchOptions::default()
+        .with_carrier_hz(options.carrier_hz)
+        .with_media(media)
+        .with_min_elevation_rad(
+            options
+                .min_elevation_enabled
+                .then_some(options.min_elevation_rad),
+        ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -823,15 +824,14 @@ unsafe fn emission_media_options_v2_from_c<'a>(
         }
     };
 
-    let mut media = ObservableMediaOptions::default();
-    media.troposphere = troposphere;
-    media.ionosphere = ionosphere;
+    let media = ObservableMediaOptions::default()
+        .with_troposphere(troposphere)
+        .with_ionosphere(ionosphere);
 
-    let mut o = EmissionMediaBatchOptions::default();
-    o.carrier_hz = opts.carrier_hz;
-    o.media = media;
-    o.min_elevation_rad = opts.min_elevation_enabled.then_some(opts.min_elevation_rad);
-    Ok(o)
+    Ok(EmissionMediaBatchOptions::default()
+        .with_carrier_hz(opts.carrier_hz)
+        .with_media(media)
+        .with_min_elevation_rad(opts.min_elevation_enabled.then_some(opts.min_elevation_rad)))
 }
 
 fn emission_met_from_c(fn_name: &str, met: &SidereonMet) -> Result<Met, SidereonStatus> {
@@ -1300,10 +1300,10 @@ unsafe fn media_predict_options_from_c<'a>(
         ));
         return Err(SidereonStatus::InvalidArgument);
     }
-    let mut prediction = PredictOptions::default();
-    prediction.carrier_hz = opts.prediction.carrier_hz;
-    prediction.light_time = opts.prediction.light_time;
-    prediction.sagnac = opts.prediction.sagnac;
+    let prediction = PredictOptions::default()
+        .with_carrier_hz(opts.prediction.carrier_hz)
+        .with_light_time(opts.prediction.light_time)
+        .with_sagnac(opts.prediction.sagnac);
 
     let troposphere = if opts.troposphere_enabled {
         let met = emission_met_from_c(fn_name, &opts.met)?;
@@ -1364,14 +1364,13 @@ unsafe fn media_predict_options_from_c<'a>(
         }
     };
 
-    let mut media = ObservableMediaOptions::default();
-    media.troposphere = troposphere;
-    media.ionosphere = ionosphere;
+    let media = ObservableMediaOptions::default()
+        .with_troposphere(troposphere)
+        .with_ionosphere(ionosphere);
 
-    let mut out = MediaPredictOptions::default();
-    out.prediction = prediction;
-    out.media = media;
-    Ok(out)
+    Ok(MediaPredictOptions::default()
+        .with_prediction(prediction)
+        .with_media(media))
 }
 
 /// Populate `*out_options` with engine defaults for media-corrected batch

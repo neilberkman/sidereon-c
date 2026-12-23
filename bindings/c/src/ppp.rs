@@ -4589,31 +4589,30 @@ unsafe fn ppp_corrections_options_from_c(
         } else {
             None
         };
-        let mut code_bias_opts = PppCodeBiasOptions::new(bias_set.inner.clone());
-        code_bias_opts.used_observables_per_sat = ppp_code_bias_satellite_pairs_from_c(
-            fn_name,
-            options.code_bias_satellite_pairs,
-            options.code_bias_satellite_pair_count,
-        )?;
-        code_bias_opts.used_observables_default = ppp_code_bias_system_pairs_from_c(
-            fn_name,
-            "code_bias_system_pairs",
-            options.code_bias_system_pairs,
-            options.code_bias_system_pair_count,
-        )?;
-        code_bias_opts.clock_reference = clock_reference;
+        let code_bias_opts = PppCodeBiasOptions::new(bias_set.inner.clone())
+            .with_used_observables_per_sat(ppp_code_bias_satellite_pairs_from_c(
+                fn_name,
+                options.code_bias_satellite_pairs,
+                options.code_bias_satellite_pair_count,
+            )?)
+            .with_used_observables_default(ppp_code_bias_system_pairs_from_c(
+                fn_name,
+                "code_bias_system_pairs",
+                options.code_bias_system_pairs,
+                options.code_bias_system_pair_count,
+            )?)
+            .with_clock_reference(clock_reference);
         Some(code_bias_opts)
     } else {
         None
     };
-    let mut o = PppCorrectionsOptions::new();
-    o.solid_earth_tide = options.solid_earth_tide;
-    o.pole_tide = pole_tide;
-    o.ocean_loading = ocean_loading;
-    o.phase_windup = options.phase_windup;
-    o.satellite_antenna = satellite_antenna;
-    o.code_bias = code_bias;
-    Ok(o)
+    Ok(PppCorrectionsOptions::new()
+        .with_solid_earth_tide(options.solid_earth_tide)
+        .with_pole_tide(pole_tide)
+        .with_ocean_loading(ocean_loading)
+        .with_phase_windup(options.phase_windup)
+        .with_satellite_antenna(satellite_antenna)
+        .with_code_bias(code_bias))
 }
 
 unsafe fn ppp_corrections_emit_vector(

@@ -6505,10 +6505,11 @@ fn default_rtk_fixed_options() -> SidereonRtkFixedOptions {
 }
 
 fn default_rtk_residual_options() -> SidereonRtkResidualValidationOptions {
+    let defaults = ResidualValidationOpts::default();
     SidereonRtkResidualValidationOptions {
-        threshold_sigma_enabled: false,
-        threshold_sigma: 0.0,
-        max_exclusions: 0,
+        threshold_sigma_enabled: defaults.threshold_sigma.is_some(),
+        threshold_sigma: defaults.threshold_sigma.unwrap_or(0.0),
+        max_exclusions: defaults.max_exclusions,
     }
 }
 
@@ -6535,19 +6536,20 @@ fn default_rtk_rinex_dual_arc_options() -> SidereonRtkRinexDualArcOptions {
 }
 
 fn default_rtk_arc_update_options_value() -> SidereonRtkArcUpdateOptions {
+    let defaults = UpdateOpts::default();
     SidereonRtkArcUpdateOptions {
-        hold_sigma_m: RTK_AMBIGUITY_TOL_M,
-        position_tol_m: RTK_POSITION_TOL_M,
-        ambiguity_tol_m: RTK_AMBIGUITY_TOL_M,
-        max_iterations: RTK_MAX_ITERATIONS,
-        process_noise_baseline_sigma_m: 0.0,
-        dynamics_velocity_propagated: false,
+        hold_sigma_m: defaults.hold_sigma_m,
+        position_tol_m: defaults.position_tol_m,
+        ambiguity_tol_m: defaults.ambiguity_tol_m,
+        max_iterations: defaults.max_iterations,
+        process_noise_baseline_sigma_m: defaults.process_noise_baseline_sigma_m,
+        dynamics_velocity_propagated: defaults.dynamics_model == DynamicsModel::VelocityPropagated,
         float_only_systems: ptr::null(),
         float_only_system_count: 0,
-        report_residuals: false,
-        has_ar_arming_sigma_m: false,
-        ar_arming_sigma_m: 0.0,
-        ratio_threshold: RTK_RATIO_THRESHOLD,
+        report_residuals: defaults.report_residuals,
+        has_ar_arming_sigma_m: defaults.ar_arming_sigma_m.is_some(),
+        ar_arming_sigma_m: defaults.ar_arming_sigma_m.unwrap_or(0.0),
+        ratio_threshold: defaults.search.ratio_threshold,
         receiver_antenna: ptr::null(),
     }
 }

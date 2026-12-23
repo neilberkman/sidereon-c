@@ -164,14 +164,13 @@ fn fit_options_from_c(
         return Err(SidereonStatus::InvalidArgument);
     }
     let message = fit_message_from_c(fn_name, opts.message)?;
-    let mut core = CoreBroadcastFitOptions::for_message(message);
-    core.fit_interval_s = opts.fit_interval_s;
-    core.sample_step_s = opts.sample_step_s;
-    core.ftol = opts.ftol;
-    core.xtol = opts.xtol;
-    core.gtol = opts.gtol;
-    core.max_nfev = opts.max_nfev;
-    Ok(core)
+    Ok(CoreBroadcastFitOptions::for_message(message)
+        .with_fit_interval_s(opts.fit_interval_s)
+        .with_sample_step_s(opts.sample_step_s)
+        .with_ftol(opts.ftol)
+        .with_xtol(opts.xtol)
+        .with_gtol(opts.gtol)
+        .with_max_nfev(opts.max_nfev))
 }
 
 fn fit_accuracy_to_c(acc: &CoreBroadcastFitAccuracy) -> SidereonBroadcastFitAccuracy {

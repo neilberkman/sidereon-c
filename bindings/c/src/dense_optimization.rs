@@ -248,13 +248,16 @@ pub unsafe extern "C" fn sidereon_lsq_linear_bvls(
                     "iteration limit exceeds platform capacity",
                 ),
             ));
-            core = BvlsOptions::new(options.tolerance, (limit != 0).then_some(limit));
-            core.start = c_try!(linear_start_from_c(
+            let start = c_try!(linear_start_from_c(
                 OP,
                 cols,
                 options.start_parameters,
                 options.start_active_mask
             ));
+            core = core
+                .with_tol(options.tolerance)
+                .with_max_iter((limit != 0).then_some(limit))
+                .with_start(start);
         }
         let inner = c_try!(lsq_linear_bvls(a, b, rows, cols, lb, ub, &core)
             .map(LinearFit::Bvls)
@@ -297,7 +300,9 @@ pub unsafe extern "C" fn sidereon_nnls(
                 options.start_parameters,
                 options.start_active_mask
             ));
-            NnlsOptions::new((limit != 0).then_some(limit), start)
+            NnlsOptions::default()
+                .with_max_iter((limit != 0).then_some(limit))
+                .with_start(start)
         } else {
             NnlsOptions::default()
         };
@@ -588,7 +593,7 @@ pub unsafe extern "C" fn sidereon_solve_dense_qp(
                 usize::MAX as u64,
                 || qp_invalid_arg(OP, "max_steps", "step limit exceeds platform capacity"),
             ));
-            core = QpOptions::new(options.tolerance, steps);
+            core = core.with_tolerance(options.tolerance).with_max_steps(steps);
         }
         let inner =
             c_try!(solve_dense_qp(h, c, eq, ineq, lb, ub, &core).map_err(|e| qp_error(OP, e)));
@@ -795,8 +800,8 @@ fn dense_optimization_warm_bvls_matches_engine() {
     };
     let mut options = sidereon_linear_least_squares_options_v1_default();
     options.start_active_mask = start.as_ptr();
-    let mut core = BvlsOptions::default();
-    core.start = Some(LeastSquaresStart::ActiveMask(start.to_vec()));
+    let core =
+        BvlsOptions::default().with_start(Some(LeastSquaresStart::ActiveMask(start.to_vec())));
     let expected = lsq_linear_bvls(&a, &b, 2, 2, &lb, &ub, &core).unwrap();
     unsafe {
         let mut handle = ptr::null_mut();

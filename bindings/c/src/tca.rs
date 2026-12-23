@@ -1332,15 +1332,15 @@ unsafe fn sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_im
         .map_err(|err| {
             extra_invalid_arg(operation, format!("secondary_covariance0: {err:?}"))
         }));
-        let mut integrator_options = IntegratorOptions::default();
-        integrator_options.method = propagation_method(pc_options.integrator);
-        integrator_options.abs_tol = pc_options.abs_tol;
-        integrator_options.rel_tol = pc_options.rel_tol;
-        integrator_options.initial_step = pc_options.initial_step_s;
-        integrator_options.min_step = pc_options.min_step_s;
-        integrator_options.max_step = pc_options.max_step_s;
-        integrator_options.max_steps = pc_options.max_steps;
-        integrator_options.dense_output = false;
+        let integrator_options = IntegratorOptions::default()
+            .with_method(propagation_method(pc_options.integrator))
+            .with_abs_tol(pc_options.abs_tol)
+            .with_rel_tol(pc_options.rel_tol)
+            .with_initial_step(pc_options.initial_step_s)
+            .with_min_step(pc_options.min_step_s)
+            .with_max_step(pc_options.max_step_s)
+            .with_max_steps(pc_options.max_steps)
+            .with_dense_output(false);
 
         let mut prop_options = core_tca::TcaPropagatedCovariancePcOptions::new(
             pc_options.hard_body_radius_km,
@@ -1718,10 +1718,9 @@ fn map_tca_error(fn_name: &str, err: core_tca::TcaError) -> SidereonStatus {
 }
 
 fn tca_finder_options_from_c(o: &SidereonTcaFinderOptions) -> core_tca::TcaFinderOptions {
-    let mut opts = core_tca::TcaFinderOptions::default();
-    opts.coarse_step_seconds = o.coarse_step_seconds;
-    opts.time_tolerance_seconds = o.time_tolerance_seconds;
-    opts
+    core_tca::TcaFinderOptions::default()
+        .with_coarse_step_seconds(o.coarse_step_seconds)
+        .with_time_tolerance_seconds(o.time_tolerance_seconds)
 }
 
 fn tca_pc_options_from_c(
@@ -1729,16 +1728,13 @@ fn tca_pc_options_from_c(
     o: &SidereonTcaPcOptions,
 ) -> Result<core_tca::TcaPcOptions, SidereonStatus> {
     let method = pc_method_from_c(fn_name, o.method)?;
-    Ok(if o.use_default_covariance {
-        core_tca::TcaPcOptions::with_default_covariance(o.hard_body_radius_km, method)
-    } else {
-        core_tca::TcaPcOptions::with_covariances(
-            o.hard_body_radius_km,
-            method,
-            o.primary_covariance_km2,
-            o.secondary_covariance_km2,
-        )
-    })
+    let given = !o.use_default_covariance;
+    Ok(core_tca::TcaPcOptions::from_optional_covariances(
+        o.hard_body_radius_km,
+        method,
+        given.then_some(o.primary_covariance_km2),
+        given.then_some(o.secondary_covariance_km2),
+    ))
 }
 
 fn tca_pc_options_v2_from_c(
@@ -1753,21 +1749,11 @@ fn tca_pc_options_v2_from_c(
         return Err(SidereonStatus::InvalidArgument);
     }
     let method = pc_method_from_c(fn_name, o.method)?;
-    let primary = if o.use_default_primary_covariance {
-        core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2
-    } else {
-        o.primary_covariance_km2
-    };
-    let secondary = if o.use_default_secondary_covariance {
-        core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2
-    } else {
-        o.secondary_covariance_km2
-    };
-    Ok(core_tca::TcaPcOptions::with_covariances(
+    Ok(core_tca::TcaPcOptions::from_optional_covariances(
         o.hard_body_radius_km,
         method,
-        primary,
-        secondary,
+        (!o.use_default_primary_covariance).then_some(o.primary_covariance_km2),
+        (!o.use_default_secondary_covariance).then_some(o.secondary_covariance_km2),
     ))
 }
 
