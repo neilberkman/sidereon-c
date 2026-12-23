@@ -499,6 +499,11 @@
 #define SIDEREON_RTKLIB_MAXSAT 221
 
 /**
+ * ABI version for SidereonRtkRinexWideLaneOptions.
+ */
+#define SIDEREON_RTK_RINEX_WIDE_LANE_OPTIONS_ABI_VERSION 1
+
+/**
  * ABI version for `SidereonRtkWideLaneFixedArcConfig`.
  */
 #define SIDEREON_RTK_WIDE_LANE_FIXED_ARC_CONFIG_ABI_VERSION 1
@@ -34040,7 +34045,6 @@ typedef struct SidereonRtkRinexStaticBaselineConfig {
 /**
  * Static dual-frequency wide-lane fixed RTK solve config for paired raw RINEX
  * OBS plus SP3. Initialize with sidereon_rtk_rinex_wide_lane_fixed_config_init.
- * A satellite with a detected cycle slip is left out of the solve.
  */
 typedef struct SidereonRtkRinexWideLaneFixedConfig {
     /**
@@ -34104,6 +34108,33 @@ typedef struct SidereonRtkRinexWideLaneFixedConfig {
      */
     bool apply_troposphere;
 } SidereonRtkRinexWideLaneFixedConfig;
+
+/**
+ * Options of `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options`.
+ * Initialize with `sidereon_rtk_rinex_wide_lane_options_init`.
+ */
+typedef struct SidereonRtkRinexWideLaneOptions {
+    /**
+     * Must remain the initialized `sizeof(SidereonRtkRinexWideLaneOptions)`.
+     */
+    uint32_t struct_size;
+    /**
+     * Must remain SIDEREON_RTK_RINEX_WIDE_LANE_OPTIONS_ABI_VERSION.
+     */
+    uint32_t abi_version;
+    /**
+     * Whether cycle slips are searched for. When false, `cycle_slip` is not read.
+     */
+    bool has_cycle_slip;
+    /**
+     * Policy and thresholds of the dual-frequency cycle-slip preprocessing.
+     */
+    struct SidereonRtkDualCycleSlipConfig cycle_slip;
+    /**
+     * Controls of the wide-lane integer estimate.
+     */
+    struct SidereonRtkWideLaneOptions wide_lane;
+} SidereonRtkRinexWideLaneOptions;
 
 /**
  * Static RTK arc driver configuration, mirroring
@@ -69150,6 +69181,16 @@ enum SidereonStatus sidereon_rtk_rinex_static_baseline_config_init(struct Sidere
 enum SidereonStatus sidereon_rtk_rinex_wide_lane_fixed_config_init(struct SidereonRtkRinexWideLaneFixedConfig *config);
 
 /**
+ * Initialize `SidereonRtkRinexWideLaneOptions` with the choices of
+ * `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline`: a satellite with a
+ * detected cycle slip is left out.
+ *
+ * Safety: out_options must point to writable storage for one
+ * SidereonRtkRinexWideLaneOptions.
+ */
+enum SidereonStatus sidereon_rtk_rinex_wide_lane_options_init(struct SidereonRtkRinexWideLaneOptions *out_options);
+
+/**
  * Fill *out with the engine's defaults: the arc and solve defaults. base_m and
  * the ambiguity maps are left empty.
  *
@@ -74327,7 +74368,9 @@ enum SidereonStatus sidereon_solve_velocity_broadcast(const struct SidereonBroad
 
 /**
  * Solve one static dual-frequency wide-lane fixed RTK baseline directly from
- * parsed RINEX OBS plus SP3. Release the result with
+ * parsed RINEX OBS plus SP3. A satellite with a detected cycle slip is left
+ * out; `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options` takes
+ * another choice. Release the result with
  * sidereon_rtk_wide_lane_fixed_rinex_solution_free.
  *
  * Safety: sp3, base_obs, rover_obs, and config must be live handles/pointers;
@@ -74338,6 +74381,26 @@ enum SidereonStatus sidereon_solve_wide_lane_fixed_rinex_rtk_baseline(const stru
                                                                       const struct SidereonRinexObs *rover_obs,
                                                                       const struct SidereonRtkRinexWideLaneFixedConfig *config,
                                                                       struct SidereonRtkWideLaneFixedRinexSolution **out_solution);
+
+/**
+ * `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline` with a choice of the
+ * cycle-slip preprocessing and of the wide-lane estimate. NULL options are the
+ * defaults, those of the function without options.
+ *
+ * With `SIDEREON_RTK_CYCLE_SLIP_POLICY_SPLIT_ARC` an arc between two slips can
+ * have fewer epochs than `options->wide_lane.min_epochs`. The solve is then
+ * refused, unless `options->wide_lane.skip_short_fragments` leaves such arcs
+ * out.
+ *
+ * Safety: as `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline`; options must
+ * be NULL or point to an initialized SidereonRtkRinexWideLaneOptions.
+ */
+enum SidereonStatus sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options(const struct SidereonSp3 *sp3,
+                                                                                   const struct SidereonRinexObs *base_obs,
+                                                                                   const struct SidereonRinexObs *rover_obs,
+                                                                                   const struct SidereonRtkRinexWideLaneFixedConfig *config,
+                                                                                   const struct SidereonRtkRinexWideLaneOptions *options,
+                                                                                   struct SidereonRtkWideLaneFixedRinexSolution **out_solution);
 
 /**
  * Run the combined wide-lane, ionosphere-free, and final RTK arc pipeline

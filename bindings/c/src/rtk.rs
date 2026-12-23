@@ -1459,7 +1459,6 @@ pub struct SidereonRtkRinexStaticBaselineConfig {
 
 /// Static dual-frequency wide-lane fixed RTK solve config for paired raw RINEX
 /// OBS plus SP3. Initialize with sidereon_rtk_rinex_wide_lane_fixed_config_init.
-/// A satellite with a detected cycle slip is left out of the solve.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonRtkRinexWideLaneFixedConfig {
@@ -1607,6 +1606,26 @@ pub struct SidereonRtkWideLaneOptions {
     pub tolerance_cycles: f64,
     /// Drop short fragments instead of failing.
     pub skip_short_fragments: bool,
+}
+
+/// ABI version for SidereonRtkRinexWideLaneOptions.
+pub const SIDEREON_RTK_RINEX_WIDE_LANE_OPTIONS_ABI_VERSION: u32 = 1;
+
+/// Options of `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options`.
+/// Initialize with `sidereon_rtk_rinex_wide_lane_options_init`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonRtkRinexWideLaneOptions {
+    /// Must remain the initialized `sizeof(SidereonRtkRinexWideLaneOptions)`.
+    pub struct_size: u32,
+    /// Must remain SIDEREON_RTK_RINEX_WIDE_LANE_OPTIONS_ABI_VERSION.
+    pub abi_version: u32,
+    /// Whether cycle slips are searched for. When false, `cycle_slip` is not read.
+    pub has_cycle_slip: bool,
+    /// Policy and thresholds of the dual-frequency cycle-slip preprocessing.
+    pub cycle_slip: SidereonRtkDualCycleSlipConfig,
+    /// Controls of the wide-lane integer estimate.
+    pub wide_lane: SidereonRtkWideLaneOptions,
 }
 
 /// Wide-lane RTK arc driver configuration, mirroring
@@ -2178,6 +2197,24 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_wide_lane_fixed_config_init(
             SidereonStatus::Ok
         },
     )
+}
+
+/// Initialize `SidereonRtkRinexWideLaneOptions` with the choices of
+/// `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline`: a satellite with a
+/// detected cycle slip is left out.
+///
+/// Safety: out_options must point to writable storage for one
+/// SidereonRtkRinexWideLaneOptions.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_rtk_rinex_wide_lane_options_init(
+    out_options: *mut SidereonRtkRinexWideLaneOptions,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_rtk_rinex_wide_lane_options_init";
+    ffi_boundary(FN, SidereonStatus::Panic, || {
+        let out = c_try!(require_uninit_out(out_options, FN, "out_options"));
+        out.write(default_rtk_rinex_wide_lane_options());
+        SidereonStatus::Ok
+    })
 }
 
 /// Initialize an arc-level `SidereonRtkWideLaneFixedArcConfig` with engine defaults
@@ -5995,7 +6032,9 @@ pub unsafe extern "C" fn sidereon_solve_static_reference_station_rinex(
 }
 
 /// Solve one static dual-frequency wide-lane fixed RTK baseline directly from
-/// parsed RINEX OBS plus SP3. Release the result with
+/// parsed RINEX OBS plus SP3. A satellite with a detected cycle slip is left
+/// out; `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options` takes
+/// another choice. Release the result with
 /// sidereon_rtk_wide_lane_fixed_rinex_solution_free.
 ///
 /// Safety: sp3, base_obs, rover_obs, and config must be live handles/pointers;
@@ -6008,80 +6047,108 @@ pub unsafe extern "C" fn sidereon_solve_wide_lane_fixed_rinex_rtk_baseline(
     config: *const SidereonRtkRinexWideLaneFixedConfig,
     out_solution: *mut *mut SidereonRtkWideLaneFixedRinexSolution,
 ) -> SidereonStatus {
-    engine_error_operation_boundary(
+    solve_wide_lane_fixed_rinex_rtk_baseline_impl(
         "sidereon_solve_wide_lane_fixed_rinex_rtk_baseline",
-        SidereonStatus::Panic,
-        || {
-            let out_solution = c_try!(require_out(
-                out_solution,
-                "sidereon_solve_wide_lane_fixed_rinex_rtk_baseline",
-                "out_solution"
-            ));
-            *out_solution = ptr::null_mut();
-            let sp3 = c_try!(require_ref(
-                sp3,
-                "sidereon_solve_wide_lane_fixed_rinex_rtk_baseline",
-                "sp3"
-            ));
-            let base_obs = c_try!(require_ref(
-                base_obs,
-                "sidereon_solve_wide_lane_fixed_rinex_rtk_baseline",
-                "base_obs"
-            ));
-            let rover_obs = c_try!(require_ref(
-                rover_obs,
-                "sidereon_solve_wide_lane_fixed_rinex_rtk_baseline",
-                "rover_obs"
-            ));
-            let config = c_try!(require_ref(
-                config,
-                "sidereon_solve_wide_lane_fixed_rinex_rtk_baseline",
-                "config"
-            ));
-            let options = c_try!(rtk_rinex_dual_arc_options_from_c(
-                "sidereon_solve_wide_lane_fixed_rinex_rtk_baseline",
-                &config.arc_options,
-            ));
-            let arc = match build_dual_frequency_rinex_rtk_arc(
-                &sp3.inner,
-                &base_obs.inner,
-                &rover_obs.inner,
-                &options,
-            ) {
-                Ok(arc) => arc,
-                Err(err) => {
-                    return map_rtk_rinex_arc_error(
-                        "sidereon_solve_wide_lane_fixed_rinex_rtk_baseline",
-                        &err,
-                    );
-                }
-            };
-            let core_config = c_try!(rtk_rinex_wide_lane_fixed_config_from_c(
-                "sidereon_solve_wide_lane_fixed_rinex_rtk_baseline",
-                config,
-            ));
-            match solve_wide_lane_fixed_rtk_arc(&arc.epochs, &core_config) {
-                Ok(RtkWideLaneFixedArcSolution::Static(inner)) => {
-                    write_boxed_handle(
-                        out_solution,
-                        SidereonRtkWideLaneFixedRinexSolution { inner },
-                    );
-                    SidereonStatus::Ok
-                }
-                Ok(RtkWideLaneFixedArcSolution::Sequential(_)) => {
-                    set_last_error(
-                        "sidereon_solve_wide_lane_fixed_rinex_rtk_baseline: expected static solution"
-                            .to_string(),
-                    );
-                    SidereonStatus::InvalidArgument
-                }
-                Err(err) => map_rtk_wide_lane_fixed_arc_error(
-                    "sidereon_solve_wide_lane_fixed_rinex_rtk_baseline",
-                    &err,
-                ),
-            }
-        },
+        sp3,
+        base_obs,
+        rover_obs,
+        config,
+        ptr::null(),
+        out_solution,
     )
+}
+
+/// `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline` with a choice of the
+/// cycle-slip preprocessing and of the wide-lane estimate. NULL options are the
+/// defaults, those of the function without options.
+///
+/// With `SIDEREON_RTK_CYCLE_SLIP_POLICY_SPLIT_ARC` an arc between two slips can
+/// have fewer epochs than `options->wide_lane.min_epochs`. The solve is then
+/// refused, unless `options->wide_lane.skip_short_fragments` leaves such arcs
+/// out.
+///
+/// Safety: as `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline`; options must
+/// be NULL or point to an initialized SidereonRtkRinexWideLaneOptions.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options(
+    sp3: *const SidereonSp3,
+    base_obs: *const SidereonRinexObs,
+    rover_obs: *const SidereonRinexObs,
+    config: *const SidereonRtkRinexWideLaneFixedConfig,
+    options: *const SidereonRtkRinexWideLaneOptions,
+    out_solution: *mut *mut SidereonRtkWideLaneFixedRinexSolution,
+) -> SidereonStatus {
+    solve_wide_lane_fixed_rinex_rtk_baseline_impl(
+        "sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options",
+        sp3,
+        base_obs,
+        rover_obs,
+        config,
+        options,
+        out_solution,
+    )
+}
+
+unsafe fn solve_wide_lane_fixed_rinex_rtk_baseline_impl(
+    fn_name: &str,
+    sp3: *const SidereonSp3,
+    base_obs: *const SidereonRinexObs,
+    rover_obs: *const SidereonRinexObs,
+    config: *const SidereonRtkRinexWideLaneFixedConfig,
+    options: *const SidereonRtkRinexWideLaneOptions,
+    out_solution: *mut *mut SidereonRtkWideLaneFixedRinexSolution,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, fn_name, "out_solution"));
+        *out_solution = ptr::null_mut();
+        let sp3 = c_try!(require_ref(sp3, fn_name, "sp3"));
+        let base_obs = c_try!(require_ref(base_obs, fn_name, "base_obs"));
+        let rover_obs = c_try!(require_ref(rover_obs, fn_name, "rover_obs"));
+        let config = c_try!(require_ref(config, fn_name, "config"));
+        let options = match options.as_ref() {
+            Some(options) => *options,
+            None => default_rtk_rinex_wide_lane_options(),
+        };
+        if options.struct_size as usize != std::mem::size_of::<SidereonRtkRinexWideLaneOptions>()
+            || options.abi_version != SIDEREON_RTK_RINEX_WIDE_LANE_OPTIONS_ABI_VERSION
+        {
+            set_last_error(format!(
+                "{fn_name}: unsupported options struct_size {} or abi_version {}",
+                options.struct_size, options.abi_version
+            ));
+            return SidereonStatus::InvalidArgument;
+        }
+        let arc_options = c_try!(rtk_rinex_dual_arc_options_from_c(
+            fn_name,
+            &config.arc_options
+        ));
+        let arc = match build_dual_frequency_rinex_rtk_arc(
+            &sp3.inner,
+            &base_obs.inner,
+            &rover_obs.inner,
+            &arc_options,
+        ) {
+            Ok(arc) => arc,
+            Err(err) => return map_rtk_rinex_arc_error(fn_name, &err),
+        };
+        let core_config = c_try!(rtk_rinex_wide_lane_fixed_config_from_c(
+            fn_name, config, &options
+        ));
+        match solve_wide_lane_fixed_rtk_arc(&arc.epochs, &core_config) {
+            Ok(RtkWideLaneFixedArcSolution::Static(inner)) => {
+                write_boxed_handle(
+                    out_solution,
+                    SidereonRtkWideLaneFixedRinexSolution { inner },
+                );
+                SidereonStatus::Ok
+            }
+            Ok(RtkWideLaneFixedArcSolution::Sequential(_)) => {
+                set_last_error(format!("{fn_name}: expected static solution"));
+                SidereonStatus::InvalidArgument
+            }
+            Err(err) => map_rtk_wide_lane_fixed_arc_error(fn_name, &err),
+        }
+    })
 }
 
 unsafe fn rtk_wide_lane_fixed_arc_config_from_c(
@@ -6491,8 +6558,18 @@ fn default_rtk_arc_update_options_value() -> SidereonRtkArcUpdateOptions {
     }
 }
 
-/// The cycle-slip policy the init functions write.
-const DEFAULT_CYCLE_SLIP_POLICY: CycleSlipPolicy = CycleSlipPolicy::SplitArc;
+/// The cycle-slip policies where the caller states none. The engine has no
+/// default for them yet.
+mod default_cycle_slip_policy {
+    use super::CycleSlipPolicy;
+
+    /// `SidereonRtkArcPreprocessing`, beside a flag that is off.
+    pub(super) const ARC_PREPROCESSING: CycleSlipPolicy = CycleSlipPolicy::Error;
+    /// `SidereonRtkDualCycleSlipConfig`, beside a flag that is off.
+    pub(super) const DUAL_FREQUENCY: CycleSlipPolicy = CycleSlipPolicy::SplitArc;
+    /// The wide-lane solve from RINEX.
+    pub(super) const RINEX_WIDE_LANE: CycleSlipPolicy = CycleSlipPolicy::DropSatellite;
+}
 
 fn rtk_cycle_slip_policy_to_c(policy: CycleSlipPolicy) -> u32 {
     match policy {
@@ -6505,7 +6582,7 @@ fn rtk_cycle_slip_policy_to_c(policy: CycleSlipPolicy) -> u32 {
 pub(crate) fn default_rtk_arc_preprocessing() -> SidereonRtkArcPreprocessing {
     SidereonRtkArcPreprocessing {
         has_cycle_slip: false,
-        cycle_slip: rtk_cycle_slip_policy_to_c(DEFAULT_CYCLE_SLIP_POLICY),
+        cycle_slip: rtk_cycle_slip_policy_to_c(default_cycle_slip_policy::ARC_PREPROCESSING),
         has_hatch_window_cap: false,
         hatch_window_cap: 0,
         has_elevation_mask_deg: false,
@@ -6530,12 +6607,25 @@ pub(crate) fn default_rtk_wide_lane_options() -> SidereonRtkWideLaneOptions {
 pub(crate) fn default_rtk_dual_cycle_slip_config() -> SidereonRtkDualCycleSlipConfig {
     let defaults = sidereon_core::rtk_filter::CycleSlipOptions::default();
     SidereonRtkDualCycleSlipConfig {
-        policy: rtk_cycle_slip_policy_to_c(DEFAULT_CYCLE_SLIP_POLICY),
+        policy: rtk_cycle_slip_policy_to_c(default_cycle_slip_policy::DUAL_FREQUENCY),
         options: SidereonCycleSlipOptions {
             gf_threshold_m: defaults.gf_threshold_m,
             mw_threshold_cycles: defaults.mw_threshold_cycles,
             min_arc_gap_s: defaults.min_arc_gap_s,
         },
+    }
+}
+
+fn default_rtk_rinex_wide_lane_options() -> SidereonRtkRinexWideLaneOptions {
+    SidereonRtkRinexWideLaneOptions {
+        struct_size: std::mem::size_of::<SidereonRtkRinexWideLaneOptions>() as u32,
+        abi_version: SIDEREON_RTK_RINEX_WIDE_LANE_OPTIONS_ABI_VERSION,
+        has_cycle_slip: true,
+        cycle_slip: SidereonRtkDualCycleSlipConfig {
+            policy: rtk_cycle_slip_policy_to_c(default_cycle_slip_policy::RINEX_WIDE_LANE),
+            ..default_rtk_dual_cycle_slip_config()
+        },
+        wide_lane: default_rtk_wide_lane_options(),
     }
 }
 
@@ -6863,6 +6953,7 @@ unsafe fn rtk_rinex_wide_lane_static_config_from_c(
 unsafe fn rtk_rinex_wide_lane_fixed_config_from_c(
     fn_name: &str,
     config: &SidereonRtkRinexWideLaneFixedConfig,
+    options: &SidereonRtkRinexWideLaneOptions,
 ) -> Result<RtkWideLaneFixedArcConfig, SidereonStatus> {
     let reference = rtk_reference_selection_from_c(
         fn_name,
@@ -6871,16 +6962,20 @@ unsafe fn rtk_rinex_wide_lane_fixed_config_from_c(
         config.reference_per_system,
         config.reference_per_system_count,
     )?;
-    let wide_lane_opts = default_wide_lane_options();
-    let cycle_slip = RtkDualCycleSlipConfig::new(
-        CycleSlipPolicy::DropSatellite,
-        sidereon_core::carrier_phase::CycleSlipOptions::default(),
+    let mut wide_lane_options = WideLaneOptions::new(
+        options.wide_lane.min_epochs,
+        options.wide_lane.tolerance_cycles,
     );
+    wide_lane_options.skip_short_fragments = options.wide_lane.skip_short_fragments;
+    let cycle_slip = options
+        .has_cycle_slip
+        .then(|| rtk_dual_cycle_slip_config_from_c(fn_name, &options.cycle_slip))
+        .transpose()?;
     let wide_lane = RtkWideLaneArcConfig::new(
         config.base_m,
         reference.clone(),
-        wide_lane_opts,
-        Some(cycle_slip),
+        wide_lane_options,
+        cycle_slip,
     );
     let ionosphere_free = RtkIonosphereFreeArcConfig::new(
         config.base_m,
@@ -9698,12 +9793,5 @@ mod tests {
             sidereon_rtk_arc_solution_free(seq_handle);
             sidereon_rtk_wide_lane_fixed_arc_solution_free(c_seq_sol);
         }
-    }
-
-    #[test]
-    fn the_init_functions_write_the_split_arc_policy() {
-        let split = SidereonRtkCycleSlipPolicy::SplitArc as u32;
-        assert_eq!(default_rtk_arc_preprocessing().cycle_slip, split);
-        assert_eq!(default_rtk_dual_cycle_slip_config().policy, split);
     }
 }
