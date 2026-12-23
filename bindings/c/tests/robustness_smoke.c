@@ -584,6 +584,22 @@ static int exercise_robust_and_coarse(const SidereonSp3 *sp3) {
     }
     sidereon_spp_solution_free(robust_sol);
 
+    /* A stated limit reaches the position of the Doppler solve. */
+    SidereonSppDopplerSolution *doppler_sol = NULL;
+    if (sidereon_solve_spp_with_doppler_velocity(sp3, &robust_inputs, NULL, 0, &doppler_sol) !=
+            SIDEREON_STATUS_OK || doppler_sol == NULL) {
+        return fail("doppler: solve without a stated limit", 1);
+    }
+    sidereon_spp_doppler_solution_free(doppler_sol);
+    doppler_sol = NULL;
+    robust_inputs.policy.validation.max_gdop_enabled = true;
+    robust_inputs.policy.validation.max_gdop = 0.01;
+    if (sidereon_solve_spp_with_doppler_velocity(sp3, &robust_inputs, NULL, 0, &doppler_sol) !=
+            SIDEREON_STATUS_SOLVE || doppler_sol != NULL) {
+        sidereon_spp_doppler_solution_free(doppler_sol);
+        return fail("doppler: a GDOP limit of 0.01 was not applied", 1);
+    }
+
     /* (3) Coarse search: wipe the initial guess to the geocenter so the warm start
      * is useless, and require the near-surface coarse seeds to find the basin.
      * Success is recovering the frozen reference position, proving the cold start
