@@ -306,8 +306,8 @@ pub struct SidereonPppSatelliteClockRecord {
 
 /// PPP range-correction controls. Tractable corrections are applied directly:
 /// receiver_antenna, sat_clock_relativity, and satellite_clock_records. Tide,
-/// phase windup, and satellite ANTEX corrections require precomputed tables
-/// that this C ABI cannot yet represent; setting those flags returns
+/// phase windup, and satellite ANTEX corrections require precomputed tables, a
+/// SidereonPppCorrectionLookup given to the solve; setting those flags returns
 /// SIDEREON_STATUS_INVALID_ARGUMENT rather than silently ignoring them.
 #[repr(C)]
 #[derive(Clone, Copy)]

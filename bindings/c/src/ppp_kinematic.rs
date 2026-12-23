@@ -439,7 +439,28 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_config_set_measurement_config(
         let v = &mut c_try!(require_mut(config, f, "config")).inner;
         v.weights = weights;
         v.tropo = tropo;
+        // The tables have their own setter; this input cannot state them.
+        let tables = std::mem::take(&mut v.corrections.ppp);
         v.corrections = corrections;
+        v.corrections.ppp = tables;
+        SidereonStatus::Ok
+    })
+}
+/// Set the precomputed correction tables (tides, phase wind-up, satellite
+/// antenna, code bias), indexed like the epochs of the solve. NULL removes them.
+/// `sidereon_ppp_kinematic_config_set_measurement_config` keeps them.
+///
+/// Safety: config must be a live handle and correction_lookup NULL or a live
+/// handle; the tables are copied.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ppp_kinematic_config_set_correction_lookup(
+    config: *mut SidereonPppKinematicConfig,
+    correction_lookup: *const SidereonPppCorrectionLookup,
+) -> SidereonStatus {
+    let f = "sidereon_ppp_kinematic_config_set_correction_lookup";
+    engine_error_operation_boundary(f, SidereonStatus::Panic, || {
+        let v = &mut c_try!(require_mut(config, f, "config")).inner;
+        v.corrections.ppp = crate::solve::correction_tables(correction_lookup);
         SidereonStatus::Ok
     })
 }
@@ -1236,4 +1257,52 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_solve_error_text(
         }
     };
     copy_text(f, &error.to_string(), out, len, out_written, out_required)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn correction_tables_reach_the_configuration_and_stay() {
+        let mut tables = core::PppCorrectionLookup {
+            tide_enabled: true,
+            ..Default::default()
+        };
+        tables.tide.insert(0, [0.3, -0.2, 0.1]);
+        let lookup = SidereonPppCorrectionLookup {
+            inner: tables.clone(),
+            degraded: SidereonPppCorrectionsDegradeReason::None,
+        };
+        let mut input = std::mem::MaybeUninit::<SidereonPppFloatConfig>::uninit();
+        let mut config = ptr::null_mut();
+        unsafe {
+            assert_eq!(
+                crate::option_defaults::sidereon_ppp_float_config_init(input.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_ppp_kinematic_config_default(&mut config),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_ppp_kinematic_config_set_correction_lookup(config, &lookup),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_ppp_kinematic_config_set_measurement_config(config, input.as_ptr()),
+                SidereonStatus::Ok
+            );
+            assert_eq!((&*config).inner.corrections.ppp, tables);
+            assert_eq!(
+                sidereon_ppp_kinematic_config_set_correction_lookup(config, ptr::null()),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                (&*config).inner.corrections.ppp,
+                core::PppCorrectionLookup::default()
+            );
+            sidereon_ppp_kinematic_config_free(config);
+        }
+    }
 }

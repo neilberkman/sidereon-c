@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static double f64(uint64_t bits) {
     union {
@@ -500,6 +501,17 @@ int main(int argc, char **argv) {
     assert(equal);
     assert(sidereon_ppp_correction_lookup_equal(NULL, lookup, &equal) ==
            SIDEREON_STATUS_NULL_POINTER);
+    /* An empty lookup changes nothing. */
+    struct SidereonPppFloatSolution *with_lookup = NULL, *without_lookup = NULL;
+    assert(sidereon_solve_ppp_float_v2(sp3, &float_v2, &without_lookup) == SIDEREON_STATUS_OK);
+    assert(sidereon_solve_ppp_float_v3(sp3, &float_v2, lookup, &with_lookup) == SIDEREON_STATUS_OK);
+    double position_a[3], position_b[3];
+    assert(sidereon_ppp_float_solution_position(without_lookup, position_a, 3) ==
+           SIDEREON_STATUS_OK);
+    assert(sidereon_ppp_float_solution_position(with_lookup, position_b, 3) == SIDEREON_STATUS_OK);
+    assert(memcmp(position_a, position_b, sizeof(position_a)) == 0);
+    sidereon_ppp_float_solution_free(with_lookup);
+    sidereon_ppp_float_solution_free(without_lookup);
     enum SidereonPppCorrectionsDegradeReason degraded;
     struct SidereonPppCorrectionLookupFlags flags;
     assert(sidereon_ppp_correction_lookup_info(lookup, &degraded, &flags) == SIDEREON_STATUS_OK);
