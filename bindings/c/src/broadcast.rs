@@ -4104,7 +4104,12 @@ pub struct SidereonBroadcastOptionsV1 {
 #[no_mangle]
 pub extern "C" fn sidereon_broadcast_options_v1_default() -> SidereonBroadcastOptionsV1 {
     SidereonBroadcastOptionsV1 {
-        selection_policy: SidereonBroadcastSelectionPolicy::RtklibNearestReference as u32,
+        selection_policy: match BroadcastSelectionPolicy::default() {
+            BroadcastSelectionPolicy::LatestUsable => {
+                SidereonBroadcastSelectionPolicy::LatestUsable as u32
+            }
+            _ => SidereonBroadcastSelectionPolicy::RtklibNearestReference as u32,
+        },
         beidou_first: SidereonBeidouSppSignal::B1i as u32,
         beidou_second: SidereonBeidouSppSignal::B3i as u32,
     }

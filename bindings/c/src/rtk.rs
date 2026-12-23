@@ -2188,65 +2188,13 @@ pub unsafe extern "C" fn sidereon_rtk_wide_lane_fixed_arc_config_init(
     const OP: &str = "sidereon_rtk_wide_lane_fixed_arc_config_init";
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_uninit_out(out_config, OP, "out_config"));
-        let wl_defaults = sidereon_core::rtk_filter::WideLaneOptions::new(2, 0.5);
-        let cs_defaults = sidereon_core::rtk_filter::CycleSlipOptions::default();
-        let default_arc = SidereonRtkArcConfig {
-            base_m: [0.0; 3],
-            reference_mode: SidereonRtkArcReferenceMode::Auto as u32,
-            reference_satellite: ptr::null(),
-            reference_per_system: ptr::null(),
-            reference_per_system_count: 0,
-            model: default_rtk_measurement_model(),
-            baseline_prior_sigma_m: 30.0,
-            ambiguity_prior_sigma_m: 30.0,
-            initial_baseline_m: [0.0; 3],
-            wavelengths_m: ptr::null(),
-            wavelength_count: 0,
-            offsets_m: ptr::null(),
-            offset_count: 0,
-            update_options: default_rtk_arc_update_options_value(),
-            preprocessing: default_rtk_arc_preprocessing(),
-        };
         out.write(SidereonRtkWideLaneFixedArcConfig {
             abi_version: SIDEREON_RTK_WIDE_LANE_FIXED_ARC_CONFIG_ABI_VERSION,
-            wide_lane: SidereonRtkWideLaneArcConfig {
-                base_m: [0.0; 3],
-                reference_mode: SidereonRtkArcReferenceMode::Auto as u32,
-                reference_satellite: ptr::null(),
-                reference_per_system: ptr::null(),
-                reference_per_system_count: 0,
-                options: SidereonRtkWideLaneOptions {
-                    min_epochs: wl_defaults.min_epochs,
-                    tolerance_cycles: wl_defaults.tolerance_cycles,
-                    skip_short_fragments: wl_defaults.skip_short_fragments,
-                },
-                has_cycle_slip: false,
-                cycle_slip: SidereonRtkDualCycleSlipConfig {
-                    policy: SidereonRtkCycleSlipPolicy::SplitArc as u32,
-                    options: SidereonCycleSlipOptions {
-                        gf_threshold_m: cs_defaults.gf_threshold_m,
-                        mw_threshold_cycles: cs_defaults.mw_threshold_cycles,
-                        min_arc_gap_s: cs_defaults.min_arc_gap_s,
-                    },
-                },
-            },
-            ionosphere_free: SidereonRtkIonosphereFreeArcConfig {
-                base_m: [0.0; 3],
-                initial_baseline_m: [0.0; 3],
-                reference_mode: SidereonRtkArcReferenceMode::Auto as u32,
-                reference_satellite: ptr::null(),
-                reference_per_system: ptr::null(),
-                reference_per_system_count: 0,
-                apply_troposphere: true,
-            },
+            wide_lane: default_rtk_wide_lane_arc_config(),
+            ionosphere_free: default_rtk_ionosphere_free_arc_config(),
             solve_branch: SidereonRtkWideLaneFixedArcSolveBranch::Static as u32,
-            static_config: SidereonRtkStaticArcConfig {
-                arc: default_arc,
-                float_options: default_rtk_float_options(),
-                fixed_options: default_rtk_fixed_options(),
-                residual_options: default_rtk_residual_options(),
-            },
-            sequential_config: default_arc,
+            static_config: default_rtk_static_arc_config(),
+            sequential_config: default_rtk_arc_config(),
         });
         SidereonStatus::Ok
     })
@@ -6461,7 +6409,7 @@ fn geocentric_enu(base_ecef_m: [f64; 3], baseline_ecef_m: [f64; 3]) -> [f64; 3] 
     ]
 }
 
-fn default_rtk_measurement_model() -> SidereonRtkMeasurementModel {
+pub(crate) fn default_rtk_measurement_model() -> SidereonRtkMeasurementModel {
     SidereonRtkMeasurementModel {
         code_sigma_m: RTK_CODE_SIGMA_M,
         phase_sigma_m: RTK_PHASE_SIGMA_M,
@@ -6471,7 +6419,7 @@ fn default_rtk_measurement_model() -> SidereonRtkMeasurementModel {
     }
 }
 
-fn default_rtk_float_options() -> SidereonRtkFloatOptions {
+pub(crate) fn default_rtk_float_options() -> SidereonRtkFloatOptions {
     SidereonRtkFloatOptions {
         position_tol_m: RTK_POSITION_TOL_M,
         ambiguity_tol_m: RTK_AMBIGUITY_TOL_M,
@@ -6479,7 +6427,7 @@ fn default_rtk_float_options() -> SidereonRtkFloatOptions {
     }
 }
 
-fn default_rtk_fixed_options() -> SidereonRtkFixedOptions {
+pub(crate) fn default_rtk_fixed_options() -> SidereonRtkFixedOptions {
     SidereonRtkFixedOptions {
         position_tol_m: RTK_POSITION_TOL_M,
         ambiguity_tol_m: RTK_AMBIGUITY_TOL_M,
@@ -6490,7 +6438,7 @@ fn default_rtk_fixed_options() -> SidereonRtkFixedOptions {
     }
 }
 
-fn default_rtk_residual_options() -> SidereonRtkResidualValidationOptions {
+pub(crate) fn default_rtk_residual_options() -> SidereonRtkResidualValidationOptions {
     let defaults = ResidualValidationOpts::default();
     SidereonRtkResidualValidationOptions {
         threshold_sigma_enabled: defaults.threshold_sigma.is_some(),
@@ -6500,24 +6448,26 @@ fn default_rtk_residual_options() -> SidereonRtkResidualValidationOptions {
 }
 
 fn default_rtk_rinex_arc_options() -> SidereonRtkRinexArcOptions {
+    let defaults = RtkRinexArcOptions::gps_l1_c();
     SidereonRtkRinexArcOptions {
         signal_pairs: ptr::null(),
         signal_pair_count: 0,
-        has_max_epochs: false,
-        max_epochs: 0,
-        min_common_satellites: 4,
-        include_prediction_time: true,
+        has_max_epochs: defaults.max_epochs.is_some(),
+        max_epochs: defaults.max_epochs.unwrap_or(0),
+        min_common_satellites: defaults.min_common_satellites,
+        include_prediction_time: defaults.include_prediction_time,
     }
 }
 
 fn default_rtk_rinex_dual_arc_options() -> SidereonRtkRinexDualArcOptions {
+    let defaults = RtkRinexDualArcOptions::gps_l1_l2_cw();
     SidereonRtkRinexDualArcOptions {
         signal_pairs: ptr::null(),
         signal_pair_count: 0,
-        has_max_epochs: false,
-        max_epochs: 0,
-        min_common_satellites: 4,
-        include_prediction_time: true,
+        has_max_epochs: defaults.max_epochs.is_some(),
+        max_epochs: defaults.max_epochs.unwrap_or(0),
+        min_common_satellites: defaults.min_common_satellites,
+        include_prediction_time: defaults.include_prediction_time,
     }
 }
 
@@ -6540,7 +6490,7 @@ fn default_rtk_arc_update_options_value() -> SidereonRtkArcUpdateOptions {
     }
 }
 
-fn default_rtk_arc_preprocessing() -> SidereonRtkArcPreprocessing {
+pub(crate) fn default_rtk_arc_preprocessing() -> SidereonRtkArcPreprocessing {
     SidereonRtkArcPreprocessing {
         has_cycle_slip: false,
         cycle_slip: SidereonRtkCycleSlipPolicy::Error as u32,
@@ -6548,6 +6498,86 @@ fn default_rtk_arc_preprocessing() -> SidereonRtkArcPreprocessing {
         hatch_window_cap: 0,
         has_elevation_mask_deg: false,
         elevation_mask_deg: 0.0,
+    }
+}
+
+/// The engine has no default for these arguments.
+fn default_wide_lane_options() -> WideLaneOptions {
+    WideLaneOptions::new(2, 0.5)
+}
+
+pub(crate) fn default_rtk_wide_lane_options() -> SidereonRtkWideLaneOptions {
+    let defaults = default_wide_lane_options();
+    SidereonRtkWideLaneOptions {
+        min_epochs: defaults.min_epochs,
+        tolerance_cycles: defaults.tolerance_cycles,
+        skip_short_fragments: defaults.skip_short_fragments,
+    }
+}
+
+pub(crate) fn default_rtk_dual_cycle_slip_config() -> SidereonRtkDualCycleSlipConfig {
+    let defaults = sidereon_core::rtk_filter::CycleSlipOptions::default();
+    SidereonRtkDualCycleSlipConfig {
+        policy: SidereonRtkCycleSlipPolicy::SplitArc as u32,
+        options: SidereonCycleSlipOptions {
+            gf_threshold_m: defaults.gf_threshold_m,
+            mw_threshold_cycles: defaults.mw_threshold_cycles,
+            min_arc_gap_s: defaults.min_arc_gap_s,
+        },
+    }
+}
+
+pub(crate) fn default_rtk_wide_lane_arc_config() -> SidereonRtkWideLaneArcConfig {
+    SidereonRtkWideLaneArcConfig {
+        base_m: [0.0; 3],
+        reference_mode: SidereonRtkArcReferenceMode::Auto as u32,
+        reference_satellite: ptr::null(),
+        reference_per_system: ptr::null(),
+        reference_per_system_count: 0,
+        options: default_rtk_wide_lane_options(),
+        has_cycle_slip: false,
+        cycle_slip: default_rtk_dual_cycle_slip_config(),
+    }
+}
+
+pub(crate) fn default_rtk_ionosphere_free_arc_config() -> SidereonRtkIonosphereFreeArcConfig {
+    SidereonRtkIonosphereFreeArcConfig {
+        base_m: [0.0; 3],
+        initial_baseline_m: [0.0; 3],
+        reference_mode: SidereonRtkArcReferenceMode::Auto as u32,
+        reference_satellite: ptr::null(),
+        reference_per_system: ptr::null(),
+        reference_per_system_count: 0,
+        apply_troposphere: true,
+    }
+}
+
+pub(crate) fn default_rtk_arc_config() -> SidereonRtkArcConfig {
+    SidereonRtkArcConfig {
+        base_m: [0.0; 3],
+        reference_mode: SidereonRtkArcReferenceMode::Auto as u32,
+        reference_satellite: ptr::null(),
+        reference_per_system: ptr::null(),
+        reference_per_system_count: 0,
+        model: default_rtk_measurement_model(),
+        baseline_prior_sigma_m: 30.0,
+        ambiguity_prior_sigma_m: 30.0,
+        initial_baseline_m: [0.0; 3],
+        wavelengths_m: ptr::null(),
+        wavelength_count: 0,
+        offsets_m: ptr::null(),
+        offset_count: 0,
+        update_options: default_rtk_arc_update_options_value(),
+        preprocessing: default_rtk_arc_preprocessing(),
+    }
+}
+
+pub(crate) fn default_rtk_static_arc_config() -> SidereonRtkStaticArcConfig {
+    SidereonRtkStaticArcConfig {
+        arc: default_rtk_arc_config(),
+        float_options: default_rtk_float_options(),
+        fixed_options: default_rtk_fixed_options(),
+        residual_options: default_rtk_residual_options(),
     }
 }
 
@@ -6829,8 +6859,7 @@ unsafe fn rtk_rinex_wide_lane_fixed_config_from_c(
         config.reference_per_system,
         config.reference_per_system_count,
     )?;
-    let mut wide_lane_opts = WideLaneOptions::new(2, 0.5);
-    wide_lane_opts.skip_short_fragments = false;
+    let wide_lane_opts = default_wide_lane_options();
     let cycle_slip = RtkDualCycleSlipConfig::new(
         CycleSlipPolicy::DropSatellite,
         sidereon_core::carrier_phase::CycleSlipOptions::default(),

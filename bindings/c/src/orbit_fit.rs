@@ -512,7 +512,7 @@ pub struct SidereonOrbitFitOptions {
     /// Whether mu_km3_s2 overrides the engine default in legacy and composite paths.
     pub mu_km3_s2_enabled: bool,
     /// Gravitational parameter in km^3/s^2 when enabled. `EarthPhaseA` and `EarthPhaseB`
-    /// have their own gravitational parameter; a value given here is ignored with
+    /// have their own gravitational parameter; a value given here is refused with
     /// them. In a `Composite` it applies to two-body and zonal gravity; the other
     /// components keep their own values.
     pub mu_km3_s2: f64,
@@ -602,8 +602,8 @@ pub(crate) fn orbit_fit_options_v2_from_core(
     )
     .expect("default orbit-fit drag parameters are valid");
     let base = SidereonOrbitFitOptions {
-        force_model: SidereonPropagationForceModel::EarthPhaseA as u32,
-        force_components: orbit_fit_default_force_components(),
+        force_model: force_model_kind_to_c(&defaults.force_model) as u32,
+        force_components: crate::ephemeris::default_force_model_components(),
         mu_km3_s2_enabled: false,
         mu_km3_s2: MU_EARTH,
         integrator: match defaults.integrator {
@@ -4079,19 +4079,11 @@ unsafe fn orbit_fit_options_from_c(
         drag: options.drag,
         force_components: options.force_components,
     };
-    // Released fit functions have no environment argument. The functions
-    // accepting one use core's gravity validation even with a null pointer.
-    let legacy_gravity_check = environment.is_none();
     let environment = environment.and_then(|env| env.as_ref());
     let tide = environment.map_or(Ok(CoreTideSystem::TideFree), |env| {
         gravity_tide_system_from_c(fn_name, env.gravity_tide_system)
     })?;
-    let mut force_model = propagation_force_model_kind_from_c(
-        fn_name,
-        &propagation_config,
-        tide,
-        legacy_gravity_check,
-    )?;
+    let mut force_model = propagation_force_model_kind_from_c(fn_name, &propagation_config, tide)?;
     let drag = if options.has_drag {
         Some(drag_parameters_from_c(fn_name, options.drag)?)
     } else {
@@ -4153,8 +4145,8 @@ fn default_orbit_fit_options_c() -> SidereonOrbitFitOptions {
     )
     .expect("default orbit-fit drag parameters are valid");
     SidereonOrbitFitOptions {
-        force_model: SidereonPropagationForceModel::EarthPhaseA as u32,
-        force_components: orbit_fit_default_force_components(),
+        force_model: force_model_kind_to_c(&defaults.force_model) as u32,
+        force_components: crate::ephemeris::default_force_model_components(),
         mu_km3_s2_enabled: false,
         mu_km3_s2: MU_EARTH,
         integrator: match defaults.integrator {
@@ -4174,30 +4166,6 @@ fn default_orbit_fit_options_c() -> SidereonOrbitFitOptions {
         min_ledger_samples: defaults.min_ledger_samples,
         has_drag: false,
         drag: drag_parameters_to_c(drag),
-    }
-}
-
-fn orbit_fit_default_force_components() -> SidereonForceModelComponents {
-    SidereonForceModelComponents {
-        has_two_body: true,
-        two_body_mu_km3_s2_enabled: false,
-        two_body_mu_km3_s2: MU_EARTH,
-        has_zonal: false,
-        zonal_max_degree: 6,
-        has_spherical_harmonic: false,
-        spherical_harmonic_max_degree: 8,
-        spherical_harmonic_max_order: 8,
-        has_solid_earth_tide: false,
-        has_solid_earth_pole_tide: false,
-        has_third_body: false,
-        third_body_sun: true,
-        third_body_moon: true,
-        has_solar_radiation_pressure: false,
-        solar_radiation_pressure: SidereonSolarRadiationPressure {
-            cr: 1.0,
-            area_to_mass_m2_kg: 0.01,
-        },
-        has_relativity: false,
     }
 }
 
@@ -4347,13 +4315,9 @@ mod tests {
         options.force_components.has_zonal = true;
         options.force_components.has_spherical_harmonic = true;
         let sat = c"G01".as_ptr();
-        let check = |status, operation, report: *mut SidereonOrbitFitReport| {
-            assert_argument_refusal(
-                status,
-                &format!(
-                    "{operation}: zonal and spherical_harmonic gravity cannot both be enabled"
-                ),
-            );
+        let token = satellite_token_from_text("G01");
+        let check = |status, report: *mut SidereonOrbitFitReport| {
+            assert_conflicting_gravity_refusal(status, SidereonStatus::Solve);
             assert!(report.is_null());
         };
         unsafe {
@@ -4369,25 +4333,22 @@ mod tests {
             let mut report = ptr::null_mut();
             check(
                 sidereon_fit_sp3_precise_orbit(sp3, sat, &options, &mut report),
-                "sidereon_fit_sp3_precise_orbit",
                 report,
             );
             check(
                 sidereon_fit_sp3_ecef_precise_orbit(sp3, sat, &options, &mut report),
-                "sidereon_fit_sp3_ecef_precise_orbit",
                 report,
             );
             check(
-                sidereon_fit_sp3_ecef_precise_orbits(sp3, ptr::null(), 0, &options, &mut report),
-                "sidereon_fit_sp3_ecef_precise_orbits",
+                sidereon_fit_sp3_ecef_precise_orbits(sp3, &token, 1, &options, &mut report),
                 report,
             );
             check(
                 sidereon_fit_all_sp3_ecef_precise_orbits(sp3, &options, &mut report),
-                "sidereon_fit_all_sp3_ecef_precise_orbits",
                 report,
             );
-            check(
+            // Without samples the engine reports that first.
+            assert_eq!(
                 sidereon_fit_precise_ephemeris_sample_orbit(
                     ptr::null(),
                     0,
@@ -4395,9 +4356,9 @@ mod tests {
                     &options,
                     &mut report,
                 ),
-                "sidereon_fit_precise_ephemeris_sample_orbit",
-                report,
+                SidereonStatus::InvalidArgument
             );
+            assert!(report.is_null());
             crate::sp3::sidereon_sp3_free(sp3);
         }
     }

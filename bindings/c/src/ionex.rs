@@ -61,10 +61,20 @@ pub struct SidereonIonexSlantPolicy {
 /// Strict missing nodes, and SingleLayer mapping.
 #[no_mangle]
 pub extern "C" fn sidereon_ionex_slant_policy_default() -> SidereonIonexSlantPolicy {
+    let defaults = IonexSlantPolicy::default();
     SidereonIonexSlantPolicy {
-        coverage: SidereonIonexCoveragePolicy::Strict as u32,
-        missing_nodes: SidereonIonexMissingNodePolicy::Strict as u32,
-        mapping: SidereonIonexMappingPolicy::SingleLayer as u32,
+        coverage: match defaults.coverage {
+            IonexCoveragePolicy::Strict => SidereonIonexCoveragePolicy::Strict,
+            IonexCoveragePolicy::Hold => SidereonIonexCoveragePolicy::Hold,
+        } as u32,
+        missing_nodes: match defaults.missing_nodes {
+            IonexMissingNodePolicy::Strict => SidereonIonexMissingNodePolicy::Strict,
+            IonexMissingNodePolicy::Renormalize => SidereonIonexMissingNodePolicy::Renormalize,
+        } as u32,
+        mapping: match defaults.mapping {
+            IonexMappingPolicy::Declared => SidereonIonexMappingPolicy::Declared,
+            IonexMappingPolicy::SingleLayer => SidereonIonexMappingPolicy::SingleLayer,
+        } as u32,
     }
 }
 
@@ -7093,6 +7103,14 @@ pub struct SidereonNequickGRay {
     pub satellite_height_m: f64,
 }
 
+/// The engine's default arithmetic, used where a call has no argument for it.
+pub(crate) fn default_nequick_g_arithmetic() -> u32 {
+    match NequickGArithmetic::default() {
+        NequickGArithmetic::Fast => SidereonNequickGArithmetic::Fast as u32,
+        _ => SidereonNequickGArithmetic::Exact as u32,
+    }
+}
+
 /// The arithmetic that evaluates NeQuick-G. Both codes follow the same equations
 /// and the same integration rule.
 #[repr(C)]
@@ -7161,7 +7179,7 @@ pub unsafe extern "C" fn sidereon_nequick_g_stec_tecu(
         "sidereon_nequick_g_stec_tecu",
         [ai0, ai1, ai2],
         ray,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_stec_tecu,
     )
 }
@@ -7242,7 +7260,7 @@ pub unsafe extern "C" fn sidereon_nequick_g_delay_m(
         [ai0, ai1, ai2],
         ray,
         frequency_hz,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_delay_m,
     )
 }

@@ -235,7 +235,8 @@ pub struct SidereonAraimResult {
     pub(crate) inner: CoreAraimResult,
 }
 
-/// Initialize the ARAIM LPV-200 integrity allocation.
+/// Initialize the ARAIM LPV-200 integrity allocation, with `p_emt` 1e-5. A
+/// `p_emt` of 0, as in a struct filled with zeros, is used as it is stated.
 ///
 /// Safety: out_allocation must point to a SidereonAraimIntegrityAllocation.
 #[no_mangle]
@@ -288,8 +289,8 @@ pub unsafe extern "C" fn sidereon_araim_allocation_lpv_200(
 /// - Allocation probabilities (`phmi_total`, `phmi_vert`, `phmi_hor`, `pfa_vert`,
 ///   `pfa_hor`, `p_threshold_unmonitored`, `p_emt`) must be `0` where allowed
 ///   (disabled axis, zero unmonitored threshold, or zero `pfa` on an active axis
-///   when no fault modes are monitored; `p_emt == 0.0` defaults to `1e-5`) or in
-///   `[1e-100, 1)`. `phmi_total` must be strictly positive, and `phmi_vert` and
+///   when no fault modes are monitored; `p_emt`, where `0` takes every fault mode
+///   into the EMT) or in `[1e-100, 1)`. `phmi_total` must be strictly positive, and `phmi_vert` and
 ///   `phmi_hor` cannot both be zero. Their sum must not exceed `phmi_total`,
 ///   `p_threshold_unmonitored` must be below `phmi_total`, and an axis with a zero
 ///   `phmi` takes a zero `pfa`. Violations return
@@ -609,8 +610,8 @@ fn fault_mode_status_to_c(
 /// no accuracy sigma above the integrity sigma of the same satellite, biases
 /// `b_nom_m` in `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`
 /// (`invalid_ism`), and allocation probabilities `0` where allowed (not both
-/// `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`; `p_emt == 0.0` defaults
-/// to `1e-5`) or in `[1e-100, 1)` (`invalid_allocation`). A list of fault modes
+/// `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`; `p_emt == 0.0` is taken as
+/// stated) or in `[1e-100, 1)` (`invalid_allocation`). A list of fault modes
 /// that no memory can be reserved for returns `SIDEREON_STATUS_SOLVE`
 /// (`numerical_failure`).
 ///
@@ -656,8 +657,8 @@ pub unsafe extern "C" fn sidereon_araim_with_algorithm(
 /// no accuracy sigma above the integrity sigma of the same satellite, biases
 /// `b_nom_m` in `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`
 /// (`invalid_ism`), and allocation probabilities `0` where allowed (not both
-/// `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`; `p_emt == 0.0` defaults
-/// to `1e-5`) or in `[1e-100, 1)` (`invalid_allocation`). A list of fault modes
+/// `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`; `p_emt == 0.0` is taken as
+/// stated) or in `[1e-100, 1)` (`invalid_allocation`). A list of fault modes
 /// that no memory can be reserved for returns `SIDEREON_STATUS_SOLVE`
 /// (`numerical_failure`).
 ///
@@ -826,11 +827,7 @@ fn araim_allocation_from_c(value: &SidereonAraimIntegrityAllocation) -> Integrit
         pfa_vert: value.pfa_vert,
         pfa_hor: value.pfa_hor,
         p_threshold_unmonitored: value.p_threshold_unmonitored,
-        p_emt: if value.p_emt == 0.0 {
-            1.0e-5
-        } else {
-            value.p_emt
-        },
+        p_emt: value.p_emt,
         max_fault_order: value.max_fault_order,
     }
 }
@@ -1206,6 +1203,16 @@ mod tests {
         assert_eq!(status, SidereonStatus::InvalidArgument);
         assert!(detailed.is_null());
         assert_eq!(last_error_kind(), "invalid_ism");
+    }
+
+    #[test]
+    fn a_stated_p_emt_reaches_the_engine() {
+        for p_emt in [0.0, 1.0e-5, 1.0e-3] {
+            let mut allocation = araim_allocation_to_c(IntegrityAllocation::lpv_200());
+            assert_eq!(allocation.p_emt, 1.0e-5);
+            allocation.p_emt = p_emt;
+            assert_eq!(araim_allocation_from_c(&allocation).p_emt, p_emt);
+        }
     }
 
     #[test]

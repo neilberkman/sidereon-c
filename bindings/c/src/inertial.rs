@@ -236,7 +236,7 @@ unsafe fn inertial_write_simulated_sequence(
     }
 }
 
-fn inertial_mat3_to_c(value: sidereon_core::astro::math::mat3::Mat3) -> [f64; 9] {
+pub(crate) fn inertial_mat3_to_c(value: sidereon_core::astro::math::mat3::Mat3) -> [f64; 9] {
     [
         value[0][0],
         value[0][1],

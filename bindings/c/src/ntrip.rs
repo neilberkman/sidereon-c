@@ -980,7 +980,7 @@ fn ntrip_version_from_c(
     }
 }
 
-fn ntrip_version_to_c(version: sidereon_core::ntrip::NtripVersion) -> u32 {
+pub(crate) fn ntrip_version_to_c(version: sidereon_core::ntrip::NtripVersion) -> u32 {
     match version {
         sidereon_core::ntrip::NtripVersion::Rev1 => SidereonNtripVersion::Rev1 as u32,
         sidereon_core::ntrip::NtripVersion::Rev2 => SidereonNtripVersion::Rev2 as u32,

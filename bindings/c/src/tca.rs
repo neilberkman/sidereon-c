@@ -514,7 +514,7 @@ pub struct SidereonTcaPropagatedCovariancePcOptions {
     /// Whether mu_km3_s2 overrides the engine default Earth value.
     pub mu_km3_s2_enabled: bool,
     /// Gravitational parameter in km^3/s^2 when enabled. `EarthPhaseA` and `EarthPhaseB`
-    /// have their own gravitational parameter; a value given here is ignored with
+    /// have their own gravitational parameter; a value given here is refused with
     /// them. In a `Composite` it applies to two-body and zonal gravity; the other
     /// components keep their own values.
     pub mu_km3_s2: f64,
@@ -589,6 +589,32 @@ pub unsafe extern "C" fn sidereon_tca_finder_options_init(
     )
 }
 
+/// The engine has no default for the method.
+pub(crate) fn default_pc_method() -> u32 {
+    SidereonPcMethod::FosterEqualArea as u32
+}
+
+pub(crate) fn default_tca_propagated_covariance_pc_options(
+) -> SidereonTcaPropagatedCovariancePcOptions {
+    let int_defaults = IntegratorOptions::default();
+    SidereonTcaPropagatedCovariancePcOptions {
+        hard_body_radius_km: 0.0,
+        method: default_pc_method(),
+        primary_covariance0: [[0.0; 6]; 6],
+        secondary_covariance0: [[0.0; 6]; 6],
+        force_model: SidereonPropagationForceModel::TwoBodyJ2 as u32,
+        integrator: SidereonPropagationIntegrator::Automatic as u32,
+        abs_tol: int_defaults.abs_tol,
+        rel_tol: int_defaults.rel_tol,
+        initial_step_s: int_defaults.initial_step,
+        min_step_s: int_defaults.min_step,
+        max_step_s: int_defaults.max_step,
+        max_steps: int_defaults.max_steps,
+        mu_km3_s2_enabled: false,
+        mu_km3_s2: MU_EARTH,
+    }
+}
+
 /// Fill `*out_options` with the engine defaults for `SidereonTcaPcOptionsV2`
 /// (`FosterEqualArea`, both default covariance flags enabled).
 ///
@@ -603,7 +629,7 @@ pub unsafe extern "C" fn sidereon_tca_pc_options_v2_init(
         *out_options = SidereonTcaPcOptionsV2 {
             abi_version: SIDEREON_TCA_PC_OPTIONS_V2_ABI,
             hard_body_radius_km: 0.0,
-            method: SidereonPcMethod::FosterEqualArea as u32,
+            method: default_pc_method(),
             use_default_primary_covariance: true,
             primary_covariance_km2: core_tca::DEFAULT_TCA_POSITION_COVARIANCE_KM2,
             use_default_secondary_covariance: true,
@@ -625,25 +651,9 @@ pub unsafe extern "C" fn sidereon_tca_propagated_covariance_pc_options_v2_init(
     const OP: &str = "sidereon_tca_propagated_covariance_pc_options_v2_init";
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let out_options = c_try!(require_out(out_options, OP, "out_options"));
-        let int_defaults = IntegratorOptions::default();
         *out_options = SidereonTcaPropagatedCovariancePcOptionsV2 {
             abi_version: SIDEREON_TCA_PROPAGATED_COVARIANCE_PC_OPTIONS_V2_ABI,
-            base: SidereonTcaPropagatedCovariancePcOptions {
-                hard_body_radius_km: 0.0,
-                method: SidereonPcMethod::FosterEqualArea as u32,
-                primary_covariance0: [[0.0; 6]; 6],
-                secondary_covariance0: [[0.0; 6]; 6],
-                force_model: SidereonPropagationForceModel::TwoBodyJ2 as u32,
-                integrator: SidereonPropagationIntegrator::Automatic as u32,
-                abs_tol: int_defaults.abs_tol,
-                rel_tol: int_defaults.rel_tol,
-                initial_step_s: int_defaults.initial_step,
-                min_step_s: int_defaults.min_step,
-                max_step_s: int_defaults.max_step,
-                max_steps: int_defaults.max_steps,
-                mu_km3_s2_enabled: false,
-                mu_km3_s2: MU_EARTH,
-            },
+            base: default_tca_propagated_covariance_pc_options(),
             process_noise: SidereonProcessNoise {
                 kind: SidereonProcessNoiseKind::None as u32,
                 q_radial_km2_s3: 0.0,
@@ -1301,7 +1311,7 @@ unsafe fn sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_im
                 options.gravity_tide_system
             ));
             let mut model = c_try!(propagation_force_model_kind_from_c(
-                operation, &config, tide, false
+                operation, &config, tide
             ));
             c_try!(crate::force_models::configure_radiation(
                 operation,

@@ -3119,6 +3119,15 @@ pub enum SidereonSbasIonoVarianceModel {
     Do229 = 1,
 }
 
+/// The engine's default SidereonSbasIonoVarianceModel, which a new grid has.
+#[no_mangle]
+pub extern "C" fn sidereon_sbas_iono_variance_model_default() -> u32 {
+    match SbasIonoVarianceModel::default() {
+        SbasIonoVarianceModel::Do229 => SidereonSbasIonoVarianceModel::Do229 as u32,
+        _ => SidereonSbasIonoVarianceModel::RtklibAgeScaled as u32,
+    }
+}
+
 fn sbas_variance_model(op: &str, model: u32) -> Result<SbasIonoVarianceModel, SidereonStatus> {
     match model {
         0 => Ok(SbasIonoVarianceModel::RtklibAgeScaled),

@@ -259,8 +259,9 @@ pub unsafe extern "C" fn sidereon_coverage_grid_look_angle(
 }
 
 /// Copy the flattened visibility mask. Delegates to
-/// Deprecated: use sidereon_coverage_grid_try_visible_mask.
-/// Delegates to sidereon_core::astro::coverage::visible_mask.
+/// sidereon_core::astro::coverage::try_visible_mask. A threshold that is not finite is
+/// refused.
+/// Deprecated: use sidereon_coverage_grid_try_visible_mask, which does the same.
 ///
 /// Safety: grid must be a live handle; out must point to len bool entries or be
 /// NULL when len is 0; out_written and out_required must point to size_t values.
@@ -288,9 +289,18 @@ pub unsafe extern "C" fn sidereon_coverage_grid_visible_mask(
                 "sidereon_coverage_grid_visible_mask",
                 "grid"
             ));
-            // Preserve the deprecated core API's behavior for all legacy inputs.
-            #[allow(deprecated)]
-            let mask = sidereon_core::astro::coverage::visible_mask(&grid.inner, min_elevation_deg);
+            let mask = match sidereon_core::astro::coverage::try_visible_mask(
+                &grid.inner,
+                min_elevation_deg,
+            ) {
+                Ok(value) => value,
+                Err(error) => {
+                    return crate::tle::map_look_angle_error(
+                        "sidereon_coverage_grid_visible_mask",
+                        error,
+                    );
+                }
+            };
             let values: Vec<bool> = mask.into_iter().flatten().collect();
             c_try!(copy_prefix_to_c(
                 "sidereon_coverage_grid_visible_mask",
@@ -307,8 +317,9 @@ pub unsafe extern "C" fn sidereon_coverage_grid_visible_mask(
 }
 
 /// Copy the per-station access counts. Delegates to
-/// Deprecated: use sidereon_coverage_grid_try_access_counts.
-/// Delegates to sidereon_core::astro::coverage::access_counts.
+/// sidereon_core::astro::coverage::try_access_counts. A threshold that is not finite is
+/// refused.
+/// Deprecated: use sidereon_coverage_grid_try_access_counts, which does the same.
 ///
 /// Safety: grid must be a live handle; out must point to len size_t entries or
 /// be NULL when len is 0; out_written and out_required must point to size_t
@@ -337,10 +348,18 @@ pub unsafe extern "C" fn sidereon_coverage_grid_access_counts(
                 "sidereon_coverage_grid_access_counts",
                 "grid"
             ));
-            // Preserve the deprecated core API's behavior for all legacy inputs.
-            #[allow(deprecated)]
-            let counts =
-                sidereon_core::astro::coverage::access_counts(&grid.inner, min_elevation_deg);
+            let counts = match sidereon_core::astro::coverage::try_access_counts(
+                &grid.inner,
+                min_elevation_deg,
+            ) {
+                Ok(value) => value,
+                Err(error) => {
+                    return crate::tle::map_look_angle_error(
+                        "sidereon_coverage_grid_access_counts",
+                        error,
+                    );
+                }
+            };
             c_try!(copy_prefix_to_c(
                 "sidereon_coverage_grid_access_counts",
                 "out",

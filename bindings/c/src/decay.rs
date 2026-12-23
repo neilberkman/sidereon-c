@@ -229,7 +229,7 @@ fn default_decay_config() -> SidereonDecayConfig {
     .expect("default drag parameters are valid");
     let core = DecayConfig::new(drag);
     SidereonDecayConfig {
-        force_model: SidereonPropagationForceModel::TwoBodyJ2 as u32,
+        force_model: propagation_force_model_to_c(core.force_model) as u32,
         integrator: SidereonPropagationIntegrator::Automatic as u32,
         abs_tol: core.options.abs_tol,
         rel_tol: core.options.rel_tol,
@@ -920,6 +920,7 @@ mod tests {
 
             let mut cfg: SidereonDecayConfig = std::mem::zeroed();
             assert_eq!(sidereon_decay_config_init(&mut cfg), SidereonStatus::Ok);
+            cfg.force_model = SidereonPropagationForceModel::TwoBodyJ2 as u32;
             cfg.drag = drag_parameters_to_c(drag);
             cfg.scan_step_s = 30.0;
             cfg.max_duration_s = 86_400.0;

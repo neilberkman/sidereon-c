@@ -252,7 +252,7 @@ static void estimates(void) {
            options.propagation_context == NULL && options.observation_sigma_m == 1.0 &&
            options.max_iterations == 40 && options.convergence_threshold == 1e-3 &&
            options.max_condition_number == 1e12 && options.min_ledger_samples == 3);
-    assert(options.integrator_options.integrator == SIDEREON_PROPAGATION_INTEGRATOR_DP54 &&
+    assert(options.integrator_options.integrator == SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC &&
            options.integrator_options.abs_tol == 1.0e-6 / 1000.0 && options.integrator_options.rel_tol == 1e-12 &&
            options.integrator_options.initial_step_s == 60.0 && options.integrator_options.min_step_s == 1e-3 &&
            options.integrator_options.max_step_s == 300.0 && options.integrator_options.max_steps == 1000000);

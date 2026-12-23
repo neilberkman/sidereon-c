@@ -1101,13 +1101,21 @@ mod tests {
                 q_normal_km2_s3: 0.0,
             },
         };
-        for (config, reason) in [
-            (zero_step, "initial_step_s must be positive"),
-            (
-                conflicting_gravity,
-                "zonal and spherical_harmonic gravity cannot both be enabled",
-            ),
-        ] {
+        let mut out = ptr::dangling_mut();
+        let status = unsafe {
+            sidereon_propagate_covariance(
+                &conflicting_gravity,
+                &covariance,
+                ptr::null(),
+                0,
+                options,
+                &mut out,
+            )
+        };
+        assert_conflicting_gravity_refusal(status, SidereonStatus::InvalidArgument);
+        assert!(out.is_null());
+        {
+            let (config, reason) = (zero_step, "initial_step_s must be positive");
             let mut out = ptr::dangling_mut();
             let status = unsafe {
                 sidereon_propagate_covariance(

@@ -57,7 +57,7 @@ pub struct SidereonOrbitParameterFitOptions {
     /// Optional Earth albedo and infrared pressure component.
     pub earth_radiation_pressure: *const SidereonEarthRadiationPressureOptions,
     /// Optional central gravity override in km³/s². `EarthPhaseA` and `EarthPhaseB`
-    /// have their own gravitational parameter; a value given here is ignored with
+    /// have their own gravitational parameter; a value given here is refused with
     /// them. In a `Composite` it applies to two-body and zonal gravity; the other
     /// components keep their own values.
     pub mu_km3_s2: *const f64,
@@ -96,7 +96,7 @@ pub extern "C" fn sidereon_orbit_parameter_fit_options_default() -> SidereonOrbi
 {
     let value = OrbitParameterFitOptions::default();
     SidereonOrbitParameterFitOptions {
-        force_model: SidereonPropagationForceModel::EarthPhaseA as u32,
+        force_model: force_model_kind_to_c(&value.force_model) as u32,
         force_components: crate::ephemeris::default_force_model_components(),
         gravity_tide_system: SidereonGravityTideSystem::TideFree as u32,
         solar_shadow: ptr::null(),
@@ -109,7 +109,7 @@ pub extern "C" fn sidereon_orbit_parameter_fit_options_default() -> SidereonOrbi
         estimated_parameters: ptr::null(),
         estimated_parameter_count: 0,
         integrator_options: SidereonIntegratorOptions::from_core(
-            SidereonPropagationIntegrator::Dp54 as u32,
+            SidereonPropagationIntegrator::Automatic as u32,
             &value.integrator_options,
         ),
         propagation_context: ptr::null(),
@@ -143,8 +143,7 @@ unsafe fn options_v2_from_c(
     }
     let mut options = OrbitParameterFitOptions::default();
     let tide_system = gravity_tide_system_from_c(operation, input.gravity_tide_system)?;
-    options.force_model =
-        propagation_force_model_kind_from_c(operation, &config, tide_system, false)?;
+    options.force_model = propagation_force_model_kind_from_c(operation, &config, tide_system)?;
     configure_radiation(
         operation,
         &mut options.force_model,
@@ -1272,7 +1271,7 @@ pub struct SidereonOrbitParameterFitOptionsV2 {
     /// Optional Earth albedo and infrared pressure component.
     pub earth_radiation_pressure: *const SidereonEarthRadiationPressureOptions,
     /// Optional central gravity override in km³/s². `EarthPhaseA` and `EarthPhaseB`
-    /// have their own gravitational parameter; a value given here is ignored with
+    /// have their own gravitational parameter; a value given here is refused with
     /// them. In a `Composite` it applies to two-body and zonal gravity; the other
     /// components keep their own values.
     pub mu_km3_s2: *const f64,
@@ -1346,7 +1345,7 @@ pub extern "C" fn sidereon_orbit_parameter_fit_options_v2_default(
     let value = OrbitParameterFitOptions::default();
     SidereonOrbitParameterFitOptionsV2 {
         integrator_options: SidereonIntegratorOptionsV2::from_core(
-            SidereonPropagationIntegrator::Dp54 as u32,
+            SidereonPropagationIntegrator::Automatic as u32,
             &value.integrator_options,
         ),
         ..sidereon_orbit_parameter_fit_options_default().into()

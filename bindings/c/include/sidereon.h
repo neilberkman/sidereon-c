@@ -69,6 +69,13 @@
  * completes. No newly owned handle is transferred unless the call returns
  * SIDEREON_STATUS_OK.
  *
+ * Options and defaults:
+ * Fill an option struct with its _init or _default function, which writes the
+ * engine's defaults, and then change fields. A struct filled with zeros is not
+ * the default: a zero is a stated value. Zero selects DP54 as an integrator,
+ * AFSPC as an SGP4 mode, turns a correction or an output off, and is refused
+ * where a positive number is needed.
+ *
  * Variable-length outputs:
  * Pass NULL with len 0 to query the required element count via out_required.
  * If the supplied buffer is too small, the function returns
@@ -11938,6 +11945,29 @@ typedef struct SidereonAccelerationPartials {
     double wrt_velocity[9];
 } SidereonAccelerationPartials;
 
+/**
+ * Options for sidereon_signal_acquire, mirroring
+ * sidereon_core::signal::AcquisitionOptions.
+ */
+typedef struct SidereonAcquisitionOptions {
+    /**
+     * Sampling rate in hertz.
+     */
+    double sample_rate_hz;
+    /**
+     * Minimum Doppler bin in hertz.
+     */
+    double doppler_min_hz;
+    /**
+     * Maximum Doppler bin in hertz.
+     */
+    double doppler_max_hz;
+    /**
+     * Doppler bin step in hertz.
+     */
+    double doppler_step_hz;
+} SidereonAcquisitionOptions;
+
 typedef struct SidereonAlmanacEclipseEvent {
     int64_t time_maximum_unix_us;
     enum SidereonAlmanacEclipseKind kind;
@@ -17254,6 +17284,29 @@ typedef struct SidereonConstellationPrn {
     uint16_t prn;
 } SidereonConstellationPrn;
 
+/**
+ * Options for sidereon_signal_correlate, mirroring
+ * sidereon_core::signal::CorrelateOptions.
+ */
+typedef struct SidereonCorrelateOptions {
+    /**
+     * Sampling rate in hertz.
+     */
+    double sample_rate_hz;
+    /**
+     * Residual carrier Doppler to wipe off in hertz.
+     */
+    double doppler_hz;
+    /**
+     * Replica C/A code phase in chips.
+     */
+    double code_phase_chips;
+    /**
+     * Replica code-rate Doppler in hertz.
+     */
+    double code_doppler_hz;
+} SidereonCorrelateOptions;
+
 typedef struct SidereonCovarianceMatrix6 {
     double values[6][6];
 } SidereonCovarianceMatrix6;
@@ -17278,18 +17331,24 @@ typedef struct SidereonCovarianceNode {
     uint32_t frame;
 } SidereonCovarianceNode;
 
-typedef struct SidereonCovarianceTransportSegment {
-    struct SidereonCovarianceMatrix6 stm;
-    double dt_seconds;
-    struct SidereonCartesianState q_rotation_state;
-} SidereonCovarianceTransportSegment;
-
 typedef struct SidereonProcessNoise {
     uint32_t kind;
     double q_radial_km2_s3;
     double q_transverse_km2_s3;
     double q_normal_km2_s3;
 } SidereonProcessNoise;
+
+typedef struct SidereonCovariancePropagationOptions {
+    uint32_t input_frame;
+    uint32_t output_frame;
+    struct SidereonProcessNoise process_noise;
+} SidereonCovariancePropagationOptions;
+
+typedef struct SidereonCovarianceTransportSegment {
+    struct SidereonCovarianceMatrix6 stm;
+    double dt_seconds;
+    struct SidereonCartesianState q_rotation_state;
+} SidereonCovarianceTransportSegment;
 
 typedef struct SidereonCoverageLookAngle {
     bool ok;
@@ -18270,6 +18329,13 @@ typedef struct SidereonDopplerShift {
      */
     double doppler_ratio;
 } SidereonDopplerShift;
+
+typedef struct SidereonDopplerVelocityOptionsV1 {
+    /**
+     * SidereonDopplerEarthRotation code.
+     */
+    uint32_t earth_rotation;
+} SidereonDopplerVelocityOptionsV1;
 
 /**
  * Options for DTED lookup. Heights are orthometric meters.
@@ -19986,7 +20052,7 @@ typedef struct SidereonTcaPropagatedCovariancePcOptions {
     bool mu_km3_s2_enabled;
     /**
      * Gravitational parameter in km^3/s^2 when enabled. `EarthPhaseA` and `EarthPhaseB`
-     * have their own gravitational parameter; a value given here is ignored with
+     * have their own gravitational parameter; a value given here is refused with
      * them. In a `Composite` it applies to two-body and zonal gravity; the other
      * components keep their own values.
      */
@@ -20159,7 +20225,7 @@ typedef struct SidereonOrbitFitOptions {
     bool mu_km3_s2_enabled;
     /**
      * Gravitational parameter in km^3/s^2 when enabled. `EarthPhaseA` and `EarthPhaseB`
-     * have their own gravitational parameter; a value given here is ignored with
+     * have their own gravitational parameter; a value given here is refused with
      * them. In a `Composite` it applies to two-body and zonal gravity; the other
      * components keep their own values.
      */
@@ -20457,7 +20523,7 @@ typedef struct SidereonOrbitParameterFitOptions {
     const struct SidereonEarthRadiationPressureOptions *earth_radiation_pressure;
     /**
      * Optional central gravity override in km³/s². `EarthPhaseA` and `EarthPhaseB`
-     * have their own gravitational parameter; a value given here is ignored with
+     * have their own gravitational parameter; a value given here is refused with
      * them. In a `Composite` it applies to two-body and zonal gravity; the other
      * components keep their own values.
      */
@@ -20523,8 +20589,8 @@ typedef struct SidereonOrbitParameterFitOptions {
  */
 typedef struct SidereonIntegratorOptionsV2 {
     /**
-     * Fallback SidereonPropagationIntegrator when has_method is false. For
-     * fits, Dp54 and Automatic select the estimator default and Rk4 selects RK4.
+     * SidereonPropagationIntegrator used when has_method is false. For fits,
+     * Automatic selects the estimator default, Dp54 DP54 and Rk4 RK4.
      */
     uint32_t integrator;
     /**
@@ -20660,7 +20726,7 @@ typedef struct SidereonOrbitParameterFitOptionsV2 {
     const struct SidereonEarthRadiationPressureOptions *earth_radiation_pressure;
     /**
      * Optional central gravity override in km³/s². `EarthPhaseA` and `EarthPhaseB`
-     * have their own gravitational parameter; a value given here is ignored with
+     * have their own gravitational parameter; a value given here is refused with
      * them. In a `Composite` it applies to two-body and zonal gravity; the other
      * components keep their own values.
      */
@@ -25673,6 +25739,355 @@ typedef struct SidereonMoonIllumination {
 } SidereonMoonIllumination;
 
 /**
+ * One satellite's base/rover measurements for an RTK epoch.
+ */
+typedef struct SidereonRtkSatMeasurement {
+    /**
+     * Null-terminated satellite token, for example G08.
+     */
+    const char *sat_id;
+    /**
+     * Null-terminated single-difference ambiguity id.
+     */
+    const char *sd_ambiguity_id;
+    /**
+     * Base receiver code observable in meters.
+     */
+    double base_code_m;
+    /**
+     * Base receiver carrier phase observable in meters.
+     */
+    double base_phase_m;
+    /**
+     * Rover receiver code observable in meters.
+     */
+    double rover_code_m;
+    /**
+     * Rover receiver carrier phase observable in meters.
+     */
+    double rover_phase_m;
+    /**
+     * Satellite transmit-position for the base receiver, ECEF meters.
+     */
+    double base_tx_pos[3];
+    /**
+     * Satellite transmit-position for the rover receiver, ECEF meters.
+     */
+    double rover_tx_pos[3];
+    /**
+     * Shared receive-time satellite position for weighting, ECEF meters.
+     */
+    double pos[3];
+} SidereonRtkSatMeasurement;
+
+/**
+ * One RTK epoch with per-system reference and non-reference satellite rows.
+ */
+typedef struct SidereonRtkEpoch {
+    /**
+     * Pointer to reference_count reference rows.
+     */
+    const struct SidereonRtkSatMeasurement *references;
+    /**
+     * Number of reference rows.
+     */
+    size_t reference_count;
+    /**
+     * Pointer to nonref_count non-reference rows.
+     */
+    const struct SidereonRtkSatMeasurement *nonref;
+    /**
+     * Number of non-reference rows.
+     */
+    size_t nonref_count;
+    /**
+     * Whether velocity_mps is supplied.
+     */
+    bool has_velocity_mps;
+    /**
+     * Rover ECEF velocity in meters per second when has_velocity_mps is true.
+     */
+    double velocity_mps[3];
+    /**
+     * Elapsed seconds since the previous epoch.
+     */
+    double dt_s;
+} SidereonRtkEpoch;
+
+/**
+ * One RTK ambiguity-id to satellite-token map entry.
+ */
+typedef struct SidereonRtkAmbiguitySatellite {
+    /**
+     * Null-terminated ambiguity id.
+     */
+    const char *id;
+    /**
+     * Null-terminated satellite token.
+     */
+    const char *sat_id;
+} SidereonRtkAmbiguitySatellite;
+
+/**
+ * One RTK string-to-f64 map entry, used for wavelength and offset maps.
+ */
+typedef struct SidereonRtkFloatMapEntry {
+    /**
+     * Null-terminated ambiguity id.
+     */
+    const char *id;
+    /**
+     * Map value.
+     */
+    double value;
+} SidereonRtkFloatMapEntry;
+
+/**
+ * One moving-baseline epoch: the base receiver's own ECEF position this epoch,
+ * a single double-difference observation epoch, and the ambiguity set to
+ * resolve. The ambiguity inputs mirror the static RTK fixed-solve config.
+ */
+typedef struct SidereonMovingBaselineEpoch {
+    /**
+     * Base receiver ECEF position (metres) at this epoch.
+     */
+    double base_position_m[3];
+    /**
+     * The double-difference observation epoch (one epoch's measurements).
+     */
+    struct SidereonRtkEpoch epoch;
+    /**
+     * Pointer to ambiguity_id_count null-terminated ambiguity id strings.
+     */
+    const char *const *ambiguity_ids;
+    /**
+     * Number of ambiguity id strings.
+     */
+    size_t ambiguity_id_count;
+    /**
+     * Pointer to ambiguity_satellite_count ambiguity-to-satellite map entries.
+     */
+    const struct SidereonRtkAmbiguitySatellite *ambiguity_satellites;
+    /**
+     * Number of ambiguity-to-satellite map entries.
+     */
+    size_t ambiguity_satellite_count;
+    /**
+     * Pointer to wavelength_count ambiguity wavelength entries.
+     */
+    const struct SidereonRtkFloatMapEntry *wavelengths_m;
+    /**
+     * Number of wavelength entries.
+     */
+    size_t wavelength_count;
+    /**
+     * Pointer to offset_count ambiguity offset entries.
+     */
+    const struct SidereonRtkFloatMapEntry *offsets_m;
+    /**
+     * Number of offset entries.
+     */
+    size_t offset_count;
+    /**
+     * Optional array of SidereonGnssSystem_* values encoded as uint32_t.
+     */
+    const uint32_t *float_only_systems;
+    /**
+     * Number of float-only system entries.
+     */
+    size_t float_only_system_count;
+} SidereonMovingBaselineEpoch;
+
+/**
+ * RTK measurement weighting and correction model.
+ */
+typedef struct SidereonRtkMeasurementModel {
+    /**
+     * Code standard deviation in meters.
+     */
+    double code_sigma_m;
+    /**
+     * Carrier phase standard deviation in meters.
+     */
+    double phase_sigma_m;
+    /**
+     * Apply the engine's RTK Sagnac correction.
+     */
+    bool sagnac;
+    /**
+     * One of SidereonRtkStochasticModel_* encoded as uint32_t.
+     */
+    uint32_t stochastic;
+    /**
+     * Simple-model elevation weighting flag.
+     */
+    bool elevation_weighting;
+} SidereonRtkMeasurementModel;
+
+/**
+ * Iteration controls for an RTK float solve.
+ */
+typedef struct SidereonRtkFloatOptions {
+    /**
+     * Position update tolerance in meters.
+     */
+    double position_tol_m;
+    /**
+     * Ambiguity update tolerance in meters.
+     */
+    double ambiguity_tol_m;
+    /**
+     * Maximum solver iterations.
+     */
+    size_t max_iterations;
+} SidereonRtkFloatOptions;
+
+/**
+ * Iteration and integer-search controls for RTK fixed solving.
+ */
+typedef struct SidereonRtkFixedOptions {
+    /**
+     * Position update tolerance in meters.
+     */
+    double position_tol_m;
+    /**
+     * Ambiguity update tolerance in meters.
+     */
+    double ambiguity_tol_m;
+    /**
+     * Maximum solver iterations.
+     */
+    size_t max_iterations;
+    /**
+     * Integer ratio-test threshold.
+     */
+    double ratio_threshold;
+    /**
+     * Enable partial ambiguity resolution.
+     */
+    bool partial_ambiguity_resolution;
+    /**
+     * Minimum ambiguities to hold during partial ambiguity resolution.
+     */
+    size_t partial_min_ambiguities;
+} SidereonRtkFixedOptions;
+
+/**
+ * One receiver-antenna no-azimuth PCV sample in meters.
+ */
+typedef struct SidereonReceiverAntennaNoaziPcvSample {
+    /**
+     * Zenith angle in degrees.
+     */
+    double zenith_deg;
+    /**
+     * PCV correction in meters.
+     */
+    double value_m;
+} SidereonReceiverAntennaNoaziPcvSample;
+
+/**
+ * One receiver-antenna azimuth-dependent PCV sample in meters.
+ */
+typedef struct SidereonReceiverAntennaAzimuthPcvSample {
+    /**
+     * Azimuth angle in degrees.
+     */
+    double azimuth_deg;
+    /**
+     * Zenith angle in degrees.
+     */
+    double zenith_deg;
+    /**
+     * PCV correction in meters.
+     */
+    double value_m;
+} SidereonReceiverAntennaAzimuthPcvSample;
+
+/**
+ * Receiver-antenna calibration for one frequency. The PCO vector is local
+ * north/east/up in meters. Set noazi_pcv_m or azimuth_pcv_m to NULL only when
+ * the corresponding count is zero.
+ */
+typedef struct SidereonReceiverAntennaCalibration {
+    /**
+     * Phase-center offset in local north/east/up meters.
+     */
+    double pco_neu_m[3];
+    /**
+     * Pointer to noazi_pcv_count no-azimuth PCV samples.
+     */
+    const struct SidereonReceiverAntennaNoaziPcvSample *noazi_pcv_m;
+    /**
+     * Number of no-azimuth PCV samples.
+     */
+    size_t noazi_pcv_count;
+    /**
+     * Pointer to azimuth_pcv_count azimuth-dependent PCV samples.
+     */
+    const struct SidereonReceiverAntennaAzimuthPcvSample *azimuth_pcv_m;
+    /**
+     * Number of azimuth-dependent PCV samples.
+     */
+    size_t azimuth_pcv_count;
+} SidereonReceiverAntennaCalibration;
+
+/**
+ * RTK receiver-antenna corrections for the base and rover receivers. Set the
+ * config receiver_antenna pointer to NULL to disable this correction.
+ */
+typedef struct SidereonRtkReceiverAntennaCorrections {
+    /**
+     * Base receiver calibration.
+     */
+    struct SidereonReceiverAntennaCalibration base;
+    /**
+     * Rover receiver calibration.
+     */
+    struct SidereonReceiverAntennaCalibration rover;
+} SidereonRtkReceiverAntennaCorrections;
+
+/**
+ * Complete typed input bundle for a moving-baseline RTK solve. Initialize model
+ * and option structs with their existing RTK init functions before overriding.
+ */
+typedef struct SidereonMovingBaselineConfig {
+    /**
+     * Pointer to epoch_count moving-baseline epochs.
+     */
+    const struct SidereonMovingBaselineEpoch *epochs;
+    /**
+     * Number of epochs.
+     */
+    size_t epoch_count;
+    /**
+     * RTK measurement model.
+     */
+    struct SidereonRtkMeasurementModel model;
+    /**
+     * Float solve options used before integer fixing.
+     */
+    struct SidereonRtkFloatOptions float_options;
+    /**
+     * Fixed solve options.
+     */
+    struct SidereonRtkFixedOptions fixed_options;
+    /**
+     * Initial baseline guess (metres) for the first epoch's linearization.
+     */
+    double initial_baseline_m[3];
+    /**
+     * Carry each epoch's solved baseline forward as the next epoch's
+     * linearization point (RTKLIB-style continuity).
+     */
+    bool warm_start;
+    /**
+     * Optional receiver-antenna corrections for base/rover; NULL disables them.
+     */
+    const struct SidereonRtkReceiverAntennaCorrections *receiver_antenna;
+} SidereonMovingBaselineConfig;
+
+/**
  * Summary scalars for an RTK float solution.
  */
 typedef struct SidereonRtkFloatMetadata {
@@ -26144,17 +26559,6 @@ typedef struct SidereonNominalYaw {
     double body_z[3];
 } SidereonNominalYaw;
 
-typedef struct SidereonNtripEventInfo {
-    uint32_t kind;
-    uint32_t version;
-    bool chunked;
-    size_t header_count;
-    size_t payload_len;
-    size_t sourcetable_record_count;
-    uint32_t rejection;
-    uint16_t http_status;
-} SidereonNtripEventInfo;
-
 typedef struct SidereonNtripConfig {
     const char *host;
     uint16_t port;
@@ -26167,6 +26571,17 @@ typedef struct SidereonNtripConfig {
     bool has_gga_interval_s;
     double gga_interval_s;
 } SidereonNtripConfig;
+
+typedef struct SidereonNtripEventInfo {
+    uint32_t kind;
+    uint32_t version;
+    bool chunked;
+    size_t header_count;
+    size_t payload_len;
+    size_t sourcetable_record_count;
+    uint32_t rejection;
+    uint16_t http_status;
+} SidereonNtripEventInfo;
 
 typedef struct SidereonNtripGgaPosition {
     double lat_deg;
@@ -27688,66 +28103,6 @@ typedef struct SidereonPppTroposphereOptions {
      */
     struct SidereonPppVmfSiteSample vmf_samples[SIDEREON_PPP_VMF_SITE_MAX_SAMPLES];
 } SidereonPppTroposphereOptions;
-
-/**
- * One receiver-antenna no-azimuth PCV sample in meters.
- */
-typedef struct SidereonReceiverAntennaNoaziPcvSample {
-    /**
-     * Zenith angle in degrees.
-     */
-    double zenith_deg;
-    /**
-     * PCV correction in meters.
-     */
-    double value_m;
-} SidereonReceiverAntennaNoaziPcvSample;
-
-/**
- * One receiver-antenna azimuth-dependent PCV sample in meters.
- */
-typedef struct SidereonReceiverAntennaAzimuthPcvSample {
-    /**
-     * Azimuth angle in degrees.
-     */
-    double azimuth_deg;
-    /**
-     * Zenith angle in degrees.
-     */
-    double zenith_deg;
-    /**
-     * PCV correction in meters.
-     */
-    double value_m;
-} SidereonReceiverAntennaAzimuthPcvSample;
-
-/**
- * Receiver-antenna calibration for one frequency. The PCO vector is local
- * north/east/up in meters. Set noazi_pcv_m or azimuth_pcv_m to NULL only when
- * the corresponding count is zero.
- */
-typedef struct SidereonReceiverAntennaCalibration {
-    /**
-     * Phase-center offset in local north/east/up meters.
-     */
-    double pco_neu_m[3];
-    /**
-     * Pointer to noazi_pcv_count no-azimuth PCV samples.
-     */
-    const struct SidereonReceiverAntennaNoaziPcvSample *noazi_pcv_m;
-    /**
-     * Number of no-azimuth PCV samples.
-     */
-    size_t noazi_pcv_count;
-    /**
-     * Pointer to azimuth_pcv_count azimuth-dependent PCV samples.
-     */
-    const struct SidereonReceiverAntennaAzimuthPcvSample *azimuth_pcv_m;
-    /**
-     * Number of azimuth-dependent PCV samples.
-     */
-    size_t azimuth_pcv_count;
-} SidereonReceiverAntennaCalibration;
 
 /**
  * PPP receiver-antenna correction options for the ionosphere-free frequency
@@ -29778,7 +30133,7 @@ typedef struct SidereonStatePropagationConfig {
     bool mu_km3_s2_enabled;
     /**
      * Gravitational parameter in km^3/s^2 when enabled. `EarthPhaseA` and `EarthPhaseB`
-     * have their own gravitational parameter; a value given here is ignored with
+     * have their own gravitational parameter; a value given here is refused with
      * them. In a `Composite` it applies to two-body and zonal gravity; the other
      * components keep their own values.
      */
@@ -29797,12 +30152,6 @@ typedef struct SidereonStatePropagationConfig {
      */
     struct SidereonForceModelComponents force_components;
 } SidereonStatePropagationConfig;
-
-typedef struct SidereonCovariancePropagationOptions {
-    uint32_t input_frame;
-    uint32_t output_frame;
-    struct SidereonProcessNoise process_noise;
-} SidereonCovariancePropagationOptions;
 
 /**
  * Propagated Cartesian state and inertial covariance.
@@ -30523,6 +30872,29 @@ typedef struct SidereonRelposOptionsV2 {
      */
     uint8_t hydrostatic_troposphere;
 } SidereonRelposOptionsV2;
+
+/**
+ * Options for sidereon_signal_replica, mirroring
+ * sidereon_core::signal::ReplicaOptions.
+ */
+typedef struct SidereonReplicaOptions {
+    /**
+     * Sampling rate in hertz.
+     */
+    double sample_rate_hz;
+    /**
+     * Number of output samples.
+     */
+    size_t num_samples;
+    /**
+     * Initial C/A code phase in chips.
+     */
+    double code_phase_chips;
+    /**
+     * Code-rate Doppler in hertz.
+     */
+    double code_doppler_hz;
+} SidereonReplicaOptions;
 
 /**
  * Jarque-Bera normality test result.
@@ -32876,6 +33248,169 @@ typedef struct SidereonRtcmFrameSkip {
 } SidereonRtcmFrameSkip;
 
 /**
+ * Per-epoch sequential-update controls for the RTK arc, mirroring
+ * sidereon_core::rtk_filter::UpdateOpts. Initialize with
+ * sidereon_rtk_arc_update_options_init, then override fields.
+ */
+typedef struct SidereonRtkArcUpdateOptions {
+    /**
+     * Hold sigma (metres) applied to newly fixed integer ambiguities.
+     */
+    double hold_sigma_m;
+    /**
+     * Position convergence tolerance (metres).
+     */
+    double position_tol_m;
+    /**
+     * Ambiguity convergence tolerance (metres).
+     */
+    double ambiguity_tol_m;
+    /**
+     * Maximum solve iterations per epoch.
+     */
+    size_t max_iterations;
+    /**
+     * Kinematic process-noise sigma (metres) for the baseline. 0 is the static
+     * filter; > 0 inflates the baseline covariance between epochs.
+     */
+    double process_noise_baseline_sigma_m;
+    /**
+     * When true, advance the baseline mean by velocity * elapsed seconds; when
+     * false, keep the carried baseline mean fixed.
+     */
+    bool dynamics_velocity_propagated;
+    /**
+     * Constellations whose ambiguities never enter the LAMBDA search (float-only
+     * rows), each a SidereonGnssSystem value as a uint32_t.
+     */
+    const uint32_t *float_only_systems;
+    /**
+     * Number of float-only systems.
+     */
+    size_t float_only_system_count;
+    /**
+     * Emit public residual diagnostics in each epoch solution.
+     */
+    bool report_residuals;
+    /**
+     * Whether the optional AR commitment arming gate is set.
+     */
+    bool has_ar_arming_sigma_m;
+    /**
+     * AR arming gate: attempt the search only once the baseline posterior
+     * standard deviation is at most this many metres.
+     */
+    double ar_arming_sigma_m;
+    /**
+     * LAMBDA integer ratio acceptance threshold.
+     */
+    double ratio_threshold;
+    /**
+     * Optional receiver-antenna PCO/PCV corrections, or NULL.
+     */
+    const struct SidereonRtkReceiverAntennaCorrections *receiver_antenna;
+} SidereonRtkArcUpdateOptions;
+
+/**
+ * Optional preprocessing for an RTK arc, mirroring
+ * sidereon_core::rtk_filter::RtkArcPreprocessing. Zeroed fields disable every
+ * stage.
+ */
+typedef struct SidereonRtkArcPreprocessing {
+    /**
+     * Whether cycle-slip preprocessing is enabled.
+     */
+    bool has_cycle_slip;
+    /**
+     * Cycle-slip policy, a SidereonRtkCycleSlipPolicy value.
+     */
+    uint32_t cycle_slip;
+    /**
+     * Whether Hatch code smoothing is enabled.
+     */
+    bool has_hatch_window_cap;
+    /**
+     * Hatch code-smoothing window cap when enabled.
+     */
+    size_t hatch_window_cap;
+    /**
+     * Whether elevation masking is enabled.
+     */
+    bool has_elevation_mask_deg;
+    /**
+     * Elevation mask in degrees when enabled.
+     */
+    double elevation_mask_deg;
+} SidereonRtkArcPreprocessing;
+
+/**
+ * Sequential RTK arc driver configuration, mirroring
+ * sidereon_core::rtk_filter::RtkArcConfig.
+ */
+typedef struct SidereonRtkArcConfig {
+    /**
+     * Base-station ECEF position (metres).
+     */
+    double base_m[3];
+    /**
+     * Reference-selection mode, a SidereonRtkArcReferenceMode value.
+     */
+    uint32_t reference_mode;
+    /**
+     * Fixed reference satellite id token for the Satellite mode (NULL otherwise).
+     */
+    const char *reference_satellite;
+    /**
+     * Per-constellation references for the PerSystem mode.
+     */
+    const struct SidereonRtkArcReferenceEntry *reference_per_system;
+    /**
+     * Number of per-system references.
+     */
+    size_t reference_per_system_count;
+    /**
+     * Measurement model (sigmas, Sagnac, stochastic model).
+     */
+    struct SidereonRtkMeasurementModel model;
+    /**
+     * Baseline prior sigma (metres) for the initial information matrix.
+     */
+    double baseline_prior_sigma_m;
+    /**
+     * Ambiguity prior sigma (metres) for each new SD ambiguity column.
+     */
+    double ambiguity_prior_sigma_m;
+    /**
+     * Initial baseline guess (metres, ECEF rover - base).
+     */
+    double initial_baseline_m[3];
+    /**
+     * Per-ambiguity carrier wavelengths (metres) for the integer search.
+     */
+    const struct SidereonRtkFloatMapEntry *wavelengths_m;
+    /**
+     * Number of wavelength entries.
+     */
+    size_t wavelength_count;
+    /**
+     * Per-ambiguity code-to-phase metre offsets for the integer search.
+     */
+    const struct SidereonRtkFloatMapEntry *offsets_m;
+    /**
+     * Number of offset entries.
+     */
+    size_t offset_count;
+    /**
+     * Per-epoch sequential-update controls.
+     */
+    struct SidereonRtkArcUpdateOptions update_options;
+    /**
+     * Optional preprocessing chained before the arc solve.
+     */
+    struct SidereonRtkArcPreprocessing preprocessing;
+} SidereonRtkArcConfig;
+
+/**
  * One epoch's reported RTK arc solution metadata, mirroring the scalar fields of
  * sidereon_core::rtk_filter::RtkArcEpochSolution. Read the id and ambiguity
  * lists with the sidereon_rtk_arc_solution_epoch_* accessors.
@@ -33017,113 +33552,105 @@ typedef struct SidereonRtkArcSplitArc {
 } SidereonRtkArcSplitArc;
 
 /**
- * RTK receiver-antenna corrections for the base and rover receivers. Set the
- * config receiver_antenna pointer to NULL to disable this correction.
+ * Residual-validation controls for RTK fixed solving.
  */
-typedef struct SidereonRtkReceiverAntennaCorrections {
+typedef struct SidereonRtkResidualValidationOptions {
     /**
-     * Base receiver calibration.
+     * Whether threshold_sigma is supplied.
      */
-    struct SidereonReceiverAntennaCalibration base;
+    bool threshold_sigma_enabled;
     /**
-     * Rover receiver calibration.
+     * Residual rejection threshold in sigma when enabled.
      */
-    struct SidereonReceiverAntennaCalibration rover;
-} SidereonRtkReceiverAntennaCorrections;
+    double threshold_sigma;
+    /**
+     * Maximum residual-validation exclusions.
+     */
+    size_t max_exclusions;
+} SidereonRtkResidualValidationOptions;
 
 /**
- * Per-epoch sequential-update controls for the RTK arc, mirroring
- * sidereon_core::rtk_filter::UpdateOpts. Initialize with
- * sidereon_rtk_arc_update_options_init, then override fields.
+ * Complete typed input bundle for an RTK fixed solve. Initialize model and
+ * option structs with their init functions before overriding fields.
  */
-typedef struct SidereonRtkArcUpdateOptions {
+typedef struct SidereonRtkFixedConfig {
     /**
-     * Hold sigma (metres) applied to newly fixed integer ambiguities.
+     * Pointer to epoch_count epochs.
      */
-    double hold_sigma_m;
+    const struct SidereonRtkEpoch *epochs;
     /**
-     * Position convergence tolerance (metres).
+     * Number of epochs.
      */
-    double position_tol_m;
+    size_t epoch_count;
     /**
-     * Ambiguity convergence tolerance (metres).
+     * Base receiver ECEF position in meters.
      */
-    double ambiguity_tol_m;
+    double base_ecef_m[3];
     /**
-     * Maximum solve iterations per epoch.
+     * Pointer to ambiguity_id_count null-terminated ambiguity id strings.
      */
-    size_t max_iterations;
+    const char *const *ambiguity_ids;
     /**
-     * Kinematic process-noise sigma (metres) for the baseline. 0 is the static
-     * filter; > 0 inflates the baseline covariance between epochs.
+     * Number of ambiguity id strings.
      */
-    double process_noise_baseline_sigma_m;
+    size_t ambiguity_id_count;
     /**
-     * When true, advance the baseline mean by velocity * elapsed seconds; when
-     * false, keep the carried baseline mean fixed.
+     * Pointer to ambiguity_satellite_count ambiguity-to-satellite map entries.
      */
-    bool dynamics_velocity_propagated;
+    const struct SidereonRtkAmbiguitySatellite *ambiguity_satellites;
     /**
-     * Constellations whose ambiguities never enter the LAMBDA search (float-only
-     * rows), each a SidereonGnssSystem value as a uint32_t.
+     * Number of ambiguity-to-satellite map entries.
+     */
+    size_t ambiguity_satellite_count;
+    /**
+     * Pointer to wavelength_count ambiguity wavelength entries.
+     */
+    const struct SidereonRtkFloatMapEntry *wavelengths_m;
+    /**
+     * Number of wavelength entries.
+     */
+    size_t wavelength_count;
+    /**
+     * Pointer to offset_count ambiguity offset entries.
+     */
+    const struct SidereonRtkFloatMapEntry *offsets_m;
+    /**
+     * Number of offset entries.
+     */
+    size_t offset_count;
+    /**
+     * RTK measurement model.
+     */
+    struct SidereonRtkMeasurementModel model;
+    /**
+     * Optional receiver-antenna corrections for base/rover; NULL disables them.
+     */
+    const struct SidereonRtkReceiverAntennaCorrections *receiver_antenna;
+    /**
+     * Float solve options used before integer fixing.
+     */
+    struct SidereonRtkFloatOptions float_options;
+    /**
+     * Fixed solve options.
+     */
+    struct SidereonRtkFixedOptions fixed_options;
+    /**
+     * Residual validation options.
+     */
+    struct SidereonRtkResidualValidationOptions residual_options;
+    /**
+     * Optional array of SidereonGnssSystem_* values encoded as uint32_t.
      */
     const uint32_t *float_only_systems;
     /**
-     * Number of float-only systems.
+     * Number of float-only system entries.
      */
     size_t float_only_system_count;
     /**
-     * Emit public residual diagnostics in each epoch solution.
+     * Initial rover-minus-base ECEF baseline in meters.
      */
-    bool report_residuals;
-    /**
-     * Whether the optional AR commitment arming gate is set.
-     */
-    bool has_ar_arming_sigma_m;
-    /**
-     * AR arming gate: attempt the search only once the baseline posterior
-     * standard deviation is at most this many metres.
-     */
-    double ar_arming_sigma_m;
-    /**
-     * LAMBDA integer ratio acceptance threshold.
-     */
-    double ratio_threshold;
-    /**
-     * Optional receiver-antenna PCO/PCV corrections, or NULL.
-     */
-    const struct SidereonRtkReceiverAntennaCorrections *receiver_antenna;
-} SidereonRtkArcUpdateOptions;
-
-/**
- * Iteration and integer-search controls for RTK fixed solving.
- */
-typedef struct SidereonRtkFixedOptions {
-    /**
-     * Position update tolerance in meters.
-     */
-    double position_tol_m;
-    /**
-     * Ambiguity update tolerance in meters.
-     */
-    double ambiguity_tol_m;
-    /**
-     * Maximum solver iterations.
-     */
-    size_t max_iterations;
-    /**
-     * Integer ratio-test threshold.
-     */
-    double ratio_threshold;
-    /**
-     * Enable partial ambiguity resolution.
-     */
-    bool partial_ambiguity_resolution;
-    /**
-     * Minimum ambiguities to hold during partial ambiguity resolution.
-     */
-    size_t partial_min_ambiguities;
-} SidereonRtkFixedOptions;
+    double initial_baseline_m[3];
+} SidereonRtkFixedConfig;
 
 /**
  * One fixed integer ambiguity estimate.
@@ -33144,22 +33671,48 @@ typedef struct SidereonRtkFixedAmbiguity {
 } SidereonRtkFixedAmbiguity;
 
 /**
- * Iteration controls for an RTK float solve.
+ * Complete typed input bundle for an RTK float solve. Initialize model and
+ * options with sidereon_rtk_measurement_model_init and
+ * sidereon_rtk_float_options_init before overriding fields.
  */
-typedef struct SidereonRtkFloatOptions {
+typedef struct SidereonRtkFloatConfig {
     /**
-     * Position update tolerance in meters.
+     * Pointer to epoch_count epochs.
      */
-    double position_tol_m;
+    const struct SidereonRtkEpoch *epochs;
     /**
-     * Ambiguity update tolerance in meters.
+     * Number of epochs.
      */
-    double ambiguity_tol_m;
+    size_t epoch_count;
     /**
-     * Maximum solver iterations.
+     * Base receiver ECEF position in meters.
      */
-    size_t max_iterations;
-} SidereonRtkFloatOptions;
+    double base_ecef_m[3];
+    /**
+     * Pointer to ambiguity_id_count null-terminated ambiguity id strings.
+     */
+    const char *const *ambiguity_ids;
+    /**
+     * Number of ambiguity id strings.
+     */
+    size_t ambiguity_id_count;
+    /**
+     * RTK measurement model.
+     */
+    struct SidereonRtkMeasurementModel model;
+    /**
+     * Optional receiver-antenna corrections for base/rover; NULL disables them.
+     */
+    const struct SidereonRtkReceiverAntennaCorrections *receiver_antenna;
+    /**
+     * Initial rover-minus-base ECEF baseline in meters.
+     */
+    double initial_baseline_m[3];
+    /**
+     * Float solve options.
+     */
+    struct SidereonRtkFloatOptions options;
+} SidereonRtkFloatConfig;
 
 /**
  * One output RTK arc observation with fixed-size string storage.
@@ -33260,50 +33813,6 @@ typedef struct SidereonRtkMapValue {
      */
     double value;
 } SidereonRtkMapValue;
-
-/**
- * RTK measurement weighting and correction model.
- */
-typedef struct SidereonRtkMeasurementModel {
-    /**
-     * Code standard deviation in meters.
-     */
-    double code_sigma_m;
-    /**
-     * Carrier phase standard deviation in meters.
-     */
-    double phase_sigma_m;
-    /**
-     * Apply the engine's RTK Sagnac correction.
-     */
-    bool sagnac;
-    /**
-     * One of SidereonRtkStochasticModel_* encoded as uint32_t.
-     */
-    uint32_t stochastic;
-    /**
-     * Simple-model elevation weighting flag.
-     */
-    bool elevation_weighting;
-} SidereonRtkMeasurementModel;
-
-/**
- * Residual-validation controls for RTK fixed solving.
- */
-typedef struct SidereonRtkResidualValidationOptions {
-    /**
-     * Whether threshold_sigma is supplied.
-     */
-    bool threshold_sigma_enabled;
-    /**
-     * Residual rejection threshold in sigma when enabled.
-     */
-    double threshold_sigma;
-    /**
-     * Maximum residual-validation exclusions.
-     */
-    size_t max_exclusions;
-} SidereonRtkResidualValidationOptions;
 
 /**
  * A satellite's measurement a RINEX RTK arc builder left out of one epoch
@@ -33462,38 +33971,6 @@ typedef struct SidereonRtkDualFrequencySatelliteObservationOut {
 } SidereonRtkDualFrequencySatelliteObservationOut;
 
 /**
- * Optional preprocessing for an RTK arc, mirroring
- * sidereon_core::rtk_filter::RtkArcPreprocessing. Zeroed fields disable every
- * stage.
- */
-typedef struct SidereonRtkArcPreprocessing {
-    /**
-     * Whether cycle-slip preprocessing is enabled.
-     */
-    bool has_cycle_slip;
-    /**
-     * Cycle-slip policy, a SidereonRtkCycleSlipPolicy value.
-     */
-    uint32_t cycle_slip;
-    /**
-     * Whether Hatch code smoothing is enabled.
-     */
-    bool has_hatch_window_cap;
-    /**
-     * Hatch code-smoothing window cap when enabled.
-     */
-    size_t hatch_window_cap;
-    /**
-     * Whether elevation masking is enabled.
-     */
-    bool has_elevation_mask_deg;
-    /**
-     * Elevation mask in degrees when enabled.
-     */
-    double elevation_mask_deg;
-} SidereonRtkArcPreprocessing;
-
-/**
  * Static RTK solve config for paired raw RINEX OBS plus SP3. Initialize with
  * sidereon_rtk_rinex_static_baseline_config_init.
  */
@@ -33628,101 +34105,6 @@ typedef struct SidereonRtkRinexWideLaneFixedConfig {
 } SidereonRtkRinexWideLaneFixedConfig;
 
 /**
- * One ambiguity-id to satellite-token output row.
- */
-typedef struct SidereonRtkAmbiguitySatelliteOut {
-    /**
-     * Ambiguity id.
-     */
-    struct SidereonRtkId id;
-    /**
-     * Physical satellite id token.
-     */
-    struct SidereonSatelliteToken sat_id;
-} SidereonRtkAmbiguitySatelliteOut;
-
-/**
- * One RTK string-to-f64 map entry, used for wavelength and offset maps.
- */
-typedef struct SidereonRtkFloatMapEntry {
-    /**
-     * Null-terminated ambiguity id.
-     */
-    const char *id;
-    /**
-     * Map value.
-     */
-    double value;
-} SidereonRtkFloatMapEntry;
-
-/**
- * Sequential RTK arc driver configuration, mirroring
- * sidereon_core::rtk_filter::RtkArcConfig.
- */
-typedef struct SidereonRtkArcConfig {
-    /**
-     * Base-station ECEF position (metres).
-     */
-    double base_m[3];
-    /**
-     * Reference-selection mode, a SidereonRtkArcReferenceMode value.
-     */
-    uint32_t reference_mode;
-    /**
-     * Fixed reference satellite id token for the Satellite mode (NULL otherwise).
-     */
-    const char *reference_satellite;
-    /**
-     * Per-constellation references for the PerSystem mode.
-     */
-    const struct SidereonRtkArcReferenceEntry *reference_per_system;
-    /**
-     * Number of per-system references.
-     */
-    size_t reference_per_system_count;
-    /**
-     * Measurement model (sigmas, Sagnac, stochastic model).
-     */
-    struct SidereonRtkMeasurementModel model;
-    /**
-     * Baseline prior sigma (metres) for the initial information matrix.
-     */
-    double baseline_prior_sigma_m;
-    /**
-     * Ambiguity prior sigma (metres) for each new SD ambiguity column.
-     */
-    double ambiguity_prior_sigma_m;
-    /**
-     * Initial baseline guess (metres, ECEF rover - base).
-     */
-    double initial_baseline_m[3];
-    /**
-     * Per-ambiguity carrier wavelengths (metres) for the integer search.
-     */
-    const struct SidereonRtkFloatMapEntry *wavelengths_m;
-    /**
-     * Number of wavelength entries.
-     */
-    size_t wavelength_count;
-    /**
-     * Per-ambiguity code-to-phase metre offsets for the integer search.
-     */
-    const struct SidereonRtkFloatMapEntry *offsets_m;
-    /**
-     * Number of offset entries.
-     */
-    size_t offset_count;
-    /**
-     * Per-epoch sequential-update controls.
-     */
-    struct SidereonRtkArcUpdateOptions update_options;
-    /**
-     * Optional preprocessing chained before the arc solve.
-     */
-    struct SidereonRtkArcPreprocessing preprocessing;
-} SidereonRtkArcConfig;
-
-/**
  * Static RTK arc driver configuration, mirroring
  * sidereon_core::rtk_filter::RtkStaticArcConfig. The arc field carries the raw
  * arc setup; the option fields carry the float, fixed, and residual-validation
@@ -33746,6 +34128,20 @@ typedef struct SidereonRtkStaticArcConfig {
      */
     struct SidereonRtkResidualValidationOptions residual_options;
 } SidereonRtkStaticArcConfig;
+
+/**
+ * One ambiguity-id to satellite-token output row.
+ */
+typedef struct SidereonRtkAmbiguitySatelliteOut {
+    /**
+     * Ambiguity id.
+     */
+    struct SidereonRtkId id;
+    /**
+     * Physical satellite id token.
+     */
+    struct SidereonSatelliteToken sat_id;
+} SidereonRtkAmbiguitySatelliteOut;
 
 /**
  * Combined arc-level configuration for `sidereon_solve_wide_lane_fixed_rtk_arc`
@@ -33897,6 +34293,44 @@ typedef struct SidereonRelposEpoch {
     size_t observation_count;
     struct SidereonRelposRoverFix rover_fix;
 } SidereonRelposEpoch;
+
+/**
+ * Inputs read by RTKLIB's single-frequency broadcast SPP estimator.
+ */
+typedef struct SidereonRtklibSppInputs {
+    /**
+     * Pointer to observation_count single-frequency pseudorange observations.
+     */
+    const struct SidereonObservation *observations;
+    /**
+     * Number of observations pointed to by observations.
+     */
+    size_t observation_count;
+    /**
+     * Initial ECEF receiver position guess in metres `[x, y, z]`.
+     */
+    double initial_position_m[3];
+    /**
+     * Apply GPS Klobuchar ionosphere correction.
+     */
+    bool ionosphere;
+    /**
+     * Apply standard-atmosphere Saastamoinen troposphere correction.
+     */
+    bool troposphere;
+    /**
+     * GPS Klobuchar alpha coefficients.
+     */
+    double klobuchar_alpha[4];
+    /**
+     * GPS Klobuchar beta coefficients.
+     */
+    double klobuchar_beta[4];
+    /**
+     * Pseudorange code as SidereonPseudorangeCode (must be SingleFrequency).
+     */
+    uint32_t pseudorange_code;
+} SidereonRtklibSppInputs;
 
 /**
  * Options for RTKLIB's single-frequency broadcast SPP estimator. Compare fields by value.
@@ -35399,29 +35833,6 @@ typedef struct SidereonIqSample {
 } SidereonIqSample;
 
 /**
- * Options for sidereon_signal_acquire, mirroring
- * sidereon_core::signal::AcquisitionOptions.
- */
-typedef struct SidereonAcquisitionOptions {
-    /**
-     * Sampling rate in hertz.
-     */
-    double sample_rate_hz;
-    /**
-     * Minimum Doppler bin in hertz.
-     */
-    double doppler_min_hz;
-    /**
-     * Maximum Doppler bin in hertz.
-     */
-    double doppler_max_hz;
-    /**
-     * Doppler bin step in hertz.
-     */
-    double doppler_step_hz;
-} SidereonAcquisitionOptions;
-
-/**
  * Acquisition result scalars, mirroring sidereon_core::signal::AcquisitionResult
  * (the searched Doppler-bin list is returned separately by
  * sidereon_signal_acquire).
@@ -35650,29 +36061,6 @@ typedef struct SidereonSignalAnalysisSpectralSeparation {
 } SidereonSignalAnalysisSpectralSeparation;
 
 /**
- * Options for sidereon_signal_correlate, mirroring
- * sidereon_core::signal::CorrelateOptions.
- */
-typedef struct SidereonCorrelateOptions {
-    /**
-     * Sampling rate in hertz.
-     */
-    double sample_rate_hz;
-    /**
-     * Residual carrier Doppler to wipe off in hertz.
-     */
-    double doppler_hz;
-    /**
-     * Replica C/A code phase in chips.
-     */
-    double code_phase_chips;
-    /**
-     * Replica code-rate Doppler in hertz.
-     */
-    double code_doppler_hz;
-} SidereonCorrelateOptions;
-
-/**
  * Coherent correlation result, mirroring
  * sidereon_core::signal::CorrelationResult.
  */
@@ -35690,29 +36078,6 @@ typedef struct SidereonCorrelationResult {
      */
     double power;
 } SidereonCorrelationResult;
-
-/**
- * Options for sidereon_signal_replica, mirroring
- * sidereon_core::signal::ReplicaOptions.
- */
-typedef struct SidereonReplicaOptions {
-    /**
-     * Sampling rate in hertz.
-     */
-    double sample_rate_hz;
-    /**
-     * Number of output samples.
-     */
-    size_t num_samples;
-    /**
-     * Initial C/A code phase in chips.
-     */
-    double code_phase_chips;
-    /**
-     * Code-rate Doppler in hertz.
-     */
-    double code_doppler_hz;
-} SidereonReplicaOptions;
 
 /**
  * One smoothed-code result, mirroring
@@ -35882,13 +36247,6 @@ typedef struct SidereonSppDopplerObservation {
     double sat_clock_drift_s_s;
 } SidereonSppDopplerObservation;
 
-typedef struct SidereonDopplerVelocityOptionsV1 {
-    /**
-     * SidereonDopplerEarthRotation code.
-     */
-    uint32_t earth_rotation;
-} SidereonDopplerVelocityOptionsV1;
-
 /**
  * Additional trust-region iteration options for a SidereonDataProblem.
  */
@@ -35943,192 +36301,6 @@ typedef struct SidereonKeplerSolution {
     double anomaly_rad;
     size_t iterations;
 } SidereonKeplerSolution;
-
-/**
- * One satellite's base/rover measurements for an RTK epoch.
- */
-typedef struct SidereonRtkSatMeasurement {
-    /**
-     * Null-terminated satellite token, for example G08.
-     */
-    const char *sat_id;
-    /**
-     * Null-terminated single-difference ambiguity id.
-     */
-    const char *sd_ambiguity_id;
-    /**
-     * Base receiver code observable in meters.
-     */
-    double base_code_m;
-    /**
-     * Base receiver carrier phase observable in meters.
-     */
-    double base_phase_m;
-    /**
-     * Rover receiver code observable in meters.
-     */
-    double rover_code_m;
-    /**
-     * Rover receiver carrier phase observable in meters.
-     */
-    double rover_phase_m;
-    /**
-     * Satellite transmit-position for the base receiver, ECEF meters.
-     */
-    double base_tx_pos[3];
-    /**
-     * Satellite transmit-position for the rover receiver, ECEF meters.
-     */
-    double rover_tx_pos[3];
-    /**
-     * Shared receive-time satellite position for weighting, ECEF meters.
-     */
-    double pos[3];
-} SidereonRtkSatMeasurement;
-
-/**
- * One RTK epoch with per-system reference and non-reference satellite rows.
- */
-typedef struct SidereonRtkEpoch {
-    /**
-     * Pointer to reference_count reference rows.
-     */
-    const struct SidereonRtkSatMeasurement *references;
-    /**
-     * Number of reference rows.
-     */
-    size_t reference_count;
-    /**
-     * Pointer to nonref_count non-reference rows.
-     */
-    const struct SidereonRtkSatMeasurement *nonref;
-    /**
-     * Number of non-reference rows.
-     */
-    size_t nonref_count;
-    /**
-     * Whether velocity_mps is supplied.
-     */
-    bool has_velocity_mps;
-    /**
-     * Rover ECEF velocity in meters per second when has_velocity_mps is true.
-     */
-    double velocity_mps[3];
-    /**
-     * Elapsed seconds since the previous epoch.
-     */
-    double dt_s;
-} SidereonRtkEpoch;
-
-/**
- * One RTK ambiguity-id to satellite-token map entry.
- */
-typedef struct SidereonRtkAmbiguitySatellite {
-    /**
-     * Null-terminated ambiguity id.
-     */
-    const char *id;
-    /**
-     * Null-terminated satellite token.
-     */
-    const char *sat_id;
-} SidereonRtkAmbiguitySatellite;
-
-/**
- * One moving-baseline epoch: the base receiver's own ECEF position this epoch,
- * a single double-difference observation epoch, and the ambiguity set to
- * resolve. The ambiguity inputs mirror the static RTK fixed-solve config.
- */
-typedef struct SidereonMovingBaselineEpoch {
-    /**
-     * Base receiver ECEF position (metres) at this epoch.
-     */
-    double base_position_m[3];
-    /**
-     * The double-difference observation epoch (one epoch's measurements).
-     */
-    struct SidereonRtkEpoch epoch;
-    /**
-     * Pointer to ambiguity_id_count null-terminated ambiguity id strings.
-     */
-    const char *const *ambiguity_ids;
-    /**
-     * Number of ambiguity id strings.
-     */
-    size_t ambiguity_id_count;
-    /**
-     * Pointer to ambiguity_satellite_count ambiguity-to-satellite map entries.
-     */
-    const struct SidereonRtkAmbiguitySatellite *ambiguity_satellites;
-    /**
-     * Number of ambiguity-to-satellite map entries.
-     */
-    size_t ambiguity_satellite_count;
-    /**
-     * Pointer to wavelength_count ambiguity wavelength entries.
-     */
-    const struct SidereonRtkFloatMapEntry *wavelengths_m;
-    /**
-     * Number of wavelength entries.
-     */
-    size_t wavelength_count;
-    /**
-     * Pointer to offset_count ambiguity offset entries.
-     */
-    const struct SidereonRtkFloatMapEntry *offsets_m;
-    /**
-     * Number of offset entries.
-     */
-    size_t offset_count;
-    /**
-     * Optional array of SidereonGnssSystem_* values encoded as uint32_t.
-     */
-    const uint32_t *float_only_systems;
-    /**
-     * Number of float-only system entries.
-     */
-    size_t float_only_system_count;
-} SidereonMovingBaselineEpoch;
-
-/**
- * Complete typed input bundle for a moving-baseline RTK solve. Initialize model
- * and option structs with their existing RTK init functions before overriding.
- */
-typedef struct SidereonMovingBaselineConfig {
-    /**
-     * Pointer to epoch_count moving-baseline epochs.
-     */
-    const struct SidereonMovingBaselineEpoch *epochs;
-    /**
-     * Number of epochs.
-     */
-    size_t epoch_count;
-    /**
-     * RTK measurement model.
-     */
-    struct SidereonRtkMeasurementModel model;
-    /**
-     * Float solve options used before integer fixing.
-     */
-    struct SidereonRtkFloatOptions float_options;
-    /**
-     * Fixed solve options.
-     */
-    struct SidereonRtkFixedOptions fixed_options;
-    /**
-     * Initial baseline guess (metres) for the first epoch's linearization.
-     */
-    double initial_baseline_m[3];
-    /**
-     * Carry each epoch's solved baseline forward as the next epoch's
-     * linearization point (RTKLIB-style continuity).
-     */
-    bool warm_start;
-    /**
-     * Optional receiver-antenna corrections for base/rover; NULL disables them.
-     */
-    const struct SidereonRtkReceiverAntennaCorrections *receiver_antenna;
-} SidereonMovingBaselineConfig;
 
 /**
  * One raw single-frequency code/carrier observation at a receiver, mirroring
@@ -36232,171 +36404,6 @@ typedef struct SidereonRtkArcEpochV2 {
     bool has_prediction_epoch;
     const struct SidereonExactEpoch *prediction_epoch;
 } SidereonRtkArcEpochV2;
-
-/**
- * Complete typed input bundle for an RTK fixed solve. Initialize model and
- * option structs with their init functions before overriding fields.
- */
-typedef struct SidereonRtkFixedConfig {
-    /**
-     * Pointer to epoch_count epochs.
-     */
-    const struct SidereonRtkEpoch *epochs;
-    /**
-     * Number of epochs.
-     */
-    size_t epoch_count;
-    /**
-     * Base receiver ECEF position in meters.
-     */
-    double base_ecef_m[3];
-    /**
-     * Pointer to ambiguity_id_count null-terminated ambiguity id strings.
-     */
-    const char *const *ambiguity_ids;
-    /**
-     * Number of ambiguity id strings.
-     */
-    size_t ambiguity_id_count;
-    /**
-     * Pointer to ambiguity_satellite_count ambiguity-to-satellite map entries.
-     */
-    const struct SidereonRtkAmbiguitySatellite *ambiguity_satellites;
-    /**
-     * Number of ambiguity-to-satellite map entries.
-     */
-    size_t ambiguity_satellite_count;
-    /**
-     * Pointer to wavelength_count ambiguity wavelength entries.
-     */
-    const struct SidereonRtkFloatMapEntry *wavelengths_m;
-    /**
-     * Number of wavelength entries.
-     */
-    size_t wavelength_count;
-    /**
-     * Pointer to offset_count ambiguity offset entries.
-     */
-    const struct SidereonRtkFloatMapEntry *offsets_m;
-    /**
-     * Number of offset entries.
-     */
-    size_t offset_count;
-    /**
-     * RTK measurement model.
-     */
-    struct SidereonRtkMeasurementModel model;
-    /**
-     * Optional receiver-antenna corrections for base/rover; NULL disables them.
-     */
-    const struct SidereonRtkReceiverAntennaCorrections *receiver_antenna;
-    /**
-     * Float solve options used before integer fixing.
-     */
-    struct SidereonRtkFloatOptions float_options;
-    /**
-     * Fixed solve options.
-     */
-    struct SidereonRtkFixedOptions fixed_options;
-    /**
-     * Residual validation options.
-     */
-    struct SidereonRtkResidualValidationOptions residual_options;
-    /**
-     * Optional array of SidereonGnssSystem_* values encoded as uint32_t.
-     */
-    const uint32_t *float_only_systems;
-    /**
-     * Number of float-only system entries.
-     */
-    size_t float_only_system_count;
-    /**
-     * Initial rover-minus-base ECEF baseline in meters.
-     */
-    double initial_baseline_m[3];
-} SidereonRtkFixedConfig;
-
-/**
- * Complete typed input bundle for an RTK float solve. Initialize model and
- * options with sidereon_rtk_measurement_model_init and
- * sidereon_rtk_float_options_init before overriding fields.
- */
-typedef struct SidereonRtkFloatConfig {
-    /**
-     * Pointer to epoch_count epochs.
-     */
-    const struct SidereonRtkEpoch *epochs;
-    /**
-     * Number of epochs.
-     */
-    size_t epoch_count;
-    /**
-     * Base receiver ECEF position in meters.
-     */
-    double base_ecef_m[3];
-    /**
-     * Pointer to ambiguity_id_count null-terminated ambiguity id strings.
-     */
-    const char *const *ambiguity_ids;
-    /**
-     * Number of ambiguity id strings.
-     */
-    size_t ambiguity_id_count;
-    /**
-     * RTK measurement model.
-     */
-    struct SidereonRtkMeasurementModel model;
-    /**
-     * Optional receiver-antenna corrections for base/rover; NULL disables them.
-     */
-    const struct SidereonRtkReceiverAntennaCorrections *receiver_antenna;
-    /**
-     * Initial rover-minus-base ECEF baseline in meters.
-     */
-    double initial_baseline_m[3];
-    /**
-     * Float solve options.
-     */
-    struct SidereonRtkFloatOptions options;
-} SidereonRtkFloatConfig;
-
-/**
- * Inputs read by RTKLIB's single-frequency broadcast SPP estimator.
- */
-typedef struct SidereonRtklibSppInputs {
-    /**
-     * Pointer to observation_count single-frequency pseudorange observations.
-     */
-    const struct SidereonObservation *observations;
-    /**
-     * Number of observations pointed to by observations.
-     */
-    size_t observation_count;
-    /**
-     * Initial ECEF receiver position guess in metres `[x, y, z]`.
-     */
-    double initial_position_m[3];
-    /**
-     * Apply GPS Klobuchar ionosphere correction.
-     */
-    bool ionosphere;
-    /**
-     * Apply standard-atmosphere Saastamoinen troposphere correction.
-     */
-    bool troposphere;
-    /**
-     * GPS Klobuchar alpha coefficients.
-     */
-    double klobuchar_alpha[4];
-    /**
-     * GPS Klobuchar beta coefficients.
-     */
-    double klobuchar_beta[4];
-    /**
-     * Pseudorange code as SidereonPseudorangeCode (must be SingleFrequency).
-     */
-    uint32_t pseudorange_code;
-} SidereonRtklibSppInputs;
 
 /**
  * Per-epoch input bundle for `sidereon_solve_spp_batch_v2_serial`.
@@ -40550,6 +40557,14 @@ enum SidereonStatus sidereon_acceleration_partials_position_only(const double *w
  */
 struct SidereonAccelerationPartials sidereon_acceleration_partials_zeros(void);
 
+/**
+ * Fill *out with the engine's defaults: the default sample rate and Doppler
+ * search.
+ *
+ * Safety: out must point to writable storage for a SidereonAcquisitionOptions.
+ */
+enum SidereonStatus sidereon_acquisition_options_init(struct SidereonAcquisitionOptions *out);
+
 enum SidereonStatus sidereon_almanac_lunar_solar_eclipses(const struct SidereonSpk *spk,
                                                           int64_t start_unix_us,
                                                           int64_t end_unix_us,
@@ -41199,8 +41214,8 @@ enum SidereonStatus sidereon_antex_skipped_records(const struct SidereonAntex *a
  * - Allocation probabilities (`phmi_total`, `phmi_vert`, `phmi_hor`, `pfa_vert`,
  *   `pfa_hor`, `p_threshold_unmonitored`, `p_emt`) must be `0` where allowed
  *   (disabled axis, zero unmonitored threshold, or zero `pfa` on an active axis
- *   when no fault modes are monitored; `p_emt == 0.0` defaults to `1e-5`) or in
- *   `[1e-100, 1)`. `phmi_total` must be strictly positive, and `phmi_vert` and
+ *   when no fault modes are monitored; `p_emt`, where `0` takes every fault mode
+ *   into the EMT) or in `[1e-100, 1)`. `phmi_total` must be strictly positive, and `phmi_vert` and
  *   `phmi_hor` cannot both be zero. Their sum must not exceed `phmi_total`,
  *   `p_threshold_unmonitored` must be below `phmi_total`, and an axis with a zero
  *   `phmi` takes a zero `pfa`. Violations return
@@ -41224,7 +41239,8 @@ enum SidereonStatus sidereon_araim(const struct SidereonAraimGeometry *geometry,
 enum SidereonAraimAlgorithm sidereon_araim_algorithm_default(void);
 
 /**
- * Initialize the ARAIM LPV-200 integrity allocation.
+ * Initialize the ARAIM LPV-200 integrity allocation, with `p_emt` 1e-5. A
+ * `p_emt` of 0, as in a struct filled with zeros, is used as it is stated.
  *
  * Safety: out_allocation must point to a SidereonAraimIntegrityAllocation.
  */
@@ -41242,8 +41258,8 @@ enum SidereonStatus sidereon_araim_allocation_lpv_200(struct SidereonAraimIntegr
  * no accuracy sigma above the integrity sigma of the same satellite, biases
  * `b_nom_m` in `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`
  * (`invalid_ism`), and allocation probabilities `0` where allowed (not both
- * `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`; `p_emt == 0.0` defaults
- * to `1e-5`) or in `[1e-100, 1)` (`invalid_allocation`). A list of fault modes
+ * `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`; `p_emt == 0.0` is taken as
+ * stated) or in `[1e-100, 1)` (`invalid_allocation`). A list of fault modes
  * that no memory can be reserved for returns `SIDEREON_STATUS_SOLVE`
  * (`numerical_failure`).
  *
@@ -41371,8 +41387,8 @@ enum SidereonStatus sidereon_araim_satellite_ism_model_add_v3_0(uint32_t system,
  * no accuracy sigma above the integrity sigma of the same satellite, biases
  * `b_nom_m` in `[0, 1e30]` m, fault priors `0` or in `[1e-100, 1)`
  * (`invalid_ism`), and allocation probabilities `0` where allowed (not both
- * `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`; `p_emt == 0.0` defaults
- * to `1e-5`) or in `[1e-100, 1)` (`invalid_allocation`). A list of fault modes
+ * `phmi_vert` and `phmi_hor` zero; `phmi_total > 0`; `p_emt == 0.0` is taken as
+ * stated) or in `[1e-100, 1)` (`invalid_allocation`). A list of fault modes
  * that no memory can be reserved for returns `SIDEREON_STATUS_SOLVE`
  * (`numerical_failure`).
  *
@@ -45457,6 +45473,14 @@ enum SidereonStatus sidereon_constellation_validation_missing_sp3_ids(const stru
                                                                       size_t *out_required);
 
 /**
+ * Fill *out with the engine's defaults: the default sample rate and no
+ * offsets.
+ *
+ * Safety: out must point to writable storage for a SidereonCorrelateOptions.
+ */
+enum SidereonStatus sidereon_correlate_options_init(struct SidereonCorrelateOptions *out);
+
+/**
  * Transform a six-by-six ECI covariance to RTN axes at an ECI Cartesian
  * state. Delegates to `eci_to_rtn_covariance6` in sidereon-core.
  *
@@ -45588,6 +45612,13 @@ enum SidereonStatus sidereon_covariance_is_positive_semidefinite(const double *c
  */
 enum SidereonStatus sidereon_covariance_is_symmetric(const double *covariance, bool *out);
 
+/**
+ * Fill *out with the engine's defaults: inertial frames and no process noise.
+ *
+ * Safety: out must point to writable storage for a SidereonCovariancePropagationOptions.
+ */
+enum SidereonStatus sidereon_covariance_propagation_options_init(struct SidereonCovariancePropagationOptions *out);
+
 enum SidereonStatus sidereon_covariance_transport(const struct SidereonCovarianceMatrix6 *covariance0,
                                                   const struct SidereonCovarianceTransportSegment *segments,
                                                   size_t segment_count,
@@ -45599,8 +45630,9 @@ enum SidereonStatus sidereon_covariance_transport(const struct SidereonCovarianc
 
 /**
  * Copy the per-station access counts. Delegates to
- * Deprecated: use sidereon_coverage_grid_try_access_counts.
- * Delegates to sidereon_core::astro::coverage::access_counts.
+ * sidereon_core::astro::coverage::try_access_counts. A threshold that is not finite is
+ * refused.
+ * Deprecated: use sidereon_coverage_grid_try_access_counts, which does the same.
  *
  * Safety: grid must be a live handle; out must point to len size_t entries or
  * be NULL when len is 0; out_written and out_required must point to size_t
@@ -45696,8 +45728,9 @@ enum SidereonStatus sidereon_coverage_grid_try_visible_mask(const struct Sidereo
 
 /**
  * Copy the flattened visibility mask. Delegates to
- * Deprecated: use sidereon_coverage_grid_try_visible_mask.
- * Delegates to sidereon_core::astro::coverage::visible_mask.
+ * sidereon_core::astro::coverage::try_visible_mask. A threshold that is not finite is
+ * refused.
+ * Deprecated: use sidereon_coverage_grid_try_visible_mask, which does the same.
  *
  * Safety: grid must be a live handle; out must point to len bool entries or be
  * NULL when len is 0; out_written and out_required must point to size_t values.
@@ -46812,6 +46845,12 @@ enum SidereonStatus sidereon_doppler_shift(const double *gcrs_position_km,
                                            const struct SidereonTimeScales *ts,
                                            double frequency_hz,
                                            struct SidereonDopplerShift *out);
+
+/**
+ * The engine's defaults, which NULL options select too. A struct filled with
+ * zeros states SIDEREON_DOPPLER_EARTH_ROTATION_RTKLIB_RESDOP.
+ */
+struct SidereonDopplerVelocityOptionsV1 sidereon_doppler_velocity_options_v1_default(void);
 
 /**
  * Evaluate atmospheric-drag acceleration for one ECI Cartesian state.
@@ -50828,6 +50867,14 @@ enum SidereonStatus sidereon_force_model_acceleration_with_parameters(const stru
                                                                       struct SidereonVector3 *out);
 
 /**
+ * Fill *out with the engine's defaults: two-body gravity alone; the values
+ * beside a flag that is off are used once the flag is set.
+ *
+ * Safety: out must point to writable storage for a SidereonForceModelComponents.
+ */
+enum SidereonStatus sidereon_force_model_components_init(struct SidereonForceModelComponents *out);
+
+/**
  * Release an owned force model.
  *
  * Safety: model is NULL or a live owned force model handle.
@@ -51723,6 +51770,13 @@ enum SidereonStatus sidereon_fusion_imu_spec_preset(uint32_t grade,
                                                     struct SidereonFusionImuSpec *out);
 
 /**
+ * Fill *out with the engine's defaults: the default coning correction.
+ *
+ * Safety: out must point to writable storage for a SidereonFusionMechanizationConfig.
+ */
+enum SidereonStatus sidereon_fusion_mechanization_config_init(struct SidereonFusionMechanizationConfig *out);
+
+/**
  * Validate and clone a recorded fusion history out of a builder.
  *
  * Safety: history must be a live builder handle and out_history must point to
@@ -51991,6 +52045,14 @@ enum SidereonStatus sidereon_geodesic_polygon_new(const struct SidereonGeodesicE
                                                   struct SidereonGeodesicPolygon **out);
 
 /**
+ * Fill *out with the engine's defaults: the default orientation and signed
+ * area.
+ *
+ * Safety: out must point to writable storage for a SidereonGeodesicPolygonOptionsV1.
+ */
+enum SidereonStatus sidereon_geodesic_polygon_options_v1_init(struct SidereonGeodesicPolygonOptionsV1 *out);
+
+/**
  * Preview a final edge without changing the accumulator. NULL options use defaults.
  */
 enum SidereonStatus sidereon_geodesic_polygon_test_edge(const struct SidereonGeodesicPolygon *polygon,
@@ -52132,6 +52194,14 @@ enum SidereonStatus sidereon_geodetic_trajectory_fit_options_init(struct Sidereo
  * sidereon_geodetic_fit_trajectory.
  */
 void sidereon_geodetic_trajectory_free(struct SidereonGeodeticTrajectory *trajectory);
+
+/**
+ * Fill *out with the engine's defaults: the default seasonal terms and no
+ * offsets.
+ *
+ * Safety: out must point to writable storage for a SidereonGeodeticTrajectoryModel.
+ */
+enum SidereonStatus sidereon_geodetic_trajectory_model_init(struct SidereonGeodeticTrajectoryModel *out);
 
 /**
  * Copy one ENU component's offset coefficients. Uses the variable-length
@@ -52609,6 +52679,14 @@ enum SidereonStatus sidereon_gnss_almanac_parse(const uint8_t *data,
                                                 uint32_t reference_week,
                                                 const struct SidereonGnssAlmanacParseOptionsV1 *options,
                                                 struct SidereonGnssAlmanac **out);
+
+/**
+ * Fill *out with the engine's defaults: the default system, QZSS detection and
+ * week rollover.
+ *
+ * Safety: out must point to writable storage for a SidereonGnssAlmanacParseOptionsV1.
+ */
+enum SidereonStatus sidereon_gnss_almanac_parse_options_v1_init(struct SidereonGnssAlmanacParseOptionsV1 *out);
 
 /**
  * Copy records in file order with the variable-length output contract.
@@ -54086,6 +54164,14 @@ enum SidereonStatus sidereon_iers2010_earth_orientation_provider_with_validity(c
                                                                                struct SidereonIers2010EarthOrientationProvider **out);
 
 /**
+ * Fill *out with the engine's defaults: the default tide and coverage
+ * policies.
+ *
+ * Safety: out must point to writable storage for a SidereonIgsErpEvalOptionsV1.
+ */
+enum SidereonStatus sidereon_igs_erp_eval_options_v1_init(struct SidereonIgsErpEvalOptionsV1 *out);
+
+/**
  * Evaluate at UTC MJD. NULL options use strict coverage and require full UT1 and LOD.
  */
 enum SidereonStatus sidereon_igs_erp_evaluate_at_utc_mjd(const struct SidereonIgsErp *erp,
@@ -54222,6 +54308,13 @@ enum SidereonStatus sidereon_inertial_dcm_to_quaternion(const double *dcm,
  */
 enum SidereonStatus sidereon_inertial_gravity_ecef(const double *position_ecef_m,
                                                    double *out_gravity_ecef_mps2);
+
+/**
+ * Fill *out with the engine's defaults: no bias, scale or misalignment.
+ *
+ * Safety: out must point to writable storage for a SidereonInertialImuModel.
+ */
+enum SidereonStatus sidereon_inertial_imu_model_init(struct SidereonInertialImuModel *out);
 
 /**
  * Validate model biases and calibration matrices without propagating a sample.
@@ -54438,6 +54531,14 @@ enum SidereonStatus sidereon_inertial_simulate_trajectory(const struct SidereonI
                                                           const struct SidereonInertialSimulationOptions *options,
                                                           struct SidereonFusionImuSample *out_samples,
                                                           struct SidereonInertialSimulatorState *out_state_history);
+
+/**
+ * Fill *out with the engine's defaults: the default output, seed and an ideal
+ * IMU.
+ *
+ * Safety: out must point to writable storage for a SidereonInertialSimulationOptions.
+ */
+enum SidereonStatus sidereon_inertial_simulation_options_init(struct SidereonInertialSimulationOptions *out);
 
 /**
  * Reconstruct the corrected truth increment between two navigation states.
@@ -58671,6 +58772,14 @@ enum SidereonStatus sidereon_moon_pa_to_me_state(const struct SidereonBodyFixedS
                                                  struct SidereonBodyFixedStateKm *out_state);
 
 /**
+ * Fill *out with the engine's defaults: the model and solve defaults and a
+ * warm start. The epochs are left empty.
+ *
+ * Safety: out must point to writable storage for a SidereonMovingBaselineConfig.
+ */
+enum SidereonStatus sidereon_moving_baseline_config_init(struct SidereonMovingBaselineConfig *out);
+
+/**
  * Copy the summary of one solved moving-baseline epoch into *out.
  *
  * Safety: solution is a live handle; out points to a
@@ -59112,6 +59221,13 @@ enum SidereonStatus sidereon_nmea_parse_message(const uint8_t *line,
                                                 size_t *out_required);
 
 /**
+ * Fill *out with the engine's defaults: the parser defaults.
+ *
+ * Safety: out must point to writable storage for a SidereonNmeaParseOptionsV1.
+ */
+enum SidereonStatus sidereon_nmea_parse_options_v1_init(struct SidereonNmeaParseOptionsV1 *out);
+
+/**
  * Write the number of owned NMEA records to `out_count`.
  *
  * # Safety
@@ -59280,6 +59396,15 @@ enum SidereonStatus sidereon_ntrip_bytes(const struct SidereonNtripBytes *bytes,
                                          size_t *out_required);
 
 void sidereon_ntrip_bytes_free(struct SidereonNtripBytes *bytes);
+
+/**
+ * Fill *out with the engine's defaults: the default port, protocol version and
+ * no credentials. host is left NULL, and a NULL user_agent_product selects the
+ * product of the engine.
+ *
+ * Safety: out must point to writable storage for a SidereonNtripConfig.
+ */
+enum SidereonStatus sidereon_ntrip_config_init(struct SidereonNtripConfig *out);
 
 enum SidereonStatus sidereon_ntrip_events_count(const struct SidereonNtripEvents *events,
                                                 size_t *out_count);
@@ -61700,6 +61825,13 @@ enum SidereonStatus sidereon_ppp_corrections_ocean_loading(const struct Sidereon
                                                            size_t *out_required);
 
 /**
+ * Fill *out with the engine's defaults: every correction off.
+ *
+ * Safety: out must point to writable storage for a SidereonPppCorrectionsOptions.
+ */
+enum SidereonStatus sidereon_ppp_corrections_options_init(struct SidereonPppCorrectionsOptions *out);
+
+/**
  * Copy the solid-Earth pole-tide correction table. Variable-length output
  * contract.
  *
@@ -61934,11 +62066,27 @@ enum SidereonStatus sidereon_ppp_fixed_ambiguity_options_equal(const struct Side
 enum SidereonStatus sidereon_ppp_fixed_ambiguity_options_init(struct SidereonPppFixedAmbiguityOptions *out_options);
 
 /**
+ * Fill *out with the engine's defaults: the weight, troposphere, solve and
+ * ambiguity defaults. The epochs and ambiguity maps are left empty.
+ *
+ * Safety: out must point to writable storage for a SidereonPppFixedConfig.
+ */
+enum SidereonStatus sidereon_ppp_fixed_config_init(struct SidereonPppFixedConfig *out);
+
+/**
  * Compare additive PPP fixed solve configurations by complete core value.
  */
 enum SidereonStatus sidereon_ppp_fixed_config_v2_equal(const struct SidereonPppFixedConfigV2 *left,
                                                        const struct SidereonPppFixedConfigV2 *right,
                                                        bool *out_equal);
+
+/**
+ * Fill *out with the engine's defaults: the values of
+ * sidereon_ppp_fixed_config_init and no residual ionosphere states.
+ *
+ * Safety: out must point to writable storage for a SidereonPppFixedConfigV2.
+ */
+enum SidereonStatus sidereon_ppp_fixed_config_v2_init(struct SidereonPppFixedConfigV2 *out);
 
 /**
  * Clone the complete integer ambiguity-search metadata from a fixed solution.
@@ -62179,11 +62327,27 @@ enum SidereonStatus sidereon_ppp_fixed_solution_used_sat_ids(const struct Sidere
                                                              size_t *out_required);
 
 /**
+ * Fill *out with the engine's defaults: the weight, troposphere and solve
+ * defaults. The epochs and initial state are left empty.
+ *
+ * Safety: out must point to writable storage for a SidereonPppFloatConfig.
+ */
+enum SidereonStatus sidereon_ppp_float_config_init(struct SidereonPppFloatConfig *out);
+
+/**
  * Compare additive PPP float solve configurations by complete core value.
  */
 enum SidereonStatus sidereon_ppp_float_config_v2_equal(const struct SidereonPppFloatConfigV2 *left,
                                                        const struct SidereonPppFloatConfigV2 *right,
                                                        bool *out_equal);
+
+/**
+ * Fill *out with the engine's defaults: the values of
+ * sidereon_ppp_float_config_init and no residual ionosphere states.
+ *
+ * Safety: out must point to writable storage for a SidereonPppFloatConfigV2.
+ */
+enum SidereonStatus sidereon_ppp_float_config_v2_init(struct SidereonPppFloatConfigV2 *out);
 
 /**
  * Compare two float cycle-slip epochs using core value equality.
@@ -62565,6 +62729,13 @@ enum SidereonStatus sidereon_ppp_kinematic_config_set_initial_state(struct Sider
  */
 enum SidereonStatus sidereon_ppp_kinematic_config_set_measurement_config(struct SidereonPppKinematicConfig *config,
                                                                          const struct SidereonPppFloatConfig *input);
+
+/**
+ * Fill *out with the engine's defaults: the default motion model.
+ *
+ * Safety: out must point to writable storage for a SidereonPppKinematicMotionModel.
+ */
+enum SidereonStatus sidereon_ppp_kinematic_motion_model_init(struct SidereonPppKinematicMotionModel *out);
 
 /**
  * Copy one epoch ambiguity id losslessly.
@@ -65042,6 +65213,14 @@ enum SidereonStatus sidereon_reduced_orbit_position_velocity_gcrs_at_offset(cons
                                                                             double *out_position_m,
                                                                             double *out_velocity_m_s);
 
+/**
+ * Fill *out with the engine's defaults: no override, which selects the solver
+ * defaults.
+ *
+ * Safety: out must point to writable storage for a SidereonReducedOrbitTrustRegionOptions.
+ */
+enum SidereonStatus sidereon_reduced_orbit_trust_region_options_init(struct SidereonReducedOrbitTrustRegionOptions *out);
+
 enum SidereonStatus sidereon_relative_mean_motion_circular(double radius_km, double *out);
 
 enum SidereonStatus sidereon_relative_mean_motion_from_state(const struct SidereonCartesianState *chief,
@@ -65138,6 +65317,14 @@ enum SidereonStatus sidereon_reliability_report_summary(const struct SidereonRel
 struct SidereonRelposOptions sidereon_relpos_options_default(void);
 
 struct SidereonRelposOptionsV2 sidereon_relpos_options_v2_default(void);
+
+/**
+ * Fill *out with the engine's defaults: one code period at the default sample
+ * rate.
+ *
+ * Safety: out must point to writable storage for a SidereonReplicaOptions.
+ */
+enum SidereonStatus sidereon_replica_options_init(struct SidereonReplicaOptions *out);
 
 /**
  * Jarque-Bera normality test on a residual set, written to *out. Uses the
@@ -68111,6 +68298,21 @@ enum SidereonStatus sidereon_rtcm_stream_diagnostics_skipped_frames_count(const 
                                                                           size_t *out_count);
 
 /**
+ * Fill *out with the engine's defaults: the model, prior and update defaults.
+ * base_m and the ambiguity maps are left empty.
+ *
+ * Safety: out must point to writable storage for a SidereonRtkArcConfig.
+ */
+enum SidereonStatus sidereon_rtk_arc_config_init(struct SidereonRtkArcConfig *out);
+
+/**
+ * Fill *out with the engine's defaults: every stage off.
+ *
+ * Safety: out must point to writable storage for a SidereonRtkArcPreprocessing.
+ */
+enum SidereonStatus sidereon_rtk_arc_preprocessing_init(struct SidereonRtkArcPreprocessing *out);
+
+/**
  * Copy the satellites dropped by cycle-slip preprocessing into out.
  * Variable-length output contract.
  *
@@ -68297,6 +68499,22 @@ enum SidereonStatus sidereon_rtk_arc_solution_split_cycle_slip_arcs(const struct
 enum SidereonStatus sidereon_rtk_arc_update_options_init(struct SidereonRtkArcUpdateOptions *options);
 
 /**
+ * Fill *out with the engine's defaults: the detector defaults and the policy
+ * of sidereon_rtk_wide_lane_fixed_arc_config_init.
+ *
+ * Safety: out must point to writable storage for a SidereonRtkDualCycleSlipConfig.
+ */
+enum SidereonStatus sidereon_rtk_dual_cycle_slip_config_init(struct SidereonRtkDualCycleSlipConfig *out);
+
+/**
+ * Fill *out with the engine's defaults: the model and solve defaults. The
+ * epochs, base and ambiguities are left empty.
+ *
+ * Safety: out must point to writable storage for a SidereonRtkFixedConfig.
+ */
+enum SidereonStatus sidereon_rtk_fixed_config_init(struct SidereonRtkFixedConfig *out);
+
+/**
  * Initialize RTK fixed solve options with engine binding defaults.
  *
  * Safety: out_options must point to a SidereonRtkFixedOptions.
@@ -68396,6 +68614,14 @@ enum SidereonStatus sidereon_rtk_fixed_solution_used_sat_ids(const struct Sidere
                                                              size_t *out_required);
 
 /**
+ * Fill *out with the engine's defaults: the model and solve defaults. The
+ * epochs, base and ambiguities are left empty.
+ *
+ * Safety: out must point to writable storage for a SidereonRtkFloatConfig.
+ */
+enum SidereonStatus sidereon_rtk_float_config_init(struct SidereonRtkFloatConfig *out);
+
+/**
  * Initialize RTK float solve options with engine binding defaults.
  *
  * Safety: out_options must point to a SidereonRtkFloatOptions.
@@ -68469,6 +68695,14 @@ enum SidereonStatus sidereon_rtk_float_solution_used_sat_ids(const struct Sidere
                                                              size_t len,
                                                              size_t *out_written,
                                                              size_t *out_required);
+
+/**
+ * Fill *out with the engine's defaults: the values of
+ * sidereon_rtk_wide_lane_fixed_arc_config_init. base_m is left at 0.
+ *
+ * Safety: out must point to writable storage for a SidereonRtkIonosphereFreeArcConfig.
+ */
+enum SidereonStatus sidereon_rtk_ionosphere_free_arc_config_init(struct SidereonRtkIonosphereFreeArcConfig *out);
 
 /**
  * Copy one ionosphere-free output epoch's base observations. Variable-length
@@ -68915,6 +69149,14 @@ enum SidereonStatus sidereon_rtk_rinex_static_baseline_config_init(struct Sidere
 enum SidereonStatus sidereon_rtk_rinex_wide_lane_fixed_config_init(struct SidereonRtkRinexWideLaneFixedConfig *config);
 
 /**
+ * Fill *out with the engine's defaults: the arc and solve defaults. base_m and
+ * the ambiguity maps are left empty.
+ *
+ * Safety: out must point to writable storage for a SidereonRtkStaticArcConfig.
+ */
+enum SidereonStatus sidereon_rtk_static_arc_config_init(struct SidereonRtkStaticArcConfig *out);
+
+/**
  * Copy static-arc ambiguity ids. Variable-length output contract.
  *
  * Safety: solution is a live handle; out points to len SidereonRtkId or NULL
@@ -69088,6 +69330,14 @@ enum SidereonStatus sidereon_rtk_static_arc_solution_split_cycle_slip_arcs(const
                                                                            size_t len,
                                                                            size_t *out_written,
                                                                            size_t *out_required);
+
+/**
+ * Fill *out with the engine's defaults: the values of
+ * sidereon_rtk_wide_lane_fixed_arc_config_init. base_m is left at 0.
+ *
+ * Safety: out must point to writable storage for a SidereonRtkWideLaneArcConfig.
+ */
+enum SidereonStatus sidereon_rtk_wide_lane_arc_config_init(struct SidereonRtkWideLaneArcConfig *out);
 
 /**
  * Copy wide-lane satellites dropped by preprocessing. Variable-length output
@@ -69325,6 +69575,14 @@ enum SidereonStatus sidereon_rtk_wide_lane_fixed_rinex_solution_wide_lane_cycles
                                                                                  size_t *out_required);
 
 /**
+ * Fill *out with the engine's defaults: the values of
+ * sidereon_rtk_wide_lane_fixed_arc_config_init.
+ *
+ * Safety: out must point to writable storage for a SidereonRtkWideLaneOptions.
+ */
+enum SidereonStatus sidereon_rtk_wide_lane_options_init(struct SidereonRtkWideLaneOptions *out);
+
+/**
  * Add elapsed seconds to an RTKLIB epoch with overflow checking.
  *
  * Safety: out must point to writable SidereonRtklibEpoch storage.
@@ -69457,6 +69715,14 @@ enum SidereonStatus sidereon_rtklib_satellite_number(uint32_t system,
 enum SidereonStatus sidereon_rtklib_satellite_system(size_t sat,
                                                      uint32_t *out_system,
                                                      uint16_t *out_prn);
+
+/**
+ * Fill *out with the engine's defaults: no observations, corrections off and
+ * the single-frequency code.
+ *
+ * Safety: out must point to writable storage for a SidereonRtklibSppInputs.
+ */
+enum SidereonStatus sidereon_rtklib_spp_inputs_init(struct SidereonRtklibSppInputs *out);
 
 /**
  * Return the core default RTKLIB SPP options.
@@ -70986,6 +71252,11 @@ enum SidereonStatus sidereon_sbas_iono_grid_slant_variance_m2_with_model(const s
                                                                          uint32_t model,
                                                                          double *out,
                                                                          uint8_t *has_value);
+
+/**
+ * The engine's default SidereonSbasIonoVarianceModel, which a new grid has.
+ */
+uint32_t sidereon_sbas_iono_variance_model_default(void);
 
 /**
  * Initialize the en-route through non-precision-approach SBAS K multipliers.
@@ -74868,6 +75139,14 @@ enum SidereonStatus sidereon_sp3_frame_reconciliation_options_equal(struct Sider
                                                                     bool *out);
 
 /**
+ * Fill *out with the engine's defaults: no asserted labels and no Helmert
+ * transforms.
+ *
+ * Safety: out must point to writable storage for a SidereonSp3FrameReconciliationOptions.
+ */
+enum SidereonStatus sidereon_sp3_frame_reconciliation_options_init(struct SidereonSp3FrameReconciliationOptions *out);
+
+/**
  * Release an SP3 handle. Null is a no-op. A non-null handle must come from
  * sidereon_sp3_load, sidereon_sp3_load_exact, or sidereon_sp3_merge and must
  * be freed exactly once with this function.
@@ -76757,6 +77036,21 @@ enum SidereonStatus sidereon_spp_inputs_v3_init(struct SidereonSppInputsV3 *out_
 enum SidereonStatus sidereon_spp_model_options_init(struct SidereonSppModelOptions *out_options);
 
 /**
+ * Fill *out with the engine's defaults: no pseudoranges and the usual code
+ * bias corrections.
+ *
+ * Safety: out must point to writable storage for a SidereonSppPlacementOptionsV1.
+ */
+enum SidereonStatus sidereon_spp_placement_options_v1_init(struct SidereonSppPlacementOptionsV1 *out);
+
+/**
+ * Fill *out with the engine's defaults: the robust weighting defaults.
+ *
+ * Safety: out must point to writable storage for a SidereonSppRobustConfig.
+ */
+enum SidereonStatus sidereon_spp_robust_config_init(struct SidereonSppRobustConfig *out);
+
+/**
  * Copy the DOP (geometry-covariance) scalars into *out_dop. Fails with
  * SIDEREON_STATUS_INVALID_ARGUMENT if the converged geometry was rank-deficient
  * (the engine produced no DOP).
@@ -76988,6 +77282,14 @@ enum SidereonStatus sidereon_spp_solution_weights(const struct SidereonSppSoluti
                                                   size_t len,
                                                   size_t *out_written,
                                                   size_t *out_required);
+
+/**
+ * Fill *out with the engine's defaults: the default solution limits, stated,
+ * and no coarse search.
+ *
+ * Safety: out must point to writable storage for a SidereonSppSolvePolicy.
+ */
+enum SidereonStatus sidereon_spp_solve_policy_init(struct SidereonSppSolvePolicy *out);
 
 enum SidereonStatus sidereon_ssr_clock_relativity_at_epoch_query(const struct SidereonBroadcastEphemeris *broadcast,
                                                                  const struct SidereonSsrCorrectionStore *store,
@@ -77896,6 +78198,14 @@ enum SidereonStatus sidereon_station_tide_last_error_text(uint32_t part,
                                                           size_t *out_required);
 
 /**
+ * Fill *out with the engine's defaults: the default displacements and tide
+ * constants, with strict validity.
+ *
+ * Safety: out must point to writable storage for a SidereonStationTideOptions.
+ */
+enum SidereonStatus sidereon_station_tide_options_init(struct SidereonStationTideOptions *out);
+
+/**
  * Return a static, null-terminated, human-readable name for a status code.
  *
  * The pointer refers to static storage and is valid for the lifetime of the
@@ -78188,12 +78498,37 @@ enum SidereonStatus sidereon_tca_collision_probability_v2(const struct SidereonT
 enum SidereonStatus sidereon_tca_finder_options_init(struct SidereonTcaFinderOptions *out_options);
 
 /**
+ * Fill *out with the engine's defaults: two-body gravity alone, in the tide-
+ * free system.
+ *
+ * Safety: out must point to writable storage for a SidereonTcaForceOptions.
+ */
+enum SidereonStatus sidereon_tca_force_options_init(struct SidereonTcaForceOptions *out);
+
+/**
+ * Fill *out with the engine's defaults: the default method and covariance.
+ * hard_body_radius_km is left at 0, which a solve refuses.
+ *
+ * Safety: out must point to writable storage for a SidereonTcaPcOptions.
+ */
+enum SidereonStatus sidereon_tca_pc_options_init(struct SidereonTcaPcOptions *out);
+
+/**
  * Fill `*out_options` with the engine defaults for `SidereonTcaPcOptionsV2`
  * (`FosterEqualArea`, both default covariance flags enabled).
  *
  * Safety: `out_options` must point to writable storage.
  */
 enum SidereonStatus sidereon_tca_pc_options_v2_init(struct SidereonTcaPcOptionsV2 *out_options);
+
+/**
+ * Fill *out with the engine's defaults: the values of
+ * sidereon_tca_propagated_covariance_pc_options_v2_init. hard_body_radius_km
+ * and the covariances are left at 0.
+ *
+ * Safety: out must point to writable storage for a SidereonTcaPropagatedCovariancePcOptions.
+ */
+enum SidereonStatus sidereon_tca_propagated_covariance_pc_options_init(struct SidereonTcaPropagatedCovariancePcOptions *out);
 
 /**
  * Fill `*out_options` with the engine defaults for

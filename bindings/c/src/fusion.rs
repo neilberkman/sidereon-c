@@ -807,7 +807,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_config_init(
                 imu_gyro_scale_misalignment: [0.0; 9],
                 imu_to_body_dcm: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
                 mechanization: SidereonFusionMechanizationConfig {
-                    coning_correction: SidereonFusionConingCorrection::Off as u32,
+                    coning_correction: default_coning_correction(),
                 },
                 loose_lever_arm_body_m: [0.0; 3],
                 loose_fix_status_weighting: fusion_fix_status_weighting_to_c(
@@ -2853,6 +2853,15 @@ fn coning_correction_from_c(
         _ => {
             set_last_error(format!("{fn_name}: invalid coning correction"));
             Err(SidereonStatus::InvalidArgument)
+        }
+    }
+}
+
+/// The engine's default coning correction.
+pub(crate) fn default_coning_correction() -> u32 {
+    match sidereon_core::inertial::MechanizationConfig::default().coning_correction {
+        sidereon_core::inertial::ConingCorrection::Off => {
+            SidereonFusionConingCorrection::Off as u32
         }
     }
 }

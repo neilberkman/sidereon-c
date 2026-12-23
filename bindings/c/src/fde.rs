@@ -364,7 +364,7 @@ pub unsafe extern "C" fn sidereon_fde_solve_spp_v2(
         sp3,
         inputs,
         options,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solution,
     )
 }
@@ -441,7 +441,7 @@ pub unsafe extern "C" fn sidereon_fde_solve_broadcast_v2(
         broadcast,
         inputs,
         options,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solution,
     )
 }
@@ -516,7 +516,7 @@ pub unsafe extern "C" fn sidereon_fde_solve_with_source(
         source,
         inputs,
         options,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solution,
     )
 }
@@ -600,7 +600,7 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_spp_v2(
         inputs,
         robust,
         options,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solution,
     )
 }
@@ -682,7 +682,7 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_broadcast_v2(
         inputs,
         robust,
         options,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solution,
     )
 }
@@ -764,7 +764,7 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_with_source(
         inputs,
         robust,
         options,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solution,
     )
 }

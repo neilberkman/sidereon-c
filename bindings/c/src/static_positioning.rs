@@ -504,7 +504,7 @@ pub unsafe extern "C" fn sidereon_solve_static_position_sp3_v3(
         epochs,
         epoch_count,
         options,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_error,
         out_solution,
     )
@@ -600,7 +600,7 @@ pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v3(
         epochs,
         epoch_count,
         options,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_error,
         out_solution,
     )

@@ -1095,7 +1095,7 @@ fn default_fallback_options() -> SidereonFallbackOptions {
         staleness: SidereonStalenessPolicy {
             max_staleness_s: defaults.staleness.max_staleness_s,
         },
-        nequick_g_arithmetic: SidereonNequickGArithmetic::Exact as u32,
+        nequick_g_arithmetic: crate::ionex::default_nequick_g_arithmetic(),
         policy: ptr::null(),
         broadcast_inputs: ptr::null(),
     }
@@ -2180,7 +2180,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_serial_v3(
         input_count,
         with_geodetic,
         policy,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_batch,
     )
 }
@@ -2274,7 +2274,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_parallel_v3(
         input_count,
         with_geodetic,
         policy,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_batch,
     )
 }
