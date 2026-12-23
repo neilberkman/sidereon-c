@@ -14,7 +14,10 @@ use sidereon_core::data::{
     ProductIdentity, ProductPublisher, ProductType, SolutionClass, Sp3ContentStartConvention,
 };
 use sidereon_core::exact_cache::{
-    CommittedExactCacheEntry, ExactCacheError, ExactCacheGuard, ExactCacheOpen, ExactCacheOwner,
+    prune_exact_cache, CommittedExactCacheEntry, ExactCacheError, ExactCacheFlight,
+    ExactCacheFlightRequest, ExactCacheFlightStep, ExactCacheGuard, ExactCacheOpen,
+    ExactCacheOwner, ExactCachePruneAction, ExactCachePruneError, ExactCachePruneItem,
+    ExactCachePruneOptions, ExactCachePruneReason, ExactCachePruneReport,
     ExactCacheSingleFlightOptions, ExactProductCache,
 };
 
@@ -237,6 +240,161 @@ pub enum SidereonExactCacheOpenResult {
     Hit = 0,
     /// `out_owner` owns acquisition; `out_entry` is NULL.
     Owner = 1,
+}
+
+/// A single-flight open that never sleeps. Create with
+/// `sidereon_exact_cache_flight_begin`, call `sidereon_exact_cache_flight_poll`
+/// until it gives a hit or an owner, and release with
+/// `sidereon_exact_cache_flight_free`.
+pub struct SidereonExactCacheFlight {
+    inner: ExactCacheFlight,
+}
+
+/// Result of one `sidereon_exact_cache_flight_poll`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidereonExactCacheFlightStep {
+    /// `out_entry` owns a verified committed entry that the request does not
+    /// refuse.
+    Hit = 0,
+    /// `out_owner` owns acquisition; only this caller should fetch.
+    Owner = 1,
+    /// Another caller owns acquisition. Poll again after `out_wait_ns`.
+    Wait = 2,
+    /// A step introduced by a later engine version.
+    Other = 999,
+}
+
+/// ABI version for SidereonExactCachePruneOptions.
+pub const SIDEREON_EXACT_CACHE_PRUNE_OPTIONS_ABI_VERSION: u32 = 1;
+
+/// Limits and mode of `sidereon_exact_cache_prune`. Initialize with
+/// `sidereon_exact_cache_prune_options_init` and set at least one limit.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonExactCachePruneOptions {
+    /// Must remain the initialized `sizeof(SidereonExactCachePruneOptions)`.
+    pub struct_size: u32,
+    /// Must remain SIDEREON_EXACT_CACHE_PRUNE_OPTIONS_ABI_VERSION.
+    pub abi_version: u32,
+    /// Whether `max_age_ms` is a limit.
+    pub has_max_age: bool,
+    /// Retire entries committed at least this long ago.
+    pub max_age_ms: u64,
+    /// Whether `max_total_bytes` is a limit.
+    pub has_max_total_bytes: bool,
+    /// Retire entries, the oldest commit first, until the committed entries
+    /// together have at most this many bytes.
+    pub max_total_bytes: u64,
+    /// How long the files of a retired entry stay for callers that hold only
+    /// their path. With zero they are deleted at once.
+    pub path_grace_ms: u64,
+    /// Make the same selection and tests and change nothing.
+    pub dry_run: bool,
+}
+
+/// What a prune did with one selected entry, or would do in a dry run.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidereonExactCachePruneAction {
+    /// No longer committed: new opens miss. The files stay for the path grace.
+    Retired = 0,
+    /// The files are deleted.
+    Removed = 1,
+    /// Another process holds the entry lock.
+    SkippedLocked = 2,
+    /// A single-flight owner is fetching this product.
+    SkippedInFlight = 3,
+    /// Another entry was committed after the selection.
+    SkippedChanged = 4,
+    /// A filesystem operation failed; the detail text names it. The commit of
+    /// the entry is unchanged.
+    Failed = 5,
+    /// An action introduced by a later engine version.
+    Other = 999,
+}
+
+/// Why a prune selected an entry.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidereonExactCachePruneReason {
+    /// Older than the maximum age.
+    Age = 0,
+    /// Needed to get to the maximum total size.
+    TotalSize = 1,
+    /// Not committed: replaced by a later commit, or left by a process that
+    /// died during publication.
+    Abandoned = 2,
+    /// A reason introduced by a later engine version.
+    Other = 999,
+}
+
+/// Text of a prune report entry, passed as uint32_t.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidereonExactCachePruneText {
+    /// Path relative to the cache root, with `/` separators.
+    RelativePath = 0,
+    /// Code of the distribution source. Items only.
+    Source = 1,
+    /// Error of a failed operation, or why a path is left alone.
+    Detail = 2,
+}
+
+/// Counts of one prune. In a dry run every number is what the same prune would
+/// give.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SidereonExactCachePruneSummary {
+    /// Whether nothing was changed.
+    pub dry_run: bool,
+    /// Committed entries found.
+    pub entries_seen: u64,
+    /// Bytes of the committed entries before the prune.
+    pub bytes_before: u64,
+    /// Bytes of the committed entries after the prune.
+    pub bytes_after: u64,
+    /// Bytes of the entries this prune retired, removed ones included.
+    pub bytes_retired: u64,
+    /// Bytes this prune deleted from disk.
+    pub bytes_removed: u64,
+    /// Bytes above the maximum total size that remain because entries were
+    /// skipped or failed.
+    pub bytes_over_limit: u64,
+    /// Bytes on disk after the prune in entries that are not committed.
+    pub bytes_uncommitted: u64,
+    /// Selected entries, read with `sidereon_exact_cache_prune_report_item`.
+    pub item_count: usize,
+    /// Paths outside the cache layout, read with
+    /// `sidereon_exact_cache_prune_report_untouched_text`.
+    pub untouched_count: usize,
+}
+
+/// One entry a prune selected. Its texts are read with
+/// `sidereon_exact_cache_prune_report_item_text`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SidereonExactCachePruneItem {
+    /// Bytes of the entry's files.
+    pub bytes: u64,
+    /// Whether the commit time is known; false for an entry that is not
+    /// committed.
+    pub has_committed_at: bool,
+    /// Whole seconds of the commit time since 1970-01-01 UTC, rounded down.
+    pub committed_at_unix_seconds: i64,
+    /// Nanoseconds after `committed_at_unix_seconds`.
+    pub committed_at_nanoseconds: u32,
+    /// SidereonExactCachePruneReason code.
+    pub reason: u32,
+    /// SidereonExactCachePruneAction code.
+    pub action: u32,
+    /// Whether the item has a detail text.
+    pub has_detail: bool,
+}
+
+/// Result of one prune. Release with `sidereon_exact_cache_prune_report_free`.
+pub struct SidereonExactCachePruneReport {
+    inner: ExactCachePruneReport,
 }
 
 /// Exclusive right to fetch and publish one single-flight cache miss.
@@ -2307,6 +2465,464 @@ pub unsafe extern "C" fn sidereon_exact_cache_open_single_flight(
             Err(error) => map_cache_error(FN_NAME, error),
         }
     })
+}
+
+/// Begin a single-flight open that the caller drives by polling.
+///
+/// The protocol and the results are those of
+/// `sidereon_exact_cache_open_single_flight`, but no call sleeps, so a caller can
+/// wait on its own scheduler. The total wait counts from this call. A caller that
+/// begins again after refusing a hit passes what is left of its own total wait.
+///
+/// `source` is one SidereonDistributionSource_* value encoded as uint32_t.
+/// `options` may be NULL for the engine's defaults. `wait_timeout_ms` 0 is allowed
+/// here: the first poll then gives no Wait. `replace_entry` is NULL or the
+/// identifier of a committed entry the caller read and refused; that entry counts
+/// as a miss. With `replace_unreadable` a commit whose entry cannot be read or
+/// verified counts as a miss instead of giving its error.
+///
+/// Safety: `stable_path` and `identity` must be readable; `options` and
+/// `replace_entry` must be readable or NULL; `out_flight` must be writable storage
+/// for one handle pointer.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_exact_cache_flight_begin(
+    stable_path: *const c_char,
+    identity: *const SidereonProductIdentity,
+    source: u32,
+    options: *const SidereonExactCacheSingleFlightOptions,
+    replace_entry: *const c_char,
+    replace_unreadable: bool,
+    out_flight: *mut *mut SidereonExactCacheFlight,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_exact_cache_flight_begin";
+    clear_outputs!([out_flight], [identity, options]);
+    engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        let out_flight = c_try!(require_out(out_flight, FN_NAME, "out_flight"));
+        *out_flight = ptr::null_mut();
+        let stable_path = c_try!(parse_bounded_c_string(
+            FN_NAME,
+            "stable_path",
+            stable_path,
+            4096
+        ));
+        let identity = c_try!(require_ref(identity, FN_NAME, "identity")
+            .and_then(|identity| identity_from_c(FN_NAME, identity)));
+        let source = c_try!(source_from_c(FN_NAME, "source", source));
+        let options = c_try!(single_flight_options_from_c(FN_NAME, options));
+        let mut request = ExactCacheFlightRequest::default();
+        request.replace_unreadable = replace_unreadable;
+        if !replace_entry.is_null() {
+            request.replace_entry = Some(c_try!(parse_bounded_c_string(
+                FN_NAME,
+                "replace_entry",
+                replace_entry,
+                64
+            )));
+        }
+        match ExactProductCache::new(stable_path, identity, source)
+            .and_then(|cache| cache.begin_single_flight(options, request))
+        {
+            Ok(inner) => {
+                write_boxed_handle(out_flight, SidereonExactCacheFlight { inner });
+                SidereonStatus::Ok
+            }
+            Err(error) => map_cache_error(FN_NAME, error),
+        }
+    })
+}
+
+/// Take one step of a single-flight open: a hit, the ownership, or the time to
+/// wait before the next call.
+///
+/// The call does not sleep and does not wait for a lock. A hit writes one owned
+/// `out_entry`, the ownership one owned `out_owner`; the other handle stays NULL.
+/// `out_wait_ns` is the time to wait in nanoseconds with
+/// SIDEREON_EXACT_CACHE_FLIGHT_STEP_WAIT and 0 otherwise. When the total wait is
+/// over, the status is SIDEREON_STATUS_TIMEOUT. The flight needs exclusive access
+/// for the call.
+///
+/// Safety: `flight` must be a live handle; the four output pointers must reference
+/// writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_exact_cache_flight_poll(
+    flight: *mut SidereonExactCacheFlight,
+    out_step: *mut SidereonExactCacheFlightStep,
+    out_entry: *mut *mut SidereonExactCacheEntry,
+    out_owner: *mut *mut SidereonExactCacheOwner,
+    out_wait_ns: *mut u64,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_exact_cache_flight_poll";
+    clear_outputs!([out_step, out_entry, out_owner, out_wait_ns], [flight]);
+    engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        let step_out = c_try!(require_out(out_step, FN_NAME, "out_step"));
+        let entry_out = c_try!(require_out(out_entry, FN_NAME, "out_entry"));
+        let owner_out = c_try!(require_out(out_owner, FN_NAME, "out_owner"));
+        let wait_out = c_try!(require_out(out_wait_ns, FN_NAME, "out_wait_ns"));
+        let flight = c_try!(require_mut(flight, FN_NAME, "flight"));
+        match flight.inner.poll() {
+            Ok(ExactCacheFlightStep::Hit(entry)) => {
+                *step_out = SidereonExactCacheFlightStep::Hit;
+                write_boxed_handle(entry_out, SidereonExactCacheEntry { entry });
+            }
+            Ok(ExactCacheFlightStep::Owner(owner)) => {
+                *step_out = SidereonExactCacheFlightStep::Owner;
+                write_boxed_handle(owner_out, SidereonExactCacheOwner { owner: Some(owner) });
+            }
+            Ok(ExactCacheFlightStep::Wait(duration)) => {
+                *step_out = SidereonExactCacheFlightStep::Wait;
+                *wait_out = u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
+            }
+            Ok(_) => *step_out = SidereonExactCacheFlightStep::Other,
+            Err(error) => return map_cache_error(FN_NAME, error),
+        }
+        SidereonStatus::Ok
+    })
+}
+
+/// Release a single-flight open. NULL is a no-op. Entries and owners it gave stay
+/// valid.
+///
+/// Safety: `flight` must be NULL or a live handle from
+/// `sidereon_exact_cache_flight_begin`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_exact_cache_flight_free(flight: *mut SidereonExactCacheFlight) {
+    free_boxed(flight);
+}
+
+/// Initialize prune options with the engine's defaults: no limit, a path grace of
+/// one hour, and no dry run. A prune without a limit is refused, so at least one
+/// limit has to be set after this call.
+///
+/// Safety: `out_options` must point to writable storage for one
+/// SidereonExactCachePruneOptions.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_exact_cache_prune_options_init(
+    out_options: *mut SidereonExactCachePruneOptions,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_exact_cache_prune_options_init";
+    ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_options, FN_NAME, "out_options"));
+        let defaults = ExactCachePruneOptions::default();
+        *out = SidereonExactCachePruneOptions {
+            struct_size: std::mem::size_of::<SidereonExactCachePruneOptions>() as u32,
+            abi_version: SIDEREON_EXACT_CACHE_PRUNE_OPTIONS_ABI_VERSION,
+            has_max_age: defaults.max_age.is_some(),
+            max_age_ms: defaults.max_age.map_or(0, |age| age.as_millis() as u64),
+            has_max_total_bytes: defaults.max_total_bytes.is_some(),
+            max_total_bytes: defaults.max_total_bytes.unwrap_or_default(),
+            path_grace_ms: defaults.path_grace.as_millis() as u64,
+            dry_run: defaults.dry_run,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+unsafe fn prune_options_from_c(
+    fn_name: &str,
+    options: *const SidereonExactCachePruneOptions,
+) -> Result<ExactCachePruneOptions, SidereonStatus> {
+    let options = require_ref(options, fn_name, "options")?;
+    let expected_size = std::mem::size_of::<SidereonExactCachePruneOptions>();
+    if options.struct_size as usize != expected_size {
+        set_last_error(format!(
+            "{fn_name}: options struct_size must be {expected_size}"
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    if options.abi_version != SIDEREON_EXACT_CACHE_PRUNE_OPTIONS_ABI_VERSION {
+        set_last_error(format!(
+            "{fn_name}: unsupported options abi_version {}",
+            options.abi_version
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    let mut out = ExactCachePruneOptions::default();
+    out.max_age = options
+        .has_max_age
+        .then(|| Duration::from_millis(options.max_age_ms));
+    out.max_total_bytes = options
+        .has_max_total_bytes
+        .then_some(options.max_total_bytes);
+    out.path_grace = Duration::from_millis(options.path_grace_ms);
+    out.dry_run = options.dry_run;
+    Ok(out)
+}
+
+fn map_prune_error(fn_name: &str, error: ExactCachePruneError) -> SidereonStatus {
+    let value = match &error {
+        ExactCachePruneError::NoLimit => cache_node("prune_no_limit", serde_json::json!({})),
+        ExactCachePruneError::UnsupportedPlatform => {
+            cache_node("unsupported_platform", serde_json::json!({}))
+        }
+        ExactCachePruneError::Io { operation, source } => cache_node(
+            "io",
+            serde_json::json!({
+                "operation": operation,
+                "raw_os_error": source.raw_os_error(),
+                "kind": format!("{:?}", source.kind()),
+                "message": source.to_string(),
+            }),
+        ),
+        other => cache_node("unknown", serde_json::json!({"message": other.to_string()})),
+    };
+    record_engine_error(SidereonEngineErrorFamily::ExactCache, fn_name, value);
+    set_last_error(format!("{fn_name}: {error}"));
+    SidereonStatus::InvalidArgument
+}
+
+/// Remove committed exact-cache entries by age and total size.
+///
+/// The prune covers `products/v1/<source>/<family>/<key>/` below `cache_root`, the
+/// layout of `sidereon_data_product_cache_relpath`. A cache at a path of another
+/// form is not found. A missing root is an empty cache.
+///
+/// First every entry committed at least the maximum age ago is selected, then the
+/// oldest commits until the total fits. The age counts from the commit and not
+/// from the last use. An entry is retired first: new opens miss, but its files
+/// stay for the path grace, because a caller may hold the path of an earlier hit.
+/// The first prune after that deletes them, so disk space is normally freed by the
+/// second call. Entries that another process has locked or is fetching are
+/// skipped, and the prune never waits for a lock.
+///
+/// `options` is required and needs at least one limit. A failure at one entry is
+/// an item of the report, not an error of the call.
+///
+/// Safety: `cache_root` must be a null-terminated path; `options` must be readable;
+/// `out_report` must be writable storage for one handle pointer.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_exact_cache_prune(
+    cache_root: *const c_char,
+    options: *const SidereonExactCachePruneOptions,
+    out_report: *mut *mut SidereonExactCachePruneReport,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_exact_cache_prune";
+    engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        let out_report = c_try!(require_out(out_report, FN_NAME, "out_report"));
+        *out_report = ptr::null_mut();
+        let root = c_try!(parse_bounded_c_string(
+            FN_NAME,
+            "cache_root",
+            cache_root,
+            4096
+        ));
+        let options = c_try!(prune_options_from_c(FN_NAME, options));
+        match prune_exact_cache(std::path::Path::new(&root), &options) {
+            Ok(inner) => {
+                write_boxed_handle(out_report, SidereonExactCachePruneReport { inner });
+                SidereonStatus::Ok
+            }
+            Err(error) => map_prune_error(FN_NAME, error),
+        }
+    })
+}
+
+/// Counts of a prune report.
+///
+/// Safety: `report` must be a live handle; `out_summary` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_exact_cache_prune_report_summary(
+    report: *const SidereonExactCachePruneReport,
+    out_summary: *mut SidereonExactCachePruneSummary,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_exact_cache_prune_report_summary";
+    ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_summary, FN_NAME, "out_summary"));
+        *out = SidereonExactCachePruneSummary::default();
+        let report = &c_try!(require_ref(report, FN_NAME, "report")).inner;
+        *out = SidereonExactCachePruneSummary {
+            dry_run: report.dry_run,
+            entries_seen: report.entries_seen,
+            bytes_before: report.bytes_before,
+            bytes_after: report.bytes_after,
+            bytes_retired: report.bytes_retired,
+            bytes_removed: report.bytes_removed,
+            bytes_over_limit: report.bytes_over_limit,
+            bytes_uncommitted: report.bytes_uncommitted,
+            item_count: report.items.len(),
+            untouched_count: report.untouched.len(),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+fn prune_item_to_c(item: &ExactCachePruneItem) -> SidereonExactCachePruneItem {
+    let committed = item.committed_at.map(system_time_parts);
+    SidereonExactCachePruneItem {
+        bytes: item.bytes,
+        has_committed_at: committed.is_some(),
+        committed_at_unix_seconds: committed.map_or(0, |(seconds, _)| seconds),
+        committed_at_nanoseconds: committed.map_or(0, |(_, nanoseconds)| nanoseconds),
+        reason: match item.reason {
+            ExactCachePruneReason::Age => SidereonExactCachePruneReason::Age,
+            ExactCachePruneReason::TotalSize => SidereonExactCachePruneReason::TotalSize,
+            ExactCachePruneReason::Abandoned => SidereonExactCachePruneReason::Abandoned,
+            _ => SidereonExactCachePruneReason::Other,
+        } as u32,
+        action: match item.action {
+            ExactCachePruneAction::Retired => SidereonExactCachePruneAction::Retired,
+            ExactCachePruneAction::Removed => SidereonExactCachePruneAction::Removed,
+            ExactCachePruneAction::SkippedLocked => SidereonExactCachePruneAction::SkippedLocked,
+            ExactCachePruneAction::SkippedInFlight => {
+                SidereonExactCachePruneAction::SkippedInFlight
+            }
+            ExactCachePruneAction::SkippedChanged => SidereonExactCachePruneAction::SkippedChanged,
+            ExactCachePruneAction::Failed => SidereonExactCachePruneAction::Failed,
+            _ => SidereonExactCachePruneAction::Other,
+        } as u32,
+        has_detail: item.detail.is_some(),
+    }
+}
+
+/// Whole seconds since 1970, rounded down, and the nanoseconds after them.
+fn system_time_parts(time: std::time::SystemTime) -> (i64, u32) {
+    match time.duration_since(std::time::UNIX_EPOCH) {
+        Ok(after) => (after.as_secs() as i64, after.subsec_nanos()),
+        Err(before) => {
+            let before = before.duration();
+            let part = Duration::from_nanos(u64::from(before.subsec_nanos()));
+            let seconds = -(before.as_secs() as i64);
+            if part.is_zero() {
+                (seconds, 0)
+            } else {
+                (seconds - 1, (Duration::from_secs(1) - part).subsec_nanos())
+            }
+        }
+    }
+}
+
+fn prune_index_error(fn_name: &str, index: usize, count: usize) -> SidereonStatus {
+    set_last_error(format!(
+        "{fn_name}: index {index} is out of range for {count} entries"
+    ));
+    SidereonStatus::InvalidArgument
+}
+
+/// Copy one selected entry of a prune report, in the order the prune handled them.
+///
+/// Safety: `report` must be a live handle; `out_item` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_exact_cache_prune_report_item(
+    report: *const SidereonExactCachePruneReport,
+    index: usize,
+    out_item: *mut SidereonExactCachePruneItem,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_exact_cache_prune_report_item";
+    ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_item, FN_NAME, "out_item"));
+        *out = SidereonExactCachePruneItem::default();
+        let items = &c_try!(require_ref(report, FN_NAME, "report")).inner.items;
+        let Some(item) = items.get(index) else {
+            return prune_index_error(FN_NAME, index, items.len());
+        };
+        *out = prune_item_to_c(item);
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy one text of a selected entry. `text` is a SidereonExactCachePruneText
+/// value encoded as uint32_t. The detail of an item without one is empty.
+///
+/// Uses the standard variable-length byte-output contract; the text is not
+/// null-terminated.
+///
+/// Safety: `report` must be a live handle; `out` must have `out_len` writable bytes
+/// or be NULL when `out_len` is zero; both count pointers must be live.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_exact_cache_prune_report_item_text(
+    report: *const SidereonExactCachePruneReport,
+    index: usize,
+    text: u32,
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_exact_cache_prune_report_item_text";
+    clear_outputs!([out_written, out_required; out => out_len], [report]);
+    ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(FN_NAME, out_written, out_required));
+        let items = &c_try!(require_ref(report, FN_NAME, "report")).inner.items;
+        let Some(item) = items.get(index) else {
+            return prune_index_error(FN_NAME, index, items.len());
+        };
+        let value = match text {
+            t if t == SidereonExactCachePruneText::RelativePath as u32 => &item.relative_path,
+            t if t == SidereonExactCachePruneText::Source as u32 => &item.source,
+            t if t == SidereonExactCachePruneText::Detail as u32 => {
+                item.detail.as_deref().unwrap_or_default()
+            }
+            other => return invalid_discriminant(FN_NAME, "text", other),
+        };
+        c_try!(copy_prefix_to_c(
+            FN_NAME,
+            "out",
+            value.as_bytes(),
+            out,
+            out_len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy one text of a path the prune left alone because it is not part of the
+/// cache layout. `text` is SIDEREON_EXACT_CACHE_PRUNE_TEXT_RELATIVE_PATH or
+/// SIDEREON_EXACT_CACHE_PRUNE_TEXT_DETAIL encoded as uint32_t. The paths are
+/// sorted.
+///
+/// Uses the standard variable-length byte-output contract; the text is not
+/// null-terminated.
+///
+/// Safety: `report` must be a live handle; `out` must have `out_len` writable bytes
+/// or be NULL when `out_len` is zero; both count pointers must be live.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_exact_cache_prune_report_untouched_text(
+    report: *const SidereonExactCachePruneReport,
+    index: usize,
+    text: u32,
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_exact_cache_prune_report_untouched_text";
+    clear_outputs!([out_written, out_required; out => out_len], [report]);
+    ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(FN_NAME, out_written, out_required));
+        let paths = &c_try!(require_ref(report, FN_NAME, "report"))
+            .inner
+            .untouched;
+        let Some(path) = paths.get(index) else {
+            return prune_index_error(FN_NAME, index, paths.len());
+        };
+        let value = match text {
+            t if t == SidereonExactCachePruneText::RelativePath as u32 => &path.relative_path,
+            t if t == SidereonExactCachePruneText::Detail as u32 => &path.detail,
+            other => return invalid_discriminant(FN_NAME, "text", other),
+        };
+        c_try!(copy_prefix_to_c(
+            FN_NAME,
+            "out",
+            value.as_bytes(),
+            out,
+            out_len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Release a prune report. NULL is a no-op.
+///
+/// Safety: `report` must be NULL or a live handle from
+/// `sidereon_exact_cache_prune`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_exact_cache_prune_report_free(
+    report: *mut SidereonExactCachePruneReport,
+) {
+    free_boxed(report);
 }
 
 /// Refresh one single-flight owner's liveness heartbeat immediately.
@@ -4479,6 +5095,282 @@ mod tests {
         );
         unsafe { sidereon_exact_cache_free(reopened) };
         fs::remove_dir_all(root).unwrap();
+    }
+
+    fn begin_flight(
+        stable: &CString,
+        identity: &SidereonProductIdentity,
+        options: &SidereonExactCacheSingleFlightOptions,
+        replace_entry: *const c_char,
+        replace_unreadable: bool,
+    ) -> *mut SidereonExactCacheFlight {
+        let mut flight = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_exact_cache_flight_begin(
+                    stable.as_ptr(),
+                    identity,
+                    SidereonDistributionSource::InMemory as u32,
+                    options,
+                    replace_entry,
+                    replace_unreadable,
+                    &mut flight,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert!(!flight.is_null());
+        flight
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn poll_flight(
+        flight: *mut SidereonExactCacheFlight,
+    ) -> (
+        SidereonStatus,
+        SidereonExactCacheFlightStep,
+        *mut SidereonExactCacheEntry,
+        *mut SidereonExactCacheOwner,
+        u64,
+    ) {
+        let mut step = SidereonExactCacheFlightStep::Other;
+        let mut entry = ptr::null_mut();
+        let mut owner = ptr::null_mut();
+        let mut wait_ns = u64::MAX;
+        let status = unsafe {
+            sidereon_exact_cache_flight_poll(
+                flight,
+                &mut step,
+                &mut entry,
+                &mut owner,
+                &mut wait_ns,
+            )
+        };
+        (status, step, entry, owner, wait_ns)
+    }
+
+    unsafe fn publish_flight(
+        owner: *mut SidereonExactCacheOwner,
+        product: &[u8],
+    ) -> *mut SidereonExactCacheEntry {
+        let mut entry = ptr::null_mut();
+        assert_eq!(
+            sidereon_exact_cache_owner_publish(
+                owner,
+                product.as_ptr(),
+                product.len(),
+                b"archive".as_ptr(),
+                7,
+                b"{}".as_ptr(),
+                2,
+                &mut entry,
+            ),
+            SidereonStatus::Ok
+        );
+        entry
+    }
+
+    unsafe fn entry_text(
+        read: impl Fn(*mut u8, usize, *mut usize, *mut usize) -> SidereonStatus,
+    ) -> Vec<u8> {
+        let (mut written, mut required) = (0, 0);
+        assert_eq!(
+            read(ptr::null_mut(), 0, &mut written, &mut required),
+            SidereonStatus::Ok
+        );
+        let mut out = vec![0; required];
+        assert_eq!(
+            read(out.as_mut_ptr(), out.len(), &mut written, &mut required),
+            SidereonStatus::Ok
+        );
+        assert_eq!(written, required);
+        out
+    }
+
+    #[test]
+    fn c_exact_cache_flight_polls_owner_wait_and_hit() {
+        use SidereonExactCacheFlightStep as Step;
+        let identity = exact_cache_test_identity();
+        let (root, stable_c) = exact_cache_test_paths("flight");
+        let mut options = MaybeUninit::<SidereonExactCacheSingleFlightOptions>::uninit();
+        assert_eq!(
+            unsafe { sidereon_exact_cache_single_flight_options_init(options.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let options = unsafe { options.assume_init() };
+        let first = begin_flight(&stable_c, &identity, &options, ptr::null(), false);
+        let (status, step, entry, owner, wait_ns) = poll_flight(first);
+        assert_eq!((status, step), (SidereonStatus::Ok, Step::Owner));
+        assert!(entry.is_null() && !owner.is_null());
+        assert_eq!(wait_ns, 0);
+
+        // Another caller waits, and with no time left it gets the timeout.
+        let second = begin_flight(&stable_c, &identity, &options, ptr::null(), false);
+        let (status, step, entry, no_owner, wait_ns) = poll_flight(second);
+        assert_eq!((status, step), (SidereonStatus::Ok, Step::Wait));
+        assert!(entry.is_null() && no_owner.is_null());
+        assert!(wait_ns > 0);
+        let mut no_time = options;
+        no_time.wait_timeout_ms = 0;
+        let third = begin_flight(&stable_c, &identity, &no_time, ptr::null(), false);
+        let (status, _, entry, no_owner, wait_ns) = poll_flight(third);
+        assert_eq!(status, SidereonStatus::Timeout);
+        assert!(entry.is_null() && no_owner.is_null());
+        assert_eq!(wait_ns, 0);
+
+        unsafe {
+            let published = publish_flight(owner, b"one");
+            let id = entry_text(|out, len, written, required| {
+                sidereon_exact_cache_entry_copy_id(published, out, len, written, required)
+            });
+            let id = CString::new(id).unwrap();
+            sidereon_exact_cache_entry_free(published);
+            sidereon_exact_cache_owner_free(owner);
+
+            let (status, step, entry, no_owner, _) = poll_flight(second);
+            assert_eq!((status, step), (SidereonStatus::Ok, Step::Hit));
+            assert!(!entry.is_null() && no_owner.is_null());
+            sidereon_exact_cache_entry_free(entry);
+
+            // The entry a caller read and refused counts as a miss.
+            let again = begin_flight(&stable_c, &identity, &options, id.as_ptr(), false);
+            let (status, step, entry, owner, _) = poll_flight(again);
+            assert_eq!((status, step), (SidereonStatus::Ok, Step::Owner));
+            assert!(entry.is_null() && !owner.is_null());
+            sidereon_exact_cache_owner_free(owner);
+            for flight in [first, second, third, again] {
+                sidereon_exact_cache_flight_free(flight);
+            }
+            sidereon_exact_cache_flight_free(ptr::null_mut());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn prune(
+        root: &CString,
+        options: &SidereonExactCachePruneOptions,
+    ) -> (SidereonStatus, *mut SidereonExactCachePruneReport) {
+        let mut report = ptr::null_mut();
+        let status = unsafe { sidereon_exact_cache_prune(root.as_ptr(), options, &mut report) };
+        (status, report)
+    }
+
+    #[test]
+    fn c_exact_cache_prune_reports_and_retires() {
+        let identity = exact_cache_test_identity();
+        let source = SidereonDistributionSource::InMemory as u32;
+        let (root, _) = exact_cache_test_paths("prune");
+        let relpath = unsafe {
+            entry_text(|out, len, written, required| {
+                sidereon_data_product_cache_relpath(&identity, source, out, len, written, required)
+            })
+        };
+        let relpath = String::from_utf8(relpath).unwrap();
+        let stable = CString::new(root.join(&relpath).to_str().unwrap()).unwrap();
+        let root_c = CString::new(root.to_str().unwrap()).unwrap();
+        let mut cache = ptr::null_mut();
+        let mut entry = ptr::null_mut();
+        unsafe {
+            assert_eq!(
+                sidereon_exact_cache_open(stable.as_ptr(), &identity, source, 1_000, &mut cache),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_exact_cache_publish(
+                    cache,
+                    b"product".as_ptr(),
+                    7,
+                    b"archive".as_ptr(),
+                    7,
+                    b"{}".as_ptr(),
+                    2,
+                    &mut entry,
+                ),
+                SidereonStatus::Ok
+            );
+            sidereon_exact_cache_entry_free(entry);
+        }
+
+        let mut options = MaybeUninit::<SidereonExactCachePruneOptions>::uninit();
+        assert_eq!(
+            unsafe { sidereon_exact_cache_prune_options_init(options.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let mut options = unsafe { options.assume_init() };
+        assert!(!options.has_max_age && !options.has_max_total_bytes && !options.dry_run);
+        let (status, report) = prune(&root_c, &options);
+        assert_eq!(status, SidereonStatus::InvalidArgument);
+        assert!(report.is_null());
+
+        options.has_max_total_bytes = true;
+        options.dry_run = true;
+        // The cache handle holds the entry lock.
+        let read = |report: *mut SidereonExactCachePruneReport| unsafe {
+            let mut summary = SidereonExactCachePruneSummary::default();
+            assert_eq!(
+                sidereon_exact_cache_prune_report_summary(report, &mut summary),
+                SidereonStatus::Ok
+            );
+            assert_eq!((summary.entries_seen, summary.item_count), (1, 1));
+            let mut item = SidereonExactCachePruneItem::default();
+            assert_eq!(
+                sidereon_exact_cache_prune_report_item(report, 1, &mut item),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(
+                sidereon_exact_cache_prune_report_item(report, 0, &mut item),
+                SidereonStatus::Ok
+            );
+            let path = entry_text(|out, len, written, required| {
+                sidereon_exact_cache_prune_report_item_text(
+                    report,
+                    0,
+                    SidereonExactCachePruneText::RelativePath as u32,
+                    out,
+                    len,
+                    written,
+                    required,
+                )
+            });
+            sidereon_exact_cache_prune_report_free(report);
+            (summary, item, String::from_utf8(path).unwrap())
+        };
+        let (status, report) = prune(&root_c, &options);
+        assert_eq!(status, SidereonStatus::Ok);
+        let (summary, item, _) = read(report);
+        assert!(summary.dry_run);
+        assert_eq!(
+            item.action,
+            SidereonExactCachePruneAction::SkippedLocked as u32
+        );
+        assert_eq!(item.reason, SidereonExactCachePruneReason::TotalSize as u32);
+        assert_eq!(summary.bytes_over_limit, summary.bytes_before);
+        unsafe { sidereon_exact_cache_free(cache) };
+
+        // A dry run states what the prune does, and changes nothing.
+        let (_, report) = prune(&root_c, &options);
+        let planned = read(report);
+        options.dry_run = false;
+        let (_, report) = prune(&root_c, &options);
+        let done = read(report);
+        assert_eq!(planned.1, done.1);
+        assert_eq!(done.1.action, SidereonExactCachePruneAction::Retired as u32);
+        assert!(done.1.has_committed_at && done.1.committed_at_unix_seconds > 1_700_000_000);
+        assert!(done.2.starts_with("products/v1/"), "{}", done.2);
+        assert_eq!(done.0.bytes_after, 0);
+        assert_eq!(done.0.bytes_retired, done.0.bytes_before);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn c_exact_cache_commit_times_round_down() {
+        let half = Duration::from_millis(500);
+        assert_eq!(system_time_parts(UNIX_EPOCH + half), (0, 500_000_000));
+        assert_eq!(system_time_parts(UNIX_EPOCH - half), (-1, 500_000_000));
+        assert_eq!(
+            system_time_parts(UNIX_EPOCH - Duration::from_secs(2)),
+            (-2, 0)
+        );
     }
 
     #[test]

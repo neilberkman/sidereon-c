@@ -183,6 +183,10 @@ newest issue that several ultra-rapid centers have. For the cache,
 `sidereon_data_product_cache_relpath` gives the path of an entry and
 `sidereon_data_product_cache_lookup_alternatives` the other identities whose
 entry may hold the same product under another format version.
+`sidereon_exact_cache_flight_begin` and `sidereon_exact_cache_flight_poll` are
+the single-flight open for callers with their own scheduler; no call sleeps.
+`sidereon_exact_cache_prune` removes committed entries by age and total size,
+with a dry run and a report.
 
 HTTP and credentials remain caller-managed, but exact SP3 content validation is
 available before publication to a cache or downstream use:
