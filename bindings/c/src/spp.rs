@@ -2,6 +2,7 @@ use super::*;
 use serde_json::json;
 #[cfg(test)]
 use sidereon_core::positioning::solve_with_doppler_velocity as core_solve_with_doppler_velocity;
+use sidereon_core::positioning::SolvePolicyError;
 
 /// The result of an SPP solve. Opaque to C. Create with sidereon_solve_spp or
 /// sidereon_solve_spp_v2 and release with sidereon_spp_solution_free.
@@ -22,6 +23,7 @@ pub struct SidereonSppDopplerSolution {
 
 /// Caller-populated inputs for a single SPP solve. Mirrors the engine solve
 /// input field for field; the binding adds no defaults or modeling of its own.
+/// Initialize with sidereon_spp_inputs_init for the engine's defaults.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonSppInputs {
@@ -51,7 +53,9 @@ pub struct SidereonSppInputs {
     pub temperature_k: f64,
     /// Relative humidity, 0..1.
     pub relative_humidity: f64,
-    /// Also recover the geodetic (lat/lon/height) form of the position.
+    /// Also recover the geodetic (lat/lon/height) form of the position. The init
+    /// functions set the engine's default; in a struct filled with zeros it is
+    /// false.
     pub with_geodetic: bool,
     /// Which code the pseudoranges are. The broadcast single-frequency group
     /// delay (TGD, BGD) applies to single-frequency code only, as RTKLIB
@@ -310,10 +314,7 @@ pub unsafe extern "C" fn sidereon_spp_inputs_v3_init(
                 ai2: 0.0,
             },
             sbas_iono: ptr::null(),
-            models: SidereonSppModelOptions {
-                qzss_clock: SidereonQzssClock::Gps as u32,
-                troposphere_model: SidereonTroposphereModel::Rtklib as u32,
-            },
+            models: default_spp_model_options(),
         });
         SidereonStatus::Ok
     })
@@ -535,10 +536,7 @@ pub unsafe extern "C" fn sidereon_spp_model_options_init(
                 "sidereon_spp_model_options_init",
                 "out_options"
             ));
-            *out = SidereonSppModelOptions {
-                qzss_clock: SidereonQzssClock::Gps as u32,
-                troposphere_model: SidereonTroposphereModel::Rtklib as u32,
-            };
+            *out = default_spp_model_options();
             SidereonStatus::Ok
         },
     )
@@ -788,6 +786,29 @@ pub struct SidereonSppMetadata {
     /// while forming the solve; SIDEREON_UT1_DEGRADATION_NONE when UT1 came
     /// from the table or was not read.
     pub ut1_degraded: SidereonUt1Degradation,
+}
+
+/// Initialize the ordinary SPP inputs with the engine's defaults. Set the
+/// observations, the receive time and the initial guess after this call.
+///
+/// `with_geodetic` is an ordinary flag: in a struct filled with zeros it is
+/// false, and the solution then has no geodetic coordinates. After this call it
+/// has the engine's default.
+///
+/// Safety: out_inputs must point to a SidereonSppInputs.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_spp_inputs_init(
+    out_inputs: *mut SidereonSppInputs,
+) -> SidereonStatus {
+    ffi_boundary("sidereon_spp_inputs_init", SidereonStatus::Panic, || {
+        let out_inputs = c_try!(require_out(
+            out_inputs,
+            "sidereon_spp_inputs_init",
+            "out_inputs"
+        ));
+        *out_inputs = default_spp_inputs_v2().base;
+        SidereonStatus::Ok
+    })
 }
 
 /// Initialize an SPP V2 input struct with engine defaults for optional controls.
@@ -1601,6 +1622,11 @@ pub unsafe extern "C" fn sidereon_spp_solution_free(sol: *mut SidereonSppSolutio
 /// Solve SPP position from an SP3 source and attach a Doppler velocity solution
 /// when the Doppler rows are usable.
 ///
+/// `inputs->policy` applies to the position when it is stated: with a coarse
+/// search, or with a limit that differs from the engine's defaults. A position it
+/// refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
+/// function leaves them state no policy, and every fix is returned.
+///
 /// Safety: sp3 must be a live handle; inputs must point to a valid SPP V2 input;
 /// doppler_observations points to doppler_count rows or is NULL when count is 0;
 /// out_solution must point to storage for a SidereonSppDopplerSolution*.
@@ -1630,7 +1656,6 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity(
                 doppler_count,
                 out_solution,
                 DopplerVelocityOptions::default(),
-                false,
             )
         },
     )
@@ -1638,6 +1663,11 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity(
 
 /// Solve SPP position from broadcast ephemeris and attach a Doppler velocity
 /// solution when the Doppler rows are usable.
+///
+/// `inputs->policy` applies to the position when it is stated: with a coarse
+/// search, or with a limit that differs from the engine's defaults. A position it
+/// refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
+/// function leaves them state no policy, and every fix is returned.
 ///
 /// Safety: broadcast must be a live handle; inputs must point to a valid SPP V2
 /// input; doppler_observations points to doppler_count rows or is NULL when
@@ -1668,7 +1698,6 @@ pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity(
                 doppler_count,
                 out_solution,
                 DopplerVelocityOptions::default(),
-                false,
             )
         },
     )
@@ -1963,12 +1992,12 @@ pub unsafe extern "C" fn sidereon_validate_receiver_solution(
                 "sidereon_validate_receiver_solution",
                 "options"
             ));
-            let mut opts = SolutionValidationOptions::default();
-            opts.max_gdop = options.has_max_gdop.then_some(options.max_gdop);
-            opts.max_pdop = options.has_max_pdop.then_some(options.max_pdop);
-            opts.min_plausible_radius_m = options.min_plausible_radius_m;
-            opts.max_plausible_radius_m = options.max_plausible_radius_m;
-            opts.max_converged_residual_rms_m = options.max_converged_residual_rms_m;
+            let opts = SolutionValidationOptions::default()
+                .with_max_gdop(options.has_max_gdop.then_some(options.max_gdop))
+                .with_max_pdop(options.has_max_pdop.then_some(options.max_pdop))
+                .with_min_plausible_radius_m(options.min_plausible_radius_m)
+                .with_max_plausible_radius_m(options.max_plausible_radius_m)
+                .with_max_converged_residual_rms_m(options.max_converged_residual_rms_m);
             match validate_receiver_solution(&solution.inner, opts) {
                 Ok(()) => SidereonStatus::Ok,
                 Err(err) => {
@@ -2981,10 +3010,7 @@ pub unsafe extern "C" fn sidereon_rinex_spp_inputs_epoch_inputs_v3(
                 ai2: 0.0,
             },
             sbas_iono: ptr::null(),
-            models: SidereonSppModelOptions {
-                qzss_clock: SidereonQzssClock::Gps as u32,
-                troposphere_model: SidereonTroposphereModel::Rtklib as u32,
-            },
+            models: default_spp_model_options(),
         };
         out_inputs.write(default_v3);
         let inputs = c_try!(require_ref(inputs, OP, "inputs"));
@@ -3009,22 +3035,8 @@ pub unsafe extern "C" fn sidereon_rinex_spp_inputs_epoch_inputs_v3(
                 ai2: 0.0,
             },
         };
-        let models = SidereonSppModelOptions {
-            qzss_clock: match epoch.inputs.qzss_clock {
-                sidereon_core::positioning::QzssClock::Gps => SidereonQzssClock::Gps as u32,
-                sidereon_core::positioning::QzssClock::Separate => {
-                    SidereonQzssClock::Separate as u32
-                }
-            },
-            troposphere_model: match epoch.inputs.troposphere_model {
-                sidereon_core::positioning::TroposphereModel::Rtklib => {
-                    SidereonTroposphereModel::Rtklib as u32
-                }
-                sidereon_core::positioning::TroposphereModel::SaastamoinenNiell => {
-                    SidereonTroposphereModel::SaastamoinenNiell as u32
-                }
-            },
-        };
+        let models =
+            spp_model_options_to_c(epoch.inputs.qzss_clock, epoch.inputs.troposphere_model);
         out_inputs.write(SidereonSppInputsV3 {
             abi_version: SIDEREON_SPP_INPUTS_V3_ABI_VERSION,
             base: *row,
@@ -3937,14 +3949,42 @@ fn apply_rinex_spp_options(
         relative_humidity: options.relative_humidity,
     };
     if options.robust_enabled {
-        let mut robust = RobustConfig::default();
-        robust.huber_k = options.robust.huber_k;
-        robust.scale_floor_m = options.robust.scale_floor_m;
-        robust.max_outer = options.robust.max_outer;
-        robust.outer_tol_m = options.robust.outer_tol_m;
-        out.robust = Some(robust);
+        out.robust = Some(
+            RobustConfig::default()
+                .with_huber_k(options.robust.huber_k)
+                .with_scale_floor_m(options.robust.scale_floor_m)
+                .with_max_outer(options.robust.max_outer)
+                .with_outer_tol_m(options.robust.outer_tol_m),
+        );
     }
     out
+}
+
+fn spp_model_options_to_c(
+    qzss_clock: sidereon_core::positioning::QzssClock,
+    troposphere_model: sidereon_core::positioning::TroposphereModel,
+) -> SidereonSppModelOptions {
+    use sidereon_core::positioning::{QzssClock, TroposphereModel};
+    SidereonSppModelOptions {
+        qzss_clock: match qzss_clock {
+            QzssClock::Gps => SidereonQzssClock::Gps as u32,
+            QzssClock::Separate => SidereonQzssClock::Separate as u32,
+        },
+        troposphere_model: match troposphere_model {
+            TroposphereModel::Rtklib => SidereonTroposphereModel::Rtklib as u32,
+            TroposphereModel::SaastamoinenNiell => {
+                SidereonTroposphereModel::SaastamoinenNiell as u32
+            }
+        },
+    }
+}
+
+/// The engine's default models of a solve.
+pub(crate) fn default_spp_model_options() -> SidereonSppModelOptions {
+    spp_model_options_to_c(
+        sidereon_core::positioning::QzssClock::default(),
+        sidereon_core::positioning::TroposphereModel::default(),
+    )
 }
 
 fn rinex_spp_solve_inputs_to_c_row(
@@ -3968,7 +4008,7 @@ fn rinex_spp_solve_inputs_to_c_row(
             pressure_hpa: inputs.met.pressure_hpa,
             temperature_k: inputs.met.temperature_k,
             relative_humidity: inputs.met.relative_humidity,
-            with_geodetic: false,
+            with_geodetic: default_with_geodetic(),
             pseudorange_code: pseudorange_code_to_c(inputs.pseudorange_code),
         },
         beidou_klobuchar_enabled: inputs.beidou_klobuchar.is_some(),
@@ -4145,7 +4185,6 @@ unsafe fn solve_spp_with_doppler_common<E>(
     doppler_count: usize,
     out_solution: *mut *mut SidereonSppDopplerSolution,
     options: DopplerVelocityOptions,
-    strict_default_policy: bool,
 ) -> SidereonStatus
 where
     E: EphemerisSource + ObservableEphemerisSource,
@@ -4153,15 +4192,7 @@ where
     let out_solution = c_try!(require_out(out_solution, fn_name, "out_solution"));
     *out_solution = ptr::null_mut();
     let inputs = c_try!(require_ref(inputs, fn_name, "inputs"));
-    if strict_default_policy {
-        c_try!(reject_non_default_solve_policy(
-            fn_name,
-            &inputs.policy,
-            "Doppler velocity solve",
-        ));
-    } else {
-        c_try!(reject_unusable_max_gdop(fn_name, &inputs.policy));
-    }
+    let policy = c_try!(stated_solve_policy(fn_name, &inputs.policy));
     let glonass_channels = c_try!(glonass_channels_from_c(fn_name, inputs));
     let solve_inputs = c_try!(build_spp_solve_inputs(
         fn_name,
@@ -4175,34 +4206,16 @@ where
         doppler_observations,
         doppler_count
     ));
-    match solve_with_doppler_velocity_with_options(
+    write_doppler_solution(
+        fn_name,
         source,
         &solve_inputs,
         &doppler,
         inputs.base.with_geodetic,
         options,
-    ) {
-        Ok(solution) => {
-            let velocity_error_detail = solution.velocity_error.as_ref().map(|error| {
-                spp_batch_row_error_from_facade(fn_name, sidereon::Error::Velocity(*error))
-            });
-            write_boxed_handle(
-                out_solution,
-                SidereonSppDopplerSolution {
-                    receiver: solution.receiver,
-                    velocity: solution.velocity,
-                    velocity_error: solution.velocity_error,
-                    velocity_error_detail,
-                },
-            );
-            SidereonStatus::Ok
-        }
-        Err(err) => {
-            set_last_error(format!("{fn_name}: {err}"));
-            crate::engine_error::RecordEngineError::record_engine_error(fn_name, &err);
-            SidereonStatus::Solve
-        }
-    }
+        policy,
+        out_solution,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4221,24 +4234,60 @@ where
     let out_solution = c_try!(require_out(out_solution, fn_name, "out_solution"));
     *out_solution = ptr::null_mut();
     let inputs = c_try!(require_ref(inputs, fn_name, "inputs"));
-    c_try!(reject_non_default_solve_policy(
-        fn_name,
-        &inputs.base.policy,
-        "Doppler velocity solve",
-    ));
+    let policy = c_try!(stated_solve_policy(fn_name, &inputs.base.policy));
     let solve_inputs = c_try!(build_spp_solve_inputs_v3(fn_name, inputs));
     let doppler = c_try!(spp_doppler_observations_from_c(
         fn_name,
         doppler_observations,
         doppler_count
     ));
-    match solve_with_doppler_velocity_with_options(
+    write_doppler_solution(
+        fn_name,
         source,
         &solve_inputs,
         &doppler,
         inputs.base.base.with_geodetic,
         options,
-    ) {
+        policy,
+        out_solution,
+    )
+}
+
+/// The position and Doppler solve of every C form. Without a stated policy each
+/// fix is returned; with one its limits and coarse search apply to the position.
+#[allow(clippy::too_many_arguments)]
+unsafe fn write_doppler_solution<E>(
+    fn_name: &str,
+    source: &E,
+    solve_inputs: &SolveInputs,
+    doppler: &[CoreDopplerObservation],
+    with_geodetic: bool,
+    options: DopplerVelocityOptions,
+    policy: Option<SolvePolicy>,
+    out_solution: *mut *mut SidereonSppDopplerSolution,
+) -> SidereonStatus
+where
+    E: EphemerisSource + ObservableEphemerisSource,
+{
+    let solved = match policy {
+        None => solve_with_doppler_velocity_with_options(
+            source,
+            solve_inputs,
+            doppler,
+            with_geodetic,
+            options,
+        )
+        .map_err(SolvePolicyError::Solve),
+        Some(policy) => solve_with_doppler_velocity_with_policy(
+            source,
+            solve_inputs,
+            doppler,
+            with_geodetic,
+            options,
+            policy,
+        ),
+    };
+    match solved {
         Ok(solution) => {
             let velocity_error_detail = solution.velocity_error.as_ref().map(|error| {
                 spp_batch_row_error_from_facade(fn_name, sidereon::Error::Velocity(*error))
@@ -4253,6 +4302,11 @@ where
                 },
             );
             SidereonStatus::Ok
+        }
+        Err(SolvePolicyError::Solve(err)) => {
+            set_last_error(format!("{fn_name}: {err}"));
+            crate::engine_error::RecordEngineError::record_engine_error(fn_name, &err);
+            SidereonStatus::Solve
         }
         Err(err) => {
             set_last_error(format!("{fn_name}: {err}"));
@@ -7397,11 +7451,13 @@ unsafe fn spp_assembly_options_v3(
 pub extern "C" fn sidereon_rinex_spp_options_v2_default() -> SidereonRinexSppOptionsV2 {
     SidereonRinexSppOptionsV2 {
         base: default_rinex_spp_options(),
-        models: SidereonSppModelOptions {
-            qzss_clock: SidereonQzssClock::Gps as u32,
-            troposphere_model: SidereonTroposphereModel::Rtklib as u32,
+        models: default_spp_model_options(),
+        galileo_ionosphere: match sidereon_core::positioning::GalileoIonosphereModel::default() {
+            sidereon_core::positioning::GalileoIonosphereModel::NequickG => {
+                SidereonGalileoIonosphereModel::NequickG as u32
+            }
+            _ => SidereonGalileoIonosphereModel::GpsKlobuchar as u32,
         },
-        galileo_ionosphere: SidereonGalileoIonosphereModel::GpsKlobuchar as u32,
     }
 }
 
@@ -8837,8 +8893,9 @@ mod galileo_tests {
 }
 
 use sidereon_core::positioning::{
-    solve_with_doppler_velocity_with_options, solve_with_placement_pseudoranges,
-    DopplerEarthRotation, DopplerVelocityOptions, SppPlacementOptions,
+    solve_with_doppler_velocity_with_options, solve_with_doppler_velocity_with_policy,
+    solve_with_placement_pseudoranges, DopplerEarthRotation, DopplerVelocityOptions,
+    SppPlacementOptions,
 };
 
 #[repr(u32)]
@@ -8875,9 +8932,12 @@ fn doppler_options_from_c(
 }
 
 /// Solve SPP and Doppler velocity with an explicit Earth rotation convention.
-/// NULL options select RTKLIB resdop. The solver uses the engine's built-in
-/// solve policy and refuses non-default `inputs.policy` settings with
-/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// NULL options select RTKLIB resdop.
+///
+/// `inputs->policy` applies to the position when it is stated: with a coarse
+/// search, or with a limit that differs from the engine's defaults. A position it
+/// refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
+/// function leaves them state no policy, and every fix is returned.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity_v2(
     sp3: *const SidereonSp3,
@@ -8901,15 +8961,17 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity_v2(
             doppler_count,
             out_solution,
             config,
-            true,
         )
     })
 }
 
 /// Solve SPP and Doppler velocity with an explicit Earth rotation convention.
-/// NULL options select RTKLIB resdop. The solver uses the engine's built-in
-/// solve policy and refuses non-default `inputs.policy` settings with
-/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// NULL options select RTKLIB resdop.
+///
+/// `inputs->policy` applies to the position when it is stated: with a coarse
+/// search, or with a limit that differs from the engine's defaults. A position it
+/// refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
+/// function leaves them state no policy, and every fix is returned.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity_v2(
     broadcast: *const SidereonBroadcastEphemeris,
@@ -8933,7 +8995,6 @@ pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity_v2(
             doppler_count,
             out_solution,
             config,
-            true,
         )
     })
 }
@@ -8941,8 +9002,12 @@ pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity_v2(
 /// Solve SPP and Doppler velocity from an SP3 source using `SidereonSppInputsV3`
 /// (exposing Galileo NeQuick-G, SBAS iono grid, QZSS clock model, and
 /// troposphere model) and explicit Doppler Earth-rotation options. NULL options
-/// select RTKLIB resdop. Non-default `inputs.base.policy` settings are refused
-/// with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// select RTKLIB resdop.
+///
+/// `inputs->base.policy` applies to the position when it is stated: with a coarse
+/// search, or with a limit that differs from the engine's defaults. A position it
+/// refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
+/// function leaves them state no policy, and every fix is returned.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity_v3(
     sp3: *const SidereonSp3,
@@ -9027,8 +9092,12 @@ unsafe fn solve_spp_with_doppler_velocity_v3_impl(
 /// Solve SPP and Doppler velocity from broadcast ephemeris using
 /// `SidereonSppInputsV3` (exposing Galileo NeQuick-G, SBAS iono grid, QZSS
 /// clock model, and troposphere model) and explicit Doppler Earth-rotation
-/// options. NULL options select RTKLIB resdop. Non-default `inputs.base.policy`
-/// settings are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// options. NULL options select RTKLIB resdop.
+///
+/// `inputs->base.policy` applies to the position when it is stated: with a coarse
+/// search, or with a limit that differs from the engine's defaults. A position it
+/// refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
+/// function leaves them state no policy, and every fix is returned.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity_v3(
     broadcast: *const SidereonBroadcastEphemeris,
@@ -9130,6 +9199,31 @@ pub struct SidereonSppPlacementOptionsV1 {
     pub beidou_if_bias_corrected: u8,
 }
 
+/// Whether the limits of a policy are those of the engine, which the init
+/// functions of the SPP inputs write.
+fn has_default_limits(policy: &SidereonSppSolvePolicy) -> bool {
+    let configured = validation_options_from_c(policy.use_validation_options, &policy.validation);
+    let default = SolutionValidationOptions::default();
+    configured.max_gdop == default.max_gdop
+        && configured.max_pdop == default.max_pdop
+        && configured.min_plausible_radius_m.to_bits() == default.min_plausible_radius_m.to_bits()
+        && configured.max_plausible_radius_m.to_bits() == default.max_plausible_radius_m.to_bits()
+        && configured.max_converged_residual_rms_m.to_bits()
+            == default.max_converged_residual_rms_m.to_bits()
+}
+
+/// The policy a caller stated: a coarse search or a limit that differs from the
+/// engine's. Inputs as an init function leaves them state none.
+fn stated_solve_policy(
+    fn_name: &str,
+    policy: &SidereonSppSolvePolicy,
+) -> Result<Option<SolvePolicy>, SidereonStatus> {
+    if !policy.coarse_search_enabled && has_default_limits(policy) {
+        return Ok(None);
+    }
+    crate::solve::solve_policy_from_c(fn_name, policy).map(Some)
+}
+
 pub(crate) fn reject_non_default_solve_policy(
     op: &str,
     policy: &SidereonSppSolvePolicy,
@@ -9141,23 +9235,11 @@ pub(crate) fn reject_non_default_solve_policy(
             format!("policy.coarse_search_enabled is not supported by {solve_kind}"),
         ));
     }
-    if policy.use_validation_options {
-        let configured = validation_options_from_c(true, &policy.validation);
-        let default = SolutionValidationOptions::default();
-        let same = configured.max_gdop == default.max_gdop
-            && configured.max_pdop == default.max_pdop
-            && configured.min_plausible_radius_m.to_bits()
-                == default.min_plausible_radius_m.to_bits()
-            && configured.max_plausible_radius_m.to_bits()
-                == default.max_plausible_radius_m.to_bits()
-            && configured.max_converged_residual_rms_m.to_bits()
-                == default.max_converged_residual_rms_m.to_bits();
-        if !same {
-            return Err(extra_invalid_arg(
-                op,
-                format!("non-default policy.validation is not supported by {solve_kind}"),
-            ));
-        }
+    if !has_default_limits(policy) {
+        return Err(extra_invalid_arg(
+            op,
+            format!("non-default policy.validation is not supported by {solve_kind}"),
+        ));
     }
     Ok(())
 }
@@ -9651,7 +9733,7 @@ fn spp_and_broadcast_doppler_velocity_v2_match_engine() {
 }
 
 #[test]
-fn spp_and_broadcast_doppler_velocity_v2_refuse_non_default_policy() {
+fn doppler_velocity_solves_apply_a_stated_policy() {
     use sidereon_core::positioning::{
         solve_with_doppler_velocity_with_options, DopplerEarthRotation, DopplerObservation,
         DopplerVelocityOptions,
@@ -9762,66 +9844,161 @@ fn spp_and_broadcast_doppler_velocity_v2_refuse_non_default_policy() {
         )
         .unwrap();
 
-        let mut bad_coarse = v2;
-        bad_coarse.policy.coarse_search_enabled = true;
-        bad_coarse.policy.coarse_search_seeds = 4;
+        let mut coarse = v2;
+        coarse.policy.coarse_search_enabled = true;
+        coarse.policy.coarse_search_seeds = 4;
 
-        let mut bad_gdop = v2;
-        bad_gdop.policy.validation.max_gdop_enabled = true;
-        bad_gdop.policy.validation.max_gdop = 20.0;
+        let mut wide_gdop = v2;
+        wide_gdop.policy.validation.max_gdop_enabled = true;
+        wide_gdop.policy.validation.max_gdop = 1_000.0;
 
-        let mut bad_pdop = v2;
-        bad_pdop.policy.validation.max_pdop_enabled = true;
-        bad_pdop.policy.validation.max_pdop = 10.0;
+        let mut narrow_gdop = v2;
+        narrow_gdop.policy.validation.max_gdop_enabled = true;
+        narrow_gdop.policy.validation.max_gdop = 0.1;
 
-        let mut bad_min_radius = v2;
-        bad_min_radius.policy.validation.min_plausible_radius_m = 6_000_000.0;
+        let mut narrow_pdop = v2;
+        narrow_pdop.policy.validation.max_pdop_enabled = true;
+        narrow_pdop.policy.validation.max_pdop = 0.1;
 
-        let mut bad_max_radius = v2;
-        bad_max_radius.policy.validation.max_plausible_radius_m = 9_000_000.0;
+        let mut high_min_radius = v2;
+        high_min_radius.policy.validation.min_plausible_radius_m = 6_600_000.0;
 
-        let mut bad_rms = v2;
-        bad_rms.policy.validation.max_converged_residual_rms_m = 50.0;
+        let mut low_max_radius = v2;
+        low_max_radius.policy.validation.max_plausible_radius_m = 6_200_000.0;
 
-        let mut bad_rms_nan = v2;
-        bad_rms_nan.policy.validation.max_converged_residual_rms_m = f64::NAN;
+        let mut low_rms = v2;
+        low_rms.policy.validation.max_converged_residual_rms_m = 1.0e-12;
 
-        for bad in [
-            &bad_coarse,
-            &bad_gdop,
-            &bad_pdop,
-            &bad_min_radius,
-            &bad_max_radius,
-            &bad_rms,
-            &bad_rms_nan,
+        let mut rms_nan = v2;
+        rms_nan.policy.validation.max_converged_residual_rms_m = f64::NAN;
+
+        // A stated policy is applied by every form, as the engine applies it.
+        for (name, stated, accepted) in [
+            ("coarse", &coarse, true),
+            ("wide_gdop", &wide_gdop, true),
+            ("narrow_gdop", &narrow_gdop, false),
+            ("narrow_pdop", &narrow_pdop, false),
+            ("high_min_radius", &high_min_radius, false),
+            ("low_max_radius", &low_max_radius, false),
+            ("low_rms", &low_rms, false),
+            ("rms_nan", &rms_nan, false),
         ] {
-            let mut sol_sp3 = ptr::null_mut();
+            let policy = crate::solve::solve_policy_from_c("test", &stated.policy).unwrap();
+            let mut v3 = std::mem::MaybeUninit::uninit();
             assert_eq!(
+                sidereon_spp_inputs_v3_init(v3.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut v3: SidereonSppInputsV3 = v3.assume_init();
+            v3.base = *stated;
+            let resdop = DopplerVelocityOptions::default();
+            let core_sp3 = |options| {
+                solve_with_doppler_velocity_with_policy(
+                    &sp3_handle.inner,
+                    &sample,
+                    &core_doppler,
+                    true,
+                    options,
+                    policy,
+                )
+            };
+            let core_nav = |options| {
+                solve_with_doppler_velocity_with_policy(
+                    &broadcast,
+                    &sample,
+                    &core_doppler,
+                    true,
+                    options,
+                    policy,
+                )
+            };
+            let (rows, count) = (c_doppler.as_ptr(), c_doppler.len());
+            let mut out = [ptr::null_mut(); 6];
+            let status = [
+                sidereon_solve_spp_with_doppler_velocity(
+                    &sp3_handle,
+                    stated,
+                    rows,
+                    count,
+                    &mut out[0],
+                ),
+                sidereon_solve_broadcast_with_doppler_velocity(
+                    nav_handle,
+                    stated,
+                    rows,
+                    count,
+                    &mut out[1],
+                ),
                 sidereon_solve_spp_with_doppler_velocity_v2(
                     &sp3_handle,
-                    bad,
-                    c_doppler.as_ptr(),
-                    c_doppler.len(),
+                    stated,
+                    rows,
+                    count,
                     &dop_opts,
-                    &mut sol_sp3
+                    &mut out[2],
                 ),
-                SidereonStatus::InvalidArgument
-            );
-            assert!(sol_sp3.is_null());
-
-            let mut sol_nav = ptr::null_mut();
-            assert_eq!(
                 sidereon_solve_broadcast_with_doppler_velocity_v2(
                     nav_handle,
-                    bad,
-                    c_doppler.as_ptr(),
-                    c_doppler.len(),
+                    stated,
+                    rows,
+                    count,
                     &dop_opts,
-                    &mut sol_nav
+                    &mut out[3],
                 ),
-                SidereonStatus::InvalidArgument
-            );
-            assert!(sol_nav.is_null());
+                sidereon_solve_spp_with_doppler_velocity_v3(
+                    &sp3_handle,
+                    &v3,
+                    rows,
+                    count,
+                    &dop_opts,
+                    &mut out[4],
+                ),
+                sidereon_solve_broadcast_with_doppler_velocity_v3(
+                    nav_handle,
+                    &v3,
+                    rows,
+                    count,
+                    &dop_opts,
+                    &mut out[5],
+                ),
+            ];
+            let expected = [
+                core_sp3(resdop),
+                core_nav(resdop),
+                core_sp3(core_opts),
+                core_nav(core_opts),
+                core_sp3(core_opts),
+                core_nav(core_opts),
+            ];
+            for ((status, solution), expected) in status.into_iter().zip(out).zip(expected) {
+                assert_eq!(expected.is_ok(), accepted, "{name}");
+                match expected {
+                    Ok(expected) => {
+                        assert_eq!(status, SidereonStatus::Ok, "{name}");
+                        let got = &*solution;
+                        assert_eq!(
+                            got.receiver.position.as_array().map(f64::to_bits),
+                            expected.receiver.position.as_array().map(f64::to_bits),
+                            "{name}"
+                        );
+                        assert_eq!(
+                            got.velocity
+                                .as_ref()
+                                .map(|v| v.velocity_m_s.map(f64::to_bits)),
+                            expected
+                                .velocity
+                                .as_ref()
+                                .map(|v| v.velocity_m_s.map(f64::to_bits)),
+                            "{name}"
+                        );
+                    }
+                    Err(_) => {
+                        assert_eq!(status, SidereonStatus::Solve, "{name}");
+                        assert!(solution.is_null(), "{name}");
+                    }
+                }
+                sidereon_spp_doppler_solution_free(solution);
+            }
         }
 
         // Inactive validation fields when use_validation_options == false are not checked,
@@ -9902,45 +10079,6 @@ fn spp_and_broadcast_doppler_velocity_v2_refuse_non_default_policy() {
             );
             sidereon_spp_doppler_solution_free(sol_nav);
         }
-
-        // V1 entry points preserve 4.6.0 behaviour (rejecting only enabled max_gdop).
-        let mut sol_v1_sp3 = ptr::null_mut();
-        assert_eq!(
-            sidereon_solve_spp_with_doppler_velocity(
-                &sp3_handle,
-                &bad_pdop,
-                c_doppler.as_ptr(),
-                c_doppler.len(),
-                &mut sol_v1_sp3
-            ),
-            SidereonStatus::Ok
-        );
-        sidereon_spp_doppler_solution_free(sol_v1_sp3);
-
-        let mut sol_v1_nav = ptr::null_mut();
-        assert_eq!(
-            sidereon_solve_broadcast_with_doppler_velocity(
-                nav_handle,
-                &bad_coarse,
-                c_doppler.as_ptr(),
-                c_doppler.len(),
-                &mut sol_v1_nav
-            ),
-            SidereonStatus::Ok
-        );
-        sidereon_spp_doppler_solution_free(sol_v1_nav);
-
-        assert_eq!(
-            sidereon_solve_spp_with_doppler_velocity(
-                &sp3_handle,
-                &bad_gdop,
-                c_doppler.as_ptr(),
-                c_doppler.len(),
-                &mut sol_v1_sp3
-            ),
-            SidereonStatus::InvalidArgument
-        );
-        assert!(sol_v1_sp3.is_null());
 
         crate::broadcast::sidereon_broadcast_ephemeris_free(nav_handle);
     }
@@ -11447,4 +11585,193 @@ fn spp_batch_input_v3_abi_size_and_offsets() {
         offset_of!(SidereonSppBatchInputV2, models),
         size_of::<SidereonSppInputsV2>()
     );
+}
+
+#[test]
+fn fallback_v2_applies_models_policy_and_broadcast_inputs() {
+    use sidereon_core::positioning::{
+        solve_with_fallback_with_options, FallbackOptions, SolvePolicy,
+    };
+
+    let sp3_text =
+        include_str!("../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3");
+    let nav_text = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
+    let obs_text =
+        include_str!("../tests/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx");
+    let sp3 = Sp3::parse(sp3_text.as_bytes()).unwrap();
+    let broadcast = BroadcastEphemeris::from_nav(nav_text).unwrap();
+    let rinex_obs = sidereon::parse_rinex_obs(obs_text).unwrap();
+    let opts = sidereon_core::positioning::RinexSppOptions::default_for(&rinex_obs).unwrap();
+    let epoch_inputs = sidereon::spp_inputs_from_rinex_obs(&rinex_obs, &broadcast, &opts).unwrap();
+    let sample = &epoch_inputs[0].inputs;
+    let rows: Vec<_> = sample
+        .observations
+        .iter()
+        .filter(|o| o.satellite_id.system == GnssSystem::Gps)
+        .collect();
+    let tokens: Vec<std::ffi::CString> = rows
+        .iter()
+        .map(|o| std::ffi::CString::new(o.satellite_id.to_string()).unwrap())
+        .collect();
+    let c_obs: Vec<SidereonObservation> = rows
+        .iter()
+        .zip(&tokens)
+        .map(|(o, t)| SidereonObservation {
+            sat_id: t.as_ptr(),
+            pseudorange_m: o.pseudorange_m,
+        })
+        .collect();
+
+    unsafe {
+        let mut v3 = std::mem::MaybeUninit::<SidereonSppInputsV3>::uninit();
+        assert_eq!(
+            sidereon_spp_inputs_v3_init(v3.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let mut v3 = v3.assume_init();
+        v3.base.base.observations = c_obs.as_ptr();
+        v3.base.base.observation_count = c_obs.len();
+        v3.base.base.t_rx_j2000_s = sample.t_rx_j2000_s;
+        v3.base.base.t_rx_second_of_day_s = sample.t_rx_second_of_day_s;
+        v3.base.base.day_of_year = sample.day_of_year;
+        v3.base.base.initial_guess = sample.initial_guess;
+        v3.base.base.ionosphere = true;
+        v3.base.base.troposphere = true;
+        v3.base.base.klobuchar_alpha = sample.klobuchar.alpha;
+        v3.base.base.klobuchar_beta = sample.klobuchar.beta;
+        v3.models.troposphere_model = SidereonTroposphereModel::SaastamoinenNiell as u32;
+        // Another ionosphere on broadcast, for the same measurement.
+        let mut other = v3;
+        other.base.base.klobuchar_alpha = [0.0; 4];
+        other.base.base.klobuchar_beta = [0.0; 4];
+        let with_geodetic = v3.base.base.with_geodetic;
+        let core_precise = build_spp_solve_inputs_v3("test", &v3).unwrap();
+        let core_other = build_spp_solve_inputs_v3("test", &other).unwrap();
+
+        let set = [sp3];
+        let handle = SidereonSp3 {
+            inner: set[0].clone(),
+        };
+        let products = [&handle as *const SidereonSp3];
+        let mut nav = ptr::null_mut();
+        assert_eq!(
+            crate::broadcast::sidereon_broadcast_ephemeris_parse_nav(
+                nav_text.as_ptr(),
+                nav_text.len(),
+                &mut nav
+            ),
+            SidereonStatus::Ok
+        );
+        let mut options = std::mem::MaybeUninit::<SidereonFallbackOptions>::uninit();
+        assert_eq!(
+            sidereon_fallback_options_init(options.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let defaults = options.assume_init();
+        let mut policy = v3.base.policy;
+        policy.validation.max_pdop_enabled = true;
+        policy.validation.max_pdop = 1_000.0;
+        let core_policy = SolvePolicy::default()
+            .with_validation(SolutionValidationOptions::default().with_max_pdop(Some(1_000.0)));
+        let core_options = || FallbackOptions::default().with_geodetic(with_geodetic);
+        let with_policy = SidereonFallbackOptions {
+            policy: &policy,
+            ..defaults
+        };
+        let with_inputs = SidereonFallbackOptions {
+            broadcast_inputs: &other,
+            ..defaults
+        };
+        let solve = |count: usize, options: *const SidereonFallbackOptions| {
+            let mut out = ptr::null_mut();
+            let status = sidereon_solve_with_fallback_v2(
+                products.as_ptr(),
+                count,
+                nav,
+                &v3,
+                options,
+                &mut out,
+            );
+            (status, out)
+        };
+
+        // The product, broadcast without a product, a policy, other inputs.
+        for (count, options, core) in [
+            (1, ptr::null(), core_options()),
+            (0, &defaults as *const _, core_options()),
+            (
+                1,
+                &with_policy,
+                core_options().with_policy(Some(core_policy)),
+            ),
+            (
+                0,
+                &with_inputs,
+                core_options().with_broadcast_inputs(Some(&core_other)),
+            ),
+        ] {
+            let expected =
+                solve_with_fallback_with_options(&set[..count], &broadcast, &core_precise, core)
+                    .unwrap();
+            let (status, out) = solve(count, options);
+            assert_eq!(status, SidereonFallbackStatus::Ok);
+            assert_eq!(
+                (*out).solution.position.as_array().map(f64::to_bits),
+                expected.solution.position.as_array().map(f64::to_bits)
+            );
+            assert_eq!((*out).source.is_precise(), expected.source.is_precise());
+            assert_eq!((*out).source.is_precise(), count == 1);
+            assert_eq!(
+                (*out).solution.geodetic.is_some(),
+                expected.solution.geodetic.is_some()
+            );
+            sidereon_sourced_solution_free(out);
+        }
+
+        // A refused fix of the product is not replaced by one from broadcast.
+        policy.validation.max_pdop = 0.1;
+        let narrow = SidereonFallbackOptions {
+            policy: &policy,
+            ..defaults
+        };
+        for (count, status) in [
+            (1, SidereonFallbackStatus::PreciseSolve),
+            (0, SidereonFallbackStatus::BroadcastSolve),
+        ] {
+            let (got, out) = solve(count, &narrow);
+            assert_eq!(got, status);
+            assert!(out.is_null());
+        }
+
+        // Broadcast inputs of another measurement, a policy inside the inputs, and
+        // options that were not initialized are refused.
+        other.base.base.t_rx_j2000_s += 1.0;
+        let other_epoch = SidereonFallbackOptions {
+            broadcast_inputs: &other,
+            ..defaults
+        };
+        assert_eq!(
+            solve(1, &other_epoch).0,
+            SidereonFallbackStatus::InvalidArgument
+        );
+        other.base.base.t_rx_j2000_s = v3.base.base.t_rx_j2000_s;
+        other.base.policy.coarse_search_enabled = true;
+        let inner_policy = SidereonFallbackOptions {
+            broadcast_inputs: &other,
+            ..defaults
+        };
+        assert_eq!(
+            solve(1, &inner_policy).0,
+            SidereonFallbackStatus::InvalidArgument
+        );
+        let wrong_size = SidereonFallbackOptions {
+            struct_size: 0,
+            ..defaults
+        };
+        assert_eq!(
+            solve(1, &wrong_size).0,
+            SidereonFallbackStatus::InvalidArgument
+        );
+        crate::broadcast::sidereon_broadcast_ephemeris_free(nav);
+    }
 }

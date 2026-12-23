@@ -81,7 +81,8 @@ pub unsafe extern "C" fn sidereon_static_position_epoch_v3_init(
 pub struct SidereonStaticPositionOptions {
     /// Initial shared receiver ECEF position in meters.
     pub initial_position_m: [f64; 3],
-    /// Whether to include the geodetic position in the result.
+    /// Whether to include the geodetic position in the result. The init functions
+    /// set the engine's default; in a struct filled with zeros it is false.
     pub with_geodetic: bool,
     /// Whether robust Huber/IRLS reweighting is enabled.
     pub robust_enabled: bool,
@@ -118,10 +119,7 @@ pub unsafe extern "C" fn sidereon_static_position_options_v2_init(
                     robust_enabled: false,
                     robust,
                 },
-                models: SidereonSppModelOptions {
-                    qzss_clock: SidereonQzssClock::Gps as u32,
-                    troposphere_model: SidereonTroposphereModel::Rtklib as u32,
-                },
+                models: crate::spp::default_spp_model_options(),
             };
             SidereonStatus::Ok
         },
@@ -1510,18 +1508,16 @@ unsafe fn static_options_from_c(
         return Err(SidereonStatus::InvalidArgument);
     }
     let robust = options.robust_enabled.then(|| {
-        let mut r = RobustConfig::default();
-        r.huber_k = options.robust.huber_k;
-        r.scale_floor_m = options.robust.scale_floor_m;
-        r.max_outer = options.robust.max_outer;
-        r.outer_tol_m = options.robust.outer_tol_m;
-        r
+        RobustConfig::default()
+            .with_huber_k(options.robust.huber_k)
+            .with_scale_floor_m(options.robust.scale_floor_m)
+            .with_max_outer(options.robust.max_outer)
+            .with_outer_tol_m(options.robust.outer_tol_m)
     });
-    let mut o = CoreStaticSolveOptions::default();
-    o.initial_position_m = options.initial_position_m;
-    o.with_geodetic = options.with_geodetic;
-    o.robust = robust;
-    Ok(o)
+    Ok(CoreStaticSolveOptions::default()
+        .with_initial_position_m(options.initial_position_m)
+        .with_geodetic(options.with_geodetic)
+        .with_robust(robust))
 }
 
 fn static_position_error_kind(err: &CoreStaticSolveError) -> SidereonStaticPositionErrorKind {

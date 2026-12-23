@@ -4475,13 +4475,14 @@ fn default_ppp_measurement_weights() -> SidereonPppMeasurementWeights {
 }
 
 fn default_ppp_troposphere_options() -> SidereonPppTroposphereOptions {
+    let met = SurfaceMet::default();
     SidereonPppTroposphereOptions {
         enabled: false,
         estimate_ztd: false,
         estimate_tropo_gradients: false,
-        pressure_hpa: 1013.25,
-        temperature_k: 288.15,
-        relative_humidity: 0.5,
+        pressure_hpa: met.pressure_hpa,
+        temperature_k: met.temperature_k,
+        relative_humidity: met.relative_humidity,
         mapping: SidereonPppTropoMapping::Niell as u32,
         vmf_sample_count: 0,
         vmf_samples: [SidereonPppVmfSiteSample {

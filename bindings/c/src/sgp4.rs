@@ -118,19 +118,20 @@ pub unsafe extern "C" fn sidereon_sgp4_fit_config_init(
                 "sidereon_sgp4_fit_config_init",
                 "out_config"
             ));
+            let defaults = sidereon_core::astro::sgp4::FitConfig::default();
             *out = SidereonSgp4FitConfig {
                 epoch_kind: SidereonSgp4FitEpochKind::Midpoint as u32,
                 epoch_sample_index: 0,
                 epoch_jd_whole: 0.0,
                 epoch_jd_fraction: 0.0,
-                fit_bstar: true,
-                bstar_seed: 0.0,
-                use_velocity: true,
+                fit_bstar: defaults.fit_bstar,
+                bstar_seed: defaults.bstar_seed,
+                use_velocity: defaults.use_velocity,
                 has_velocity_weight_s: false,
                 velocity_weight_s: 0.0,
                 weights: ptr::null(),
                 weight_count: 0,
-                opsmode: SidereonTleOpsMode::Improved as u32,
+                opsmode: tle_ops_mode_to_c(defaults.opsmode) as u32,
                 has_ftol: false,
                 ftol: 0.0,
                 has_xtol: false,
@@ -142,13 +143,15 @@ pub unsafe extern "C" fn sidereon_sgp4_fit_config_init(
                 x_scale_kind: SidereonSgp4XScaleKind::None as u32,
                 x_scale_values: ptr::null(),
                 x_scale_value_count: 0,
-                loss: SidereonSgp4Loss::Linear as u32,
-                f_scale: 1.0,
-                catalog_number: 0,
-                classification: fixed_c_chars::<TLE_FIELD_C_BYTES>("U"),
+                loss: sgp4_loss_to_c(defaults.loss) as u32,
+                f_scale: defaults.f_scale,
+                catalog_number: defaults.metadata.catalog_number,
+                classification: fixed_c_chars::<TLE_FIELD_C_BYTES>(
+                    &defaults.metadata.classification,
+                ),
                 international_designator: [0; TLE_FIELD_C_BYTES],
-                element_set_number: 999,
-                rev_at_epoch: 0,
+                element_set_number: defaults.metadata.element_set_number,
+                rev_at_epoch: defaults.metadata.rev_at_epoch,
                 object_name: [0; SGP4_FIT_OBJECT_NAME_C_BYTES],
             };
             SidereonStatus::Ok
@@ -559,6 +562,17 @@ fn sgp4_fit_stats_to_c(
         optimality: stats.optimality,
         bstar_observable: stats.bstar_observable,
         seed_refine_passes: stats.seed_refine_passes,
+    }
+}
+
+fn sgp4_loss_to_c(loss: sidereon_core::astro::sgp4::Loss) -> SidereonSgp4Loss {
+    use sidereon_core::astro::sgp4::Loss as L;
+    match loss {
+        L::Linear => SidereonSgp4Loss::Linear,
+        L::SoftL1 => SidereonSgp4Loss::SoftL1,
+        L::Huber => SidereonSgp4Loss::Huber,
+        L::Cauchy => SidereonSgp4Loss::Cauchy,
+        L::Arctan => SidereonSgp4Loss::Arctan,
     }
 }
 

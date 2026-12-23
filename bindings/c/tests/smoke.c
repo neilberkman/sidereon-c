@@ -7943,6 +7943,49 @@ static int exercise_broadcast_fallback_surface(const char *nav_path, const char 
         (void)fail("broadcast: fallback exact provenance", 1);
         goto cleanup;
     }
+    /* The form with options gives the same fix without a policy, and refuses it
+     * by a stated limit without trying broadcast. */
+    {
+        SidereonSppInputsV3 inputs_v3;
+        SidereonFallbackOptions fb_options;
+        SidereonSourcedSolution *fb_v2 = NULL;
+        double pos_v2[3];
+        double clk_v2;
+        size_t used_v2;
+        if (sidereon_spp_inputs_v3_init(&inputs_v3) != SIDEREON_STATUS_OK ||
+            sidereon_fallback_options_init(&fb_options) != SIDEREON_STATUS_OK) {
+            sidereon_sourced_solution_free(fb_exact);
+            sidereon_spp_solution_free(broadcast_sol);
+            (void)fail("broadcast: initialize fallback options", 1);
+            goto cleanup;
+        }
+        inputs_v3.base.base = inputs;
+        fb_options.staleness = policy;
+        int fb_v2_ok =
+            sidereon_solve_with_fallback_v2(precise_set, 1, broadcast, &inputs_v3, &fb_options,
+                                            &fb_v2) == SIDEREON_FALLBACK_STATUS_OK &&
+            sourced_matches(fb_v2, &SMOKE_B_POSITIONING_FB_EXACT) &&
+            sourced_pos_clock(fb_v2, pos_v2, &clk_v2, &used_v2) == 0 &&
+            fix_matches(pos_v2, clk_v2, used_v2, SMOKE_B_POSITIONING_FB_EXACT_POS_BITS,
+                        SMOKE_B_POSITIONING_FB_EXACT_CLOCK_BITS, SMOKE_B_POSITIONING_FB_EXACT_USED);
+        sidereon_sourced_solution_free(fb_v2);
+        SidereonSppSolvePolicy limits = inputs_v3.base.policy;
+        limits.validation.max_pdop_enabled = true;
+        limits.validation.max_pdop = 0.1;
+        fb_options.policy = &limits;
+        fb_v2 = (SidereonSourcedSolution *)(uintptr_t)1;
+        fb_v2_ok = fb_v2_ok &&
+                   sidereon_solve_with_fallback_v2(precise_set, 1, broadcast, &inputs_v3,
+                                                   &fb_options, &fb_v2) ==
+                       SIDEREON_FALLBACK_STATUS_PRECISE_SOLVE &&
+                   fb_v2 == NULL;
+        if (!fb_v2_ok) {
+            sidereon_sourced_solution_free(fb_exact);
+            sidereon_spp_solution_free(broadcast_sol);
+            (void)fail("broadcast: fallback with options", 1);
+            goto cleanup;
+        }
+    }
     double pos_e[3];
     double clk_e;
     size_t used_e;

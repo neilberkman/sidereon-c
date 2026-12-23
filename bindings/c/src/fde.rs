@@ -1156,12 +1156,11 @@ pub unsafe extern "C" fn sidereon_fde_solution_free(sol: *mut SidereonFdeSolutio
 // serialize from the handle, release with the matching _free.
 
 fn robust_config_value_from_c(config: &SidereonSppRobustConfig) -> RobustConfig {
-    let mut o = RobustConfig::default();
-    o.huber_k = config.huber_k;
-    o.scale_floor_m = config.scale_floor_m;
-    o.max_outer = config.max_outer;
-    o.outer_tol_m = config.outer_tol_m;
-    o
+    RobustConfig::default()
+        .with_huber_k(config.huber_k)
+        .with_scale_floor_m(config.scale_floor_m)
+        .with_max_outer(config.max_outer)
+        .with_outer_tol_m(config.outer_tol_m)
 }
 
 fn default_fde_options() -> SidereonFdeOptions {

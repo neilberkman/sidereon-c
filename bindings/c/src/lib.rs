@@ -2230,6 +2230,12 @@ fn default_solve_policy() -> SidereonSppSolvePolicy {
     }
 }
 
+/// Whether a solve adds geodetic coordinates unless the caller says otherwise:
+/// the engine's default, the same for every solve.
+fn default_with_geodetic() -> bool {
+    CoreStaticSolveOptions::default().with_geodetic
+}
+
 fn default_spp_inputs_v2() -> SidereonSppInputsV2 {
     let defaults = SolveInputs::default();
     SidereonSppInputsV2 {
@@ -2247,7 +2253,7 @@ fn default_spp_inputs_v2() -> SidereonSppInputsV2 {
             pressure_hpa: defaults.met.pressure_hpa,
             temperature_k: defaults.met.temperature_k,
             relative_humidity: defaults.met.relative_humidity,
-            with_geodetic: false,
+            with_geodetic: default_with_geodetic(),
             pseudorange_code: SidereonPseudorangeCode::SingleFrequency as u32,
         },
         beidou_klobuchar_enabled: false,
@@ -2344,12 +2350,11 @@ unsafe fn glonass_channels_from_c(
 
 fn robust_config_from_c(inputs: &SidereonSppInputsV2) -> Option<RobustConfig> {
     inputs.robust_enabled.then(|| {
-        let mut o = RobustConfig::default();
-        o.huber_k = inputs.robust.huber_k;
-        o.scale_floor_m = inputs.robust.scale_floor_m;
-        o.max_outer = inputs.robust.max_outer;
-        o.outer_tol_m = inputs.robust.outer_tol_m;
-        o
+        RobustConfig::default()
+            .with_huber_k(inputs.robust.huber_k)
+            .with_scale_floor_m(inputs.robust.scale_floor_m)
+            .with_max_outer(inputs.robust.max_outer)
+            .with_outer_tol_m(inputs.robust.outer_tol_m)
     })
 }
 
@@ -2383,13 +2388,12 @@ fn validation_options_from_c(
     validation: &SidereonSppValidationOptions,
 ) -> SolutionValidationOptions {
     if use_validation_options {
-        let mut o = SolutionValidationOptions::default();
-        o.max_gdop = validation.max_gdop_enabled.then_some(validation.max_gdop);
-        o.max_pdop = validation.max_pdop_enabled.then_some(validation.max_pdop);
-        o.min_plausible_radius_m = validation.min_plausible_radius_m;
-        o.max_plausible_radius_m = validation.max_plausible_radius_m;
-        o.max_converged_residual_rms_m = validation.max_converged_residual_rms_m;
-        o
+        SolutionValidationOptions::default()
+            .with_max_gdop(validation.max_gdop_enabled.then_some(validation.max_gdop))
+            .with_max_pdop(validation.max_pdop_enabled.then_some(validation.max_pdop))
+            .with_min_plausible_radius_m(validation.min_plausible_radius_m)
+            .with_max_plausible_radius_m(validation.max_plausible_radius_m)
+            .with_max_converged_residual_rms_m(validation.max_converged_residual_rms_m)
     } else {
         SolutionValidationOptions::default()
     }

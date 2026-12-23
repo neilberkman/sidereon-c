@@ -942,7 +942,9 @@ position and velocity evaluation.
   `SidereonEphemerisSourceRef` sampling and optional-clock contract across
   broadcast, precise, SBAS-corrected, and SSR-corrected sources, prediction
   quality and continuity over receiver grids (`sidereon_prediction_quality_*`),
-  solving with precise-to-broadcast fallback and staleness reporting,
+  solving with precise-to-broadcast fallback and staleness reporting, with
+  models, validation limits and separate broadcast inputs
+  (`sidereon_solve_with_fallback_v2`),
   scale-aware time conversions, and Earth-orientation handling.
 - **Satellite metadata and dated catalogs.** IGS satellite metadata SINEX
   parsing and dated SVN/PRN/block/mass/CoM/eccentricity/power queries

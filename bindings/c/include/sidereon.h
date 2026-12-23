@@ -240,6 +240,11 @@
 #define SIDEREON_EXACT_PASS_OPTIONS_V1_ABI 1
 
 /**
+ * ABI version for SidereonFallbackOptions.
+ */
+#define SIDEREON_FALLBACK_OPTIONS_ABI_VERSION 1
+
+/**
  * ABI version for `SidereonGapFitOptions`.
  */
 #define SIDEREON_GAP_FIT_OPTIONS_ABI_VERSION 1
@@ -5028,6 +5033,21 @@ typedef enum SidereonTleRecordIssue {
 } SidereonTleRecordIssue;
 
 /**
+ * SGP4 operation mode selector. Pass these values as uint32_t opsmode
+ * arguments.
+ */
+typedef enum SidereonTleOpsMode {
+    /**
+     * AFSPC-compatible mode.
+     */
+    SIDEREON_TLE_OPS_MODE_AFSPC = 0,
+    /**
+     * Improved Vallado mode.
+     */
+    SIDEREON_TLE_OPS_MODE_IMPROVED = 1,
+} SidereonTleOpsMode;
+
+/**
  * Dense subproblem solver used by trust-region least squares.
  */
 typedef enum SidereonTrustRegionSolve {
@@ -6351,21 +6371,6 @@ typedef enum SidereonVelocityObservable {
      */
     SIDEREON_VELOCITY_OBSERVABLE_DOPPLER = 1,
 } SidereonVelocityObservable;
-
-/**
- * SGP4 operation mode selector. Pass these values as uint32_t opsmode
- * arguments.
- */
-typedef enum SidereonTleOpsMode {
-    /**
-     * AFSPC-compatible mode.
-     */
-    SIDEREON_TLE_OPS_MODE_AFSPC = 0,
-    /**
-     * Improved Vallado mode.
-     */
-    SIDEREON_TLE_OPS_MODE_IMPROVED = 1,
-} SidereonTleOpsMode;
 
 /**
  * TLE checksum-reading policy. Pass these values as uint32_t policy
@@ -17903,6 +17908,7 @@ typedef struct SidereonObservation {
 /**
  * Caller-populated inputs for a single SPP solve. Mirrors the engine solve
  * input field for field; the binding adds no defaults or modeling of its own.
+ * Initialize with sidereon_spp_inputs_init for the engine's defaults.
  */
 typedef struct SidereonSppInputs {
     /**
@@ -17958,7 +17964,9 @@ typedef struct SidereonSppInputs {
      */
     double relative_humidity;
     /**
-     * Also recover the geodetic (lat/lon/height) form of the position.
+     * Also recover the geodetic (lat/lon/height) form of the position. The init
+     * functions set the engine's default; in a struct filled with zeros it is
+     * false.
      */
     bool with_geodetic;
     /**
@@ -19525,6 +19533,55 @@ typedef struct SidereonExactPassOptionsV1 {
      */
     bool permissive_ut1;
 } SidereonExactPassOptionsV1;
+
+/**
+ * Configurable staleness cap for product selection. A selection that would rely
+ * on a product older than max_staleness_s is rejected rather than returning data
+ * past the cap. Build one with sidereon_staleness_policy_default / _days /
+ * _seconds.
+ */
+typedef struct SidereonStalenessPolicy {
+    /**
+     * Maximum tolerated staleness, seconds.
+     */
+    double max_staleness_s;
+} SidereonStalenessPolicy;
+
+/**
+ * Options of `sidereon_solve_with_fallback_v2`. Initialize with
+ * `sidereon_fallback_options_init`.
+ */
+typedef struct SidereonFallbackOptions {
+    /**
+     * Must remain the initialized `sizeof(SidereonFallbackOptions)`.
+     */
+    uint32_t struct_size;
+    /**
+     * Must remain SIDEREON_FALLBACK_OPTIONS_ABI_VERSION.
+     */
+    uint32_t abi_version;
+    /**
+     * How old a precise product may be before broadcast is used.
+     */
+    struct SidereonStalenessPolicy staleness;
+    /**
+     * Arithmetic of NeQuick-G on both sources, a SidereonNequickGArithmetic
+     * code.
+     */
+    uint32_t nequick_g_arithmetic;
+    /**
+     * Limits and coarse search for the solve on either source, or NULL to
+     * return every fix. With `use_validation_options` false the engine's
+     * default limits apply, which is not the same as NULL.
+     */
+    const struct SidereonSppSolvePolicy *policy;
+    /**
+     * Inputs of the solve on broadcast, or NULL for those of the precise
+     * solve. They are for models that depend on the source, such as ionosphere
+     * coefficients of the navigation product.
+     */
+    const struct SidereonSppInputsV3 *broadcast_inputs;
+} SidereonFallbackOptions;
 
 /**
  * One RAIM per-satellite inverse-variance weight for an FDE solve. Supplied as
@@ -35132,19 +35189,6 @@ typedef struct SidereonTcaScreeningConjunctionHit {
 } SidereonTcaScreeningConjunctionHit;
 
 /**
- * Configurable staleness cap for product selection. A selection that would rely
- * on a product older than max_staleness_s is rejected rather than returning data
- * past the cap. Build one with sidereon_staleness_policy_default / _days /
- * _seconds.
- */
-typedef struct SidereonStalenessPolicy {
-    /**
-     * Maximum tolerated staleness, seconds.
-     */
-    double max_staleness_s;
-} SidereonStalenessPolicy;
-
-/**
  * Staleness provenance attached to every selection result and to a precise
  * fallback fix. Epoch fields are seconds since the J2000 epoch; staleness_s is
  * requested - source and is never negative.
@@ -36437,7 +36481,8 @@ typedef struct SidereonStaticPositionOptions {
      */
     double initial_position_m[3];
     /**
-     * Whether to include the geodetic position in the result.
+     * Whether to include the geodetic position in the result. The init functions
+     * set the engine's default; in a struct filled with zeros it is false.
      */
     bool with_geodetic;
     /**
@@ -49303,6 +49348,15 @@ enum SidereonStatus sidereon_exact_pass_list_values(const struct SidereonExactPa
  * Safety: `out_options` must point to writable storage.
  */
 enum SidereonStatus sidereon_exact_pass_options_v1_init(struct SidereonExactPassOptionsV1 *out_options);
+
+/**
+ * Initialize fallback options with the engine's defaults: the default
+ * staleness limit, exact NeQuick-G, no policy and no separate broadcast inputs.
+ *
+ * Safety: `out_options` must point to writable storage for one
+ * SidereonFallbackOptions.
+ */
+enum SidereonStatus sidereon_fallback_options_init(struct SidereonFallbackOptions *out_options);
 
 /**
  * Fill *out_options with the default FDE options: sidereon-core's
@@ -72814,6 +72868,11 @@ enum SidereonStatus sidereon_solve_broadcast(const struct SidereonBroadcastEphem
  * Solve SPP position from broadcast ephemeris and attach a Doppler velocity
  * solution when the Doppler rows are usable.
  *
+ * `inputs->policy` applies to the position when it is stated: with a coarse
+ * search, or with a limit that differs from the engine's defaults. A position it
+ * refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
+ * function leaves them state no policy, and every fix is returned.
+ *
  * Safety: broadcast must be a live handle; inputs must point to a valid SPP V2
  * input; doppler_observations points to doppler_count rows or is NULL when
  * count is 0; out_solution must point to storage for a SidereonSppDopplerSolution*.
@@ -72826,9 +72885,12 @@ enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity(const struct 
 
 /**
  * Solve SPP and Doppler velocity with an explicit Earth rotation convention.
- * NULL options select RTKLIB resdop. The solver uses the engine's built-in
- * solve policy and refuses non-default `inputs.policy` settings with
- * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * NULL options select RTKLIB resdop.
+ *
+ * `inputs->policy` applies to the position when it is stated: with a coarse
+ * search, or with a limit that differs from the engine's defaults. A position it
+ * refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
+ * function leaves them state no policy, and every fix is returned.
  */
 enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity_v2(const struct SidereonBroadcastEphemeris *broadcast,
                                                                       const struct SidereonSppInputsV2 *inputs,
@@ -72841,8 +72903,12 @@ enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity_v2(const stru
  * Solve SPP and Doppler velocity from broadcast ephemeris using
  * `SidereonSppInputsV3` (exposing Galileo NeQuick-G, SBAS iono grid, QZSS
  * clock model, and troposphere model) and explicit Doppler Earth-rotation
- * options. NULL options select RTKLIB resdop. Non-default `inputs.base.policy`
- * settings are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * options. NULL options select RTKLIB resdop.
+ *
+ * `inputs->base.policy` applies to the position when it is stated: with a coarse
+ * search, or with a limit that differs from the engine's defaults. A position it
+ * refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
+ * function leaves them state no policy, and every fix is returned.
  */
 enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity_v3(const struct SidereonBroadcastEphemeris *broadcast,
                                                                       const struct SidereonSppInputsV3 *inputs,
@@ -73674,6 +73740,11 @@ enum SidereonStatus sidereon_solve_spp_v3_with_nequick_g_arithmetic(const struct
  * Solve SPP position from an SP3 source and attach a Doppler velocity solution
  * when the Doppler rows are usable.
  *
+ * `inputs->policy` applies to the position when it is stated: with a coarse
+ * search, or with a limit that differs from the engine's defaults. A position it
+ * refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
+ * function leaves them state no policy, and every fix is returned.
+ *
  * Safety: sp3 must be a live handle; inputs must point to a valid SPP V2 input;
  * doppler_observations points to doppler_count rows or is NULL when count is 0;
  * out_solution must point to storage for a SidereonSppDopplerSolution*.
@@ -73686,9 +73757,12 @@ enum SidereonStatus sidereon_solve_spp_with_doppler_velocity(const struct Sidere
 
 /**
  * Solve SPP and Doppler velocity with an explicit Earth rotation convention.
- * NULL options select RTKLIB resdop. The solver uses the engine's built-in
- * solve policy and refuses non-default `inputs.policy` settings with
- * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * NULL options select RTKLIB resdop.
+ *
+ * `inputs->policy` applies to the position when it is stated: with a coarse
+ * search, or with a limit that differs from the engine's defaults. A position it
+ * refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
+ * function leaves them state no policy, and every fix is returned.
  */
 enum SidereonStatus sidereon_solve_spp_with_doppler_velocity_v2(const struct SidereonSp3 *sp3,
                                                                 const struct SidereonSppInputsV2 *inputs,
@@ -73701,8 +73775,12 @@ enum SidereonStatus sidereon_solve_spp_with_doppler_velocity_v2(const struct Sid
  * Solve SPP and Doppler velocity from an SP3 source using `SidereonSppInputsV3`
  * (exposing Galileo NeQuick-G, SBAS iono grid, QZSS clock model, and
  * troposphere model) and explicit Doppler Earth-rotation options. NULL options
- * select RTKLIB resdop. Non-default `inputs.base.policy` settings are refused
- * with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * select RTKLIB resdop.
+ *
+ * `inputs->base.policy` applies to the position when it is stated: with a coarse
+ * search, or with a limit that differs from the engine's defaults. A position it
+ * refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
+ * function leaves them state no policy, and every fix is returned.
  */
 enum SidereonStatus sidereon_solve_spp_with_doppler_velocity_v3(const struct SidereonSp3 *sp3,
                                                                 const struct SidereonSppInputsV3 *inputs,
@@ -74031,6 +74109,46 @@ enum SidereonFallbackStatus sidereon_solve_with_fallback(const struct SidereonSp
                                                          const struct SidereonSppInputs *inputs,
                                                          struct SidereonStalenessPolicy policy,
                                                          struct SidereonSourcedSolution **out_solution);
+
+/**
+ * `sidereon_solve_with_fallback` with the complete SPP inputs and with
+ * options: limits and a coarse search for the solve on either source, and
+ * separate inputs for the solve on broadcast.
+ *
+ * `options` may be NULL for the defaults. Without `options->policy` and
+ * `options->broadcast_inputs` the solution, its source and the status are those
+ * of `sidereon_solve_with_fallback` for the same inputs.
+ *
+ * `options->policy` applies to the fix of either source. The source is chosen by
+ * whether a product can give a fix, not by whether the policy accepts it: a fix
+ * of the selected precise product that the policy refuses is
+ * `SIDEREON_FALLBACK_STATUS_PRECISE_SOLVE`, also for a stale product, and
+ * broadcast is not tried in its place. A refused broadcast fix is
+ * `SIDEREON_FALLBACK_STATUS_BROADCAST_SOLVE`. With a coarse search the fix can
+ * come from another start than the initial guess.
+ *
+ * `options->broadcast_inputs` must state the same measurement bit for bit:
+ * observations and their order, pseudorange code, receive time, second of day
+ * and day of year, and the same `with_geodetic`. Anything else is
+ * `SIDEREON_FALLBACK_STATUS_INVALID_ARGUMENT` before any solve. The policy inside
+ * either inputs struct is not used here; a value other than that of the init
+ * function is refused with the same status.
+ *
+ * The typed error is in `SIDEREON_ENGINE_ERROR_FAMILY_SPP` with the kind
+ * `fallback_precise` or `fallback_broadcast` and the refused limit or solve error
+ * as `cause`, or `fallback_broadcast_inputs` with the name of the field.
+ *
+ * Safety: precise must point to precise_count readable SidereonSp3 pointers (or
+ * be NULL when precise_count is 0); broadcast and inputs must be live; options and
+ * the structs it points to must be readable; out_solution must point to storage
+ * for a SidereonSourcedSolution*.
+ */
+enum SidereonFallbackStatus sidereon_solve_with_fallback_v2(const struct SidereonSp3 *const *precise,
+                                                            size_t precise_count,
+                                                            const struct SidereonBroadcastEphemeris *broadcast,
+                                                            const struct SidereonSppInputsV3 *inputs,
+                                                            const struct SidereonFallbackOptions *options,
+                                                            struct SidereonSourcedSolution **out_solution);
 
 /**
  * Compute a timing CRLB and DOP for a proposed source location.
@@ -76607,6 +76725,18 @@ enum SidereonStatus sidereon_spp_inputs_from_rtcm_msm_v2(const struct SidereonRt
                                                          const struct SidereonRtcmSppEpochTime *times,
                                                          size_t time_count,
                                                          struct SidereonRinexSppInputs **out_inputs);
+
+/**
+ * Initialize the ordinary SPP inputs with the engine's defaults. Set the
+ * observations, the receive time and the initial guess after this call.
+ *
+ * `with_geodetic` is an ordinary flag: in a struct filled with zeros it is
+ * false, and the solution then has no geodetic coordinates. After this call it
+ * has the engine's default.
+ *
+ * Safety: out_inputs must point to a SidereonSppInputs.
+ */
+enum SidereonStatus sidereon_spp_inputs_init(struct SidereonSppInputs *out_inputs);
 
 /**
  * Initialize an SPP V2 input struct with engine defaults for optional controls.
@@ -80027,6 +80157,13 @@ enum SidereonStatus sidereon_tle_look_angles_at_instants_with_validity(const str
  */
 enum SidereonStatus sidereon_tle_metadata(const struct SidereonTle *tle,
                                           struct SidereonTleMetadata *out_metadata);
+
+/**
+ * The engine's default SGP4 operation mode, for callers that take none from
+ * their own user. No function that takes an opsmode replaces a value by it: 0
+ * is SIDEREON_TLE_OPS_MODE_AFSPC, also in a struct filled with zeros.
+ */
+enum SidereonTleOpsMode sidereon_tle_ops_mode_default(void);
 
 /**
  * Propagate a TLE over UTC unix-microsecond epochs. On success writes a newly

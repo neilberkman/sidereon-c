@@ -1,4 +1,7 @@
 use super::*;
+use sidereon_core::positioning::{
+    solve_with_fallback_with_options, FallbackOptions, FallbackPolicyError,
+};
 
 fn ppp_auto_init_error_value(
     error: &sidereon_core::precise_positioning::PppAutoInitError,
@@ -1038,6 +1041,267 @@ pub unsafe extern "C" fn sidereon_solve_with_fallback(
             }
         },
     )
+}
+
+/// ABI version for SidereonFallbackOptions.
+pub const SIDEREON_FALLBACK_OPTIONS_ABI_VERSION: u32 = 1;
+
+/// Options of `sidereon_solve_with_fallback_v2`. Initialize with
+/// `sidereon_fallback_options_init`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonFallbackOptions {
+    /// Must remain the initialized `sizeof(SidereonFallbackOptions)`.
+    pub struct_size: u32,
+    /// Must remain SIDEREON_FALLBACK_OPTIONS_ABI_VERSION.
+    pub abi_version: u32,
+    /// How old a precise product may be before broadcast is used.
+    pub staleness: SidereonStalenessPolicy,
+    /// Arithmetic of NeQuick-G on both sources, a SidereonNequickGArithmetic
+    /// code.
+    pub nequick_g_arithmetic: u32,
+    /// Limits and coarse search for the solve on either source, or NULL to
+    /// return every fix. With `use_validation_options` false the engine's
+    /// default limits apply, which is not the same as NULL.
+    pub policy: *const SidereonSppSolvePolicy,
+    /// Inputs of the solve on broadcast, or NULL for those of the precise
+    /// solve. They are for models that depend on the source, such as ionosphere
+    /// coefficients of the navigation product.
+    pub broadcast_inputs: *const SidereonSppInputsV3,
+}
+
+/// Initialize fallback options with the engine's defaults: the default
+/// staleness limit, exact NeQuick-G, no policy and no separate broadcast inputs.
+///
+/// Safety: `out_options` must point to writable storage for one
+/// SidereonFallbackOptions.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fallback_options_init(
+    out_options: *mut SidereonFallbackOptions,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_fallback_options_init";
+    ffi_boundary(FN, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_options, FN, "out_options"));
+        *out = default_fallback_options();
+        SidereonStatus::Ok
+    })
+}
+
+fn default_fallback_options() -> SidereonFallbackOptions {
+    let defaults = FallbackOptions::default();
+    SidereonFallbackOptions {
+        struct_size: std::mem::size_of::<SidereonFallbackOptions>() as u32,
+        abi_version: SIDEREON_FALLBACK_OPTIONS_ABI_VERSION,
+        staleness: SidereonStalenessPolicy {
+            max_staleness_s: defaults.staleness.max_staleness_s,
+        },
+        nequick_g_arithmetic: SidereonNequickGArithmetic::Exact as u32,
+        policy: ptr::null(),
+        broadcast_inputs: ptr::null(),
+    }
+}
+
+/// `sidereon_solve_with_fallback` with the complete SPP inputs and with
+/// options: limits and a coarse search for the solve on either source, and
+/// separate inputs for the solve on broadcast.
+///
+/// `options` may be NULL for the defaults. Without `options->policy` and
+/// `options->broadcast_inputs` the solution, its source and the status are those
+/// of `sidereon_solve_with_fallback` for the same inputs.
+///
+/// `options->policy` applies to the fix of either source. The source is chosen by
+/// whether a product can give a fix, not by whether the policy accepts it: a fix
+/// of the selected precise product that the policy refuses is
+/// `SIDEREON_FALLBACK_STATUS_PRECISE_SOLVE`, also for a stale product, and
+/// broadcast is not tried in its place. A refused broadcast fix is
+/// `SIDEREON_FALLBACK_STATUS_BROADCAST_SOLVE`. With a coarse search the fix can
+/// come from another start than the initial guess.
+///
+/// `options->broadcast_inputs` must state the same measurement bit for bit:
+/// observations and their order, pseudorange code, receive time, second of day
+/// and day of year, and the same `with_geodetic`. Anything else is
+/// `SIDEREON_FALLBACK_STATUS_INVALID_ARGUMENT` before any solve. The policy inside
+/// either inputs struct is not used here; a value other than that of the init
+/// function is refused with the same status.
+///
+/// The typed error is in `SIDEREON_ENGINE_ERROR_FAMILY_SPP` with the kind
+/// `fallback_precise` or `fallback_broadcast` and the refused limit or solve error
+/// as `cause`, or `fallback_broadcast_inputs` with the name of the field.
+///
+/// Safety: precise must point to precise_count readable SidereonSp3 pointers (or
+/// be NULL when precise_count is 0); broadcast and inputs must be live; options and
+/// the structs it points to must be readable; out_solution must point to storage
+/// for a SidereonSourcedSolution*.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_with_fallback_v2(
+    precise: *const *const SidereonSp3,
+    precise_count: usize,
+    broadcast: *const SidereonBroadcastEphemeris,
+    inputs: *const SidereonSppInputsV3,
+    options: *const SidereonFallbackOptions,
+    out_solution: *mut *mut SidereonSourcedSolution,
+) -> SidereonFallbackStatus {
+    const FN: &str = "sidereon_solve_with_fallback_v2";
+    engine_error_operation_boundary(FN, SidereonFallbackStatus::Panic, || {
+        let out_solution = fb_try!(require_out(out_solution, FN, "out_solution"));
+        fb_try!(reject_output_overlaps_handle(
+            FN,
+            out_solution,
+            "out_solution",
+            broadcast,
+            "broadcast"
+        ));
+        let handles = require_slice(precise, precise_count, FN, "products");
+        for (index, &handle) in handles.iter().copied().flatten().enumerate() {
+            fb_try!(reject_output_overlaps_handle(
+                FN,
+                out_solution,
+                "out_solution",
+                handle,
+                &format!("products[{index}]"),
+            ));
+        }
+        let read = (|| {
+            handles?;
+            let broadcast = require_ref(broadcast, FN, "broadcast")?;
+            let inputs = require_ref(inputs, FN, "inputs")?;
+            let options = match options.as_ref() {
+                Some(options) => *options,
+                None => default_fallback_options(),
+            };
+            check_fallback_options(FN, &options)?;
+            let arithmetic = nequick_g_arithmetic_from_c(FN, options.nequick_g_arithmetic)?;
+            let policy = match options.policy.as_ref() {
+                Some(policy) => Some(solve_policy_from_c(FN, policy)?),
+                None => None,
+            };
+            let set = sp3_products_from_c(FN, precise, precise_count)?;
+            let precise_inputs = fallback_inputs_from_c(inputs)?;
+            let broadcast_inputs = match options.broadcast_inputs.as_ref() {
+                Some(other) => {
+                    if other.base.base.with_geodetic != inputs.base.base.with_geodetic {
+                        set_last_error(format!(
+                            "{FN}: the broadcast inputs differ from the precise inputs in with_geodetic"
+                        ));
+                        return Err(SidereonStatus::InvalidArgument);
+                    }
+                    Some(fallback_inputs_from_c(other)?)
+                }
+                None => None,
+            };
+            let staleness = StalenessPolicy {
+                max_staleness_s: options.staleness.max_staleness_s,
+            };
+            Ok((
+                broadcast,
+                set,
+                precise_inputs,
+                broadcast_inputs,
+                FallbackOptions::default()
+                    .with_staleness(staleness)
+                    .with_geodetic(inputs.base.base.with_geodetic)
+                    .with_policy(policy),
+                arithmetic,
+            ))
+        })();
+        *out_solution = ptr::null_mut();
+        let (broadcast, set, precise_inputs, broadcast_inputs, core_options, arithmetic) =
+            fb_try!(read);
+        let source = NequickGArithmeticSource::new(broadcast.inner.as_ref(), arithmetic);
+        match solve_with_fallback_with_options(
+            &set,
+            &source,
+            &precise_inputs,
+            core_options.with_broadcast_inputs(broadcast_inputs.as_ref()),
+        ) {
+            Ok(sourced) => {
+                write_boxed_handle(
+                    out_solution,
+                    SidereonSourcedSolution {
+                        solution: sourced.solution,
+                        source: sourced.source,
+                    },
+                );
+                SidereonFallbackStatus::Ok
+            }
+            Err(err) => map_fallback_policy_error(FN, &err),
+        }
+    })
+}
+
+fn check_fallback_options(
+    fn_name: &str,
+    options: &SidereonFallbackOptions,
+) -> Result<(), SidereonStatus> {
+    let expected_size = std::mem::size_of::<SidereonFallbackOptions>();
+    if options.struct_size as usize != expected_size {
+        set_last_error(format!(
+            "{fn_name}: options struct_size must be {expected_size}"
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    if options.abi_version != SIDEREON_FALLBACK_OPTIONS_ABI_VERSION {
+        set_last_error(format!(
+            "{fn_name}: unsupported options abi_version {}",
+            options.abi_version
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    Ok(())
+}
+
+unsafe fn fallback_inputs_from_c(
+    inputs: &SidereonSppInputsV3,
+) -> Result<SolveInputs, SidereonStatus> {
+    const FN: &str = "sidereon_solve_with_fallback_v2";
+    crate::spp::reject_non_default_solve_policy(
+        FN,
+        &inputs.base.policy,
+        "the inputs of the fallback solve, state it in options.policy",
+    )?;
+    crate::spp::build_spp_solve_inputs_v3(FN, inputs)
+}
+
+fn map_fallback_policy_error(fn_name: &str, err: &FallbackPolicyError) -> SidereonFallbackStatus {
+    use crate::engine_error::solve_policy_error_value;
+    set_last_error(format!("{fn_name}: {err}"));
+    let message = err.to_string();
+    let (status, error) = match err {
+        FallbackPolicyError::Precise(cause) => (
+            SidereonFallbackStatus::PreciseSolve,
+            serde_json::json!({
+                "kind": "fallback_precise",
+                "fields": {"message": message, "cause": solve_policy_error_value(cause)},
+            }),
+        ),
+        FallbackPolicyError::Broadcast(cause) => (
+            SidereonFallbackStatus::BroadcastSolve,
+            serde_json::json!({
+                "kind": "fallback_broadcast",
+                "fields": {"message": message, "cause": solve_policy_error_value(cause)},
+            }),
+        ),
+        FallbackPolicyError::BroadcastInputs { field } => (
+            SidereonFallbackStatus::InvalidArgument,
+            serde_json::json!({
+                "kind": "fallback_broadcast_inputs",
+                "fields": {"message": message, "field": field},
+            }),
+        ),
+        _ => (
+            SidereonFallbackStatus::InvalidArgument,
+            serde_json::json!({"kind": "unknown", "fields": {"message": message}}),
+        ),
+    };
+    crate::engine_error::record_engine_error(
+        crate::engine_error::SidereonEngineErrorFamily::Spp,
+        fn_name,
+        error,
+    );
+    if ut1_refusal(err) {
+        return SidereonFallbackStatus::Ut1OutsideCoverage;
+    }
+    status
 }
 
 /// Solve a moving-baseline RTK arc: each epoch carries its own base ECEF
@@ -3110,10 +3374,9 @@ pub(crate) fn solve_policy_from_c(
     } else {
         None
     };
-    Ok(SolvePolicy {
-        validation,
-        coarse_search_seeds,
-    })
+    Ok(SolvePolicy::default()
+        .with_validation(validation)
+        .with_coarse_search_seeds(coarse_search_seeds))
 }
 
 unsafe fn rtk_epochs_from_c(
