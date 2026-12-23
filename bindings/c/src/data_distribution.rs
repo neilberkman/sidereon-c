@@ -606,7 +606,7 @@ pub(crate) fn exact_cache_error_value(error: &ExactCacheError) -> Value {
     }
 }
 
-fn map_catalog_error(fn_name: &str, error: DataCatalogError) -> SidereonStatus {
+pub(super) fn map_catalog_error(fn_name: &str, error: DataCatalogError) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::Catalog,
         fn_name,
@@ -708,7 +708,7 @@ pub(super) fn fixed_text<const N: usize>(
     Ok(output)
 }
 
-fn invalid_discriminant(fn_name: &str, label: &str, value: u32) -> SidereonStatus {
+pub(super) fn invalid_discriminant(fn_name: &str, label: &str, value: u32) -> SidereonStatus {
     set_last_error(format!(
         "{fn_name}: {label} has invalid discriminant {value}"
     ));
@@ -1061,7 +1061,7 @@ struct ProductInputs {
     issue: *const c_char,
 }
 
-unsafe fn center_from_c(
+pub(super) unsafe fn center_from_c(
     fn_name: &str,
     label: &str,
     center: *const c_char,
@@ -1834,11 +1834,239 @@ pub unsafe extern "C" fn sidereon_data_product_identity_cache_key(
     })
 }
 
+/// Root of the product cache layout, relative to the cache directory. Every
+/// path of `sidereon_data_product_cache_relpath` is below it.
+///
+/// Uses the standard variable-length byte-output contract; the text is not
+/// null-terminated.
+///
+/// Safety: `out` must have `out_len` writable bytes or be NULL when `out_len`
+/// is zero; both count pointers must be live.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_data_product_cache_layout_root(
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_data_product_cache_layout_root";
+    clear_outputs!([out_written, out_required; out => out_len], []);
+    engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(FN_NAME, out_written, out_required));
+        c_try!(copy_prefix_to_c(
+            FN_NAME,
+            "out",
+            core_data::PRODUCT_CACHE_LAYOUT_ROOT.as_bytes(),
+            out,
+            out_len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Stable path of an identity and distributor below a product cache root:
+/// `products/v1/<source>/<family>/<key>/<official filename>` with `/` as
+/// separator.
+///
+/// The path names the entry of the identity; normally there is no file at the
+/// path itself. The committed files are below
+/// `<its directory>/.sidereon-cache-v3/entries/<entry id>/` and change with
+/// every commit, so pass the path to `sidereon_exact_cache_open`,
+/// `sidereon_exact_cache_open_single_flight` or
+/// `sidereon_exact_cache_read_unlocked`. An identity with and one without a
+/// format version have different paths. `source` is one of
+/// SidereonDistributionSource_*. Delegates to
+/// `ProductIdentity::cache_product_relpath`.
+///
+/// Uses the standard variable-length byte-output contract; the text is not
+/// null-terminated.
+///
+/// Safety: `identity` and both count pointers must be live; `out` must have
+/// `out_len` writable bytes or be NULL when `out_len` is zero.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_data_product_cache_relpath(
+    identity: *const SidereonProductIdentity,
+    source: u32,
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_data_product_cache_relpath";
+    clear_outputs!([out_written, out_required; out => out_len], [identity]);
+    engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(FN_NAME, out_written, out_required));
+        let identity = c_try!(require_identity(FN_NAME, "identity", identity));
+        let source = c_try!(source_from_c(FN_NAME, "source", source));
+        let path = c_try!(identity
+            .cache_product_relpath(source)
+            .map_err(|error| map_catalog_error(FN_NAME, error)));
+        c_try!(copy_prefix_to_c(
+            FN_NAME,
+            "out",
+            path.as_bytes(),
+            out,
+            out_len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+unsafe fn require_identity(
+    fn_name: &str,
+    label: &str,
+    identity: *const SidereonProductIdentity,
+) -> Result<ProductIdentity, SidereonStatus> {
+    require_ref(identity, fn_name, label).and_then(|identity| identity_from_c(fn_name, identity))
+}
+
+/// Copy an identity without its format version, as the catalog gives it.
+/// Delegates to `ProductIdentity::without_format_version`.
+///
+/// Safety: `identity` must be readable; `out_identity` must reference writable
+/// storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_data_product_identity_without_format_version(
+    identity: *const SidereonProductIdentity,
+    out_identity: *mut SidereonProductIdentity,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_data_product_identity_without_format_version";
+    clear_outputs!([out_identity], [identity]);
+    engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        let identity = c_try!(require_identity(FN_NAME, "identity", identity));
+        let open = c_try!(identity_to_c(FN_NAME, &identity.without_format_version()));
+        *c_try!(require_out(out_identity, FN_NAME, "out_identity")) = open;
+        SidereonStatus::Ok
+    })
+}
+
+/// Whether `available` is a product that `requested` asks for.
+///
+/// Every field except the format version has to be equal. A request without a
+/// format version accepts any version, also an unknown one. A stated version
+/// accepts exactly the same version and never an unknown one. Delegates to
+/// `ProductIdentity::is_satisfied_by`.
+///
+/// Safety: both identities must be readable; `out_satisfied` must reference
+/// writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_data_product_identity_is_satisfied_by(
+    requested: *const SidereonProductIdentity,
+    available: *const SidereonProductIdentity,
+    out_satisfied: *mut bool,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_data_product_identity_is_satisfied_by";
+    clear_outputs!([out_satisfied], [requested, available]);
+    engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        let requested = c_try!(require_identity(FN_NAME, "requested", requested));
+        let available = c_try!(require_identity(FN_NAME, "available", available));
+        *c_try!(require_out(out_satisfied, FN_NAME, "out_satisfied")) =
+            requested.is_satisfied_by(&available);
+        SidereonStatus::Ok
+    })
+}
+
+/// Whether a cached entry may serve `requested` from `source`.
+///
+/// `entry_source` and `entry_resolved` are the distributor and the resolved
+/// identity that the provenance of the entry states. The distributors have to
+/// be equal and the resolved identity has to satisfy the request. The caller
+/// still verifies the bytes and the commit record. Both sources are
+/// SidereonDistributionSource_* values. Delegates to
+/// `ProductIdentity::is_served_by_cached`.
+///
+/// Safety: both identities must be readable; `out_served` must reference
+/// writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_data_product_identity_is_served_by_cached(
+    requested: *const SidereonProductIdentity,
+    source: u32,
+    entry_source: u32,
+    entry_resolved: *const SidereonProductIdentity,
+    out_served: *mut bool,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_data_product_identity_is_served_by_cached";
+    clear_outputs!([out_served], [requested, entry_resolved]);
+    engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        let requested = c_try!(require_identity(FN_NAME, "requested", requested));
+        let source = c_try!(source_from_c(FN_NAME, "source", source));
+        let entry_source = c_try!(source_from_c(FN_NAME, "entry_source", entry_source));
+        let resolved = c_try!(require_identity(FN_NAME, "entry_resolved", entry_resolved));
+        *c_try!(require_out(out_served, FN_NAME, "out_served")) =
+            requested.is_served_by_cached(source, entry_source, &resolved);
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy the other identities whose cached entry may hold the product of a
+/// request.
+///
+/// The format version is part of the cache key. After the entry of the request
+/// itself is absent, read the entries of the returned identities in the
+/// returned order and take the first that is complete and that
+/// `sidereon_data_product_identity_is_served_by_cached` accepts. Leave a damaged
+/// or refused entry as it is. A stated version gives the identity without one;
+/// without a version, SP3 gives versions d, c, b and a, and IONEX gives 1.1 and
+/// 1.0. Other families without a version give none. Delegates to
+/// `ProductIdentity::cache_lookup_alternatives`.
+///
+/// Uses the standard variable-length output contract.
+///
+/// Safety: `identity` and both count pointers must be live; `out` must have
+/// `out_len` writable elements or be NULL when `out_len` is zero.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_data_product_cache_lookup_alternatives(
+    identity: *const SidereonProductIdentity,
+    out: *mut SidereonProductIdentity,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_data_product_cache_lookup_alternatives";
+    clear_outputs!([out_written, out_required; out => out_len], [identity]);
+    engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(FN_NAME, out_written, out_required));
+        let identity = c_try!(require_identity(FN_NAME, "identity", identity));
+        let alternatives = c_try!(identity
+            .cache_lookup_alternatives()
+            .map_err(|error| map_catalog_error(FN_NAME, error)));
+        let alternatives = alternatives
+            .iter()
+            .map(|identity| identity_to_c(FN_NAME, identity))
+            .collect::<Result<Vec<_>, _>>();
+        c_try!(copy_prefix_to_c(
+            FN_NAME,
+            "out",
+            &c_try!(alternatives),
+            out,
+            out_len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
 /// Require available identities to be exactly the declared product set.
 ///
 /// The expected set must be non-empty. Both inputs reject duplicates; missing
 /// and undeclared identities fail. Comparison includes every identity field,
-/// not only the official filename. For SP3 observed/predicted timing, use
+/// not only the official filename.
+///
+/// An expected identity with `has_format_version` 0 accepts the one available
+/// identity that is equal in every other field. A stated version needs exactly
+/// that version, and an available identity without a version does not satisfy
+/// it. Stated versions are served first. If more than one available identity is
+/// left for an expected identity without a version, none is chosen: the
+/// expected identity is missing and all of them are unexpected. The order of
+/// the lists has no influence, and the lists of the error payload are sorted by
+/// identity.
+///
+/// For SP3 observed/predicted timing, use
 /// `sidereon_sp3_prediction_summary`; catalog fields and issue times are not
 /// substitutes for product record flags.
 ///
@@ -5462,6 +5690,150 @@ mod tests {
         assert_eq!(info.family, SidereonEngineErrorFamily::None);
         assert_eq!(info.payload_len, 0);
         assert!(payload_str.is_empty());
+    }
+
+    fn open_identity(
+        center: &str,
+        family: SidereonProductFamily,
+        (year, month, day): (i32, u8, u8),
+        issue: Option<&str>,
+    ) -> SidereonProductIdentity {
+        let center = CString::new(center).unwrap();
+        let issue = issue.map(|issue| CString::new(issue).unwrap());
+        let mut identity = MaybeUninit::<SidereonProductIdentity>::uninit();
+        assert_eq!(
+            unsafe {
+                sidereon_data_product_identity(
+                    center.as_ptr(),
+                    family as u32,
+                    year,
+                    month,
+                    day,
+                    ptr::null(),
+                    issue.as_ref().map_or(ptr::null(), |issue| issue.as_ptr()),
+                    identity.as_mut_ptr(),
+                )
+            },
+            SidereonStatus::Ok
+        );
+        unsafe { identity.assume_init() }
+    }
+
+    /// Expected and available letters, then the missing, unexpected, duplicate
+    /// expected and duplicate available ones. `o` has no format version; `c`,
+    /// `d` and `e` state one, in sorting order.
+    type SetCase = (&'static str, &'static str, Option<[&'static str; 4]>);
+
+    #[test]
+    fn product_set_accepts_an_open_format_version() {
+        let ionex = open_identity(
+            "cod_prd1",
+            SidereonProductFamily::Ionex,
+            (2026, 12, 22),
+            None,
+        );
+        let sp3 = open_identity(
+            "esa_ult",
+            SidereonProductFamily::Sp3,
+            (2026, 10, 30),
+            Some("1800"),
+        );
+        let cases: [SetCase; 23] = [
+            ("o", "c", None),
+            ("o", "o", None),
+            ("c", "c", None),
+            ("c", "d", Some(["c", "d", "", ""])),
+            ("c", "o", Some(["c", "o", "", ""])),
+            ("o", "", Some(["o", "", "", ""])),
+            ("o", "cd", Some(["o", "cd", "", ""])),
+            ("o", "cde", Some(["o", "cde", "", ""])),
+            ("o", "oc", Some(["o", "oc", "", ""])),
+            ("o", "cc", Some(["", "", "", "c"])),
+            ("oc", "c", Some(["o", "", "", ""])),
+            ("oc", "d", Some(["c", "", "", ""])),
+            ("oc", "cd", None),
+            ("oc", "de", Some(["oc", "de", "", ""])),
+            ("oc", "cde", Some(["o", "de", "", ""])),
+            ("oc", "oc", None),
+            ("oc", "o", Some(["c", "", "", ""])),
+            ("oo", "c", Some(["", "", "o", ""])),
+            ("oo", "cd", Some(["o", "cd", "o", ""])),
+            ("cd", "cd", None),
+            ("cd", "c", Some(["d", "", "", ""])),
+            ("c", "cd", Some(["", "d", "", ""])),
+            ("cc", "c", Some(["", "", "c", ""])),
+        ];
+        for (open, versions) in [
+            (ionex, ["IONEX-1.0", "IONEX-1.1", "IONEX-1.2"]),
+            (sp3, ["SP3-b", "SP3-c", "SP3-d"]),
+        ] {
+            assert_eq!(open.has_format_version, 0);
+            let version = |letter: char| match letter {
+                'o' => None,
+                'c' => Some(versions[0]),
+                'd' => Some(versions[1]),
+                _ => Some(versions[2]),
+            };
+            let list = |letters: &str| {
+                letters
+                    .chars()
+                    .map(|letter| {
+                        let mut identity = open;
+                        if let Some(version) = version(letter) {
+                            identity.has_format_version = 1;
+                            identity.format_version =
+                                fixed_text("test", "format_version", version).unwrap();
+                        }
+                        identity
+                    })
+                    .collect::<Vec<_>>()
+            };
+            for (expected, available, mismatch) in cases {
+                for reverse in [false, true] {
+                    let (mut want, mut have) = (list(expected), list(available));
+                    if reverse {
+                        want.reverse();
+                        have.reverse();
+                    }
+                    let status = unsafe {
+                        sidereon_data_validate_exact_product_set(
+                            want.as_ptr(),
+                            want.len(),
+                            have.as_ptr(),
+                            have.len(),
+                        )
+                    };
+                    let Some(lists) = mismatch else {
+                        assert_eq!(status, SidereonStatus::Ok, "{expected} {available}");
+                        continue;
+                    };
+                    assert_eq!(
+                        status,
+                        SidereonStatus::InvalidArgument,
+                        "{expected} {available}"
+                    );
+                    let (_, payload) = get_last_engine_error_two_pass();
+                    let payload: Value = serde_json::from_str(&payload).unwrap();
+                    assert_eq!(payload["error"]["kind"], "mismatch");
+                    let names = [
+                        "missing",
+                        "unexpected",
+                        "duplicate_expected",
+                        "duplicate_available",
+                    ];
+                    for (name, letters) in names.into_iter().zip(lists) {
+                        let found: Vec<_> = payload["error"]["fields"][name]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|identity| identity["format_version"].as_str())
+                            .collect();
+                        let wanted: Vec<_> = letters.chars().map(version).collect();
+                        assert_eq!(found, wanted, "{expected} {available} {name}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

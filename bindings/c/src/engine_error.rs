@@ -232,6 +232,10 @@ pub enum SidereonEngineErrorFamily {
     /// Conversion between time representations: Unix counts, calendar fields,
     /// Julian dates, GNSS week and seconds of week, and J2000 seconds.
     TimeConversion = 111,
+    /// Refused address of a product request or of its redirect.
+    ProductRequest = 112,
+    /// Refused common-issue plan or recorded outcome.
+    CommonIssue = 113,
     /// A family introduced by a later library version.
     Unknown = 999,
 }
@@ -385,6 +389,8 @@ impl SidereonEngineErrorFamily {
             Self::BodyObserve => "body_observe",
             Self::RinexNav => "rinex_nav",
             Self::TimeConversion => "time_conversion",
+            Self::ProductRequest => "product_request",
+            Self::CommonIssue => "common_issue",
             Self::Unknown => "unknown",
         }
     }
@@ -6313,6 +6319,12 @@ mod tests {
                 111,
                 "time_conversion",
             ),
+            (
+                SidereonEngineErrorFamily::ProductRequest,
+                112,
+                "product_request",
+            ),
+            (SidereonEngineErrorFamily::CommonIssue, 113, "common_issue"),
             (SidereonEngineErrorFamily::CcsdsTime, 106, "ccsds_time"),
             (SidereonEngineErrorFamily::BodyFrame, 107, "body_frame"),
             (SidereonEngineErrorFamily::Pck, 108, "pck"),

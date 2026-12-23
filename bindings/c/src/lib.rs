@@ -911,6 +911,7 @@ macro_rules! fb_try {
     };
 }
 
+mod acquisition;
 mod almanac;
 mod analytic;
 mod antenna;
@@ -1041,6 +1042,7 @@ mod trls;
 mod tropo;
 mod variational;
 mod velocity;
+pub use acquisition::*;
 pub use almanac::*;
 pub use analytic::*;
 pub use antenna::*;
