@@ -1283,16 +1283,7 @@ pub unsafe extern "C" fn sidereon_timescales_from_utc(
         SidereonStatus::Panic,
         || {
             let out = c_try!(require_out(out, "sidereon_timescales_from_utc", "out"));
-            *out = SidereonTimeScales {
-                jd_whole: 0.0,
-                ut1_fraction: 0.0,
-                tt_fraction: 0.0,
-                tdb_fraction: 0.0,
-                jd_ut1: 0.0,
-                jd_tt: 0.0,
-                jd_tdb: 0.0,
-                ut1_degraded: SidereonUt1Degradation::None as u32,
-            };
+            *out = SidereonTimeScales::zeroed();
             match CoreTimeScales::from_utc(year, month, day, hour, minute, second) {
                 Ok(ts) => {
                     *out = SidereonTimeScales::from_core(&ts);
@@ -1321,16 +1312,7 @@ pub unsafe extern "C" fn sidereon_timescales_from_tt_split(
     const OP: &str = "sidereon_timescales_from_tt_split";
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
-        *out = SidereonTimeScales {
-            jd_whole: 0.0,
-            ut1_fraction: 0.0,
-            tt_fraction: 0.0,
-            tdb_fraction: 0.0,
-            jd_ut1: 0.0,
-            jd_tt: 0.0,
-            jd_tdb: 0.0,
-            ut1_degraded: SidereonUt1Degradation::None as u32,
-        };
+        *out = SidereonTimeScales::zeroed();
         match CoreTimeScales::from_tt_split(jd_whole, tt_fraction) {
             Ok(ts) => {
                 *out = SidereonTimeScales::from_core(&ts);
@@ -1375,16 +1357,7 @@ pub unsafe extern "C" fn sidereon_timescales_from_tt_split_validated(
             ));
         }
         let out = c_try!(require_out(out, OP, "out"));
-        *out = SidereonTimeScales {
-            jd_whole: 0.0,
-            ut1_fraction: 0.0,
-            tt_fraction: 0.0,
-            tdb_fraction: 0.0,
-            jd_ut1: 0.0,
-            jd_tt: 0.0,
-            jd_tdb: 0.0,
-            ut1_degraded: SidereonUt1Degradation::None as u32,
-        };
+        *out = SidereonTimeScales::zeroed();
         if !out_degraded.is_null() {
             *out_degraded = SidereonUt1Degradation::None as u32;
         }
@@ -1860,16 +1833,7 @@ pub unsafe extern "C" fn sidereon_iso8601_parse_time_scales(
     const OP: &str = "sidereon_iso8601_parse_time_scales";
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, OP, "out"));
-        *out = SidereonTimeScales {
-            jd_whole: 0.0,
-            ut1_fraction: 0.0,
-            tt_fraction: 0.0,
-            tdb_fraction: 0.0,
-            jd_ut1: 0.0,
-            jd_tt: 0.0,
-            jd_tdb: 0.0,
-            ut1_degraded: SidereonUt1Degradation::None as u32,
-        };
+        *out = SidereonTimeScales::zeroed();
         let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
         let opts = c_try!(iso8601_parse_options_from_c(OP, options));
         let text = c_try!(utf8_str_from_c_bytes(OP, text, text_len));
@@ -2129,7 +2093,7 @@ fn gps_coord_days_from_c(
     )
 }
 
-fn mjd_split_from_c(
+pub(crate) fn mjd_split_from_c(
     fn_name: &str,
     mjd: &SidereonModifiedJulianDateSplit,
 ) -> Result<sidereon_core::astro::time::ModifiedJulianDateSplit, SidereonStatus> {
@@ -3609,7 +3573,7 @@ fn time_offset_error_to_status(fn_name: &str, err: TimeOffsetError) -> SidereonS
     crate::engine_error::time_offset_error(fn_name, err, legacy_message)
 }
 
-fn gnss_week_tow_to_c(value: GnssWeekTow) -> SidereonGnssWeekTow {
+pub(crate) fn gnss_week_tow_to_c(value: GnssWeekTow) -> SidereonGnssWeekTow {
     SidereonGnssWeekTow {
         system: time_scale_to_c_code(value.system),
         week: value.week,
@@ -3721,6 +3685,20 @@ mod tests {
 }
 
 impl SidereonTimeScales {
+    /// The value of an output before the call succeeds.
+    pub(crate) fn zeroed() -> Self {
+        Self {
+            jd_whole: 0.0,
+            ut1_fraction: 0.0,
+            tt_fraction: 0.0,
+            tdb_fraction: 0.0,
+            jd_ut1: 0.0,
+            jd_tt: 0.0,
+            jd_tdb: 0.0,
+            ut1_degraded: SidereonUt1Degradation::None as u32,
+        }
+    }
+
     pub(crate) fn from_core(ts: &CoreTimeScales) -> Self {
         Self {
             jd_whole: ts.jd_whole,
@@ -5814,7 +5792,7 @@ mod time_formats_47_tests {
             let s = (sec_of_day % 60) as f64;
 
             // sidereon_instant_from_utc_civil matches engine Instant::from_utc_civil,
-            // and binary_midnight_split matches the exact midnight split across every second.
+            // and instant_from_j2000_seconds matches the exact midnight split across every second.
             let (mut jd_w, mut jd_f, mut j2000_out) = (0.0, 0.0, 0.0);
             assert_eq!(
                 unsafe {
@@ -5837,9 +5815,16 @@ mod time_formats_47_tests {
             assert_eq!(jd_w.to_bits(), exp_inst.jd_whole.to_bits());
             assert_eq!(jd_f.to_bits(), exp_inst.jd_fraction.to_bits());
             let j2000_s = day_start_j2000_s + sec_of_day;
-            let local_split = crate::binary_midnight_split(j2000_s as f64);
-            assert_eq!(local_split.0.to_bits(), exp_inst.jd_whole.to_bits());
-            assert_eq!(local_split.1.to_bits(), exp_inst.jd_fraction.to_bits());
+            let local_split =
+                crate::instant_from_j2000_seconds("test", "epoch", TimeScale::Utc, j2000_s as f64)
+                    .unwrap()
+                    .julian_date()
+                    .unwrap();
+            assert_eq!(local_split.jd_whole.to_bits(), exp_inst.jd_whole.to_bits());
+            assert_eq!(
+                local_split.fraction.to_bits(),
+                exp_inst.jd_fraction.to_bits()
+            );
 
             // sidereon_timescales_from_utc and sidereon_timescales_from_tt_split match engine.
             let mut c_ts = std::mem::MaybeUninit::<SidereonTimeScales>::uninit();

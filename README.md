@@ -774,6 +774,9 @@ position and velocity evaluation.
   and finals tables, and IERS, IANA, NIST and USNO leap-second files. Use loaded
   Earth orientation tables in time and frame calculations. ISO 8601 / RFC 3339
   parsing and formatting (`sidereon_iso8601_*`, `sidereon_instant_*_iso8601*`),
+  exact conversions of an instant from and to Unix counts, calendar fields, day of
+  year, split Julian and Modified Julian Dates, GNSS weeks and J2000 seconds
+  (`sidereon_instant_from_*`, `sidereon_instant_to_*`),
   scale-dependent GPS coordinate seconds/days and split Modified Julian Dates
   (`sidereon_gps_coord_*`, `sidereon_mjd_split_*`, `sidereon_instant_*mjd_split`),
   CCSDS 301.0-B-4 CDS and CUC binary time codecs (`sidereon_ccsds_cds_*`,

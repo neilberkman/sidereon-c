@@ -1311,4 +1311,6 @@ include = [
     "SidereonTcaPcOptionsV2",
     "SIDEREON_TCA_PROPAGATED_COVARIANCE_PC_OPTIONS_V2_ABI",
     "SidereonTcaPropagatedCovariancePcOptionsV2",
+    "SidereonTimeRounding",
+    "SidereonLeapSecondHandling",
 ]

@@ -1015,9 +1015,14 @@ fn instant_from_jd_c(
     jd_fraction: f64,
 ) -> Result<Instant, SidereonStatus> {
     let scale = time_scale_from_c_code(fn_name, "scale", scale)?;
-    let jd = sidereon_core::astro::time::JulianDateSplit::new(jd_whole, jd_fraction)
+    // The accepted range of the two parts stays that of `JulianDateSplit::new`.
+    sidereon_core::astro::time::JulianDateSplit::new(jd_whole, jd_fraction)
         .map_err(|err| tropo_time_error(fn_name, err))?;
-    Ok(Instant::from_julian_date(scale, jd))
+    sidereon_core::astro::time::instant_from_julian_date_split(scale, jd_whole, jd_fraction)
+        .map_err(|err| {
+            let message = format!("{fn_name}: {err}");
+            crate::engine_error::time_conversion_error(fn_name, err, message)
+        })
 }
 
 fn zero_tropo_mapping_error(elevation_rad: f64) -> SidereonTropoMappingError {

@@ -229,6 +229,9 @@ pub enum SidereonEngineErrorFamily {
     BodyObserve = 109,
     /// RINEX navigation modern record parsing, writing, or group-delay failure.
     RinexNav = 110,
+    /// Conversion between time representations: Unix counts, calendar fields,
+    /// Julian dates, GNSS week and seconds of week, and J2000 seconds.
+    TimeConversion = 111,
     /// A family introduced by a later library version.
     Unknown = 999,
 }
@@ -381,6 +384,7 @@ impl SidereonEngineErrorFamily {
             Self::Pck => "pck",
             Self::BodyObserve => "body_observe",
             Self::RinexNav => "rinex_nav",
+            Self::TimeConversion => "time_conversion",
             Self::Unknown => "unknown",
         }
     }
@@ -688,6 +692,61 @@ pub(crate) fn time_model_error(
             SidereonStatus::InvalidArgument
         }
     }
+}
+
+/// The JSON node of a refused time conversion: a stable kind and the name of
+/// the refused field, with the scale or the first covered instant where the
+/// engine gives one.
+pub(crate) fn time_conversion_error_value(
+    error: &sidereon_core::astro::time::TimeConversionError,
+) -> Value {
+    use sidereon_core::astro::time::TimeConversionError as E;
+    let (kind, fields) = match error {
+        E::NotFinite { field } => ("not_finite", json!({"field": field})),
+        E::OutOfRange { field, reason } => {
+            ("out_of_range", json!({"field": field, "reason": reason}))
+        }
+        E::InvalidLeapSecond {
+            field,
+            scale,
+            reason,
+        } => (
+            "invalid_leap_second",
+            json!({"field": field, "scale": scale.abbrev(), "reason": reason}),
+        ),
+        E::BeforeLeapSecondTable { field, earliest } => (
+            "before_leap_second_table",
+            json!({"field": field, "earliest": earliest}),
+        ),
+        E::UnsupportedScale {
+            field,
+            scale,
+            reason,
+        } => (
+            "unsupported_scale",
+            json!({"field": field, "scale": scale.abbrev(), "reason": reason}),
+        ),
+        E::NotWholeUnit { field, reason } => {
+            ("not_whole_unit", json!({"field": field, "reason": reason}))
+        }
+        other => ("unknown", json!({"field": other.field()})),
+    };
+    json!({"kind": kind, "message": error.to_string(), "fields": fields})
+}
+
+/// Record a refused time conversion with its stable kind and field name.
+pub(crate) fn time_conversion_error(
+    fn_name: &str,
+    error: sidereon_core::astro::time::TimeConversionError,
+    message: String,
+) -> SidereonStatus {
+    record_engine_error(
+        SidereonEngineErrorFamily::TimeConversion,
+        fn_name,
+        time_conversion_error_value(&error),
+    );
+    crate::set_last_error(message);
+    SidereonStatus::InvalidArgument
 }
 
 /// Record a time-offset refusal while preserving its existing C status/message.
@@ -6249,6 +6308,11 @@ mod tests {
             (SidereonEngineErrorFamily::TleFit, 66, "tle_fit"),
             (SidereonEngineErrorFamily::Iod, 67, "iod"),
             (SidereonEngineErrorFamily::Iso8601, 105, "iso8601"),
+            (
+                SidereonEngineErrorFamily::TimeConversion,
+                111,
+                "time_conversion",
+            ),
             (SidereonEngineErrorFamily::CcsdsTime, 106, "ccsds_time"),
             (SidereonEngineErrorFamily::BodyFrame, 107, "body_frame"),
             (SidereonEngineErrorFamily::Pck, 108, "pck"),

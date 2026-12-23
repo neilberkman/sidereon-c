@@ -8,6 +8,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 binding_root="$(cd "${here}/.." && pwd)"
 
 cd "${binding_root}"
+python3 "${here}/check_time_conversions.py"
 cargo build --release
 
 target_dir="$(cargo metadata --format-version 1 --quiet \
@@ -458,6 +459,12 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     "${here}/fixtures/sp3/IGS0OPSFIN_20240050000_01D_15M_ORB_G03_G04_G05.SP3" \
     "${here}/fixtures/sp3/IGS0OPSFIN_20240060000_01D_15M_ORB_G03_G04_G05.SP3" \
     "${here}/fixtures/nav/BRDC00IGS_R_20240050000_01D_MN_G03_G04_G05.rnx"
+
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" "${here}/time_conversion_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${target_dir}/time_conversion_smoke_ci"
+"${target_dir}/time_conversion_smoke_ci"
 
 cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -I"${binding_root}/include" "${here}/release_47_smoke.c" \

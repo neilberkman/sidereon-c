@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- Conversions between time representations, one function per conversion of the engine, in exact arithmetic and with the leap seconds: Unix counts in seconds, microseconds, nanoseconds and as seconds plus nanoseconds, in the same scale or from and to UTC (`sidereon_instant_from_unix_*`, `sidereon_instant_from_utc_unix_*`, `sidereon_instant_to_unix_*`, `sidereon_instant_to_utc_unix_*`), rounded counts with a stated rounding and a stated treatment of `:60` labels (`sidereon_instant_to_rounded_*`, `SidereonTimeRounding`, `SidereonLeapSecondHandling`), calendar fields and day of year (`SidereonCalendarDateTime`, `sidereon_instant_from_calendar`, `sidereon_instant_to_calendar`, `sidereon_instant_from_day_of_year`, `sidereon_instant_to_day_of_year`), two-part Julian and Modified Julian Dates (`sidereon_instant_from_julian_date_split`, `sidereon_instant_to_julian_date_split`, `sidereon_normalize_julian_date_split`, `sidereon_normalize_mjd_split`, `sidereon_mjd_split_from_julian_date_split`, `sidereon_julian_date_split_from_mjd_split`, `sidereon_instant_from_normalized_mjd_split`, `sidereon_instant_to_normalized_mjd_split`), GNSS week and seconds of week (`sidereon_instant_from_gnss_week_tow`, `sidereon_instant_to_gnss_week_tow`), and seconds since J2000 (`sidereon_instant_from_j2000_seconds`, `sidereon_instant_to_j2000_seconds`, `sidereon_j2000_seconds_to_julian_date_split`, `sidereon_instant_from_whole_j2000_seconds`, `sidereon_instant_to_whole_j2000_seconds`). Refusals are in `SIDEREON_ENGINE_ERROR_FAMILY_TIME_CONVERSION` with the kind and the name of the refused field.
+- Time scales of a UTC Unix count (`sidereon_timescales_from_utc_unix_seconds`, `sidereon_timescales_from_utc_unix_microseconds`, `sidereon_timescales_from_utc_unix_time`).
+
+### Changed
+
+- Fields that report an SP3 epoch as seconds since J2000 (`sidereon_sp3_*`, precise samples, `sidereon_instant_from_utc_civil`) hold the nearest double. The last bit changes for about one in 5,000 epochs with a fraction of a second.
+- The same fields count a `:60` label as the same fraction of the second that follows, as Unix time does. 4.7.0 returned one second less: 536500799.25 for 2016-12-31T23:59:60.25, now 536500800.25.
+- Split Julian dates given to `sidereon_broadcast_comparison_compare*`, `sidereon_tropo_slant_delay` and `sidereon_tropo_mapping_factors*` have whole days carried before use, which can change the last bits of a result for a pair whose fraction is negative or whose whole part is not a midnight. In UTC and GLONASST a pair that stores a `:60` label is kept as it is. A day number of more than 2^50 is refused in `SIDEREON_ENGINE_ERROR_FAMILY_TIME_CONVERSION`.
+
 ## [4.7.0] - 2026-12-22
 
 ### Added
