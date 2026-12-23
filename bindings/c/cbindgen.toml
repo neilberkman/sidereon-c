@@ -229,6 +229,8 @@ include = [
     "SidereonExactCachePruneSummary",
     "SidereonExactCachePruneItem",
     "SidereonExactCachePruneReport",
+    "SIDEREON_FALLBACK_OPTIONS_ABI_VERSION",
+    "SidereonFallbackOptions",
     "SidereonProjVgridshiftArithmetic",
     "SidereonProjVgridshiftErrorKind",
     "SidereonProjVgridshiftCoordinate",

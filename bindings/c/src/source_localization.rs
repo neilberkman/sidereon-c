@@ -231,12 +231,13 @@ pub unsafe extern "C" fn sidereon_source_locate_options_init(
                 "sidereon_source_locate_options_init",
                 "out_options"
             ));
+            let defaults = sidereon_core::source_localization::SourceLocateOptions::default();
             *out_options = SidereonSourceLocateOptions {
                 mode: SidereonSourceSolveMode::Toa as u32,
                 reference_sensor: 0,
-                timing_sigma_s: 1.0,
-                loss: SidereonSourceLoss::Linear as u32,
-                f_scale_s: 1.0,
+                timing_sigma_s: defaults.timing_sigma_s,
+                loss: source_loss_to_c(defaults.loss) as u32,
+                f_scale_s: defaults.f_scale_s,
                 has_ftol: false,
                 ftol: 0.0,
                 has_xtol: false,
@@ -1031,6 +1032,16 @@ fn source_initial_guess_to_c(initial: &CoreSourceInitialGuess) -> SidereonSource
         has_origin_time_s: initial.origin_time_s.is_some(),
         origin_time_s: initial.origin_time_s.unwrap_or(0.0),
         residual_rms_s: initial.residual_rms_s,
+    }
+}
+
+fn source_loss_to_c(loss: SourceLossInner) -> SidereonSourceLoss {
+    match loss {
+        SourceLossInner::Linear => SidereonSourceLoss::Linear,
+        SourceLossInner::SoftL1 => SidereonSourceLoss::SoftL1,
+        SourceLossInner::Huber => SidereonSourceLoss::Huber,
+        SourceLossInner::Cauchy => SidereonSourceLoss::Cauchy,
+        SourceLossInner::Arctan => SidereonSourceLoss::Arctan,
     }
 }
 

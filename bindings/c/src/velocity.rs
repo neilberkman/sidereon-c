@@ -199,15 +199,14 @@ pub unsafe extern "C" fn sidereon_solve_velocity(
             VelocitySolveOptions::default()
         } else {
             let options = c_try!(require_ref(options, FN_NAME, "options"));
-            let mut opts = VelocitySolveOptions::default();
-            opts.observable = c_try!(velocity_observable_from_c(
-                FN_NAME,
-                "options.observable",
-                options.observable,
-            ));
-            opts.light_time = options.light_time;
-            opts.sagnac = options.sagnac;
-            opts
+            VelocitySolveOptions::default()
+                .with_observable(c_try!(velocity_observable_from_c(
+                    FN_NAME,
+                    "options.observable",
+                    options.observable,
+                )))
+                .with_light_time(options.light_time)
+                .with_sagnac(options.sagnac)
         };
 
         let mut parsed = Vec::with_capacity(raw.len());
@@ -573,15 +572,14 @@ pub unsafe extern "C" fn sidereon_solve_velocity_broadcast(
             VelocitySolveOptions::default()
         } else {
             let options = c_try!(require_ref(options, FN_NAME, "options"));
-            let mut opts = VelocitySolveOptions::default();
-            opts.observable = c_try!(velocity_observable_from_c(
-                FN_NAME,
-                "options.observable",
-                options.observable,
-            ));
-            opts.light_time = options.light_time;
-            opts.sagnac = options.sagnac;
-            opts
+            VelocitySolveOptions::default()
+                .with_observable(c_try!(velocity_observable_from_c(
+                    FN_NAME,
+                    "options.observable",
+                    options.observable,
+                )))
+                .with_light_time(options.light_time)
+                .with_sagnac(options.sagnac)
         };
 
         let mut parsed = Vec::with_capacity(raw.len());

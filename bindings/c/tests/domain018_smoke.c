@@ -1244,7 +1244,8 @@ static void test_tight_joint_gate(void) {
     input.policy.validation.max_gdop_enabled = true;
     input.policy.validation.max_gdop = 5.0;
     SidereonSppDopplerSolution *doppler = NULL;
-    check(sidereon_solve_spp_with_doppler_velocity(sp3, &input, NULL, 0, &doppler) == SIDEREON_STATUS_INVALID_ARGUMENT, "Doppler GDOP refusal");
+    /* A stated GDOP limit reaches the solve, which has no observations here. */
+    check(sidereon_solve_spp_with_doppler_velocity(sp3, &input, NULL, 0, &doppler) == SIDEREON_STATUS_SOLVE && doppler == NULL, "Doppler GDOP limit accepted");
     SidereonSppBatch *batch = NULL;
     SidereonSppSolvePolicy batch_policy = input.policy;
     batch_policy.use_validation_options = false;

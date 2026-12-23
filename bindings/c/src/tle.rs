@@ -510,6 +510,21 @@ pub enum SidereonTleOpsMode {
     Improved = 1,
 }
 
+/// The engine's default SGP4 operation mode, for callers that take none from
+/// their own user. No function that takes an opsmode replaces a value by it: 0
+/// is SIDEREON_TLE_OPS_MODE_AFSPC, also in a struct filled with zeros.
+#[no_mangle]
+pub extern "C" fn sidereon_tle_ops_mode_default() -> SidereonTleOpsMode {
+    tle_ops_mode_to_c(OpsMode::default())
+}
+
+pub(crate) fn tle_ops_mode_to_c(mode: OpsMode) -> SidereonTleOpsMode {
+    match mode {
+        OpsMode::Afspc => SidereonTleOpsMode::Afspc,
+        OpsMode::Improved => SidereonTleOpsMode::Improved,
+    }
+}
+
 /// Fixed-size null-terminated TLE line storage. Values returned by Sidereon are
 /// always null-terminated.
 #[repr(C)]

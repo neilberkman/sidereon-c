@@ -2085,21 +2085,7 @@ pub unsafe extern "C" fn sidereon_rtk_arc_update_options_init(
                 "sidereon_rtk_arc_update_options_init",
                 "options"
             ));
-            *options = SidereonRtkArcUpdateOptions {
-                hold_sigma_m: RTK_AMBIGUITY_TOL_M,
-                position_tol_m: RTK_POSITION_TOL_M,
-                ambiguity_tol_m: RTK_AMBIGUITY_TOL_M,
-                max_iterations: RTK_MAX_ITERATIONS,
-                process_noise_baseline_sigma_m: 0.0,
-                dynamics_velocity_propagated: false,
-                float_only_systems: ptr::null(),
-                float_only_system_count: 0,
-                report_residuals: false,
-                has_ar_arming_sigma_m: false,
-                ar_arming_sigma_m: 0.0,
-                ratio_threshold: RTK_RATIO_THRESHOLD,
-                receiver_antenna: ptr::null(),
-            };
+            *options = default_rtk_arc_update_options_value();
             SidereonStatus::Ok
         },
     )
@@ -6610,7 +6596,7 @@ fn default_static_reference_station_rinex_config() -> SidereonStaticReferenceSta
         reference_position_m: [0.0; 3],
         enable_code_dgnss: true,
         enable_carrier_rtk: true,
-        with_geodetic: true,
+        with_geodetic: default_with_geodetic(),
         carrier: default_rtk_rinex_static_baseline_config(),
     }
 }
