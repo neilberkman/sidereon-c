@@ -31,7 +31,7 @@
 - `SIDEREON_PROPAGATION_INTEGRATOR_DP54` selects DP54 in orbit fits and orbit-parameter fits. 4.7.0 used the estimator's default there, DP853 for normalized QR. `SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC` selects the estimator's default.
 - A `p_emt` of 0 in `SidereonAraimIntegrityAllocation` is used as stated. 4.7.0 replaced it with 1e-5, the value `sidereon_araim_allocation_lpv_200` writes.
 - A stated `mu_km3_s2` with `SIDEREON_PROPAGATION_FORCE_MODEL_EARTH_PHASE_A` or `SIDEREON_PROPAGATION_FORCE_MODEL_EARTH_PHASE_B` is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. 4.7.0 ignored it. Two-body, J2 and composite models apply it as before.
-- Zonal together with spherical-harmonic gravity is refused by the engine's rule in every propagation and fit, with the engine's text and error details. The released state propagation and orbit fits return `SIDEREON_STATUS_SOLVE` for it, as the newer functions do. 4.7.0 returned `SIDEREON_STATUS_INVALID_ARGUMENT` from a check of the C interface.
+- Zonal together with spherical-harmonic gravity is refused by the engine's rule in every propagation and fit, with the engine's text and error details. The status is `SIDEREON_STATUS_INVALID_ARGUMENT` everywhere. In 4.7.0 the orbit fits with an environment argument and the orbit-parameter fits returned `SIDEREON_STATUS_SOLVE`, and the first functions refused it by a check of their own with another text.
 
 ## [4.7.0] - 2026-12-22
 

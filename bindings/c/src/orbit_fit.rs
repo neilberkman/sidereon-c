@@ -4273,6 +4273,11 @@ pub(crate) fn orbit_fit_status(err: &sidereon_core::ephemeris::OrbitFitError) ->
         | sidereon_core::ephemeris::OrbitFitError::InvalidEpoch { .. }
         | sidereon_core::ephemeris::OrbitFitError::InvalidObservation { .. }
         | sidereon_core::ephemeris::OrbitFitError::Frame { .. } => SidereonStatus::InvalidArgument,
+        sidereon_core::ephemeris::OrbitFitError::Propagation { source, .. }
+            if crate::covariance::is_conflicting_gravity(source) =>
+        {
+            SidereonStatus::InvalidArgument
+        }
         sidereon_core::ephemeris::OrbitFitError::Propagation { .. }
         | sidereon_core::ephemeris::OrbitFitError::LeastSquares { .. }
         | sidereon_core::ephemeris::OrbitFitError::SingularGeometry { .. }
@@ -4317,7 +4322,7 @@ mod tests {
         let sat = c"G01".as_ptr();
         let token = satellite_token_from_text("G01");
         let check = |status, report: *mut SidereonOrbitFitReport| {
-            assert_conflicting_gravity_refusal(status, SidereonStatus::Solve);
+            assert_conflicting_gravity_refusal(status);
             assert!(report.is_null());
         };
         unsafe {
@@ -4347,6 +4352,44 @@ mod tests {
                 sidereon_fit_all_sp3_ecef_precise_orbits(sp3, &options, &mut report),
                 report,
             );
+            let mut v2 = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_orbit_fit_options_v2_init(v2.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut v2 = v2.assume_init();
+            v2.base = options;
+            check(
+                sidereon_fit_sp3_precise_orbit_v2(sp3, sat, &v2, ptr::null(), &mut report),
+                report,
+            );
+            let mut v3 = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_orbit_fit_options_v3_init(v3.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut v3 = v3.assume_init();
+            v3.base = v2;
+            check(
+                sidereon_fit_sp3_precise_orbit_v3(sp3, sat, &v3, ptr::null(), &mut report),
+                report,
+            );
+            let mut parameters =
+                crate::orbit_parameters::sidereon_orbit_parameter_fit_options_default();
+            parameters.force_model = options.force_model;
+            parameters.force_components = options.force_components;
+            let mut fit = ptr::null_mut();
+            assert_conflicting_gravity_refusal(
+                crate::orbit_parameters::sidereon_fit_sp3_ecef_orbit_parameters(
+                    sp3,
+                    ptr::null(),
+                    sat,
+                    ptr::null(),
+                    &parameters,
+                    &mut fit,
+                ),
+            );
+            assert!(fit.is_null());
             // Without samples the engine reports that first.
             assert_eq!(
                 sidereon_fit_precise_ephemeris_sample_orbit(
