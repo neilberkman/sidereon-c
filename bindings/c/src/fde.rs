@@ -18,6 +18,7 @@ pub struct SidereonFdeRaimWeight {
 /// Options for a fault-detection-and-exclusion solve. Initialize with
 /// sidereon_fde_options_init, then override fields.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct SidereonFdeOptions {
     /// RAIM false-alarm probability, in the open interval (0, 1).
     pub p_fa: f64,
@@ -411,8 +412,11 @@ unsafe fn fde_solve_spp_v2_impl(
         let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
         let sp3 = c_try!(require_ref(sp3, operation, "sp3"));
         let inputs = c_try!(require_ref(inputs, operation, "inputs"));
-        let options = c_try!(require_ref(options, operation, "options"));
-        c_try!(reject_unusable_max_gdop(operation, &inputs.base.policy));
+        let options = &c_try!(fde_options_with_policy(
+            operation,
+            c_try!(require_ref(options, operation, "options")),
+            &inputs.base.policy
+        ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
         run_fde(
             operation,
@@ -488,8 +492,11 @@ unsafe fn fde_solve_broadcast_v2_impl(
         let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
         let broadcast = c_try!(require_ref(broadcast, operation, "broadcast"));
         let inputs = c_try!(require_ref(inputs, operation, "inputs"));
-        let options = c_try!(require_ref(options, operation, "options"));
-        c_try!(reject_unusable_max_gdop(operation, &inputs.base.policy));
+        let options = &c_try!(fde_options_with_policy(
+            operation,
+            c_try!(require_ref(options, operation, "options")),
+            &inputs.base.policy
+        ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
         run_fde(
             operation,
@@ -563,8 +570,11 @@ unsafe fn fde_solve_with_source_impl(
         *out_ref = ptr::null_mut();
         let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
         let inputs = c_try!(require_ref(inputs, operation, "inputs"));
-        let options = c_try!(require_ref(options, operation, "options"));
-        c_try!(reject_unusable_max_gdop(operation, &inputs.base.policy));
+        let options = &c_try!(fde_options_with_policy(
+            operation,
+            c_try!(require_ref(options, operation, "options")),
+            &inputs.base.policy
+        ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
         let with_geodetic = inputs.base.base.with_geodetic;
         match crate::ephemeris_source::with_ephemeris_source(operation, source, |eph| {
@@ -651,8 +661,11 @@ unsafe fn robust_fde_solve_spp_v2_impl(
         let sp3 = c_try!(require_ref(sp3, operation, "sp3"));
         let inputs = c_try!(require_ref(inputs, operation, "inputs"));
         let robust = c_try!(require_ref(robust, operation, "robust"));
-        let options = c_try!(require_ref(options, operation, "options"));
-        c_try!(reject_unusable_max_gdop(operation, &inputs.base.policy));
+        let options = &c_try!(fde_options_with_policy(
+            operation,
+            c_try!(require_ref(options, operation, "options")),
+            &inputs.base.policy
+        ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
         run_robust_fde(
             operation,
@@ -733,8 +746,11 @@ unsafe fn robust_fde_solve_broadcast_v2_impl(
         let broadcast = c_try!(require_ref(broadcast, operation, "broadcast"));
         let inputs = c_try!(require_ref(inputs, operation, "inputs"));
         let robust = c_try!(require_ref(robust, operation, "robust"));
-        let options = c_try!(require_ref(options, operation, "options"));
-        c_try!(reject_unusable_max_gdop(operation, &inputs.base.policy));
+        let options = &c_try!(fde_options_with_policy(
+            operation,
+            c_try!(require_ref(options, operation, "options")),
+            &inputs.base.policy
+        ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
         run_robust_fde(
             operation,
@@ -815,8 +831,11 @@ unsafe fn robust_fde_solve_with_source_impl(
         let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
         let inputs = c_try!(require_ref(inputs, operation, "inputs"));
         let robust = c_try!(require_ref(robust, operation, "robust"));
-        let options = c_try!(require_ref(options, operation, "options"));
-        c_try!(reject_unusable_max_gdop(operation, &inputs.base.policy));
+        let options = &c_try!(fde_options_with_policy(
+            operation,
+            c_try!(require_ref(options, operation, "options")),
+            &inputs.base.policy
+        ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
         let with_geodetic = inputs.base.base.with_geodetic;
         let robust_cfg = robust_config_value_from_c(robust);
@@ -1177,6 +1196,37 @@ fn default_fde_options() -> SidereonFdeOptions {
         use_validation_options: false,
         validation: default_validation_options(),
     }
+}
+
+/// The options with the limits stated in the policy of the inputs. They apply to
+/// every solve of the search, like those of the options.
+fn fde_options_with_policy(
+    fn_name: &str,
+    options: &SidereonFdeOptions,
+    policy: &SidereonSppSolvePolicy,
+) -> Result<SidereonFdeOptions, SidereonStatus> {
+    if policy.coarse_search_enabled {
+        return Err(extra_invalid_arg(
+            fn_name,
+            "policy.coarse_search_enabled is not supported by fault detection and exclusion",
+        ));
+    }
+    let mut options = *options;
+    if crate::spp::has_default_limits(policy.use_validation_options, &policy.validation) {
+        return Ok(options);
+    }
+    if !crate::spp::has_default_limits(options.use_validation_options, &options.validation)
+        && validation_options_from_c(true, &options.validation)
+            != validation_options_from_c(true, &policy.validation)
+    {
+        return Err(extra_invalid_arg(
+            fn_name,
+            "options.validation and policy.validation of the inputs state different limits",
+        ));
+    }
+    options.use_validation_options = true;
+    options.validation = policy.validation;
+    Ok(options)
 }
 
 /// The engine FDE options the C record states.
@@ -1675,8 +1725,8 @@ mod broadcast_fde_v2_tests {
             expected_spp.position.z_m.to_bits()
         );
 
-        // Case C: All 6 FDE V2/source entry points reject enabled max_gdop in
-        // inputs.base.policy.validation (per SidereonSppInputsV2::policy contract).
+        // Case C: limits stated in inputs.base.policy apply in all 6 FDE V2/source
+        // entry points. A coarse search and contradicting limits are refused.
         let sp3_bytes = std::fs::read(
             std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"),
@@ -1687,83 +1737,74 @@ mod broadcast_fde_v2_tests {
             unsafe { sidereon_sp3_load(sp3_bytes.as_ptr(), sp3_bytes.len(), &mut sp3) },
             SidereonStatus::Ok
         );
-        let mut bad_policy_inputs = inputs_v3;
-        bad_policy_inputs.base.policy.use_validation_options = true;
-        bad_policy_inputs.base.policy.validation.max_gdop_enabled = true;
-        bad_policy_inputs.base.policy.validation.max_gdop = 10.0;
-        let robust_cfg = bad_policy_inputs.base.robust;
-
-        let mut rejected_sol: *mut SidereonFdeSolution = ptr::null_mut();
-        assert_eq!(
-            unsafe {
-                sidereon_fde_solve_spp_v2(sp3, &bad_policy_inputs, &fde_opts, &mut rejected_sol)
+        let robust = inputs_v3.base.robust;
+        let run = |inputs: &crate::spp::SidereonSppInputsV3, options: &SidereonFdeOptions| {
+            [0, 1, 2, 3, 4, 5].map(|entry| unsafe {
+                let mut out: *mut SidereonFdeSolution = ptr::null_mut();
+                let status = match entry {
+                    0 => sidereon_fde_solve_spp_v2(sp3, inputs, options, &mut out),
+                    1 => sidereon_fde_solve_broadcast_v2(broadcast, inputs, options, &mut out),
+                    2 => sidereon_fde_solve_with_source(&src, inputs, options, &mut out),
+                    3 => sidereon_robust_fde_solve_spp_v2(sp3, inputs, &robust, options, &mut out),
+                    4 => sidereon_robust_fde_solve_broadcast_v2(
+                        broadcast, inputs, &robust, options, &mut out,
+                    ),
+                    _ => sidereon_robust_fde_solve_with_source(
+                        &src, inputs, &robust, options, &mut out,
+                    ),
+                };
+                assert_eq!(status == SidereonStatus::Ok, !out.is_null());
+                let position = out.as_ref().map(|out| {
+                    let position = &out.solution.position;
+                    [position.x_m, position.y_m, position.z_m].map(f64::to_bits)
+                });
+                sidereon_fde_solution_free(out);
+                (status, position)
+            })
+        };
+        let plain = run(&inputs_v3, &fde_opts);
+        assert!(plain
+            .iter()
+            .all(|(status, _)| *status == SidereonStatus::Ok));
+        let limits: [fn(&mut SidereonSppValidationOptions); 4] = [
+            |limits| {
+                limits.max_gdop_enabled = true;
+                limits.max_gdop = 0.01;
             },
-            SidereonStatus::InvalidArgument
-        );
-        assert!(rejected_sol.is_null());
-        assert_eq!(
-            unsafe {
-                sidereon_fde_solve_broadcast_v2(
-                    broadcast,
-                    &bad_policy_inputs,
-                    &fde_opts,
-                    &mut rejected_sol,
-                )
+            |limits| {
+                limits.max_pdop_enabled = true;
+                limits.max_pdop = 0.01;
             },
-            SidereonStatus::InvalidArgument
-        );
-        assert!(rejected_sol.is_null());
-        assert_eq!(
-            unsafe {
-                sidereon_fde_solve_with_source(
-                    &src,
-                    &bad_policy_inputs,
-                    &fde_opts,
-                    &mut rejected_sol,
-                )
-            },
-            SidereonStatus::InvalidArgument
-        );
-        assert!(rejected_sol.is_null());
-        assert_eq!(
-            unsafe {
-                sidereon_robust_fde_solve_spp_v2(
-                    sp3,
-                    &bad_policy_inputs,
-                    &robust_cfg,
-                    &fde_opts,
-                    &mut rejected_sol,
-                )
-            },
-            SidereonStatus::InvalidArgument
-        );
-        assert!(rejected_sol.is_null());
-        assert_eq!(
-            unsafe {
-                sidereon_robust_fde_solve_broadcast_v2(
-                    broadcast,
-                    &bad_policy_inputs,
-                    &robust_cfg,
-                    &fde_opts,
-                    &mut rejected_sol,
-                )
-            },
-            SidereonStatus::InvalidArgument
-        );
-        assert!(rejected_sol.is_null());
-        assert_eq!(
-            unsafe {
-                sidereon_robust_fde_solve_with_source(
-                    &src,
-                    &bad_policy_inputs,
-                    &robust_cfg,
-                    &fde_opts,
-                    &mut rejected_sol,
-                )
-            },
-            SidereonStatus::InvalidArgument
-        );
-        assert!(rejected_sol.is_null());
+            |limits| limits.min_plausible_radius_m = 7.0e6,
+            |limits| limits.max_converged_residual_rms_m = 1.0e-15,
+        ];
+        for limit in limits {
+            let mut stated = inputs_v3;
+            stated.base.policy.use_validation_options = true;
+            limit(&mut stated.base.policy.validation);
+            for (status, _) in run(&stated, &fde_opts) {
+                assert_eq!(status, SidereonStatus::Solve);
+            }
+        }
+        let mut wide = inputs_v3;
+        wide.base.policy.use_validation_options = true;
+        wide.base.policy.validation.max_gdop_enabled = true;
+        wide.base.policy.validation.max_gdop = 1_000.0;
+        assert_eq!(run(&wide, &fde_opts), plain);
+        let mut options = fde_opts;
+        options.use_validation_options = true;
+        options.validation = wide.base.policy.validation;
+        assert_eq!(run(&wide, &options), plain);
+        options.validation.max_gdop = 999.0;
+        let mut coarse = inputs_v3;
+        coarse.base.policy.coarse_search_enabled = true;
+        coarse.base.policy.coarse_search_seeds = 4;
+        for (status, _) in run(&wide, &options)
+            .into_iter()
+            .chain(run(&coarse, &fde_opts))
+        {
+            assert_eq!(status, SidereonStatus::InvalidArgument);
+        }
 
         unsafe {
             sidereon_sp3_free(sp3);

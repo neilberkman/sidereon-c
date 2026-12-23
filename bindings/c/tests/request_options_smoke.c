@@ -406,18 +406,35 @@ static void test_emission_media_and_positioning_v3(const char *sp3_path, const c
               batch == NULL,
           "batch v3 serial rejects wrong struct_size");
 
-    /* Non-default inputs.base.policy is refused across all five V3 entry points. */
+    /* A policy stated in a row applies to the row. Two that differ are refused,
+     * and so is any stated policy where the solve has none. */
     SidereonSppInputsV3 bad_policy_v3 = v3;
     bad_policy_v3.base.policy.coarse_search_enabled = true;
+    SidereonSppSolvePolicy other_policy = v3.base.policy;
+    other_policy.use_validation_options = true;
+    other_policy.validation.max_pdop_enabled = true;
+    other_policy.validation.max_pdop = 6.0;
     batch = NULL;
     CHECK(sidereon_solve_spp_batch_serial_v3(sp3, &bad_policy_v3, 1, false, &v3.base.policy,
+                                             &batch) == SIDEREON_STATUS_OK &&
+              batch != NULL,
+          "batch serial v3 takes a per-epoch policy");
+    sidereon_spp_batch_free(batch);
+    batch = NULL;
+    CHECK(sidereon_solve_spp_batch_parallel_v3(sp3, &bad_policy_v3, 1, false, &v3.base.policy,
+                                               &batch) == SIDEREON_STATUS_OK &&
+              batch != NULL,
+          "batch parallel v3 takes a per-epoch policy");
+    sidereon_spp_batch_free(batch);
+    batch = NULL;
+    CHECK(sidereon_solve_spp_batch_serial_v3(sp3, &bad_policy_v3, 1, false, &other_policy,
                                              &batch) == SIDEREON_STATUS_INVALID_ARGUMENT &&
               batch == NULL,
-          "batch serial v3 refuses non-default per-epoch policy");
-    CHECK(sidereon_solve_spp_batch_parallel_v3(sp3, &bad_policy_v3, 1, false, &v3.base.policy,
+          "batch serial v3 refuses two policies that differ");
+    CHECK(sidereon_solve_spp_batch_parallel_v3(sp3, &bad_policy_v3, 1, false, &other_policy,
                                                &batch) == SIDEREON_STATUS_INVALID_ARGUMENT &&
               batch == NULL,
-          "batch parallel v3 refuses non-default per-epoch policy");
+          "batch parallel v3 refuses two policies that differ");
     SidereonDgnssSolution *dsol = NULL;
     CHECK(sidereon_dgnss_position_solve_v3(sp3, rx, NULL, 0, NULL, 0, &bad_policy_v3, &dsol) ==
               SIDEREON_STATUS_INVALID_ARGUMENT &&

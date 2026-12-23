@@ -175,8 +175,11 @@ pub struct SidereonSppInputsV2 {
     pub robust_enabled: bool,
     /// Robust reweighting controls.
     pub robust: SidereonSppRobustConfig,
-    /// Solve policy controls. Operations without a core validation policy reject an enabled max_gdop.
-    /// Batch serial/parallel use their separate policy and reject max_gdop in individual rows.
+    /// Solve policy controls. A policy is stated by a coarse search or by a limit
+    /// that differs from the engine's. An operation that cannot apply a stated
+    /// policy refuses it with SIDEREON_STATUS_INVALID_ARGUMENT: the DGNSS, static
+    /// and placement solves, and a coarse search in fault detection and exclusion.
+    /// In a batch it applies to its row.
     pub policy: SidereonSppSolvePolicy,
     /// Pointer to glonass_channel_count GLONASS FDMA channel entries, keyed by
     /// slot. Required for any GLONASS observation solved with the ionosphere
@@ -9217,10 +9220,12 @@ pub struct SidereonSppPlacementOptionsV1 {
     pub beidou_if_bias_corrected: u8,
 }
 
-/// Whether the limits of a policy are those of the engine, which the init
-/// functions of the SPP inputs write.
-fn has_default_limits(policy: &SidereonSppSolvePolicy) -> bool {
-    let configured = validation_options_from_c(policy.use_validation_options, &policy.validation);
+/// Whether limits are those of the engine, which the init functions write.
+pub(crate) fn has_default_limits(
+    use_validation_options: bool,
+    validation: &SidereonSppValidationOptions,
+) -> bool {
+    let configured = validation_options_from_c(use_validation_options, validation);
     let default = SolutionValidationOptions::default();
     configured.max_gdop == default.max_gdop
         && configured.max_pdop == default.max_pdop
@@ -9232,11 +9237,13 @@ fn has_default_limits(policy: &SidereonSppSolvePolicy) -> bool {
 
 /// The policy a caller stated: a coarse search or a limit that differs from the
 /// engine's. Inputs as an init function leaves them state none.
-fn stated_solve_policy(
+pub(crate) fn stated_solve_policy(
     fn_name: &str,
     policy: &SidereonSppSolvePolicy,
 ) -> Result<Option<SolvePolicy>, SidereonStatus> {
-    if !policy.coarse_search_enabled && has_default_limits(policy) {
+    if !policy.coarse_search_enabled
+        && has_default_limits(policy.use_validation_options, &policy.validation)
+    {
         return Ok(None);
     }
     crate::solve::solve_policy_from_c(fn_name, policy).map(Some)
@@ -9253,7 +9260,7 @@ pub(crate) fn reject_non_default_solve_policy(
             format!("policy.coarse_search_enabled is not supported by {solve_kind}"),
         ));
     }
-    if !has_default_limits(policy) {
+    if !has_default_limits(policy.use_validation_options, &policy.validation) {
         return Err(extra_invalid_arg(
             op,
             format!("non-default policy.validation is not supported by {solve_kind}"),

@@ -1249,7 +1249,12 @@ static void test_tight_joint_gate(void) {
     SidereonSppBatch *batch = NULL;
     SidereonSppSolvePolicy batch_policy = input.policy;
     batch_policy.use_validation_options = false;
-    check(sidereon_solve_spp_batch_serial(sp3, &input, 1, false, &batch_policy, &batch) == SIDEREON_STATUS_INVALID_ARGUMENT, "batch row GDOP refusal");
+    check(sidereon_solve_spp_batch_serial(sp3, &input, 1, false, &batch_policy, &batch) == SIDEREON_STATUS_OK && batch != NULL, "batch row GDOP limit accepted");
+    sidereon_spp_batch_free(batch);
+    batch = NULL;
+    batch_policy = input.policy;
+    batch_policy.validation.max_gdop = 6.0;
+    check(sidereon_solve_spp_batch_serial(sp3, &input, 1, false, &batch_policy, &batch) == SIDEREON_STATUS_INVALID_ARGUMENT && batch == NULL, "batch and row state different limits");
     double base[3] = {6378137.0, 0.0, 0.0};
     SidereonDgnssSolution *dgnss = NULL;
     check(sidereon_dgnss_position_solve(sp3, base, NULL, 0, NULL, 0, &input, &dgnss) == SIDEREON_STATUS_INVALID_ARGUMENT, "DGNSS GDOP refusal");
