@@ -23,6 +23,7 @@
 - Split Julian dates given to `sidereon_broadcast_comparison_compare*`, `sidereon_tropo_slant_delay` and `sidereon_tropo_mapping_factors*` have whole days carried before use, which can change the last bits of a result for a pair whose fraction is negative or whose whole part is not a midnight. In UTC and GLONASST a pair that stores a `:60` label is kept as it is. A day number of more than 2^50 is refused in `SIDEREON_ENGINE_ERROR_FAMILY_TIME_CONVERSION`.
 - `sidereon_orbit_parameter_fit_options_default` and `sidereon_orbit_parameter_fit_options_v2_default` set `integrator` to `SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC` (2), before `SIDEREON_PROPAGATION_INTEGRATOR_DP54` (0). A fit with the default options gives the same result.
 - `sidereon_coverage_grid_visible_mask` and `sidereon_coverage_grid_access_counts` refuse a threshold that is not finite with `SIDEREON_STATUS_INVALID_ARGUMENT`, as `sidereon_coverage_grid_try_visible_mask` and `sidereon_coverage_grid_try_access_counts` do. 4.7.0 returned an empty mask and zero counts.
+- `cycle_slip` of `SidereonRtkArcPreprocessing` is `SIDEREON_RTK_CYCLE_SLIP_POLICY_SPLIT_ARC` (2) in the init functions, before `SIDEREON_RTK_CYCLE_SLIP_POLICY_ERROR` (0), as in the dual-frequency configs. It applies when `has_cycle_slip` is set, which the init functions leave off.
 
 ### Fixed
 
