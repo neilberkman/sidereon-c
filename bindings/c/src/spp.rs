@@ -54,8 +54,7 @@ pub struct SidereonSppInputs {
     /// Relative humidity, 0..1.
     pub relative_humidity: f64,
     /// Also recover the geodetic (lat/lon/height) form of the position. The init
-    /// functions set the engine's default; in a struct filled with zeros it is
-    /// false.
+    /// functions set it; in a struct filled with zeros it is false.
     pub with_geodetic: bool,
     /// Which code the pseudoranges are. The broadcast single-frequency group
     /// delay (TGD, BGD) applies to single-frequency code only, as RTKLIB
@@ -793,7 +792,7 @@ pub struct SidereonSppMetadata {
 ///
 /// `with_geodetic` is an ordinary flag: in a struct filled with zeros it is
 /// false, and the solution then has no geodetic coordinates. After this call it
-/// has the engine's default.
+/// is true.
 ///
 /// Safety: out_inputs must point to a SidereonSppInputs.
 #[no_mangle]

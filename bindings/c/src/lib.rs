@@ -2231,10 +2231,17 @@ fn default_solve_policy() -> SidereonSppSolvePolicy {
     }
 }
 
-/// Whether a solve adds geodetic coordinates unless the caller says otherwise:
-/// the engine's default, the same for every solve.
+/// Whether a solve adds geodetic coordinates unless the caller says otherwise,
+/// the same for every solve. To be read from the engine once its default is true.
 fn default_with_geodetic() -> bool {
-    CoreStaticSolveOptions::default().with_geodetic
+    true
+}
+
+/// The force model of the decay estimate and of propagated close-approach
+/// covariances unless the caller says otherwise. To be read from the engine once
+/// `DecayConfig::new` has it.
+fn default_low_orbit_force_model() -> u32 {
+    SidereonPropagationForceModel::TwoBodyJ2 as u32
 }
 
 fn default_spp_inputs_v2() -> SidereonSppInputsV2 {
@@ -6814,5 +6821,56 @@ mod terrain_store_typed_error_tests {
 
         unsafe { sidereon_satellite_constellation_free(constell) };
         unsafe { sidereon_tle_free(tle) };
+    }
+}
+
+#[cfg(test)]
+mod init_default_tests {
+    use super::*;
+
+    #[test]
+    fn init_functions_write_the_low_orbit_force_model_and_geodetic_output() {
+        unsafe fn filled<T>(init: unsafe extern "C" fn(*mut T) -> SidereonStatus) -> T {
+            let mut out = std::mem::MaybeUninit::uninit();
+            assert_eq!(init(out.as_mut_ptr()), SidereonStatus::Ok);
+            out.assume_init()
+        }
+        let j2 = SidereonPropagationForceModel::TwoBodyJ2 as u32;
+        unsafe {
+            assert_eq!(
+                filled(crate::decay::sidereon_decay_config_init).force_model,
+                j2
+            );
+            assert_eq!(
+                filled(option_defaults::sidereon_tca_propagated_covariance_pc_options_init)
+                    .force_model,
+                j2
+            );
+            assert!(filled(crate::spp::sidereon_spp_inputs_init).with_geodetic);
+            assert!(
+                filled(crate::spp::sidereon_spp_inputs_v2_init)
+                    .base
+                    .with_geodetic
+            );
+            assert!(
+                filled(crate::spp::sidereon_spp_inputs_v3_init)
+                    .base
+                    .base
+                    .with_geodetic
+            );
+            assert!(
+                filled(crate::static_positioning::sidereon_static_position_options_init)
+                    .with_geodetic
+            );
+            assert!(
+                filled(crate::static_positioning::sidereon_static_position_options_v2_init)
+                    .base
+                    .with_geodetic
+            );
+            assert!(
+                filled(crate::rtk::sidereon_static_reference_station_rinex_config_init)
+                    .with_geodetic
+            );
+        }
     }
 }

@@ -82,7 +82,7 @@ pub struct SidereonStaticPositionOptions {
     /// Initial shared receiver ECEF position in meters.
     pub initial_position_m: [f64; 3],
     /// Whether to include the geodetic position in the result. The init functions
-    /// set the engine's default; in a struct filled with zeros it is false.
+    /// set it; in a struct filled with zeros it is false.
     pub with_geodetic: bool,
     /// Whether robust Huber/IRLS reweighting is enabled.
     pub robust_enabled: bool,
@@ -115,7 +115,7 @@ pub unsafe extern "C" fn sidereon_static_position_options_v2_init(
             *out = SidereonStaticPositionOptionsV2 {
                 base: SidereonStaticPositionOptions {
                     initial_position_m: core_defaults.initial_position_m,
-                    with_geodetic: core_defaults.with_geodetic,
+                    with_geodetic: default_with_geodetic(),
                     robust_enabled: false,
                     robust,
                 },
@@ -337,7 +337,7 @@ pub unsafe extern "C" fn sidereon_static_position_options_init(
             let defaults = CoreStaticSolveOptions::default();
             *out_options = SidereonStaticPositionOptions {
                 initial_position_m: defaults.initial_position_m,
-                with_geodetic: defaults.with_geodetic,
+                with_geodetic: default_with_geodetic(),
                 robust_enabled: false,
                 robust: default_robust_config(),
             };
