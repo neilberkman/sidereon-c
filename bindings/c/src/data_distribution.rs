@@ -5363,6 +5363,23 @@ mod tests {
     }
 
     #[test]
+    fn c_exact_cache_prune_times_are_milliseconds() {
+        let mut options = MaybeUninit::<SidereonExactCachePruneOptions>::uninit();
+        assert_eq!(
+            unsafe { sidereon_exact_cache_prune_options_init(options.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let mut options = unsafe { options.assume_init() };
+        assert_eq!(options.path_grace_ms, 3_600_000);
+        options.path_grace_ms = 1_500;
+        options.has_max_age = true;
+        options.max_age_ms = 2_500;
+        let core = unsafe { prune_options_from_c("test", &options) }.unwrap();
+        assert_eq!(core.path_grace, Duration::from_millis(1_500));
+        assert_eq!(core.max_age, Some(Duration::from_millis(2_500)));
+    }
+
+    #[test]
     fn c_exact_cache_commit_times_round_down() {
         let half = Duration::from_millis(500);
         assert_eq!(system_time_parts(UNIX_EPOCH + half), (0, 500_000_000));

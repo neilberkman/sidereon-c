@@ -5,8 +5,10 @@ The engine converts between time representations: sidereon_core::astro::time has
 one function per conversion, which works in exact arithmetic and knows the leap
 seconds. This check reads the Rust sources and reports the constants and forms
 of such a conversion: the length of a day or week, epochs as Julian dates or
-second counts, steps of 1e6 and 1e9, and arithmetic on the parts of a split
-Julian date. Comments, texts and test modules are left out.
+second counts, steps of 1e6 and 1e9, whole seconds between time scales, and
+arithmetic on the parts of a split Julian date. Numbers are compared by value, so
+the way they are written does not matter, and the numbers of a product are
+multiplied first. Comments, texts and test modules are left out.
 
 A line that has a reason to hold one of these goes into ALLOWED, with the
 reason. An entry whose line no longer exists or no longer matches is an error.
@@ -69,6 +71,39 @@ FORMS = {
         r"(?<!_)\b(?:julian_day_number|j2000_seconds_from_split)\s*\(",
 }
 
+# Numbers that a conversion needs and nothing else does, by value.
+CONSTANTS = {
+    **{scale * day: "length of a day or week" for day in (86_400, 604_800)
+       for scale in (1, 1_000, 1_000_000, 1_000_000_000)},
+    **{jd: "Julian date" for jd in (2_400_000.5, 2_440_587.5, 2_444_244.5, 2_451_545)},
+    **{mjd: "Modified Julian date of an epoch" for mjd in (40_587, 44_244, 51_544, 51_544.5, 51_545)},
+    **{count: "epoch in seconds" for count in
+       (315_964_800, 630_763_200, 946_727_935, 946_728_000)},
+    **{days: "days before the Unix epoch" for days in (719_162, 719_163)},
+    32.184: "TT minus TAI",
+    51.184: "TT minus GPS time",
+}
+STEPS = {1e6, 1e9, 1e-6, 1e-9}
+# Whole seconds between time scales are ordinary numbers and count only beside
+# the name of a scale.
+SCALE_OFFSETS = {14, 18, 19, 33, 37}
+SCALE_NAME = re.compile(
+    r"(?i)(?:.*_)?(?:tai|tt|tdb|utc|gps|gpst|gst|bdt|glonasst|qzsst|unix)"
+    r"(?:_?(?:s|secs?|seconds?|jd|time))?$"
+)
+COUNT_NAME = re.compile(r"(?i)(?:.*_)?(?:us|ns|ms|micros|nanos|millis|(?:micro|nano|milli)seconds?)$")
+PART_NAME = re.compile(r"(?:.*_)?(?:whole|fraction)$")
+
+TOKEN = re.compile(
+    r"""
+    (?P<number>0[xob][\da-fA-F_]+\w* |
+        \d[\d_]*(?:\.(?![.\w])|\.\d[\d_]*)?(?:[eE][-+]?_*\d[\d_]*)?(?:_*[iuf](?:8|16|32|64|128|size))?)
+    | (?P<name>[A-Za-z_]\w*) | (?P<sign>::|->|=>|\.\.=?|[-+*/%]=|[-+*/%.()\[\]?&!<>=,;:{}|^@#$~'"])
+    """,
+    re.X,
+)
+OPEN, CLOSE = "([", ")]"
+
 PLANTED = [
     "let day = seconds / 86_400.0;",
     "let day = seconds.div_euclid(86400);",
@@ -93,6 +128,28 @@ PLANTED = [
     "let jd = split\n    .jd_whole\n    - origin;",
     "let number = julian_day_number(year, month, day);",
     "let seconds = civil::j2000_seconds_from_split(whole, fraction);",
+    "let day = seconds / (24.0 * 3600.0);",
+    "let seconds = hours * 60 * 60 * 24;",
+    "let seconds = 24 * hours * 3_600;",
+    "let day = seconds / 24.0 / 3600.0;",
+    "let ns = us * 1_000;",
+    "let ns = us.saturating_mul(1_000);",
+    "let ns = value.time_us.checked_mul(1_000)?;",
+    "let ms = us / 1_000;",
+    "let us = (ns as i64) / 1_000;",
+    "let s = ns / 10_i64.pow(9);",
+    "let s = ns as f64 / 10f64.powi(9);",
+    "let s = 8.64e4 * d;",
+    "let s = 0.864e5 * d;",
+    "let days = us / 86_400_000_000;",
+    "let x = t - 9.46728e8;",
+    "let jd = 2.451545e6 + x;",
+    "let tt = tai + 32.184;",
+    "let gps = unix + 18;",
+    "let tai = epoch.gps_seconds + 19.0;",
+    "let jd = whole + fraction;",
+    "let jd = date.whole + date.fraction;",
+    "let days = days + 719_163;",
 ]
 
 # What the check must not report.
@@ -106,6 +163,11 @@ INNOCENT = [
     "let value = *jd_whole;",
     "let pair = (split.jd_whole, split.fraction);",
     "fn f() -> f64 { 0.0 }",
+    "let km = metres / 1_000.0;",
+    "let rate = 2.0 * 3_600.0;",
+    "let next = index + 18;",
+    "let column = row[18] + offset;",
+    "let tiny = value.max(1.0e-9);",
     "#[cfg(test)]\nmod tests {\n    fn f() { let day = 86_400.0; }\n}",
 ]
 
@@ -155,6 +217,150 @@ def without_tests(code: str) -> str:
     return code
 
 
+class Reader:
+    """The tokens of a source, with the value of constant expressions."""
+
+    def __init__(self, code: str):
+        self.tokens = []
+        for match in TOKEN.finditer(code):
+            kind, word = match.lastgroup, match.group()
+            value = None
+            if kind == "number" and word[:2] not in ("0x", "0o", "0b"):
+                value = float(re.sub(r"_*[iuf](?:8|16|32|64|128|size)$", "", word).replace("_", ""))
+            self.tokens.append((kind, word, value, match.start()))
+
+    def word(self, at: int) -> str:
+        return self.tokens[at][1] if 0 <= at < len(self.tokens) else ""
+
+    def closing(self, at: int) -> int:
+        """The place after the bracket that closes the one at `at`."""
+        depth = 0
+        while at < len(self.tokens):
+            depth += (self.word(at) in OPEN) - (self.word(at) in CLOSE)
+            at += 1
+            if depth == 0:
+                break
+        return at
+
+    def atom(self, at: int):
+        """End, value if constant, and last name of the operand at `at`."""
+        while self.word(at) in ("-", "&", "*", "!"):
+            at += 1
+        if at >= len(self.tokens) or self.word(at) in CLOSE:
+            return None
+        kind, word, value, _ = self.tokens[at]
+        name = word if kind == "name" else ""
+        if kind == "number":
+            end = at + 1
+        elif word == "(":
+            end = self.closing(at)
+            end_inner, inner, name = self.product(at + 1) or (at + 1, None, "")
+            value = inner if end_inner == end - 1 else None
+        elif kind == "name":
+            end = at + 1
+        else:
+            return None
+        while True:
+            word = self.word(end)
+            if word in (".", "::") and end + 1 < len(self.tokens) and self.tokens[end + 1][0] in ("name", "number"):
+                method = self.word(end + 1)
+                if method in ("pow", "powi") and self.word(end + 2) == "(":
+                    power = self.product(end + 3)
+                    after = self.closing(end + 2)
+                    exact = value is not None and power and power[1] is not None and power[0] == after - 1
+                    value = value ** power[1] if exact and abs(power[1]) < 30 else None
+                    end = after
+                    continue
+                name, value, end = method, None, end + 2
+            elif word in ("(", "["):
+                value, end = None, self.closing(end)
+            elif word == "?":
+                end += 1
+            elif word == "as":
+                end += 2
+                while self.word(end) == "::":
+                    end += 2
+            else:
+                return end, value, name
+
+    def product(self, at: int):
+        """End, value if constant, and last name of the product at `at`."""
+        first = self.atom(at)
+        if first is None:
+            return None
+        end, value, name = first
+        while self.word(end) in ("*", "/"):
+            step = self.atom(end + 1)
+            if step is None:
+                break
+            if value is not None and step[1] is not None and (self.word(end) == "*" or step[1]):
+                value = value * step[1] if self.word(end) == "*" else value / step[1]
+            else:
+                value = None
+            end, name = step[0], ""
+        return end, value, name
+
+    def operand_before(self, at: int) -> bool:
+        kind, word = (self.tokens[at - 1][:2]) if at else ("", "")
+        return kind == "number" or word in (")", "]", "?") or (
+            kind == "name" and word not in ("return", "in", "if", "match", "else")
+        )
+
+    def findings(self):
+        """Place and form of every hit."""
+        starts = [
+            at for at in range(len(self.tokens))
+            if self.tokens[at][0] in ("number", "name") or self.word(at) == "("
+            if self.word(at - 1) not in (".", "::")
+        ]
+        for at in starts:
+            place = self.tokens[at][3]
+            first = self.atom(at)
+            if first is None:
+                continue
+            end, value, name = first
+            if value in CONSTANTS:
+                yield place, CONSTANTS[value]
+            # The numbers of a chain of products, multiplied.
+            if self.word(at - 1) not in ("*", "/") or not self.operand_before(at - 1):
+                factor, numbers, count, stop = 1.0, 0, bool(COUNT_NAME.match(name)), end
+                if value is not None:
+                    factor, numbers = value, 1
+                while self.word(stop) in ("*", "/") and (step := self.atom(stop + 1)):
+                    count |= bool(COUNT_NAME.match(step[2]))
+                    if step[1]:
+                        factor = factor * step[1] if self.word(stop) == "*" else factor / step[1]
+                        numbers += 1
+                    stop = step[0]
+                if stop > end and numbers:
+                    size = max(abs(factor), 1 / abs(factor)) if factor else 0.0
+                    near = next((c for c in CONSTANTS if abs(size - c) < 1e-9 * c), None)
+                    if near is not None:
+                        yield place, CONSTANTS[near]
+                    elif any(abs(factor - step) < 1e-9 * step for step in STEPS):
+                        yield place, "step of 1e6 or 1e9"
+                    elif count and abs(size - 1_000) < 1e-6:
+                        yield place, "step between units"
+            # Sums with an offset between scales or with a part of a date.
+            if self.word(end) in ("+", "-") and (second := self.atom(end + 1)):
+                for number, other in ((value, second[2]), (second[1], name)):
+                    if number in SCALE_OFFSETS and SCALE_NAME.match(other):
+                        yield place, "seconds between time scales"
+                if PART_NAME.match(name) and PART_NAME.match(second[2]):
+                    yield place, "arithmetic on a split date"
+        for at in range(len(self.tokens) - 3):
+            if self.word(at) == "." and re.fullmatch(
+                r"\w+_(?:mul|div|rem)(?:_euclid)?|(?:div|rem)_euclid", self.word(at + 1)
+            ) and self.word(at + 2) == "(":
+                argument = self.product(at + 3)
+                if argument is None or argument[1] is None:
+                    continue
+                if COUNT_NAME.match(self.word(at - 1)) and argument[1] == 1_000:
+                    yield self.tokens[at][3], "step between units"
+                elif argument[1] in STEPS:
+                    yield self.tokens[at][3], "step of 1e6 or 1e9"
+
+
 def findings(text: str) -> list[tuple[int, str, str]]:
     """Line number, form and line of every hit."""
     code = without_tests(blank(text))
@@ -164,6 +370,9 @@ def findings(text: str) -> list[tuple[int, str, str]]:
         for match in re.finditer(pattern, code):
             number = code.count("\n", 0, match.start()) + 1
             found.setdefault((number, form), lines[number - 1].strip())
+    for place, form in Reader(code).findings():
+        number = code.count("\n", 0, place) + 1
+        found.setdefault((number, form), lines[number - 1].strip())
     return [(number, form, line) for (number, form), line in sorted(found.items())]
 
 
