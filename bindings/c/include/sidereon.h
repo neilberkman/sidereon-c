@@ -28164,8 +28164,8 @@ typedef struct SidereonPppSatelliteClockRecord {
 /**
  * PPP range-correction controls. Tractable corrections are applied directly:
  * receiver_antenna, sat_clock_relativity, and satellite_clock_records. Tide,
- * phase windup, and satellite ANTEX corrections require precomputed tables
- * that this C ABI cannot yet represent; setting those flags returns
+ * phase windup, and satellite ANTEX corrections require precomputed tables, a
+ * SidereonPppCorrectionLookup given to the solve; setting those flags returns
  * SIDEREON_STATUS_INVALID_ARGUMENT rather than silently ignoring them.
  */
 typedef struct SidereonPppRangeCorrections {
@@ -62747,6 +62747,17 @@ enum SidereonStatus sidereon_ppp_kinematic_config_initial_state(const struct Sid
                                                                 struct SidereonPppKinematicState **out);
 
 /**
+ * Set the precomputed correction tables (tides, phase wind-up, satellite
+ * antenna, code bias), indexed like the epochs of the solve. NULL removes them.
+ * `sidereon_ppp_kinematic_config_set_measurement_config` keeps them.
+ *
+ * Safety: config must be a live handle and correction_lookup NULL or a live
+ * handle; the tables are copied.
+ */
+enum SidereonStatus sidereon_ppp_kinematic_config_set_correction_lookup(struct SidereonPppKinematicConfig *config,
+                                                                        const struct SidereonPppCorrectionLookup *correction_lookup);
+
+/**
  * Set motion and process noise after validating their tags.
  */
 enum SidereonStatus sidereon_ppp_kinematic_config_set_dynamics(struct SidereonPppKinematicConfig *config,
@@ -73405,6 +73416,24 @@ enum SidereonStatus sidereon_solve_ppp_auto_init_fixed(const struct SidereonSp3 
                                                        struct SidereonPppFixedSolution **out_solution);
 
 /**
+ * `sidereon_solve_ppp_auto_init_fixed_with_source_and_strategy` with
+ * residual-ionosphere states and precomputed correction tables (tides, phase
+ * wind-up, satellite antenna, code bias). correction_lookup is NULL for none;
+ * it is used by the float and the fixed solve and is indexed like the epochs of float_config.
+ *
+ * Safety: source, the configurations and options must point to live structs,
+ * correction_lookup must be NULL or a live handle, and out_solution must point
+ * to storage for a SidereonPppFixedSolution*.
+ */
+enum SidereonStatus sidereon_solve_ppp_auto_init_fixed_v2(const struct SidereonEphemerisSourceRef *source,
+                                                          const struct SidereonPppFloatConfigV2 *float_config,
+                                                          const struct SidereonPppFixedConfigV2 *fixed_config,
+                                                          const struct SidereonPppCorrectionLookup *correction_lookup,
+                                                          const struct SidereonPppAutoInitOptions *options,
+                                                          uint32_t strategy,
+                                                          struct SidereonPppFixedSolution **out_solution);
+
+/**
  * Solve an integer-fixed PPP arc from raw epochs using SPP auto-initialization
  * against any `EphemerisSource + ObservableEphemerisSource` described by
  * `SidereonEphemerisSourceRef`. Delegates to
@@ -73455,6 +73484,23 @@ enum SidereonStatus sidereon_solve_ppp_auto_init_float(const struct SidereonSp3 
                                                        const struct SidereonPppFloatConfig *float_config,
                                                        const struct SidereonPppAutoInitOptions *options,
                                                        struct SidereonPppFloatSolution **out_solution);
+
+/**
+ * `sidereon_solve_ppp_auto_init_float_with_source_and_strategy` with
+ * residual-ionosphere states and precomputed correction tables (tides, phase
+ * wind-up, satellite antenna, code bias). correction_lookup is NULL for none;
+ * it is indexed like the epochs.
+ *
+ * Safety: source, the configurations and options must point to live structs,
+ * correction_lookup must be NULL or a live handle, and out_solution must point
+ * to storage for a SidereonPppFloatSolution*.
+ */
+enum SidereonStatus sidereon_solve_ppp_auto_init_float_v2(const struct SidereonEphemerisSourceRef *source,
+                                                          const struct SidereonPppFloatConfigV2 *float_config,
+                                                          const struct SidereonPppCorrectionLookup *correction_lookup,
+                                                          const struct SidereonPppAutoInitOptions *options,
+                                                          uint32_t strategy,
+                                                          struct SidereonPppFloatSolution **out_solution);
 
 /**
  * Solve a float PPP arc from raw epochs using SPP auto-initialization against
@@ -73511,6 +73557,21 @@ enum SidereonStatus sidereon_solve_ppp_fixed_v2(const struct SidereonSp3 *sp3,
                                                 struct SidereonPppFixedSolution **out_solution);
 
 /**
+ * `sidereon_solve_ppp_fixed_v2` with precomputed correction tables (tides, phase
+ * wind-up, satellite antenna, code bias), indexed like the epochs of config.
+ * correction_lookup is NULL for none.
+ *
+ * Safety: sp3, float_solution, and config must point to live handles/structs,
+ * correction_lookup must be NULL or a live handle, and out_solution must point
+ * to storage for a SidereonPppFixedSolution*.
+ */
+enum SidereonStatus sidereon_solve_ppp_fixed_v3(const struct SidereonSp3 *sp3,
+                                                const struct SidereonPppFloatSolution *float_solution,
+                                                const struct SidereonPppFixedConfigV2 *config,
+                                                const struct SidereonPppCorrectionLookup *correction_lookup,
+                                                struct SidereonPppFixedSolution **out_solution);
+
+/**
  * Solve a static multi-epoch float PPP arc. On success writes a newly owned
  * solution handle to *out_solution. Release it with
  * sidereon_ppp_float_solution_free.
@@ -73536,6 +73597,20 @@ enum SidereonStatus sidereon_solve_ppp_float_epoch(const struct SidereonSp3 *sp3
  */
 enum SidereonStatus sidereon_solve_ppp_float_v2(const struct SidereonSp3 *sp3,
                                                 const struct SidereonPppFloatConfigV2 *config,
+                                                struct SidereonPppFloatSolution **out_solution);
+
+/**
+ * `sidereon_solve_ppp_float_v2` with precomputed correction tables (tides, phase
+ * wind-up, satellite antenna, code bias), indexed like the epochs of config.
+ * correction_lookup is NULL for none.
+ *
+ * Safety: sp3 and config must point to live handles/structs,
+ * correction_lookup must be NULL or a live handle, and out_solution must point
+ * to storage for a SidereonPppFloatSolution*.
+ */
+enum SidereonStatus sidereon_solve_ppp_float_v3(const struct SidereonSp3 *sp3,
+                                                const struct SidereonPppFloatConfigV2 *config,
+                                                const struct SidereonPppCorrectionLookup *correction_lookup,
                                                 struct SidereonPppFloatSolution **out_solution);
 
 /**
