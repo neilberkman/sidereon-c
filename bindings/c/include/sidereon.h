@@ -2556,6 +2556,11 @@ typedef enum SidereonEngineErrorFamily {
      */
     SIDEREON_ENGINE_ERROR_FAMILY_RINEX_NAV = 110,
     /**
+     * Conversion between time representations: Unix counts, calendar fields,
+     * Julian dates, GNSS week and seconds of week, and J2000 seconds.
+     */
+    SIDEREON_ENGINE_ERROR_FAMILY_TIME_CONVERSION = 111,
+    /**
      * A family introduced by a later library version.
      */
     SIDEREON_ENGINE_ERROR_FAMILY_UNKNOWN = 999,
@@ -10002,6 +10007,39 @@ typedef enum SidereonTropoZenithModel {
      */
     SIDEREON_TROPO_ZENITH_MODEL_ZWD_ALTITUDE_SCALED = 1,
 } SidereonTropoZenithModel;
+
+/**
+ * Which whole unit the `sidereon_instant_to_rounded_*` functions return.
+ */
+typedef enum SidereonTimeRounding {
+    /**
+     * The nearest whole unit. A value halfway between two units goes to the
+     * later one, before and after the epoch alike.
+     */
+    SIDEREON_TIME_ROUNDING_NEAREST = 0,
+    /**
+     * The last whole unit at or before the instant, before and after the epoch
+     * alike.
+     */
+    SIDEREON_TIME_ROUNDING_FLOOR = 1,
+} SidereonTimeRounding;
+
+/**
+ * What the `sidereon_instant_to_rounded_*` functions do with a `:60` label,
+ * which a Unix or J2000 count cannot hold apart from the second after it.
+ */
+typedef enum SidereonLeapSecondHandling {
+    /**
+     * Refuse it with the kind `invalid_leap_second`.
+     */
+    SIDEREON_LEAP_SECOND_HANDLING_REFUSE = 0,
+    /**
+     * Count it as the same fraction of the second that follows, as Unix time
+     * does: `23:59:60.25` UTC becomes the count of `00:00:00.25` of the next
+     * day. The count is then that of two different instants.
+     */
+    SIDEREON_LEAP_SECOND_HANDLING_FOLLOWING_SECOND = 1,
+} SidereonLeapSecondHandling;
 
 /**
  * Combined Allan-family estimator curves. Opaque to C. Create with
@@ -23367,6 +23405,41 @@ typedef struct SidereonIso8601ParseOptionsV1 {
 } SidereonIso8601ParseOptionsV1;
 
 /**
+ * Scale-tagged proleptic Gregorian calendar fields with a fractional second.
+ * Mirrors `sidereon_core::astro::time::CalendarDateTime`.
+ */
+typedef struct SidereonCalendarDateTime {
+    /**
+     * `SidereonTimeScale` code.
+     */
+    uint32_t scale;
+    /**
+     * Year in `0..=9999`.
+     */
+    int32_t year;
+    /**
+     * Month in `1..=12`.
+     */
+    uint8_t month;
+    /**
+     * Day of month, from 1.
+     */
+    uint8_t day;
+    /**
+     * Hour in `0..=23`.
+     */
+    uint8_t hour;
+    /**
+     * Minute in `0..=59`.
+     */
+    uint8_t minute;
+    /**
+     * Second in `[0, 60)`, or `60.x` in an inserted UTC or GLONASST second.
+     */
+    double second;
+} SidereonCalendarDateTime;
+
+/**
  * Versioned options controlling ISO 8601 / RFC 3339 formatting. Initialize
  * with `sidereon_iso8601_format_options_v1_full` or
  * `sidereon_iso8601_format_options_v1_fixed`. `fractional_digits` is read
@@ -23818,7 +23891,7 @@ typedef struct SidereonIonexSlantRequest {
 /**
  * One IONEX slant query with an exact scale-tagged epoch. The epoch uses the
  * same lossless representation as RINEX clock queries; see
- * `SidereonClockEpoch` and `sidereon_rinex_clock_epoch_from_nanos`.
+ * `SidereonClockEpoch` and the `sidereon_instant_from_*` functions.
  */
 typedef struct SidereonIonexInstantSlantRequest {
     double lat_deg;
@@ -53347,6 +53420,23 @@ enum SidereonStatus sidereon_inertial_velocity_from_earth_fixed(struct SidereonV
                                                                 struct SidereonVector3 *out);
 
 /**
+ * Instant of calendar fields with a fractional second in `scale`. The second is
+ * read as its shortest decimal. `:60` is accepted only for a second that UTC or
+ * GLONASST inserted; any other gives the kind `invalid_leap_second`. Delegates
+ * to `instant_from_calendar`.
+ *
+ * Safety: `out` must point to writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_calendar(uint32_t scale,
+                                                   int32_t year,
+                                                   uint8_t month,
+                                                   uint8_t day,
+                                                   uint8_t hour,
+                                                   uint8_t minute,
+                                                   double second,
+                                                   struct SidereonClockEpoch *out);
+
+/**
  * Convert a CCSDS CDS timestamp into a UTC `SidereonClockEpoch`. Delegates to
  * `Instant::from_ccsds_cds`.
  *
@@ -53365,6 +53455,29 @@ enum SidereonStatus sidereon_instant_from_ccsds_cds(const struct SidereonCcsdsCd
  */
 enum SidereonStatus sidereon_instant_from_ccsds_cuc(const struct SidereonCcsdsCucTime *cuc,
                                                     struct SidereonClockEpoch *out);
+
+/**
+ * Instant of a year and a one-based fractional day of the year in `scale`, as a
+ * TLE epoch states them in UTC. The day is read as its shortest decimal.
+ * Delegates to `instant_from_day_of_year`.
+ *
+ * Safety: `out` must point to writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_day_of_year(uint32_t scale,
+                                                      int32_t year,
+                                                      double day_of_year,
+                                                      struct SidereonClockEpoch *out);
+
+/**
+ * Instant of a GNSS week and seconds of week. The scale is `week_tow->system`:
+ * GPST, GST, QZSST or BDT. The Galileo week is the continuous RINEX week.
+ * Delegates to `instant_from_gnss_week_tow`.
+ *
+ * Safety: `week_tow` must point to a `SidereonGnssWeekTow`; `out` must point to
+ * writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_gnss_week_tow(const struct SidereonGnssWeekTow *week_tow,
+                                                        struct SidereonClockEpoch *out);
 
 /**
  * Construct a `SidereonClockEpoch` from split `SidereonGpsCoordDays`.
@@ -53399,6 +53512,31 @@ enum SidereonStatus sidereon_instant_from_gps_coord_seconds_split(const struct S
                                                                   struct SidereonClockEpoch *out);
 
 /**
+ * Instant of seconds since J2000 in `scale`, from the exact binary value of the
+ * `double`. Delegates to `instant_from_j2000_seconds`.
+ *
+ * Safety: `out` must point to writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_j2000_seconds(uint32_t scale,
+                                                        double j2000_seconds,
+                                                        struct SidereonClockEpoch *out);
+
+/**
+ * Instant of a two-part Julian date in `scale`. Whole days are carried exactly,
+ * so the stored fraction lies in `[0, 1)`; a UTC or GLONASST pair that stores a
+ * `:60` label, as SP3 and RINEX clock epochs do, is kept bit for bit. Pass one
+ * `double` or a negative fraction in UTC through
+ * `sidereon_normalize_julian_date_split` first if it is a date and not such a
+ * label. Delegates to `instant_from_julian_date_split`.
+ *
+ * Safety: `out` must point to writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_julian_date_split(uint32_t scale,
+                                                            double jd_whole,
+                                                            double fraction,
+                                                            struct SidereonClockEpoch *out);
+
+/**
  * Construct a `SidereonClockEpoch` from a `SidereonModifiedJulianDateSplit`.
  * Delegates to `Instant::from_mjd_split`.
  *
@@ -53406,6 +53544,66 @@ enum SidereonStatus sidereon_instant_from_gps_coord_seconds_split(const struct S
  * point to writable `SidereonClockEpoch` storage.
  */
 enum SidereonStatus sidereon_instant_from_mjd_split(const struct SidereonModifiedJulianDateSplit *mjd,
+                                                    struct SidereonClockEpoch *out);
+
+/**
+ * Instant of a two-part Modified Julian Date in `scale`, with whole days
+ * carried. A negative fraction is a date here, never a `:60` label; the older
+ * `sidereon_instant_from_mjd_split` keeps the pair as it is. Delegates to
+ * `instant_from_mjd_split`.
+ *
+ * Safety: `out` must point to writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_normalized_mjd_split(uint32_t scale,
+                                                               double mjd_whole,
+                                                               double fraction,
+                                                               struct SidereonClockEpoch *out);
+
+/**
+ * Instant of a whole count of Unix microseconds in the same scale: days of 86,400 s
+ * from `1970-01-01T00:00:00` in `scale`, without leap seconds. Delegates to
+ * `instant_from_unix_microseconds`.
+ *
+ * Safety: `out` must point to writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_unix_microseconds(uint32_t scale,
+                                                            int64_t unix_microseconds,
+                                                            struct SidereonClockEpoch *out);
+
+/**
+ * Instant of a whole count of Unix nanoseconds in the same scale. The signed
+ * 128-bit count is passed as two's-complement words, as in
+ * `SidereonClockEpoch`. Delegates to `instant_from_unix_nanoseconds`.
+ *
+ * Safety: `out` must point to writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_unix_nanoseconds(uint32_t scale,
+                                                           int64_t unix_nanoseconds_high,
+                                                           uint64_t unix_nanoseconds_low,
+                                                           struct SidereonClockEpoch *out);
+
+/**
+ * Instant of a whole count of Unix seconds in the same scale: days of 86,400 s
+ * from `1970-01-01T00:00:00` in `scale`, without leap seconds. Delegates to
+ * `instant_from_unix_seconds`.
+ *
+ * Safety: `out` must point to writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_unix_seconds(uint32_t scale,
+                                                       int64_t unix_seconds,
+                                                       struct SidereonClockEpoch *out);
+
+/**
+ * Instant of a host time given as Unix seconds and nanoseconds in the same
+ * scale. `nanoseconds` counts forward from
+ * `unix_seconds`, also before 1970. Delegates to
+ * `instant_from_unix_nanoseconds`.
+ *
+ * Safety: `out` must point to writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_unix_time(uint32_t scale,
+                                                    int64_t unix_seconds,
+                                                    uint32_t nanoseconds,
                                                     struct SidereonClockEpoch *out);
 
 /**
@@ -53424,6 +53622,64 @@ enum SidereonStatus sidereon_instant_from_utc_civil(int32_t year,
                                                     double *out_jd_whole,
                                                     double *out_jd_fraction,
                                                     double *out_j2000_seconds);
+
+/**
+ * Instant in `target_scale` of a UTC count of Unix microseconds, with the leap seconds
+ * applied. A time before 1960 is refused for every scale but UTC and GLONASST
+ * with the kind `before_leap_second_table`. Delegates to
+ * `utc_unix_microseconds_to_instant`.
+ *
+ * Safety: `out` must point to writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_utc_unix_microseconds(uint32_t target_scale,
+                                                                int64_t utc_unix_microseconds,
+                                                                struct SidereonClockEpoch *out);
+
+/**
+ * Instant in `target_scale` of a UTC count of Unix nanoseconds, with the leap
+ * seconds applied. The signed 128-bit count is passed as two's-complement
+ * words. Delegates to `utc_unix_nanoseconds_to_instant`.
+ *
+ * Safety: `out` must point to writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_utc_unix_nanoseconds(uint32_t target_scale,
+                                                               int64_t utc_unix_nanoseconds_high,
+                                                               uint64_t utc_unix_nanoseconds_low,
+                                                               struct SidereonClockEpoch *out);
+
+/**
+ * Instant in `target_scale` of a UTC count of Unix seconds, with the leap seconds
+ * applied. A time before 1960 is refused for every scale but UTC and GLONASST
+ * with the kind `before_leap_second_table`. Delegates to
+ * `utc_unix_seconds_to_instant`.
+ *
+ * Safety: `out` must point to writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_utc_unix_seconds(uint32_t target_scale,
+                                                           int64_t utc_unix_seconds,
+                                                           struct SidereonClockEpoch *out);
+
+/**
+ * Instant in `target_scale` of a UTC host time given as Unix seconds and
+ * nanoseconds, with the leap seconds applied. `nanoseconds` counts forward from
+ * `unix_seconds`, also before 1970. Delegates to `utc_unix_nanoseconds_to_instant`.
+ *
+ * Safety: `out` must point to writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_utc_unix_time(uint32_t target_scale,
+                                                        int64_t unix_seconds,
+                                                        uint32_t nanoseconds,
+                                                        struct SidereonClockEpoch *out);
+
+/**
+ * Instant of a whole count of seconds since J2000 in `scale`. Every `int64_t` is
+ * accepted. Delegates to `instant_from_whole_j2000_seconds`.
+ *
+ * Safety: `out` must point to writable `SidereonClockEpoch` storage.
+ */
+enum SidereonStatus sidereon_instant_from_whole_j2000_seconds(uint32_t scale,
+                                                              int64_t j2000_seconds,
+                                                              struct SidereonClockEpoch *out);
 
 /**
  * Extract split `SidereonGpsCoordDays` from a `SidereonClockEpoch`. Delegates
@@ -53480,6 +53736,16 @@ enum SidereonStatus sidereon_instant_parse_iso8601(const uint8_t *text,
                                                    struct SidereonClockEpoch *out);
 
 /**
+ * Calendar fields of an instant in its own scale. A stored `:60` label comes
+ * back as second 60. Delegates to `instant_to_calendar`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_calendar(const struct SidereonClockEpoch *instant,
+                                                 struct SidereonCalendarDateTime *out);
+
+/**
  * Convert a UTC `SidereonClockEpoch` into a `SidereonCcsdsCdsTime`. Delegates
  * to `Instant::to_ccsds_cds`.
  *
@@ -53506,6 +53772,28 @@ enum SidereonStatus sidereon_instant_to_ccsds_cuc(const struct SidereonClockEpoc
                                                   uint8_t coarse_octets,
                                                   uint8_t fine_octets,
                                                   struct SidereonCcsdsCucTime *out);
+
+/**
+ * Year and one-based fractional day of the year of an instant in its own scale.
+ * Delegates to `instant_to_day_of_year`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; both outputs must point
+ * to writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_day_of_year(const struct SidereonClockEpoch *instant,
+                                                    int32_t *out_year,
+                                                    double *out_day_of_year);
+
+/**
+ * GNSS week and seconds of week of an instant in GPST, GST, QZSST or BDT. Any
+ * other scale gives the kind `unsupported_scale`. Delegates to
+ * `instant_to_gnss_week_tow`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_gnss_week_tow(const struct SidereonClockEpoch *instant,
+                                                      struct SidereonGnssWeekTow *out);
 
 /**
  * Format a `SidereonClockEpoch` as calendar ISO 8601 with `fractional_digits`
@@ -53554,6 +53842,196 @@ enum SidereonStatus sidereon_instant_to_iso8601_with_options(const struct Sidere
                                                              size_t out_len,
                                                              size_t *out_written,
                                                              size_t *out_required);
+
+/**
+ * Seconds since J2000 of an instant in its own scale, rounded once to the
+ * nearest `double`. Refuses a `:60` label. Delegates to
+ * `instant_to_j2000_seconds`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_j2000_seconds(const struct SidereonClockEpoch *instant,
+                                                      double *out);
+
+/**
+ * Two-part Julian date of an instant in its own scale, with the fraction in
+ * `[0, 1)`. Refuses a `:60` label, which has no continuous date; the
+ * `SidereonClockEpoch` itself holds its stored pair. Delegates to
+ * `instant_to_julian_date_split`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; both outputs must point
+ * to writable doubles.
+ */
+enum SidereonStatus sidereon_instant_to_julian_date_split(const struct SidereonClockEpoch *instant,
+                                                          double *out_jd_whole,
+                                                          double *out_fraction);
+
+/**
+ * Two-part Modified Julian Date of an instant in its own scale, with an integer
+ * whole part and the fraction in `[0, 1)`. Refuses a `:60` label. Delegates to
+ * `instant_to_mjd_split`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_normalized_mjd_split(const struct SidereonClockEpoch *instant,
+                                                             struct SidereonModifiedJulianDateSplit *out);
+
+/**
+ * Rounded Unix microseconds of an instant in its own scale.
+ * `rounding` is a `SidereonTimeRounding` value and `leap_second` a
+ * `SidereonLeapSecondHandling` value. The exact value is rounded once. Delegates
+ * to `instant_to_rounded_unix_microseconds`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_rounded_unix_microseconds(const struct SidereonClockEpoch *instant,
+                                                                  uint32_t rounding,
+                                                                  uint32_t leap_second,
+                                                                  int64_t *out);
+
+/**
+ * Rounded Unix seconds of an instant in its own scale.
+ * `rounding` is a `SidereonTimeRounding` value and `leap_second` a
+ * `SidereonLeapSecondHandling` value. The exact value is rounded once. Delegates
+ * to `instant_to_rounded_unix_seconds`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_rounded_unix_seconds(const struct SidereonClockEpoch *instant,
+                                                             uint32_t rounding,
+                                                             uint32_t leap_second,
+                                                             int64_t *out);
+
+/**
+ * Rounded UTC Unix microseconds of an instant in any scale.
+ * `rounding` is a `SidereonTimeRounding` value and `leap_second` a
+ * `SidereonLeapSecondHandling` value. The exact value is rounded once. Delegates
+ * to `instant_to_rounded_utc_unix_microseconds`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_rounded_utc_unix_microseconds(const struct SidereonClockEpoch *instant,
+                                                                      uint32_t rounding,
+                                                                      uint32_t leap_second,
+                                                                      int64_t *out);
+
+/**
+ * Rounded UTC Unix seconds of an instant in any scale.
+ * `rounding` is a `SidereonTimeRounding` value and `leap_second` a
+ * `SidereonLeapSecondHandling` value. The exact value is rounded once. Delegates
+ * to `instant_to_rounded_utc_unix_seconds`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_rounded_utc_unix_seconds(const struct SidereonClockEpoch *instant,
+                                                                 uint32_t rounding,
+                                                                 uint32_t leap_second,
+                                                                 int64_t *out);
+
+/**
+ * Rounded whole seconds since J2000 of an instant in its own scale.
+ * `rounding` is a `SidereonTimeRounding` value and `leap_second` a
+ * `SidereonLeapSecondHandling` value. The exact value is rounded once. Delegates
+ * to `instant_to_rounded_whole_j2000_seconds`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_rounded_whole_j2000_seconds(const struct SidereonClockEpoch *instant,
+                                                                    uint32_t rounding,
+                                                                    uint32_t leap_second,
+                                                                    int64_t *out);
+
+/**
+ * Whole Unix microseconds of an instant in its own scale. A
+ * remainder below the unit is refused with the kind `not_whole_unit`, a `:60`
+ * label with `invalid_leap_second`. Delegates to
+ * `instant_to_unix_microseconds`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_unix_microseconds(const struct SidereonClockEpoch *instant,
+                                                          int64_t *out);
+
+/**
+ * Whole Unix nanoseconds of an instant in its own scale, as
+ * the two's-complement words of a signed 128-bit count. Refusals are those of
+ * `sidereon_instant_to_unix_microseconds`. Delegates to
+ * `instant_to_unix_nanoseconds`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; both outputs must point
+ * to writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_unix_nanoseconds(const struct SidereonClockEpoch *instant,
+                                                         int64_t *out_high,
+                                                         uint64_t *out_low);
+
+/**
+ * Whole Unix seconds of an instant in its own scale. A
+ * remainder below the unit is refused with the kind `not_whole_unit`, a `:60`
+ * label with `invalid_leap_second`. Delegates to
+ * `instant_to_unix_seconds`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_unix_seconds(const struct SidereonClockEpoch *instant,
+                                                     int64_t *out);
+
+/**
+ * Whole Unix microseconds of an instant as UTC, with the leap seconds applied. A
+ * remainder below the unit is refused with the kind `not_whole_unit`, a `:60`
+ * label with `invalid_leap_second`. Delegates to
+ * `instant_to_utc_unix_microseconds`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_utc_unix_microseconds(const struct SidereonClockEpoch *instant,
+                                                              int64_t *out);
+
+/**
+ * Whole Unix nanoseconds of an instant as UTC, with the leap seconds applied, as
+ * the two's-complement words of a signed 128-bit count. Refusals are those of
+ * `sidereon_instant_to_utc_unix_microseconds`. Delegates to
+ * `instant_to_utc_unix_nanoseconds`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; both outputs must point
+ * to writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_utc_unix_nanoseconds(const struct SidereonClockEpoch *instant,
+                                                             int64_t *out_high,
+                                                             uint64_t *out_low);
+
+/**
+ * Whole Unix seconds of an instant as UTC, with the leap seconds applied. A
+ * remainder below the unit is refused with the kind `not_whole_unit`, a `:60`
+ * label with `invalid_leap_second`. Delegates to
+ * `instant_to_utc_unix_seconds`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_utc_unix_seconds(const struct SidereonClockEpoch *instant,
+                                                         int64_t *out);
+
+/**
+ * Whole seconds since J2000 of an instant in its own scale. Nothing is rounded:
+ * a fraction gives the kind `not_whole_unit`. Delegates to
+ * `instant_to_whole_j2000_seconds`.
+ *
+ * Safety: `instant` must point to a `SidereonClockEpoch`; `out` must point to
+ * writable storage.
+ */
+enum SidereonStatus sidereon_instant_to_whole_j2000_seconds(const struct SidereonClockEpoch *instant,
+                                                            int64_t *out);
 
 /**
  * Default numerical integration options with automatic method selection.
@@ -55679,6 +56157,17 @@ enum SidereonStatus sidereon_j2000_seconds_to_civil(int64_t seconds,
                                                     int64_t *out_second);
 
 /**
+ * Two-part Julian date of the exact binary value of a count of seconds since
+ * J2000: the civil midnight that opens its day and the nearest fraction of the
+ * day. Delegates to `split_julian_date_from_binary_j2000_seconds`.
+ *
+ * Safety: both outputs must point to writable doubles.
+ */
+enum SidereonStatus sidereon_j2000_seconds_to_julian_date_split(double j2000_seconds,
+                                                                double *out_jd_whole,
+                                                                double *out_fraction);
+
+/**
  * Create a degree-two zonal gravity perturbation.
  *
  * Safety: out points to writable handle storage.
@@ -55687,6 +56176,17 @@ enum SidereonStatus sidereon_j2_gravity_new(double mu_km3_s2,
                                             double reference_radius_km,
                                             double j2,
                                             struct SidereonForceModel **out);
+
+/**
+ * Two-part Julian date of a Modified Julian Date. Delegates to
+ * `julian_date_split_from_mjd_split`.
+ *
+ * Safety: `mjd` must point to a `SidereonModifiedJulianDateSplit`;
+ * both outputs must point to writable doubles.
+ */
+enum SidereonStatus sidereon_julian_date_split_from_mjd_split(const struct SidereonModifiedJulianDateSplit *mjd,
+                                                              double *out_jd_whole,
+                                                              double *out_fraction);
 
 /**
  * Compute steady-state gains for a scalar constant-velocity Kalman filter.
@@ -56457,6 +56957,17 @@ enum SidereonStatus sidereon_metadata_validity_contains(struct SidereonMetadataV
  * Minimum reference velocity half step, seconds.
  */
 double sidereon_min_velocity_half_step_s(void);
+
+/**
+ * Modified Julian Date of a two-part Julian date in `scale`. Delegates to
+ * `mjd_split_from_julian_date_split`.
+ *
+ * Safety: `out` must point to writable `SidereonModifiedJulianDateSplit` storage.
+ */
+enum SidereonStatus sidereon_mjd_split_from_julian_date_split(uint32_t scale,
+                                                              double jd_whole,
+                                                              double fraction,
+                                                              struct SidereonModifiedJulianDateSplit *out);
 
 /**
  * Construct and validate a `SidereonModifiedJulianDateSplit`. Delegates to
@@ -57674,6 +58185,31 @@ enum SidereonStatus sidereon_normal_covariance(const double *jacobian,
                                                size_t len,
                                                size_t *out_written,
                                                size_t *out_required);
+
+/**
+ * Carry the whole days of a two-part Julian date exactly, so that the fraction
+ * lies in `[0, 1)`. The function has no scale and cannot recognize a stored
+ * `:60` label, which must not be passed to it. Delegates to
+ * `normalize_julian_date_split`.
+ *
+ * Safety: both outputs must point to writable doubles.
+ */
+enum SidereonStatus sidereon_normalize_julian_date_split(double jd_whole,
+                                                         double fraction,
+                                                         double *out_jd_whole,
+                                                         double *out_fraction);
+
+/**
+ * Carry the whole days of a two-part Modified Julian Date exactly, so that the
+ * whole part is an integer and the fraction lies in `[0, 1)`. Delegates to
+ * `normalize_mjd_split`.
+ *
+ * Safety: `out` must point to writable `SidereonModifiedJulianDateSplit` storage.
+ */
+enum SidereonStatus sidereon_normalize_mjd_split(uint32_t scale,
+                                                 double mjd_whole,
+                                                 double fraction,
+                                                 struct SidereonModifiedJulianDateSplit *out);
 
 /**
  * Scalar normalized innovation, innovation divided by sqrt(variance).
@@ -77762,6 +78298,39 @@ enum SidereonStatus sidereon_timescales_from_utc(int32_t year,
                                                  int32_t minute,
                                                  double second,
                                                  struct SidereonTimeScales *out);
+
+/**
+ * Time scales of a UTC count of Unix microseconds. A time before 1960 or in a label skipped in
+ * 1961 or 1968 is refused with `SIDEREON_ENGINE_ERROR_FAMILY_TIME_COVERAGE`.
+ * Delegates to `TimeScales::from_utc_unix_microseconds`.
+ *
+ * Safety: `out` must point to writable `SidereonTimeScales` storage.
+ */
+enum SidereonStatus sidereon_timescales_from_utc_unix_microseconds(int64_t utc_unix_microseconds,
+                                                                   struct SidereonTimeScales *out);
+
+/**
+ * Time scales of a UTC count of Unix seconds. A time before 1960 or in a label skipped in
+ * 1961 or 1968 is refused with `SIDEREON_ENGINE_ERROR_FAMILY_TIME_COVERAGE`.
+ * Delegates to `TimeScales::from_utc_unix_seconds`.
+ *
+ * Safety: `out` must point to writable `SidereonTimeScales` storage.
+ */
+enum SidereonStatus sidereon_timescales_from_utc_unix_seconds(int64_t utc_unix_seconds,
+                                                              struct SidereonTimeScales *out);
+
+/**
+ * Time scales of a UTC host time given as Unix seconds and nanoseconds.
+ * `nanoseconds` counts forward from
+ * `unix_seconds`, also before 1970. A time before 1960 or in a label skipped in
+ * 1961 or 1968 is refused with `SIDEREON_ENGINE_ERROR_FAMILY_TIME_COVERAGE`.
+ * Delegates to `TimeScales::from_utc_unix_nanoseconds`.
+ *
+ * Safety: `out` must point to writable `SidereonTimeScales` storage.
+ */
+enum SidereonStatus sidereon_timescales_from_utc_unix_time(int64_t unix_seconds,
+                                                           uint32_t nanoseconds,
+                                                           struct SidereonTimeScales *out);
 
 /**
  * Release a batched full-precision pass handle. Null is a no-op.

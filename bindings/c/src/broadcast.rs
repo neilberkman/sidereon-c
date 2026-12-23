@@ -813,6 +813,29 @@ pub struct SidereonBroadcastComparison {
     pub(crate) inner: sidereon_core::broadcast_comparison::CompareReport,
 }
 
+/// A caller's split Julian date in the header time scale of the SP3 product.
+/// The accepted range of the two parts stays that of `JulianDateSplit::new`; a
+/// pair that stores a `:60` label is kept, any other is normalized.
+fn precise_split_from_c(
+    fn_name: &str,
+    product: &sidereon_core::ephemeris::Sp3,
+    jd_whole: f64,
+    fraction: f64,
+) -> Result<JulianDateSplit, SidereonStatus> {
+    use sidereon_core::astro::time as core_time;
+    let stored = JulianDateSplit::new(jd_whole, fraction).map_err(|err| {
+        let legacy_message = format!("{fn_name}: {err}");
+        crate::engine_error::time_model_error(fn_name, err, legacy_message)
+    })?;
+    let scale = product.header.time_scale;
+    let instant =
+        core_time::instant_from_julian_date_split(scale, jd_whole, fraction).map_err(|err| {
+            let message = format!("{fn_name}: {err}");
+            crate::engine_error::time_conversion_error(fn_name, err, message)
+        })?;
+    Ok(instant.julian_date().unwrap_or(stored))
+}
+
 /// Compare a broadcast ephemeris against a precise SP3 product over a set of
 /// satellites and epochs. On success writes a newly owned report handle.
 /// Delegates to sidereon_core::broadcast_comparison::compare.
@@ -852,31 +875,26 @@ pub unsafe extern "C" fn sidereon_broadcast_comparison_compare(
             }
             let epoch_rows = c_try!(require_slice(epochs, epoch_count, fn_name, "epochs"));
             let mut epochs_vec = Vec::with_capacity(epoch_count);
+            let product = &precise.inner;
             for e in epoch_rows {
-                let precise = c_try!(sidereon_core::astro::time::JulianDateSplit::new(
+                let precise = c_try!(precise_split_from_c(
+                    fn_name,
+                    product,
                     e.precise_jd_whole,
                     e.precise_jd_fraction
-                )
-                .map_err(|err| {
-                    let legacy_message = format!("{fn_name}: {err}");
-                    crate::engine_error::time_model_error(fn_name, err, legacy_message)
-                }));
-                let precise_plus = c_try!(sidereon_core::astro::time::JulianDateSplit::new(
+                ));
+                let precise_plus = c_try!(precise_split_from_c(
+                    fn_name,
+                    product,
                     e.precise_plus_jd_whole,
                     e.precise_plus_jd_fraction
-                )
-                .map_err(|err| {
-                    let legacy_message = format!("{fn_name}: {err}");
-                    crate::engine_error::time_model_error(fn_name, err, legacy_message)
-                }));
-                let precise_minus = c_try!(sidereon_core::astro::time::JulianDateSplit::new(
+                ));
+                let precise_minus = c_try!(precise_split_from_c(
+                    fn_name,
+                    product,
                     e.precise_minus_jd_whole,
                     e.precise_minus_jd_fraction
-                )
-                .map_err(|err| {
-                    let legacy_message = format!("{fn_name}: {err}");
-                    crate::engine_error::time_model_error(fn_name, err, legacy_message)
-                }));
+                ));
                 epochs_vec.push(sidereon_core::broadcast_comparison::EpochInputs {
                     broadcast_t_j2000_s: e.broadcast_t_j2000_s,
                     precise,
@@ -1692,14 +1710,13 @@ pub unsafe extern "C" fn sidereon_broadcast_comparison_compare_window(
             for ptr in sat_ptrs {
                 sats.push(c_try!(parse_satellite_token(fn_name, *ptr)));
             }
-            let precise_start = c_try!(sidereon_core::astro::time::JulianDateSplit::new(
+            let product = &precise.inner;
+            let precise_start = c_try!(precise_split_from_c(
+                fn_name,
+                product,
                 window.precise_start_jd_whole,
                 window.precise_start_jd_fraction
-            )
-            .map_err(|err| {
-                let legacy_message = format!("{fn_name}: {err}");
-                crate::engine_error::time_model_error(fn_name, err, legacy_message)
-            }));
+            ));
             let core_window = sidereon_core::broadcast_comparison::CompareWindow {
                 broadcast_window_j2000_s: (
                     window.broadcast_window_start_j2000_s,
@@ -4518,8 +4535,12 @@ fn broadcast_options_beidou_if_code_and_transmission_times_match_engine() {
             .find(|r| r.satellite_id.system == GnssSystem::BeiDou)
             .expect("ESBC nav contains BeiDou records");
         let sat_c = std::ffi::CString::new(bds.satellite_id.to_string()).unwrap();
-        let whole_s =
-            189_345_600_i64 + i64::from(bds.toe.week) * 604_800 + bds.toe.tow_s.floor() as i64 + 74;
+        let toe = sidereon_core::astro::time::instant_from_beidou_week_tow(
+            bds.toe.week,
+            bds.toe.tow_s.floor(),
+        )
+        .unwrap();
+        let whole_s = sidereon_core::astro::time::instant_to_whole_j2000_seconds(toe).unwrap() + 74;
         let frac_s = 0.25;
         let core_epoch = sidereon_core::astro::time::RtklibEpoch::new(whole_s, frac_s).unwrap();
         let p1 = 23_456_789.125;

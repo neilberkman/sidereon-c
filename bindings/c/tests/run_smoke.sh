@@ -738,6 +738,16 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
 echo "== running reference_models_smoke program =="
 "${reference_models_out}" "${sp3_surface_path}" "${nav_path}"
 
+echo "== compiling time_conversion_smoke program =="
+time_conversion_out="${target_dir}/time_conversion_smoke"
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" \
+    "${here}/time_conversion_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${time_conversion_out}"
+echo "== running time_conversion_smoke program =="
+"${time_conversion_out}"
+
 echo "== compiling release_47_smoke program =="
 release_47_out="${target_dir}/release_47_smoke"
 cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \

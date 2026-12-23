@@ -786,13 +786,13 @@ pub(crate) fn instant_to_clock_epoch(epoch: &Instant) -> SidereonClockEpoch {
             0,
         ),
         InstantRepr::Nanos(nanos) => {
-            let bits = nanos as u128;
+            let (nanos_high, nanos_low) = nanos_to_words(nanos);
             (
                 SidereonRinexClockInstantRepresentation::Nanos as u32,
                 0.0,
                 0.0,
-                (bits >> 64) as u64 as i64,
-                bits as u64,
+                nanos_high,
+                nanos_low,
             )
         }
     };
@@ -806,33 +806,45 @@ pub(crate) fn instant_to_clock_epoch(epoch: &Instant) -> SidereonClockEpoch {
     }
 }
 
-/// Read a caller clock epoch as an instant without checking its values; the
-/// engine validates the instant where it takes one.
+/// Read a caller clock epoch as an instant without checking or normalizing its
+/// values: an epoch that was copied out comes back with the same bits, and the
+/// engine validates the instant where it takes one. No time is converted here.
 pub(crate) fn clock_epoch_from_c(
     fn_name: &str,
     arg_name: &str,
     epoch: &SidereonClockEpoch,
 ) -> Result<Instant, SidereonStatus> {
     let scale = time_scale_from_c_code(fn_name, arg_name, epoch.scale)?;
-    let repr = match epoch.representation {
+    match epoch.representation {
         value if value == SidereonRinexClockInstantRepresentation::JulianDate as u32 => {
-            InstantRepr::JulianDate(JulianDateSplit {
-                jd_whole: epoch.jd_whole,
-                fraction: epoch.jd_fraction,
-            })
+            Ok(Instant::from_julian_date(
+                scale,
+                JulianDateSplit {
+                    jd_whole: epoch.jd_whole,
+                    fraction: epoch.jd_fraction,
+                },
+            ))
         }
-        value if value == SidereonRinexClockInstantRepresentation::Nanos as u32 => {
-            let bits = (u128::from(epoch.nanos_high as u64) << 64) | u128::from(epoch.nanos_low);
-            InstantRepr::Nanos(bits as i128)
-        }
+        value if value == SidereonRinexClockInstantRepresentation::Nanos as u32 => Ok(
+            Instant::from_nanos(scale, nanos_from_words(epoch.nanos_high, epoch.nanos_low)),
+        ),
         other => {
             set_last_error(format!(
                 "{fn_name}: invalid {arg_name} representation {other}"
             ));
-            return Err(SidereonStatus::InvalidArgument);
+            Err(SidereonStatus::InvalidArgument)
         }
-    };
-    Ok(Instant { scale, repr })
+    }
+}
+
+/// A signed 128-bit count from its two's-complement words.
+pub(crate) fn nanos_from_words(high: i64, low: u64) -> i128 {
+    (i128::from(high) << 64) | i128::from(low)
+}
+
+/// The two's-complement words of a signed 128-bit count.
+pub(crate) fn nanos_to_words(nanos: i128) -> (i64, u64) {
+    ((nanos >> 64) as i64, nanos as u64)
 }
 
 fn civil_epoch_to_c(epoch: ClockEpoch) -> SidereonClockCivilEpoch {

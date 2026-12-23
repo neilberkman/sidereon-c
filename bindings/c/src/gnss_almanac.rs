@@ -639,19 +639,10 @@ fn gnss_almanac_new_write_and_satellite_state_match_engine() {
         // 2. Satellite state evaluation matches AlmanacRecord::satellite_state_at bit for bit.
         // GPS week 2450, toa_s + 3600 s expressed as Julian date in GPST.
         let rec0 = &expected.records[0];
-        let gpst_s = f64::from(rec0.week) * 604_800.0 + rec0.toa_s + 3600.0;
-        let jd_gps = 2_444_244.5 + gpst_s / 86_400.0;
-        let jd_whole = jd_gps.floor();
-        let jd_fraction = jd_gps - jd_whole;
-        let c_epoch = SidereonClockEpoch {
-            scale: SidereonTimeScale::Gpst as u32,
-            representation: crate::rinex_clock::SidereonRinexClockInstantRepresentation::JulianDate
-                as u32,
-            jd_whole,
-            jd_fraction,
-            nanos_high: 0,
-            nanos_low: 0,
-        };
+        let epoch =
+            sidereon_core::astro::time::instant_from_gps_week_tow(rec0.week, rec0.toa_s + 3600.0)
+                .unwrap();
+        let c_epoch = crate::rinex_clock::instant_to_clock_epoch(&epoch);
         let core_epoch = clock_epoch_from_c("test", "epoch", &c_epoch).unwrap();
         let exp_state = rec0.satellite_state_at(core_epoch).unwrap();
         let mut actual = std::mem::MaybeUninit::uninit();

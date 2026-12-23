@@ -237,7 +237,7 @@ pub struct SidereonIonexSlantRequest {
 
 /// One IONEX slant query with an exact scale-tagged epoch. The epoch uses the
 /// same lossless representation as RINEX clock queries; see
-/// `SidereonClockEpoch` and `sidereon_rinex_clock_epoch_from_nanos`.
+/// `SidereonClockEpoch` and the `sidereon_instant_from_*` functions.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonIonexInstantSlantRequest {
@@ -8543,20 +8543,11 @@ unsafe fn build_ionex_from_node_samples(
     .map_err(|err| tec_samples_core_failure(fn_name, &err))
 }
 
-/// The IONEX map epoch a whole J2000 second names, in `scale`.
-///
-/// It is built as the engine's IONEX reader builds its own epochs, from the
-/// split Julian date `split_julian_date_from_j2000_seconds` gives, so a
-/// product built from samples holds the same epoch a product read from a file
-/// holds for that second. That split always has a finite boundary and a
-/// fraction in `[0, 1)`; the integer-nanosecond form, which the engine reads
-/// exactly too, stands in only if a split were ever refused.
+/// The IONEX map epoch a whole J2000 second names, in `scale`. It is the epoch
+/// the engine's IONEX reader builds for that second, so a product built from
+/// samples holds the same epoch a product read from a file holds.
 fn ionex_epoch_from_whole_second(scale: TimeScale, seconds: i64) -> Instant {
-    let (jd_whole, fraction) = split_julian_date_from_j2000_seconds(seconds);
-    match JulianDateSplit::new(jd_whole, fraction) {
-        Ok(split) => Instant::from_julian_date(scale, split),
-        Err(_) => Instant::from_nanos(scale, i128::from(seconds) * 1_000_000_000),
-    }
+    sidereon_core::astro::time::instant_from_whole_j2000_seconds(scale, seconds)
 }
 
 /// The whole J2000 second a caller's double states, or why it states none.
@@ -8585,46 +8576,10 @@ fn whole_second_from_f64(value: f64) -> Result<i64, &'static str> {
     Ok(value as i64)
 }
 
-/// The whole J2000 second an epoch the engine's IONEX reader built names, or
-/// `None` for an epoch in another form.
-///
-/// The engine's own exact converter is not public, so this reads back only the
-/// two forms an IONEX epoch takes: integer nanoseconds that are a whole number
-/// of seconds, and the split Julian date `split_julian_date_from_j2000_seconds`
-/// gives, which is how the reader builds every epoch it reads. The candidate
-/// second is accepted only when encoding it again gives the same two doubles
-/// bit for bit, so a value is never inferred from proximity.
+/// The whole J2000 second an epoch names, or `None` for one that is not on a
+/// whole second. Nothing is rounded.
 fn reader_epoch_whole_second(epoch: &Instant) -> Option<i64> {
-    const NANOS_PER_SECOND: i128 = 1_000_000_000;
-    match epoch.repr {
-        InstantRepr::Nanos(nanos) => {
-            if nanos.rem_euclid(NANOS_PER_SECOND) != 0 {
-                return None;
-            }
-            i64::try_from(nanos.div_euclid(NANOS_PER_SECOND)).ok()
-        }
-        InstantRepr::JulianDate(split) => {
-            let (origin, _) = split_julian_date_from_j2000_seconds(0);
-            let days = split.jd_whole - origin;
-            // The encoder's day count is an integer well inside 2^53, where the
-            // subtraction is exact; anything else is not its form.
-            if !days.is_finite() || days.fract() != 0.0 || days.abs() >= 9.007_199_254_740_992e15 {
-                return None;
-            }
-            let residual = (split.fraction * 86_400.0).round();
-            if !(0.0..86_400.0).contains(&residual) {
-                return None;
-            }
-            let seconds = (days as i128)
-                .checked_mul(86_400)?
-                .checked_add(residual as i128)?;
-            let seconds = i64::try_from(seconds).ok()?;
-            let (jd_whole, fraction) = split_julian_date_from_j2000_seconds(seconds);
-            (jd_whole.to_bits() == split.jd_whole.to_bits()
-                && fraction.to_bits() == split.fraction.to_bits())
-            .then_some(seconds)
-        }
-    }
+    sidereon_core::astro::time::instant_to_whole_j2000_seconds(*epoch).ok()
 }
 
 unsafe fn tec_grid_samples_from_c(
