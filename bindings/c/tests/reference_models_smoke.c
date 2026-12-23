@@ -1557,11 +1557,19 @@ static void test_fits_and_reduced_orbit(const char *sp3_path) {
     legacy.force_model = SIDEREON_PROPAGATION_FORCE_MODEL_TWO_BODY;
     SidereonOrbitParameterFit *legacy_dp853 = NULL, *legacy_rk4 = NULL;
     assert(legacy.max_iterations == 40 && legacy.integrator_options.integrator ==
-           SIDEREON_PROPAGATION_INTEGRATOR_DP54);
+           SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC);
     assert(sidereon_fit_inertial_orbit_parameters(samples, 5, "G01", NULL, &legacy,
                                                 &legacy_dp853) == SIDEREON_STATUS_OK);
     check_fit_integrator(legacy_dp853, REF_FIT_NORMALIZED_QR_STATES,
                          REF_FIT_NORMALIZED_QR_ITERATIONS[0]);
+    /* The stated DP54 selector runs DP54, not the estimator default. */
+    SidereonOrbitParameterFit *legacy_fit54 = NULL;
+    legacy.integrator_options.integrator = SIDEREON_PROPAGATION_INTEGRATOR_DP54;
+    assert(sidereon_fit_inertial_orbit_parameters(samples, 5, "G01", NULL, &legacy,
+                                                &legacy_fit54) == SIDEREON_STATUS_OK);
+    check_fit_integrator(legacy_fit54, REF_FIT_NORMALIZED_QR_STATES + 14,
+                         REF_FIT_NORMALIZED_QR_ITERATIONS[2]);
+    sidereon_orbit_parameter_fit_free(legacy_fit54);
     legacy.integrator_options.integrator = SIDEREON_PROPAGATION_INTEGRATOR_RK4;
     assert(sidereon_fit_inertial_orbit_parameters(samples, 5, "G01", NULL, &legacy,
                                                 &legacy_rk4) == SIDEREON_STATUS_OK);

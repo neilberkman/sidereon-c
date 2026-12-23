@@ -4466,7 +4466,7 @@ fn ppp_used_id_tokens(
     Ok(out)
 }
 
-fn default_ppp_measurement_weights() -> SidereonPppMeasurementWeights {
+pub(crate) fn default_ppp_measurement_weights() -> SidereonPppMeasurementWeights {
     SidereonPppMeasurementWeights {
         code: 1.0,
         phase: 100.0,
@@ -4474,7 +4474,7 @@ fn default_ppp_measurement_weights() -> SidereonPppMeasurementWeights {
     }
 }
 
-fn default_ppp_troposphere_options() -> SidereonPppTroposphereOptions {
+pub(crate) fn default_ppp_troposphere_options() -> SidereonPppTroposphereOptions {
     let met = SurfaceMet::default();
     SidereonPppTroposphereOptions {
         enabled: false,
@@ -4493,7 +4493,7 @@ fn default_ppp_troposphere_options() -> SidereonPppTroposphereOptions {
     }
 }
 
-fn default_ppp_float_options() -> SidereonPppFloatOptions {
+pub(crate) fn default_ppp_float_options() -> SidereonPppFloatOptions {
     SidereonPppFloatOptions {
         max_iterations: ppp_defaults::MAX_ITERATIONS,
         position_tolerance_m: ppp_defaults::POSITION_TOLERANCE_M,
@@ -4503,7 +4503,7 @@ fn default_ppp_float_options() -> SidereonPppFloatOptions {
     }
 }
 
-fn default_ppp_range_corrections() -> SidereonPppRangeCorrections {
+pub(crate) fn default_ppp_range_corrections() -> SidereonPppRangeCorrections {
     SidereonPppRangeCorrections {
         receiver_antenna: ptr::null(),
         sat_clock_relativity: false,
@@ -4515,7 +4515,7 @@ fn default_ppp_range_corrections() -> SidereonPppRangeCorrections {
     }
 }
 
-fn default_ppp_fixed_ambiguity_options() -> SidereonPppFixedAmbiguityOptions {
+pub(crate) fn default_ppp_fixed_ambiguity_options() -> SidereonPppFixedAmbiguityOptions {
     SidereonPppFixedAmbiguityOptions {
         wavelengths_m: ptr::null(),
         wavelength_count: 0,

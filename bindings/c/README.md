@@ -1563,10 +1563,9 @@ default for fits. Select DP54 for a reusable dense handle. Explicit DP853 dense
 requests return a typed invalid-argument error. For either estimator, set
 `integrator_options.has_method` to true to use
 `integrator_options.method`. Otherwise, the legacy `integrator` value
-`SIDEREON_PROPAGATION_INTEGRATOR_RK4` selects RK4, and
-`SIDEREON_PROPAGATION_INTEGRATOR_DP54` and
-`SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC` select the estimator default
-(DP853 for normalized QR or DP54 for column-scaled).
+`SIDEREON_PROPAGATION_INTEGRATOR_RK4` selects RK4, `SIDEREON_PROPAGATION_INTEGRATOR_DP54` selects DP54, and
+`SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC` selects the estimator's
+default (DP853 for normalized QR and DP54 for column-scaled).
 To select the 4.2.0 algorithm, use the column-scaled estimator,
 `sidereon_integrator_options_v2_default()`, and `max_iterations = 25`.
 

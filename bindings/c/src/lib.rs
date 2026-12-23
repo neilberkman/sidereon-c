@@ -980,6 +980,7 @@ mod oem;
 mod omm;
 mod omm_array;
 mod opm;
+mod option_defaults;
 mod orbit;
 mod orbit_fit;
 mod orbit_parameters;
@@ -2915,6 +2916,13 @@ fn propagation_force_model_from_c(
     }
 }
 
+fn propagation_force_model_to_c(model: PropagationForceModel) -> SidereonPropagationForceModel {
+    match model {
+        PropagationForceModel::TwoBody => SidereonPropagationForceModel::TwoBody,
+        PropagationForceModel::TwoBodyJ2 => SidereonPropagationForceModel::TwoBodyJ2,
+    }
+}
+
 fn gravity_tide_system_from_c(
     fn_name: &str,
     tide_system: u32,
@@ -2934,8 +2942,16 @@ fn propagation_force_model_kind_from_c(
     fn_name: &str,
     config: &SidereonStatePropagationConfig,
     tide_system: CoreTideSystem,
-    legacy_gravity_check: bool,
 ) -> Result<ForceModelKind, SidereonStatus> {
+    if config.mu_km3_s2_enabled
+        && (config.force_model == SidereonPropagationForceModel::EarthPhaseA as u32
+            || config.force_model == SidereonPropagationForceModel::EarthPhaseB as u32)
+    {
+        set_last_error(format!(
+            "{fn_name}: mu_km3_s2 cannot be set with an Earth phase model, which has its own"
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
     match config.force_model {
         value if value == SidereonPropagationForceModel::TwoBody as u32 => {
             Ok(ForceModelKind::TwoBody {
@@ -2958,7 +2974,7 @@ fn propagation_force_model_kind_from_c(
             })
         }
         value if value == SidereonPropagationForceModel::Composite as u32 => {
-            composite_force_model_from_c(fn_name, config, tide_system, legacy_gravity_check)
+            composite_force_model_from_c(fn_name, config, tide_system)
         }
         value if value == SidereonPropagationForceModel::EarthPhaseA as u32 => {
             let srp = if config.force_components.has_solar_radiation_pressure {
@@ -3006,11 +3022,30 @@ fn propagation_force_model_kind_from_c(
     }
 }
 
-// None lets the original selectors choose their own integrator. Automatic
-// shares the adaptive kind with DP54 but requests the default method.
+/// The selector of a built-in force set of the engine.
+pub(crate) fn force_model_kind_to_c(model: &ForceModelKind) -> SidereonPropagationForceModel {
+    match model {
+        ForceModelKind::TwoBody { .. } => SidereonPropagationForceModel::TwoBody,
+        ForceModelKind::TwoBodyJ2 { .. } => SidereonPropagationForceModel::TwoBodyJ2,
+        model if *model == ForceModelKind::earth_phase_a(None) => {
+            SidereonPropagationForceModel::EarthPhaseA
+        }
+        _ => SidereonPropagationForceModel::Composite,
+    }
+}
+
+/// The method a selector states. `Dp54` is Dormand-Prince 5(4) in propagation
+/// and in fits; `Rk4` is stated by the integrator kind.
 fn propagation_method(integrator: u32) -> Option<IntegrationMethod> {
-    (integrator == SidereonPropagationIntegrator::Automatic as u32)
-        .then_some(IntegrationMethod::Automatic)
+    match integrator {
+        x if x == SidereonPropagationIntegrator::Automatic as u32 => {
+            Some(IntegrationMethod::Automatic)
+        }
+        x if x == SidereonPropagationIntegrator::Dp54 as u32 => {
+            Some(IntegrationMethod::DormandPrince54)
+        }
+        _ => None,
+    }
 }
 
 fn propagation_integrator_from_c(
@@ -3090,17 +3125,15 @@ fn state_propagator_from_c_with_tide_system(
         set_last_error(format!("{fn_name}: initial_step_s must be positive"));
         return Err(SidereonStatus::InvalidArgument);
     }
-    build_state_propagator_from_c(fn_name, config, tide_system, true)
+    build_state_propagator_from_c(fn_name, config, tide_system)
 }
 
 fn build_state_propagator_from_c(
     fn_name: &str,
     config: &SidereonStatePropagationConfig,
     tide_system: CoreTideSystem,
-    legacy_gravity_check: bool,
 ) -> Result<StatePropagator, SidereonStatus> {
-    let force_model =
-        propagation_force_model_kind_from_c(fn_name, config, tide_system, legacy_gravity_check)?;
+    let force_model = propagation_force_model_kind_from_c(fn_name, config, tide_system)?;
     let integrator = propagation_integrator_from_c(fn_name, config.integrator)?;
     let options = IntegratorOptions::default()
         .with_method(propagation_method(config.integrator))
@@ -3153,7 +3186,6 @@ fn composite_force_model_from_c(
     fn_name: &str,
     config: &SidereonStatePropagationConfig,
     tide_system: CoreTideSystem,
-    legacy_gravity_check: bool,
 ) -> Result<ForceModelKind, SidereonStatus> {
     let components = config.force_components;
     let effective_mu = if config.mu_km3_s2_enabled {
@@ -3208,12 +3240,6 @@ fn composite_force_model_from_c(
         ));
     }
     if components.has_spherical_harmonic {
-        if legacy_gravity_check && components.has_zonal {
-            set_last_error(format!(
-                "{fn_name}: zonal and spherical_harmonic gravity cannot both be enabled"
-            ));
-            return Err(SidereonStatus::InvalidArgument);
-        }
         let max_degree = u16::try_from(components.spherical_harmonic_max_degree).map_err(|_| {
             set_last_error(format!(
                 "{fn_name}: spherical_harmonic_max_degree is out of range"
@@ -3622,6 +3648,22 @@ pub unsafe extern "C" fn sidereon_last_error_message(buf: *mut c_char, len: usiz
             needed
         })
     })
+}
+
+/// The engine refuses zonal together with spherical-harmonic gravity.
+#[cfg(test)]
+fn assert_conflicting_gravity_refusal(status: SidereonStatus, expected: SidereonStatus) {
+    assert_eq!(status, expected);
+    let mut message = [0u8; 512];
+    unsafe { sidereon_last_error_message(message.as_mut_ptr().cast(), message.len()) };
+    let message = CStr::from_bytes_until_nul(&message)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(
+        message.contains("zonal and spherical harmonic gravity cannot both be selected"),
+        "{message}"
+    );
 }
 
 #[cfg(test)]

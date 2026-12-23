@@ -112,8 +112,8 @@ pub extern "C" fn sidereon_integrator_options_default() -> SidereonIntegratorOpt
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SidereonIntegratorOptionsV2 {
-    /// Fallback SidereonPropagationIntegrator when has_method is false. For
-    /// fits, Dp54 and Automatic select the estimator default and Rk4 selects RK4.
+    /// SidereonPropagationIntegrator used when has_method is false. For fits,
+    /// Automatic selects the estimator default, Dp54 DP54 and Rk4 RK4.
     pub integrator: u32,
     /// Whether `method` overrides the fallback integrator. Both fit estimators
     /// honor an explicit method.

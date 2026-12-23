@@ -1237,11 +1237,11 @@ pub(crate) unsafe fn state_propagator_with_environment(
     let context = propagation_context_from_c(config, ValidityMode::Strict);
     let Some(environment) = environment.as_ref() else {
         let propagator =
-            build_state_propagator_from_c(operation, config, CoreTideSystem::TideFree, false)?;
+            build_state_propagator_from_c(operation, config, CoreTideSystem::TideFree)?;
         return Ok((propagator, context));
     };
     let tide = gravity_tide_system_from_c(operation, environment.gravity_tide_system)?;
-    let mut propagator = build_state_propagator_from_c(operation, config, tide, false)?;
+    let mut propagator = build_state_propagator_from_c(operation, config, tide)?;
     configure_radiation(
         operation,
         &mut propagator.force_model,

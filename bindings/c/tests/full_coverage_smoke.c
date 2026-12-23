@@ -298,6 +298,10 @@ static void test_coverage_grid(SidereonTle *tle) {
           "checked visible mask nonfinite threshold");
     check(sidereon_coverage_grid_try_access_counts(grid, NAN, counts, 2, &written, &required) == SIDEREON_STATUS_INVALID_ARGUMENT,
           "checked access counts nonfinite threshold");
+    check(sidereon_coverage_grid_visible_mask(grid, NAN, mask, 2, &written, &required) == SIDEREON_STATUS_INVALID_ARGUMENT,
+          "visible mask nonfinite threshold");
+    check(sidereon_coverage_grid_access_counts(grid, INFINITY, counts, 2, &written, &required) == SIDEREON_STATUS_INVALID_ARGUMENT,
+          "access counts nonfinite threshold");
     check(sidereon_coverage_grid_try_visible_mask(NULL, 0.0, mask, 2, &written, &required) == SIDEREON_STATUS_NULL_POINTER,
           "checked visible mask null");
     check(sidereon_coverage_grid_try_access_counts(NULL, 0.0, counts, 2, &written, &required) == SIDEREON_STATUS_NULL_POINTER,

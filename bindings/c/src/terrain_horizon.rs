@@ -69,8 +69,20 @@ pub extern "C" fn sidereon_horizon_mask_options_v1_default() -> SidereonHorizonM
         max_range_m: defaults.max_range_m,
         range_step_m: defaults.range_step_m,
         antenna_height_m: defaults.antenna_height_m,
-        interpolation: SidereonDtedInterpolation::Bilinear as u32,
-        coverage: SidereonHorizonCoveragePolicy::RequireComplete as u32,
+        interpolation: match defaults.interpolation {
+            sidereon_core::terrain::DtedInterpolation::NearestPosting => {
+                SidereonDtedInterpolation::NearestPosting
+            }
+            sidereon_core::terrain::DtedInterpolation::Bilinear => {
+                SidereonDtedInterpolation::Bilinear
+            }
+        } as u32,
+        coverage: match defaults.coverage {
+            HorizonCoveragePolicy::RequireComplete => {
+                SidereonHorizonCoveragePolicy::RequireComplete
+            }
+            _ => SidereonHorizonCoveragePolicy::AllowPartial,
+        } as u32,
         geoid_grid: ptr::null(),
         egm96_fifteen_minute: ptr::null(),
     }

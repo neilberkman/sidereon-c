@@ -246,6 +246,20 @@ documentation is at
 [CDDIS archive access](https://www.earthdata.nasa.gov/centers/cddis-daac/archive-access)
 and [Earthdata Login data access](https://urs.earthdata.nasa.gov/documentation/for_users/data_access/curl_and_wget).
 
+## Options and defaults
+
+Fill an option struct with its `_init` or `_default` function and then change
+fields. These functions write the engine's defaults. A struct filled with zeros
+is not the default: a zero is a stated value, for example DP54 for an
+integrator, AFSPC for an SGP4 mode, or an output that is off.
+
+```c
+SidereonAcquisitionOptions options;
+if (sidereon_acquisition_options_init(&options) == SIDEREON_STATUS_OK) {
+    options.doppler_step_hz = 250.0;
+}
+```
+
 ## Example: a single-point positioning solve
 
 A complete program with no external data files. It loads a trimmed SP3 precise
@@ -521,8 +535,7 @@ estimator default for orbit fits. For continuous interpolation, use
 `sidereon_propagate_state_with_dense_output` or select DP54 explicitly.
 
 The released state and covariance ephemeris functions reject nonpositive
-initial steps and simultaneous zonal and spherical-harmonic gravity with
-`SIDEREON_STATUS_INVALID_ARGUMENT`, even for an empty epoch list.
+initial steps with `SIDEREON_STATUS_INVALID_ARGUMENT`, even for an empty epoch list.
 
 Numerical integration advances in elapsed TT, and public numerical epochs are
 absolute TDB seconds past J2000. Drag uses UT1 for Earth orientation and UTC
@@ -641,10 +654,9 @@ counts Gauss–Newton steps, and `max_iterations` defaults to 40.
 
 Both estimators honor an explicit `SidereonIntegratorOptionsV2.method`
 when `has_method` is true. Otherwise, `integrator = SIDEREON_PROPAGATION_INTEGRATOR_RK4`
-selects RK4. Both `SIDEREON_PROPAGATION_INTEGRATOR_DP54` and
-`SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC` select the estimator's
-default (DP853 for normalized QR and DP54 for
-column-scaled). The V2 fit options embed `SidereonIntegratorOptionsV2` and
+selects RK4, `SIDEREON_PROPAGATION_INTEGRATOR_DP54` selects DP54, and
+`SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC` selects the estimator's
+default (DP853 for normalized QR and DP54 for column-scaled). The V2 fit options embed `SidereonIntegratorOptionsV2` and
 carry a `SidereonOrbitParameterEstimator` with the normalized-QR controls.
 To select the 4.2.0 algorithm, use the column-scaled estimator, integrator
 options from `sidereon_integrator_options_v2_default()`, and `max_iterations = 25`.

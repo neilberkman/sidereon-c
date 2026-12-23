@@ -1,4 +1,5 @@
 use super::*;
+use trust_region_least_squares::trf::{TrfOptions, TrustRegionSubproblem};
 
 // --- Generic data-driven trust-region least squares (HEADLINE) --------------
 
@@ -187,7 +188,7 @@ pub unsafe extern "C" fn sidereon_data_problem_init(
         // Validate the C-supplied kind against the known discriminants before
         // storing it, so an out-of-range integer is rejected here.
         let kind = c_try!(trls_kind_from_c("sidereon_data_problem_init", "kind", kind)) as u32;
-        // Mirror DataProblem::new (TrfOptions::default) for the scalar fields.
+        let defaults = TrfOptions::default();
         *out_problem = SidereonDataProblem {
             kind,
             a: ptr::null(),
@@ -203,15 +204,21 @@ pub unsafe extern "C" fn sidereon_data_problem_init(
             degree: 0,
             x0: ptr::null(),
             x0_len: 0,
-            loss: SidereonTrlsLoss::Linear as u32,
-            f_scale: 1.0,
+            loss: match defaults.loss {
+                TrlsLoss::Linear => SidereonTrlsLoss::Linear,
+                TrlsLoss::SoftL1 => SidereonTrlsLoss::SoftL1,
+                TrlsLoss::Huber => SidereonTrlsLoss::Huber,
+                TrlsLoss::Cauchy => SidereonTrlsLoss::Cauchy,
+                TrlsLoss::Arctan => SidereonTrlsLoss::Arctan,
+            } as u32,
+            f_scale: defaults.f_scale,
             x_scale_mode: SidereonTrlsXScale::Unit as u32,
             x_scale_values: ptr::null(),
             x_scale_values_len: 0,
             max_nfev: -1,
-            ftol: 1e-8,
-            xtol: 1e-8,
-            gtol: 1e-10,
+            ftol: defaults.ftol,
+            xtol: defaults.xtol,
+            gtol: defaults.gtol,
             backend: SidereonTrlsBackend::Native as u32,
         };
         SidereonStatus::Ok
@@ -788,7 +795,10 @@ pub struct SidereonTrlsSolveOptionsV1 {
 #[no_mangle]
 pub extern "C" fn sidereon_trls_solve_options_v1_default() -> SidereonTrlsSolveOptionsV1 {
     SidereonTrlsSolveOptionsV1 {
-        subproblem: SidereonTrustRegionSubproblem::SciPy as u32,
+        subproblem: match TrustRegionSubproblem::default() {
+            TrustRegionSubproblem::MinpackLmpar => SidereonTrustRegionSubproblem::MinpackLmpar,
+            _ => SidereonTrustRegionSubproblem::SciPy,
+        } as u32,
         diff_step: SidereonDiffStep::Default as u32,
         diff_step_scaling: SidereonFiniteDiffScaling::Unscaled as u32,
         diff_step_scalar: 0.0,

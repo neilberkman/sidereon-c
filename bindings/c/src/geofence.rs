@@ -127,7 +127,14 @@ pub unsafe extern "C" fn sidereon_geofence_probability_options_init(
                 "out_options"
             ));
             *out_options = SidereonGeofenceProbabilityOptions {
-                method: SidereonGeofenceProbabilityMethod::BoundaryNormal as u32,
+                method: match CoreGeofenceOptions::default().method {
+                    CoreGeofenceMethod::BoundaryNormal => {
+                        SidereonGeofenceProbabilityMethod::BoundaryNormal
+                    }
+                    CoreGeofenceMethod::PlanarQuadrature => {
+                        SidereonGeofenceProbabilityMethod::PlanarQuadrature
+                    }
+                } as u32,
             };
             SidereonStatus::Ok
         },

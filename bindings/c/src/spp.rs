@@ -359,7 +359,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_v3(
         "sidereon_solve_spp_v3",
         source,
         inputs,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solution,
     )
 }
@@ -442,7 +442,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_v3_at_exact_epoch(
         source,
         inputs,
         receive_epoch,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solution,
     )
 }
@@ -2596,7 +2596,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_with_source_v2(
         options,
         with_geodetic,
         policy,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solutions,
     )
 }
@@ -2766,7 +2766,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_with_source_v3(
         options,
         with_geodetic,
         policy,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solutions,
     )
 }
@@ -3663,7 +3663,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_v3_serial(
         sp3,
         epochs,
         epoch_count,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_batch,
     )
 }
@@ -3901,10 +3901,13 @@ impl SidereonRinexSppInputs {
 }
 
 fn default_rinex_spp_options() -> SidereonRinexSppOptions {
-    let met = SurfaceMet::default();
+    let defaults = RinexSppOptions::new(
+        RinexSignalPolicy::default_for(3.04).expect("3.04 is a supported RINEX version"),
+    );
+    let met = defaults.met;
     SidereonRinexSppOptions {
-        ionosphere: true,
-        troposphere: true,
+        ionosphere: defaults.corrections.ionosphere,
+        troposphere: defaults.corrections.troposphere,
         initial_guess_enabled: false,
         initial_guess: [0.0; 4],
         pressure_hpa: met.pressure_hpa,
@@ -3938,8 +3941,8 @@ fn apply_rinex_spp_options(
         ionosphere: options.ionosphere,
         troposphere: options.troposphere,
     };
-    out.qzss_clock = sidereon_core::positioning::QzssClock::Gps;
-    out.troposphere_model = sidereon_core::positioning::TroposphereModel::Rtklib;
+    out.qzss_clock = sidereon_core::positioning::QzssClock::default();
+    out.troposphere_model = sidereon_core::positioning::TroposphereModel::default();
     if options.initial_guess_enabled {
         out.initial_guess = Some(options.initial_guess);
     }
@@ -7570,7 +7573,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_v2(
         options,
         with_geodetic,
         policy,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solutions,
     )
 }
@@ -7685,7 +7688,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_v3(
         options,
         with_geodetic,
         policy,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solutions,
     )
 }
@@ -7969,7 +7972,7 @@ pub unsafe extern "C" fn sidereon_rinex_spp_inputs_solve(
         broadcast,
         with_geodetic,
         policy,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solutions,
     )
 }
@@ -8914,11 +8917,27 @@ pub struct SidereonDopplerVelocityOptionsV1 {
     pub earth_rotation: u32,
 }
 
+/// The engine's defaults, which NULL options select too. A struct filled with
+/// zeros states SIDEREON_DOPPLER_EARTH_ROTATION_RTKLIB_RESDOP.
+#[no_mangle]
+pub extern "C" fn sidereon_doppler_velocity_options_v1_default() -> SidereonDopplerVelocityOptionsV1
+{
+    SidereonDopplerVelocityOptionsV1 {
+        earth_rotation: match DopplerVelocityOptions::default().earth_rotation {
+            DopplerEarthRotation::RangeDerivative => SidereonDopplerEarthRotation::RangeDerivative,
+            _ => SidereonDopplerEarthRotation::RtklibResdop,
+        } as u32,
+    }
+}
+
 fn doppler_options_from_c(
     op: &str,
     options: Option<&SidereonDopplerVelocityOptionsV1>,
 ) -> Result<DopplerVelocityOptions, SidereonStatus> {
-    let model = match options.map_or(0, |value| value.earth_rotation) {
+    let Some(options) = options else {
+        return Ok(DopplerVelocityOptions::default());
+    };
+    let model = match options.earth_rotation {
         0 => DopplerEarthRotation::RtklibResdop,
         1 => DopplerEarthRotation::RangeDerivative,
         _ => {
@@ -9024,7 +9043,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_doppler_velocity_v3(
         doppler_observations,
         doppler_count,
         options,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solution,
     )
 }
@@ -9114,7 +9133,7 @@ pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity_v3(
         doppler_observations,
         doppler_count,
         options,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out_solution,
     )
 }
@@ -9261,7 +9280,7 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_placement_pseudoranges(
         source,
         inputs,
         placement,
-        SidereonNequickGArithmetic::Exact as u32,
+        crate::ionex::default_nequick_g_arithmetic(),
         out,
     )
 }

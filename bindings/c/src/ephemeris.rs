@@ -127,7 +127,7 @@ pub struct SidereonStatePropagationConfig {
     /// Whether mu_km3_s2 overrides the engine default Earth value.
     pub mu_km3_s2_enabled: bool,
     /// Gravitational parameter in km^3/s^2 when enabled. `EarthPhaseA` and `EarthPhaseB`
-    /// have their own gravitational parameter; a value given here is ignored with
+    /// have their own gravitational parameter; a value given here is refused with
     /// them. In a `Composite` it applies to two-body and zonal gravity; the other
     /// components keep their own values.
     pub mu_km3_s2: f64,
@@ -383,7 +383,7 @@ pub(crate) fn default_state_propagation_config() -> SidereonStatePropagationConf
         epoch_s: 0.0,
         position_km: [0.0; 3],
         velocity_km_s: [0.0; 3],
-        force_model: SidereonPropagationForceModel::TwoBody as u32,
+        force_model: propagation_force_model_to_c(PropagationForceModel::default()) as u32,
         integrator: SidereonPropagationIntegrator::Automatic as u32,
         abs_tol: options.abs_tol,
         rel_tol: options.rel_tol,
@@ -845,7 +845,7 @@ mod tests {
     use std::ptr;
 
     #[test]
-    fn earth_phase_models_keep_their_own_gravitational_parameter() {
+    fn a_stated_gravitational_parameter_is_applied_or_refused() {
         let model = |force_model: SidereonPropagationForceModel, mu: Option<f64>| {
             let mut config = default_state_propagation_config();
             config.force_model = force_model as u32;
@@ -854,26 +854,22 @@ mod tests {
             config.force_components.spherical_harmonic_max_order = 4;
             config.mu_km3_s2_enabled = mu.is_some();
             config.mu_km3_s2 = mu.unwrap_or(MU_EARTH);
-            let kind = propagation_force_model_kind_from_c(
-                "test",
-                &config,
-                CoreTideSystem::TideFree,
-                false,
-            );
-            kind.expect("force model")
+            propagation_force_model_kind_from_c("test", &config, CoreTideSystem::TideFree)
         };
         let given = Some(400_000.0);
-        for ignored in [
+        for own in [
             SidereonPropagationForceModel::EarthPhaseA,
             SidereonPropagationForceModel::EarthPhaseB,
         ] {
-            assert_eq!(model(ignored, given), model(ignored, None));
+            assert!(model(own, None).is_ok());
+            assert_eq!(model(own, given), Err(SidereonStatus::InvalidArgument));
         }
         for applied in [
             SidereonPropagationForceModel::TwoBody,
             SidereonPropagationForceModel::TwoBodyJ2,
             SidereonPropagationForceModel::Composite,
         ] {
+            assert!(model(applied, given).is_ok());
             assert_ne!(model(applied, given), model(applied, None));
         }
     }
@@ -964,13 +960,21 @@ mod tests {
         conflicting_gravity.force_components.has_zonal = true;
         conflicting_gravity.force_components.has_spherical_harmonic = true;
 
-        for (config, reason) in [
-            (zero_step, "initial_step_s must be positive"),
-            (
-                conflicting_gravity,
-                "zonal and spherical_harmonic gravity cannot both be enabled",
-            ),
-        ] {
+        for epochs in [&[0.0, 10.0][..], &[0.0][..]] {
+            let mut out = ptr::dangling_mut();
+            let status = unsafe {
+                sidereon_propagate_state(
+                    &conflicting_gravity,
+                    epochs.as_ptr(),
+                    epochs.len(),
+                    &mut out,
+                )
+            };
+            assert_conflicting_gravity_refusal(status, SidereonStatus::Solve);
+            assert!(out.is_null());
+        }
+        {
+            let (config, reason) = (zero_step, "initial_step_s must be positive");
             for epochs in [&[0.0, 10.0][..], &[0.0][..], &[][..]] {
                 let mut out = ptr::dangling_mut();
                 let status = unsafe {

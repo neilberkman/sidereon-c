@@ -273,8 +273,15 @@ pub unsafe extern "C" fn sidereon_clock_allan_options_init(
                     hdev: defaults.estimators.hdev,
                     tdev: defaults.estimators.tdev,
                 },
-                tau_grid: SidereonAllanTauGrid::Octave as u32,
-                gap_policy: SidereonAllanGapPolicy::Reject as u32,
+                tau_grid: match defaults.tau_grid {
+                    TauGrid::Octave => SidereonAllanTauGrid::Octave,
+                    TauGrid::All => SidereonAllanTauGrid::All,
+                    TauGrid::Explicit(_) => SidereonAllanTauGrid::Explicit,
+                } as u32,
+                gap_policy: match defaults.gap_policy {
+                    GapPolicy::Reject => SidereonAllanGapPolicy::Reject,
+                    GapPolicy::OmitTerms => SidereonAllanGapPolicy::OmitTerms,
+                } as u32,
                 averaging_factors: ptr::null(),
                 averaging_factor_count: 0,
             };
