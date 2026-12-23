@@ -466,6 +466,14 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -o "${target_dir}/time_conversion_smoke_ci"
 "${target_dir}/time_conversion_smoke_ci"
 
+python3 "${here}/gen_product_redirect_fixture.py" \
+    --output "${target_dir}/product_redirect_fixture.h"
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" -I"${target_dir}" "${here}/acquisition_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${target_dir}/acquisition_smoke_ci"
+"${target_dir}/acquisition_smoke_ci"
+
 cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -I"${binding_root}/include" "${here}/release_47_smoke.c" \
     -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \

@@ -748,6 +748,20 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
 echo "== running time_conversion_smoke program =="
 "${time_conversion_out}"
 
+echo "== compiling acquisition_smoke program =="
+cmp "${fixtures}/acquisition/product_redirect_cases.json" \
+    "${local_core_fixtures}/acquisition/product_redirect_cases.json"
+python3 "${here}/gen_product_redirect_fixture.py" \
+    --output "${target_dir}/product_redirect_fixture.h"
+acquisition_out="${target_dir}/acquisition_smoke"
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" -I"${target_dir}" \
+    "${here}/acquisition_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${acquisition_out}"
+echo "== running acquisition_smoke program =="
+"${acquisition_out}"
+
 echo "== compiling release_47_smoke program =="
 release_47_out="${target_dir}/release_47_smoke"
 cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \

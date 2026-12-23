@@ -42,6 +42,9 @@
  * Release each SidereonBodyOrientation with sidereon_body_orientation_free,
  * each SidereonBinaryPck with sidereon_binary_pck_free, and each
  * SidereonBinaryPckKernels with sidereon_binary_pck_kernels_free.
+ * Release each SidereonProductRequestTarget with
+ * sidereon_product_request_target_free and each SidereonCommonIssuePlan with
+ * sidereon_common_issue_plan_free.
  * Release each non-null handle exactly once with its matching _free function.
  * Passing NULL to a _free function is a no-op.
  * Last-error storage is thread-local. Opaque handles are read-only shareable
@@ -50,7 +53,8 @@
  * SidereonGnssAttitudeProvider evaluation and cache-clear routes,
  * sidereon_orekit_gnss_attitude_provider_attitude,
  * sidereon_orekit_gnss_attitude_provider_attitude_batch,
- * sidereon_rtklib_relpos_update, and sidereon_binary_pck_kernels_{push,push_bytes,load}
+ * sidereon_rtklib_relpos_update, sidereon_common_issue_plan_record, and
+ * sidereon_binary_pck_kernels_{push,push_bytes,load}
  * require exclusive access to their handles for the duration of the call.
  *
  * Status and outputs:
@@ -342,6 +346,11 @@
  * LAMBDA's largest supported iteration limit.
  */
 #define SIDEREON_MAX_LAMBDA_SEARCH_ITERATIONS 10000000
+
+/**
+ * Number of redirects that are followed for one product request.
+ */
+#define SIDEREON_MAX_PRODUCT_REDIRECTS 8
 
 /**
  * ABI version for `SidereonMediaPredictOptionsV1`.
@@ -1085,6 +1094,36 @@ typedef enum SidereonObservableStateElementStatus {
      */
     SIDEREON_OBSERVABLE_STATE_ELEMENT_STATUS_ERROR = 2,
 } SidereonObservableStateElementStatus;
+
+/**
+ * What a catalog fetch does after a source gave no product.
+ */
+typedef enum SidereonProductSourceAction {
+    /**
+     * Ask the next source of the list.
+     */
+    SIDEREON_PRODUCT_SOURCE_ACTION_CONTINUE = 0,
+    /**
+     * End the fetch with the error of this source.
+     */
+    SIDEREON_PRODUCT_SOURCE_ACTION_STOP = 1,
+} SidereonProductSourceAction;
+
+/**
+ * What a fetch over several centers does when one center fails. A center
+ * whose product is not there never stops the fetch; see
+ * sidereon_center_absence_reason_is_failure.
+ */
+typedef enum SidereonCenterFailurePolicy {
+    /**
+     * The first failure ends the whole fetch with its error.
+     */
+    SIDEREON_CENTER_FAILURE_POLICY_STOP = 0,
+    /**
+     * The failed center is recorded with its reason and the others go on.
+     */
+    SIDEREON_CENTER_FAILURE_POLICY_RECORD = 1,
+} SidereonCenterFailurePolicy;
 
 /**
  * Explicit public distributor or caller-provided input.
@@ -2561,6 +2600,14 @@ typedef enum SidereonEngineErrorFamily {
      */
     SIDEREON_ENGINE_ERROR_FAMILY_TIME_CONVERSION = 111,
     /**
+     * Refused address of a product request or of its redirect.
+     */
+    SIDEREON_ENGINE_ERROR_FAMILY_PRODUCT_REQUEST = 112,
+    /**
+     * Refused common-issue plan or recorded outcome.
+     */
+    SIDEREON_ENGINE_ERROR_FAMILY_COMMON_ISSUE = 113,
+    /**
      * A family introduced by a later library version.
      */
     SIDEREON_ENGINE_ERROR_FAMILY_UNKNOWN = 999,
@@ -3208,6 +3255,49 @@ typedef enum SidereonPreciseInterpolantArtifactErrorKind {
      */
     SIDEREON_PRECISE_INTERPOLANT_ARTIFACT_ERROR_KIND_UNKNOWN = 999,
 } SidereonPreciseInterpolantArtifactErrorKind;
+
+/**
+ * Why an address is not requested.
+ */
+typedef enum SidereonProductRequestRefusal {
+    /**
+     * The address was not refused, or the call failed before it was checked.
+     */
+    SIDEREON_PRODUCT_REQUEST_REFUSAL_NONE = 0,
+    /**
+     * The value is empty, is not a URL or URL reference, or holds a space, a
+     * control character, a backslash or a non-ASCII character.
+     */
+    SIDEREON_PRODUCT_REQUEST_REFUSAL_MALFORMED_URL = 1,
+    /**
+     * The scheme is neither `http` nor `https`.
+     */
+    SIDEREON_PRODUCT_REQUEST_REFUSAL_UNSUPPORTED_SCHEME = 2,
+    /**
+     * The address is `http` where that is not changed to `https`.
+     */
+    SIDEREON_PRODUCT_REQUEST_REFUSAL_INSECURE_SCHEME = 3,
+    /**
+     * The address holds user information.
+     */
+    SIDEREON_PRODUCT_REQUEST_REFUSAL_USER_INFO = 4,
+    /**
+     * The port is not allowed.
+     */
+    SIDEREON_PRODUCT_REQUEST_REFUSAL_PORT = 5,
+    /**
+     * The host is not allowed for the source.
+     */
+    SIDEREON_PRODUCT_REQUEST_REFUSAL_HOST = 6,
+    /**
+     * SIDEREON_MAX_PRODUCT_REDIRECTS redirects were followed already.
+     */
+    SIDEREON_PRODUCT_REQUEST_REFUSAL_TOO_MANY_REDIRECTS = 7,
+    /**
+     * A reason introduced by a later engine version; the error text names it.
+     */
+    SIDEREON_PRODUCT_REQUEST_REFUSAL_OTHER = 999,
+} SidereonProductRequestRefusal;
 
 /**
  * Which failure a RINEX clock read, edit, build or write reported. Every kind
@@ -10042,6 +10132,163 @@ typedef enum SidereonLeapSecondHandling {
 } SidereonLeapSecondHandling;
 
 /**
+ * Which credentials a request to a checked address may carry. Build the
+ * headers of every request anew from this value; nothing is carried over from
+ * the request before a redirect.
+ */
+typedef enum SidereonProductCredentialScope {
+    /**
+     * No credential.
+     */
+    SIDEREON_PRODUCT_CREDENTIAL_SCOPE_NONE = 0,
+    /**
+     * NASA CDDIS archive: a bearer token, if the caller has one. Never a user
+     * name and password.
+     */
+    SIDEREON_PRODUCT_CREDENTIAL_SCOPE_EARTHDATA_ARCHIVE = 1,
+    /**
+     * Earthdata Login: a bearer token, or without a token the user name and
+     * password.
+     */
+    SIDEREON_PRODUCT_CREDENTIAL_SCOPE_EARTHDATA_LOGIN = 2,
+} SidereonProductCredentialScope;
+
+/**
+ * How the attempt at one source of a catalog fetch ended without a product.
+ */
+typedef enum SidereonProductSourceOutcome {
+    /**
+     * The source does not have the product (yet).
+     */
+    SIDEREON_PRODUCT_SOURCE_OUTCOME_NOT_PUBLISHED = 0,
+    /**
+     * The cache does not hold the product and network access was not allowed.
+     */
+    SIDEREON_PRODUCT_SOURCE_OUTCOME_OFFLINE_MISS = 1,
+    /**
+     * The source has withdrawn the product or its location for good.
+     */
+    SIDEREON_PRODUCT_SOURCE_OUTCOME_RETIRED = 2,
+    /**
+     * The catalog has no location for the product at this source.
+     */
+    SIDEREON_PRODUCT_SOURCE_OUTCOME_NOT_CARRIED = 3,
+    /**
+     * The source could not be used now: timeout, connection failure, or HTTP
+     * status 408, 429 or 5xx.
+     */
+    SIDEREON_PRODUCT_SOURCE_OUTCOME_UNAVAILABLE = 4,
+    /**
+     * The attempt must not be covered up by another source: wrong checksum or
+     * content, failed login, refused redirect, or failed cache write.
+     */
+    SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED = 5,
+} SidereonProductSourceOutcome;
+
+/**
+ * Kind of a SidereonProductSourceSummary.
+ */
+typedef enum SidereonProductSourceSummaryKind {
+    /**
+     * The list of attempts was empty.
+     */
+    SIDEREON_PRODUCT_SOURCE_SUMMARY_KIND_NONE = 0,
+    /**
+     * The product is not there; no source failed.
+     */
+    SIDEREON_PRODUCT_SOURCE_SUMMARY_KIND_ABSENT = 1,
+    /**
+     * The fetch failed with the error of the attempt named by `attempt`.
+     */
+    SIDEREON_PRODUCT_SOURCE_SUMMARY_KIND_FAILED = 2,
+} SidereonProductSourceSummaryKind;
+
+/**
+ * Why one center contributes nothing to a combined product.
+ */
+typedef enum SidereonCenterAbsenceReason {
+    /**
+     * The catalog names no candidate for the center and date.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_NO_CANDIDATE = 0,
+    /**
+     * The center has no cataloged naming convention for the date.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_CATALOG_UNAVAILABLE = 1,
+    /**
+     * The cache does not hold the product and network access was not allowed.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_OFFLINE_CACHE_MISS = 2,
+    /**
+     * The archive does not have the product.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_PRODUCT_NOT_PUBLISHED = 3,
+    /**
+     * The bytes do not have the expected checksum.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_CHECKSUM_MISMATCH = 4,
+    /**
+     * The archive answered with an HTTP error status.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_HTTP_STATUS = 5,
+    /**
+     * Any other failure. A report states its detail as text.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_UNCLASSIFIED = 6,
+} SidereonCenterAbsenceReason;
+
+/**
+ * How many of the centers must have an issue for it to be selected.
+ */
+typedef enum SidereonCommonIssueRequirement {
+    /**
+     * Every center with issues that has not failed.
+     */
+    SIDEREON_COMMON_ISSUE_REQUIREMENT_ALL = 0,
+    /**
+     * At least the stated number of centers with issues.
+     */
+    SIDEREON_COMMON_ISSUE_REQUIREMENT_AT_LEAST = 1,
+} SidereonCommonIssueRequirement;
+
+/**
+ * Result of asking one center for one issue.
+ */
+typedef enum SidereonCenterIssueOutcome {
+    /**
+     * The center has the issue.
+     */
+    SIDEREON_CENTER_ISSUE_OUTCOME_AVAILABLE = 0,
+    /**
+     * The center does not have the issue.
+     */
+    SIDEREON_CENTER_ISSUE_OUTCOME_ABSENT = 1,
+    /**
+     * Asking failed. The center leaves the plan for every issue.
+     */
+    SIDEREON_CENTER_ISSUE_OUTCOME_FAILED = 2,
+} SidereonCenterIssueOutcome;
+
+/**
+ * Kind of a SidereonCommonIssueStep.
+ */
+typedef enum SidereonCommonIssueStepKind {
+    /**
+     * Ask `center` for `issue` and record the outcome.
+     */
+    SIDEREON_COMMON_ISSUE_STEP_KIND_PROBE = 0,
+    /**
+     * `issue` meets the requirement. Every remaining center that catalogs it
+     * has been asked.
+     */
+    SIDEREON_COMMON_ISSUE_STEP_KIND_SELECTED = 1,
+    /**
+     * No issue can meet the requirement.
+     */
+    SIDEREON_COMMON_ISSUE_STEP_KIND_EXHAUSTED = 2,
+} SidereonCommonIssueStepKind;
+
+/**
  * Combined Allan-family estimator curves. Opaque to C. Create with
  * sidereon_clock_compute_allan_deviations and release with
  * sidereon_clock_allan_deviation_curves_free.
@@ -10181,6 +10428,14 @@ typedef struct SidereonClockRecords SidereonClockRecords;
  * handle is released.
  */
 typedef struct SidereonClockSeries SidereonClockSeries;
+
+/**
+ * Search for the newest issue that enough ultra-rapid centers have. Create
+ * with sidereon_common_issue_plan_new and release with
+ * sidereon_common_issue_plan_free. sidereon_common_issue_plan_record needs
+ * exclusive access to the handle.
+ */
+typedef struct SidereonCommonIssuePlan SidereonCommonIssuePlan;
 
 /**
  * A merged GNSS constellation identity catalog. Create with
@@ -10834,6 +11089,13 @@ typedef struct SidereonPredictionContinuityReport SidereonPredictionContinuityRe
  * Release with `sidereon_prediction_quality_report_free`.
  */
 typedef struct SidereonPredictionQualityReport SidereonPredictionQualityReport;
+
+/**
+ * A checked address. Create with sidereon_product_request_target or
+ * sidereon_resolve_product_redirect and release with
+ * sidereon_product_request_target_free.
+ */
+typedef struct SidereonProductRequestTarget SidereonProductRequestTarget;
 
 /**
  * Result of sidereon_raim_fde_design. Opaque to C. Read with the
@@ -16692,6 +16954,50 @@ typedef struct SidereonIonoFreeOverride {
      */
     const char *band2;
 } SidereonIonoFreeOverride;
+
+/**
+ * Null-terminated code of an analysis center.
+ */
+typedef struct SidereonAnalysisCenterCode {
+    char code[ANALYSIS_CENTER_C_BYTES];
+} SidereonAnalysisCenterCode;
+
+/**
+ * Date and issue time of an ultra-rapid product.
+ */
+typedef struct SidereonUltraIssue {
+    int32_t year;
+    uint8_t month;
+    uint8_t day;
+    /**
+     * Null-terminated `HHMM` issue time.
+     */
+    char issue[PRODUCT_TOKEN_C_BYTES];
+} SidereonUltraIssue;
+
+/**
+ * Next step of a SidereonCommonIssuePlan. Texts are empty and numbers zero
+ * where the kind has no such value.
+ */
+typedef struct SidereonCommonIssueStep {
+    /**
+     * One of SidereonCommonIssueStepKind_*.
+     */
+    uint32_t kind;
+    /**
+     * Center to ask, for `Probe`.
+     */
+    struct SidereonAnalysisCenterCode center;
+    /**
+     * Issue to ask for, or the selected issue.
+     */
+    struct SidereonUltraIssue issue;
+    /**
+     * Number of centers that have the selected issue. Read them with
+     * sidereon_common_issue_plan_available_centers.
+     */
+    size_t available_count;
+} SidereonCommonIssueStep;
 
 typedef struct SidereonConstellationBoolChange {
     enum SidereonGnssSystem system;
@@ -29092,6 +29398,28 @@ typedef struct SidereonRtkIonosphereFreeArcConfig {
 } SidereonRtkIonosphereFreeArcConfig;
 
 /**
+ * Properties of a checked address.
+ */
+typedef struct SidereonProductRequestTargetInfo {
+    /**
+     * One of SidereonProductCredentialScope_*.
+     */
+    uint32_t credentials;
+    /**
+     * Whether the redirect named `http` and was changed to `https`.
+     */
+    bool upgraded_from_http;
+    /**
+     * Byte length of the URL.
+     */
+    size_t url_len;
+    /**
+     * Byte length of the host.
+     */
+    size_t host_len;
+} SidereonProductRequestTargetInfo;
+
+/**
  * Numerical state propagation controls. Initialize with
  * sidereon_state_propagation_config_init before overriding fields.
  */
@@ -38565,6 +38893,20 @@ typedef struct SidereonSubPointResult {
 } SidereonSubPointResult;
 
 /**
+ * Result of a catalog fetch in which no source gave the product.
+ */
+typedef struct SidereonProductSourceSummary {
+    /**
+     * One of SidereonProductSourceSummaryKind_*.
+     */
+    uint32_t kind;
+    /**
+     * Zero-based position of the deciding attempt for `Failed`, else 0.
+     */
+    size_t attempt;
+} SidereonProductSourceSummary;
+
+/**
  * Surface illumination angles (phase, incidence, emission) at a surface point.
  */
 typedef struct SidereonIlluminationAngles {
@@ -42926,6 +43268,18 @@ enum SidereonStatus sidereon_carrier_wide_lane_cycles(double phi1_cycles,
 enum SidereonStatus sidereon_carrier_wide_lane_wavelength(double f1_hz, double f2_hz, double *out);
 
 /**
+ * Decide whether a catalog fetch asks its next source.
+ *
+ * `outcome` is one of SidereonProductSourceOutcome_*. Only `Rejected` stops
+ * the list. A refused call leaves `Stop` in the output. Delegates to
+ * `sidereon_core::acquisition::catalog_source_action`.
+ *
+ * Safety: `out_action` must point to writable storage.
+ */
+enum SidereonStatus sidereon_catalog_source_action(uint32_t outcome,
+                                                   enum SidereonProductSourceAction *out_action);
+
+/**
  * Decode a CCSDS 301.0-B-4 Day Segmented (CDS) binary time code. `options`
  * may be NULL for an explicit P-field with the standard 1958 epoch. Delegates
  * to `sidereon_core::astro::time::decode_ccsds_cds`.
@@ -43412,6 +43766,37 @@ enum SidereonStatus sidereon_celestrak_tle_record_equal(const struct SidereonCel
                                                         size_t left_index,
                                                         size_t right_index,
                                                         bool *out);
+
+/**
+ * Copy the stable code of a reason, as fetch reports state it.
+ *
+ * `reason` is one of SidereonCenterAbsenceReason_*. Uses the standard
+ * variable-length byte-output contract; the text is not null-terminated.
+ *
+ * Safety: `out` must point to `out_len` writable bytes, or be NULL when
+ * `out_len` is zero; both count pointers must point to writable size_t values.
+ */
+enum SidereonStatus sidereon_center_absence_reason_code(uint32_t reason,
+                                                        uint8_t *out,
+                                                        size_t out_len,
+                                                        size_t *out_written,
+                                                        size_t *out_required);
+
+/**
+ * Whether a center with this reason failed, as opposed to not having the
+ * product. SidereonCenterFailurePolicy concerns failures only.
+ *
+ * Safety: `out_is_failure` must point to writable storage.
+ */
+enum SidereonStatus sidereon_center_absence_reason_is_failure(uint32_t reason,
+                                                              bool *out_is_failure);
+
+/**
+ * The policy a fetch over several centers uses when the caller states none.
+ *
+ * Safety: `out_policy` must point to writable storage.
+ */
+enum SidereonStatus sidereon_center_failure_policy_default(enum SidereonCenterFailurePolicy *out_policy);
 
 /**
  * CA-CFAR false-alarm probability from an absolute threshold and mean noise
@@ -44202,6 +44587,83 @@ enum SidereonStatus sidereon_combination_ionosphere_free_pseudoranges(const stru
 enum SidereonStatus sidereon_combination_noise_amplification(double f1_hz,
                                                              double f2_hz,
                                                              double *out);
+
+/**
+ * Copy the centers that have the selected issue, in the order given to the
+ * plan. The count is zero as long as the step is not `Selected`.
+ *
+ * Uses the standard variable-length output contract.
+ *
+ * Safety: `plan` must be a live handle; `out` must point to `out_len` writable
+ * elements, or be NULL when `out_len` is zero; both count pointers must point
+ * to writable size_t values.
+ */
+enum SidereonStatus sidereon_common_issue_plan_available_centers(const struct SidereonCommonIssuePlan *plan,
+                                                                 struct SidereonAnalysisCenterCode *out,
+                                                                 size_t out_len,
+                                                                 size_t *out_written,
+                                                                 size_t *out_required);
+
+/**
+ * Release a common-issue plan. NULL is a no-op.
+ *
+ * Safety: `plan` must be NULL or a live handle that is not used again.
+ */
+void sidereon_common_issue_plan_free(struct SidereonCommonIssuePlan *plan);
+
+/**
+ * Plan the search for the newest issue that several centers have, for a UTC
+ * target time.
+ *
+ * `requirement` is one of SidereonCommonIssueRequirement_*; `at_least` is read
+ * for `AtLeast` only and counts centers with issues. Candidates are the
+ * cataloged issues of the target day and the day before, newest first. Centers
+ * without separate issues are not part of the plan. `cod_ult` catalogs only
+ * issue `0000`, so with it in the list `All` can only select a `0000` issue.
+ * Failures are in SIDEREON_ENGINE_ERROR_FAMILY_COMMON_ISSUE. Delegates to
+ * `sidereon_core::acquisition::CommonIssuePlan::new`.
+ *
+ * Safety: `centers` must point to `center_count` null-terminated UTF-8 center
+ * codes; `out_plan` must point to writable storage.
+ */
+enum SidereonStatus sidereon_common_issue_plan_new(const char *const *centers,
+                                                   size_t center_count,
+                                                   int32_t year,
+                                                   uint8_t month,
+                                                   uint8_t day,
+                                                   uint8_t hour,
+                                                   uint8_t minute,
+                                                   uint8_t second,
+                                                   uint32_t requirement,
+                                                   size_t at_least,
+                                                   struct SidereonCommonIssuePlan **out_plan);
+
+/**
+ * Record the outcome of the current `Probe` step.
+ *
+ * `center` and `issue` are those of the step and `outcome` is one of
+ * SidereonCenterIssueOutcome_*. Any other center or issue, and any outcome
+ * after the search has ended, is refused with the kind `unexpected_outcome`
+ * and changes nothing. Delegates to `CommonIssuePlan::record`.
+ *
+ * Safety: `plan` must be a live handle that no other call uses at the same
+ * time; `center` must point to a null-terminated UTF-8 string; `issue` must
+ * point to a SidereonUltraIssue.
+ */
+enum SidereonStatus sidereon_common_issue_plan_record(struct SidereonCommonIssuePlan *plan,
+                                                      const char *center,
+                                                      const struct SidereonUltraIssue *issue,
+                                                      uint32_t outcome);
+
+/**
+ * Read the next step for the outcomes recorded so far. The call changes
+ * nothing. Delegates to `CommonIssuePlan::step`.
+ *
+ * Safety: `plan` must be a live handle; `out_step` must point to writable
+ * storage.
+ */
+enum SidereonStatus sidereon_common_issue_plan_step(const struct SidereonCommonIssuePlan *plan,
+                                                    struct SidereonCommonIssueStep *out_step);
 
 /**
  * Construct a composite force model from its components in evaluation order.
@@ -45216,6 +45678,73 @@ enum SidereonStatus sidereon_data_problem_init(uint32_t kind,
                                                struct SidereonDataProblem *out_problem);
 
 /**
+ * Root of the product cache layout, relative to the cache directory. Every
+ * path of `sidereon_data_product_cache_relpath` is below it.
+ *
+ * Uses the standard variable-length byte-output contract; the text is not
+ * null-terminated.
+ *
+ * Safety: `out` must have `out_len` writable bytes or be NULL when `out_len`
+ * is zero; both count pointers must be live.
+ */
+enum SidereonStatus sidereon_data_product_cache_layout_root(uint8_t *out,
+                                                            size_t out_len,
+                                                            size_t *out_written,
+                                                            size_t *out_required);
+
+/**
+ * Copy the other identities whose cached entry may hold the product of a
+ * request.
+ *
+ * The format version is part of the cache key. After the entry of the request
+ * itself is absent, read the entries of the returned identities in the
+ * returned order and take the first that is complete and that
+ * `sidereon_data_product_identity_is_served_by_cached` accepts. Leave a damaged
+ * or refused entry as it is. A stated version gives the identity without one;
+ * without a version, SP3 gives versions d, c, b and a, and IONEX gives 1.1 and
+ * 1.0. Other families without a version give none. Delegates to
+ * `ProductIdentity::cache_lookup_alternatives`.
+ *
+ * Uses the standard variable-length output contract.
+ *
+ * Safety: `identity` and both count pointers must be live; `out` must have
+ * `out_len` writable elements or be NULL when `out_len` is zero.
+ */
+enum SidereonStatus sidereon_data_product_cache_lookup_alternatives(const struct SidereonProductIdentity *identity,
+                                                                    struct SidereonProductIdentity *out,
+                                                                    size_t out_len,
+                                                                    size_t *out_written,
+                                                                    size_t *out_required);
+
+/**
+ * Stable path of an identity and distributor below a product cache root:
+ * `products/v1/<source>/<family>/<key>/<official filename>` with `/` as
+ * separator.
+ *
+ * The path names the entry of the identity; normally there is no file at the
+ * path itself. The committed files are below
+ * `<its directory>/.sidereon-cache-v3/entries/<entry id>/` and change with
+ * every commit, so pass the path to `sidereon_exact_cache_open`,
+ * `sidereon_exact_cache_open_single_flight` or
+ * `sidereon_exact_cache_read_unlocked`. An identity with and one without a
+ * format version have different paths. `source` is one of
+ * SidereonDistributionSource_*. Delegates to
+ * `ProductIdentity::cache_product_relpath`.
+ *
+ * Uses the standard variable-length byte-output contract; the text is not
+ * null-terminated.
+ *
+ * Safety: `identity` and both count pointers must be live; `out` must have
+ * `out_len` writable bytes or be NULL when `out_len` is zero.
+ */
+enum SidereonStatus sidereon_data_product_cache_relpath(const struct SidereonProductIdentity *identity,
+                                                        uint32_t source,
+                                                        uint8_t *out,
+                                                        size_t out_len,
+                                                        size_t *out_written,
+                                                        size_t *out_required);
+
+/**
  * Resolve an exact catalog product identity independently from distributor.
  *
  * `family` is one of SidereonProductFamily_* encoded as uint32_t. Invalid
@@ -45251,6 +45780,50 @@ enum SidereonStatus sidereon_data_product_identity_cache_key(const struct Sidere
                                                              size_t out_len,
                                                              size_t *out_written,
                                                              size_t *out_required);
+
+/**
+ * Whether `available` is a product that `requested` asks for.
+ *
+ * Every field except the format version has to be equal. A request without a
+ * format version accepts any version, also an unknown one. A stated version
+ * accepts exactly the same version and never an unknown one. Delegates to
+ * `ProductIdentity::is_satisfied_by`.
+ *
+ * Safety: both identities must be readable; `out_satisfied` must reference
+ * writable storage.
+ */
+enum SidereonStatus sidereon_data_product_identity_is_satisfied_by(const struct SidereonProductIdentity *requested,
+                                                                   const struct SidereonProductIdentity *available,
+                                                                   bool *out_satisfied);
+
+/**
+ * Whether a cached entry may serve `requested` from `source`.
+ *
+ * `entry_source` and `entry_resolved` are the distributor and the resolved
+ * identity that the provenance of the entry states. The distributors have to
+ * be equal and the resolved identity has to satisfy the request. The caller
+ * still verifies the bytes and the commit record. Both sources are
+ * SidereonDistributionSource_* values. Delegates to
+ * `ProductIdentity::is_served_by_cached`.
+ *
+ * Safety: both identities must be readable; `out_served` must reference
+ * writable storage.
+ */
+enum SidereonStatus sidereon_data_product_identity_is_served_by_cached(const struct SidereonProductIdentity *requested,
+                                                                       uint32_t source,
+                                                                       uint32_t entry_source,
+                                                                       const struct SidereonProductIdentity *entry_resolved,
+                                                                       bool *out_served);
+
+/**
+ * Copy an identity without its format version, as the catalog gives it.
+ * Delegates to `ProductIdentity::without_format_version`.
+ *
+ * Safety: `identity` must be readable; `out_identity` must reference writable
+ * storage.
+ */
+enum SidereonStatus sidereon_data_product_identity_without_format_version(const struct SidereonProductIdentity *identity,
+                                                                          struct SidereonProductIdentity *out_identity);
 
 enum SidereonStatus sidereon_data_product_solution_class(const char *center,
                                                          uint32_t family,
@@ -45347,7 +45920,18 @@ enum SidereonStatus sidereon_data_supported_samples(const char *center,
  *
  * The expected set must be non-empty. Both inputs reject duplicates; missing
  * and undeclared identities fail. Comparison includes every identity field,
- * not only the official filename. For SP3 observed/predicted timing, use
+ * not only the official filename.
+ *
+ * An expected identity with `has_format_version` 0 accepts the one available
+ * identity that is equal in every other field. A stated version needs exactly
+ * that version, and an available identity without a version does not satisfy
+ * it. Stated versions are served first. If more than one available identity is
+ * left for an expected identity without a version, none is chosen: the
+ * expected identity is missing and all of them are unexpected. The order of
+ * the lists has no influence, and the lists of the error payload are sorted by
+ * identity.
+ *
+ * For SP3 observed/predicted timing, use
  * `sidereon_sp3_prediction_summary`; catalog fields and issue times are not
  * substitutes for product record flags.
  *
@@ -63126,6 +63710,74 @@ enum SidereonStatus sidereon_prepare_ionosphere_free_rtk_arc_v2(const struct Sid
                                                                 const struct SidereonRtkIonosphereFreeArcConfig *config,
                                                                 struct SidereonRtkIonosphereFreeArcSolution **out_solution);
 
+/**
+ * Check the first address of a product request.
+ *
+ * `source` is one of SidereonDistributionSource_*. The address goes only to
+ * the hosts that the source allows, over `https`; `http` is refused. Send the
+ * request to exactly the URL of the target. A refusal is
+ * SIDEREON_STATUS_INVALID_ARGUMENT with its reason in `out_refusal`, which may
+ * be NULL, and in SIDEREON_ENGINE_ERROR_FAMILY_PRODUCT_REQUEST. Neither the
+ * error text nor the payload contains any part of the address. Delegates to
+ * `sidereon_core::acquisition::product_request_target`.
+ *
+ * Safety: `url` must point to `url_len` readable bytes, or may be NULL when
+ * `url_len` is zero; `out_target` must point to writable storage;
+ * `out_refusal` must point to writable storage or be NULL.
+ */
+enum SidereonStatus sidereon_product_request_target(uint32_t source,
+                                                    const uint8_t *url,
+                                                    size_t url_len,
+                                                    struct SidereonProductRequestTarget **out_target,
+                                                    enum SidereonProductRequestRefusal *out_refusal);
+
+/**
+ * Release a checked address. NULL is a no-op.
+ *
+ * Safety: `target` must be NULL or a live handle that is not used again.
+ */
+void sidereon_product_request_target_free(struct SidereonProductRequestTarget *target);
+
+/**
+ * Copy the lower-case host of a checked address.
+ *
+ * Uses the standard variable-length byte-output contract; the text is not
+ * null-terminated.
+ *
+ * Safety: as for sidereon_product_request_target_url.
+ */
+enum SidereonStatus sidereon_product_request_target_host(const struct SidereonProductRequestTarget *target,
+                                                         uint8_t *out,
+                                                         size_t out_len,
+                                                         size_t *out_written,
+                                                         size_t *out_required);
+
+/**
+ * Read the properties of a checked address.
+ *
+ * Safety: `target` must be a live handle; `out` must point to writable
+ * storage.
+ */
+enum SidereonStatus sidereon_product_request_target_info(const struct SidereonProductRequestTarget *target,
+                                                         struct SidereonProductRequestTargetInfo *out);
+
+/**
+ * Copy the complete `https` URL of a checked address, without user
+ * information and fragment.
+ *
+ * Uses the standard variable-length byte-output contract; the text is not
+ * null-terminated.
+ *
+ * Safety: `target` must be a live handle; `out` must point to `out_len`
+ * writable bytes, or be NULL when `out_len` is zero; both count pointers must
+ * point to writable size_t values.
+ */
+enum SidereonStatus sidereon_product_request_target_url(const struct SidereonProductRequestTarget *target,
+                                                        uint8_t *out,
+                                                        size_t out_len,
+                                                        size_t *out_written,
+                                                        size_t *out_required);
+
 enum SidereonStatus sidereon_propagate_covariance(const struct SidereonStatePropagationConfig *config,
                                                   const struct SidereonCovarianceMatrix6 *covariance0,
                                                   const double *epochs_s,
@@ -64099,6 +64751,32 @@ enum SidereonStatus sidereon_residual_shapiro_wilk(const double *x,
  * must point to a double.
  */
 enum SidereonStatus sidereon_residual_skewness(const double *x, size_t len, bool bias, double *out);
+
+/**
+ * Check the `Location` of a redirect and return the address to request next.
+ *
+ * `current` is the address that answered with the redirect, as an earlier
+ * target gave it. `location` is the header value, which may be relative; pass
+ * length zero if there is none. `redirects_followed` is the number of
+ * redirects followed before this one. For the NASA CDDIS source a redirect to
+ * `http` on one of its two hosts becomes the same address over `https`; every
+ * other `http` redirect is refused. Refusals are reported as by
+ * sidereon_product_request_target. Delegates to
+ * `sidereon_core::acquisition::resolve_product_redirect`.
+ *
+ * Safety: `current` and `location` must point to their stated numbers of
+ * readable bytes, or may be NULL when that number is zero; `out_target` must
+ * point to writable storage; `out_refusal` must point to writable storage or
+ * be NULL.
+ */
+enum SidereonStatus sidereon_resolve_product_redirect(uint32_t source,
+                                                      const uint8_t *current,
+                                                      size_t current_len,
+                                                      const uint8_t *location,
+                                                      size_t location_len,
+                                                      uint8_t redirects_followed,
+                                                      struct SidereonProductRequestTarget **out_target,
+                                                      enum SidereonProductRequestRefusal *out_refusal);
 
 /**
  * Received carrier-to-noise density in dB-Hz. Delegates to
@@ -76734,6 +77412,23 @@ enum SidereonStatus sidereon_sub_observer_point_on_body(const struct SidereonBod
  */
 enum SidereonStatus sidereon_sub_solar_point(const double *sun_ecef,
                                              struct SidereonSurfacePoint *out);
+
+/**
+ * Summarize the attempts of a catalog fetch that ended without a product.
+ *
+ * `outcomes` holds one SidereonProductSourceOutcome_* value per attempt, in
+ * order. The first rejected attempt decides, else the first unavailable one,
+ * else the first retired one. Without any of these the product is absent if a
+ * source that carries it was asked, else the first attempt is the failure. An
+ * empty list gives the kind `None`. Delegates to
+ * `sidereon_core::acquisition::summarize_catalog_sources`.
+ *
+ * Safety: `outcomes` must point to `outcome_count` readable values, or may be
+ * NULL when the count is zero; `out` must point to writable storage.
+ */
+enum SidereonStatus sidereon_summarize_catalog_sources(const uint32_t *outcomes,
+                                                       size_t outcome_count,
+                                                       struct SidereonProductSourceSummary *out);
 
 /**
  * Sun aspect angle in degrees between satellite and Sun directions. Delegates

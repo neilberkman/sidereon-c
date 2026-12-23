@@ -173,6 +173,17 @@ paths, and immutable transaction identifier. Use
 `sidereon_data_product_identity_cache_key` when constructing a portable cache
 layout.
 
+The decisions of a fetch are available without a transport.
+`sidereon_product_request_target` checks the first address of a request and
+`sidereon_resolve_product_redirect` every redirect; the returned target states
+the URL to request and which credentials that request may carry.
+`sidereon_catalog_source_action` and `sidereon_summarize_catalog_sources` decide
+over an ordered list of sources, and `sidereon_common_issue_plan_*` finds the
+newest issue that several ultra-rapid centers have. For the cache,
+`sidereon_data_product_cache_relpath` gives the path of an entry and
+`sidereon_data_product_cache_lookup_alternatives` the other identities whose
+entry may hold the same product under another format version.
+
 HTTP and credentials remain caller-managed, but exact SP3 content validation is
 available before publication to a cache or downstream use:
 
