@@ -463,6 +463,53 @@ static void test_wide_lane_rinex_rtk(const SidereonSp3 *sp3, const SidereonRinex
 
     sidereon_rtk_wide_lane_fixed_rinex_solution_free(solution);
 
+    /* NULL and the initialized options are the solve without options. */
+    SidereonRtkRinexWideLaneOptions options;
+    check(sidereon_rtk_rinex_wide_lane_options_init(&options) == SIDEREON_STATUS_OK &&
+              options.has_cycle_slip &&
+              options.cycle_slip.policy == SIDEREON_RTK_CYCLE_SLIP_POLICY_DROP_SATELLITE &&
+              !options.wide_lane.skip_short_fragments,
+          "wide lane options init");
+    for (int i = 0; i < 2; i++) {
+        double baseline[3] = {0.0, 0.0, 0.0};
+        solution = NULL;
+        check(sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options(
+                  sp3, base_obs, rover_obs, &config, i == 0 ? NULL : &options, &solution) ==
+                      SIDEREON_STATUS_OK &&
+                  sidereon_rtk_wide_lane_fixed_rinex_solution_fixed_baseline_ecef(
+                      solution, baseline, 3) == SIDEREON_STATUS_OK &&
+                  memcmp(baseline, fixed_baseline, sizeof(baseline)) == 0,
+              "wide lane default options");
+        sidereon_rtk_wide_lane_fixed_rinex_solution_free(solution);
+    }
+    /* Split arcs: one of them has a single epoch, fewer than min_epochs. */
+    options.cycle_slip.policy = SIDEREON_RTK_CYCLE_SLIP_POLICY_SPLIT_ARC;
+    solution = NULL;
+    check(sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options(
+              sp3, base_obs, rover_obs, &config, &options, &solution) != SIDEREON_STATUS_OK &&
+              solution == NULL,
+          "wide lane split arcs with a short fragment");
+    options.wide_lane.skip_short_fragments = true;
+    check(sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options(
+              sp3, base_obs, rover_obs, &config, &options, &solution) == SIDEREON_STATUS_OK &&
+              solution != NULL,
+          "wide lane split arcs without short fragments");
+    if (solution != NULL) {
+        double baseline[3] = {0.0, 0.0, 0.0};
+        check(sidereon_rtk_wide_lane_fixed_rinex_solution_float_baseline_ecef(
+                  solution, baseline, 3) == SIDEREON_STATUS_OK &&
+                  memcmp(baseline, float_baseline, sizeof(baseline)) != 0 &&
+                  vector_error(baseline, truth) < 0.1,
+              "wide lane split arc baseline");
+        sidereon_rtk_wide_lane_fixed_rinex_solution_free(solution);
+        solution = NULL;
+    }
+    options.abi_version = 99;
+    check(sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options(
+              sp3, base_obs, rover_obs, &config, &options, &solution) ==
+              SIDEREON_STATUS_INVALID_ARGUMENT,
+          "wide lane options version");
+
     /* These RINEX inputs contain GPS and BeiDou dual-frequency rows. The
      * surveyed IGS baseline is independent of the combined arc driver. */
     SidereonRtkRinexDualSignalPair pairs[2] = {
