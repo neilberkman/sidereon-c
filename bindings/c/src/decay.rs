@@ -229,7 +229,7 @@ fn default_decay_config() -> SidereonDecayConfig {
     .expect("default drag parameters are valid");
     let core = DecayConfig::new(drag);
     SidereonDecayConfig {
-        force_model: propagation_force_model_to_c(core.force_model) as u32,
+        force_model: default_low_orbit_force_model(),
         integrator: SidereonPropagationIntegrator::Automatic as u32,
         abs_tol: core.options.abs_tol,
         rel_tol: core.options.rel_tol,

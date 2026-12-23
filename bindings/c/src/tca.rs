@@ -602,7 +602,7 @@ pub(crate) fn default_tca_propagated_covariance_pc_options(
         method: default_pc_method(),
         primary_covariance0: [[0.0; 6]; 6],
         secondary_covariance0: [[0.0; 6]; 6],
-        force_model: SidereonPropagationForceModel::TwoBodyJ2 as u32,
+        force_model: default_low_orbit_force_model(),
         integrator: SidereonPropagationIntegrator::Automatic as u32,
         abs_tol: int_defaults.abs_tol,
         rel_tol: int_defaults.rel_tol,

@@ -24,6 +24,7 @@
 - Split Julian dates given to `sidereon_broadcast_comparison_compare*`, `sidereon_tropo_slant_delay` and `sidereon_tropo_mapping_factors*` have whole days carried before use, which can change the last bits of a result for a pair whose fraction is negative or whose whole part is not a midnight. In UTC and GLONASST a pair that stores a `:60` label is kept as it is. A day number of more than 2^50 is refused in `SIDEREON_ENGINE_ERROR_FAMILY_TIME_CONVERSION`.
 - `sidereon_orbit_parameter_fit_options_default` and `sidereon_orbit_parameter_fit_options_v2_default` set `integrator` to `SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC` (2), before `SIDEREON_PROPAGATION_INTEGRATOR_DP54` (0). A fit with the default options gives the same result.
 - `sidereon_coverage_grid_visible_mask` and `sidereon_coverage_grid_access_counts` refuse a threshold that is not finite with `SIDEREON_STATUS_INVALID_ARGUMENT`, as `sidereon_coverage_grid_try_visible_mask` and `sidereon_coverage_grid_try_access_counts` do. 4.7.0 returned an empty mask and zero counts.
+- `with_geodetic` is true after `sidereon_spp_inputs_v2_init`, `sidereon_spp_inputs_v3_init`, `sidereon_rinex_spp_options_init`, `sidereon_rinex_spp_options_v3_init`, `sidereon_static_position_options_init`, `sidereon_static_position_options_v2_init` and `sidereon_static_position_epoch_v3_init`, before false. The solution then also has latitude, longitude and height; its other values are the same. A struct filled with zeros asks for no geodetic output.
 
 ### Fixed
 
