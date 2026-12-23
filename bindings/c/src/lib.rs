@@ -2378,19 +2378,6 @@ fn beidou_klobuchar_from_c(inputs: &SidereonSppInputsV2) -> Option<KlobucharCoef
 /// engine default gates are used, exactly as the V2 solve policy does; shared by
 /// the SPP solve policy and the FDE per-iteration solve so both honor the same
 /// gates.
-fn reject_unusable_max_gdop(
-    fn_name: &str,
-    policy: &SidereonSppSolvePolicy,
-) -> Result<(), SidereonStatus> {
-    if policy.use_validation_options && policy.validation.max_gdop_enabled {
-        set_last_error(format!(
-            "{fn_name}: policy.validation.max_gdop cannot be applied by this operation"
-        ));
-        return Err(SidereonStatus::InvalidArgument);
-    }
-    Ok(())
-}
-
 fn validation_options_from_c(
     use_validation_options: bool,
     validation: &SidereonSppValidationOptions,

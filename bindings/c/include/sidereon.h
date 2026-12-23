@@ -18174,8 +18174,11 @@ typedef struct SidereonSppInputsV2 {
      */
     struct SidereonSppRobustConfig robust;
     /**
-     * Solve policy controls. Operations without a core validation policy reject an enabled max_gdop.
-     * Batch serial/parallel use their separate policy and reject max_gdop in individual rows.
+     * Solve policy controls. A policy is stated by a coarse search or by a limit
+     * that differs from the engine's. An operation that cannot apply a stated
+     * policy refuses it with SIDEREON_STATUS_INVALID_ARGUMENT: the DGNSS, static
+     * and placement solves, and a coarse search in fault detection and exclusion.
+     * In a batch it applies to its row.
      */
     struct SidereonSppSolvePolicy policy;
     /**
@@ -46685,7 +46688,9 @@ void sidereon_dgnss_corrections_free(struct SidereonDgnssCorrections *correction
  * corrected rover position. Delegates to sidereon_core::dgnss::solve_position.
  * The SPP V2 input supplies receive-time scalars, initial guess, robust
  * settings, GLONASS channels, and the geodetic flag; its observation and
- * atmospheric-correction fields are replaced by the core DGNSS driver.
+ * atmospheric-correction fields are replaced by the core DGNSS driver. A stated
+ * `inputs->policy` (a coarse search, or a limit that differs from the engine's)
+ * is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Duplicate base observations whose satellite tokens resolve to the same
  * satellite (including distinct spellings such as `"G05"` and `"G5"`) fail
@@ -73628,10 +73633,10 @@ enum SidereonStatus sidereon_solve_spp_batch_parallel(const struct SidereonSp3 *
 /**
  * Solve a batch of independent SPP epochs in parallel over a shared ephemeris
  * using `SidereonSppInputsV3` (exposing Galileo NeQuick-G, SBAS iono grid,
- * QZSS clock model, and troposphere model per epoch). Per-epoch non-default
- * `inputs[i].base.policy` settings are refused with
- * `SIDEREON_STATUS_INVALID_ARGUMENT`; configure the batch solve policy through
- * the top-level `policy` argument instead. Element i is byte-for-byte
+ * QZSS clock model, and troposphere model per epoch). A policy stated in
+ * `inputs[i].base.policy` applies to its row, and `policy` to the rows that
+ * state none. If both are stated and differ, the call is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`. Element i is byte-for-byte
  * identical to the serial element i. Release with `sidereon_spp_batch_free`.
  *
  * Safety: `sp3` is a live handle; `inputs` points to `input_count`
@@ -73687,10 +73692,10 @@ enum SidereonStatus sidereon_solve_spp_batch_serial(const struct SidereonSp3 *sp
 /**
  * Solve a batch of independent SPP epochs serially over a shared ephemeris
  * using `SidereonSppInputsV3` (exposing Galileo NeQuick-G, SBAS iono grid,
- * QZSS clock model, and troposphere model per epoch). Per-epoch non-default
- * `inputs[i].base.policy` settings are refused with
- * `SIDEREON_STATUS_INVALID_ARGUMENT`; configure the batch solve policy through
- * the top-level `policy` argument instead. On success writes a newly owned
+ * QZSS clock model, and troposphere model per epoch). A policy stated in
+ * `inputs[i].base.policy` applies to its row, and `policy` to the rows that
+ * state none. If both are stated and differ, the call is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`. On success writes a newly owned
  * batch handle to `*out_batch`. Release with `sidereon_spp_batch_free`.
  *
  * Safety: `sp3` is a live handle; `inputs` points to `input_count`

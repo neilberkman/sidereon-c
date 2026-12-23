@@ -269,7 +269,9 @@ pub unsafe extern "C" fn sidereon_dgnss_apply_corrections(
 /// corrected rover position. Delegates to sidereon_core::dgnss::solve_position.
 /// The SPP V2 input supplies receive-time scalars, initial guess, robust
 /// settings, GLONASS channels, and the geodetic flag; its observation and
-/// atmospheric-correction fields are replaced by the core DGNSS driver.
+/// atmospheric-correction fields are replaced by the core DGNSS driver. A stated
+/// `inputs->policy` (a coarse search, or a limit that differs from the engine's)
+/// is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Duplicate base observations whose satellite tokens resolve to the same
 /// satellite (including distinct spellings such as `"G05"` and `"G5"`) fail
@@ -325,9 +327,10 @@ pub unsafe extern "C" fn sidereon_dgnss_position_solve(
                 "sidereon_dgnss_position_solve",
                 "inputs"
             ));
-            c_try!(reject_unusable_max_gdop(
+            c_try!(crate::spp::reject_non_default_solve_policy(
                 "sidereon_dgnss_position_solve",
-                &inputs.policy
+                &inputs.policy,
+                "DGNSS position solve"
             ));
             let glonass_channels = c_try!(glonass_channels_from_c(
                 "sidereon_dgnss_position_solve",
@@ -1470,6 +1473,20 @@ mod tests {
                     SidereonStatus::Ok
                 );
                 assert_eq!(info.assume_init().family, SidereonEngineErrorFamily::None);
+                assert_eq!(
+                    sidereon_dgnss_position_solve(
+                        &sp3,
+                        base_pos.as_ptr(),
+                        c_base.as_ptr(),
+                        c_base.len(),
+                        c_rover.as_ptr(),
+                        c_rover.len(),
+                        &bad_policy_v3.base,
+                        &mut rejected,
+                    ),
+                    SidereonStatus::InvalidArgument
+                );
+                assert!(rejected.is_null());
             }
         }
     }

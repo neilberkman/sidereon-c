@@ -1406,7 +1406,11 @@ unsafe fn static_epochs_from_c(
     let raw = require_slice(epochs, epoch_count, fn_name, "epochs")?;
     let mut out = Vec::with_capacity(raw.len());
     for (idx, epoch) in raw.iter().enumerate() {
-        reject_unusable_max_gdop(fn_name, &epoch.inputs.policy)?;
+        crate::spp::reject_non_default_solve_policy(
+            fn_name,
+            &epoch.inputs.policy,
+            "static position solve",
+        )?;
         let glonass_channels = glonass_channels_from_c(fn_name, &epoch.inputs)?;
         let solve_inputs = build_spp_solve_inputs(
             fn_name,
@@ -2741,6 +2745,25 @@ mod tests {
                     info.assume_init().family,
                     crate::engine_error::SidereonEngineErrorFamily::None
                 );
+            }
+
+            for bad_ep in make_bad_policies(ep) {
+                let mut first: SidereonStaticPositionEpoch = std::mem::zeroed();
+                first.inputs = bad_ep.inputs.base;
+                let mut rejected = ptr::null_mut();
+                assert_eq!(
+                    sidereon_solve_static_position_sp3(
+                        &sp3,
+                        &first,
+                        1,
+                        &opts.base,
+                        &mut err_kind,
+                        &mut rejected
+                    ),
+                    SidereonStatus::InvalidArgument
+                );
+                assert_eq!(err_kind, SidereonStaticPositionErrorKind::InvalidInput);
+                assert!(rejected.is_null());
             }
 
             for bad_ep in make_bad_policies(bc_ep) {

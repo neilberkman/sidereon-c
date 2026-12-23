@@ -2154,10 +2154,10 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_parallel(
 
 /// Solve a batch of independent SPP epochs serially over a shared ephemeris
 /// using `SidereonSppInputsV3` (exposing Galileo NeQuick-G, SBAS iono grid,
-/// QZSS clock model, and troposphere model per epoch). Per-epoch non-default
-/// `inputs[i].base.policy` settings are refused with
-/// `SIDEREON_STATUS_INVALID_ARGUMENT`; configure the batch solve policy through
-/// the top-level `policy` argument instead. On success writes a newly owned
+/// QZSS clock model, and troposphere model per epoch). A policy stated in
+/// `inputs[i].base.policy` applies to its row, and `policy` to the rows that
+/// state none. If both are stated and differ, the call is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`. On success writes a newly owned
 /// batch handle to `*out_batch`. Release with `sidereon_spp_batch_free`.
 ///
 /// Safety: `sp3` is a live handle; `inputs` points to `input_count`
@@ -2248,10 +2248,10 @@ unsafe fn solve_spp_batch_serial_v3_impl(
 
 /// Solve a batch of independent SPP epochs in parallel over a shared ephemeris
 /// using `SidereonSppInputsV3` (exposing Galileo NeQuick-G, SBAS iono grid,
-/// QZSS clock model, and troposphere model per epoch). Per-epoch non-default
-/// `inputs[i].base.policy` settings are refused with
-/// `SIDEREON_STATUS_INVALID_ARGUMENT`; configure the batch solve policy through
-/// the top-level `policy` argument instead. Element i is byte-for-byte
+/// QZSS clock model, and troposphere model per epoch). A policy stated in
+/// `inputs[i].base.policy` applies to its row, and `policy` to the rows that
+/// state none. If both are stated and differ, the call is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`. Element i is byte-for-byte
 /// identical to the serial element i. Release with `sidereon_spp_batch_free`.
 ///
 /// Safety: `sp3` is a live handle; `inputs` points to `input_count`
@@ -3120,10 +3120,31 @@ fn map_rtk_static_arc_error(fn_name: &str, err: &RtkStaticArcError) -> SidereonS
     }
 }
 
+/// The policy of one batch row: the one stated in the row, else that of the
+/// batch. Two that differ cannot both apply.
+fn batch_row_policy(
+    fn_name: &str,
+    index: usize,
+    batch: &SidereonSppSolvePolicy,
+    row: &SidereonSppSolvePolicy,
+) -> Result<SolvePolicy, SidereonStatus> {
+    let common = solve_policy_from_c(fn_name, batch)?;
+    let Some(stated) = crate::spp::stated_solve_policy(fn_name, row)? else {
+        return Ok(common);
+    };
+    if stated != common && crate::spp::stated_solve_policy(fn_name, batch)?.is_some() {
+        return Err(extra_invalid_arg(
+            fn_name,
+            format!("inputs[{index}] and the batch state different policies"),
+        ));
+    }
+    Ok(stated)
+}
+
 /// Shared implementation of the serial and parallel batch SPP solves. Builds one
 /// SolveInputs per V2 input row (its own corrections, robust config, BeiDou
-/// Klobuchar, and GLONASS channels) and applies the batch-level `with_geodetic`
-/// and `policy` uniformly, matching the core batch signature.
+/// Klobuchar, GLONASS channels and stated policy) and applies the batch-level
+/// `with_geodetic`, and `policy` to the rows that state none.
 #[allow(clippy::too_many_arguments)]
 unsafe fn solve_spp_batch_impl(
     fn_name: &str,
@@ -3146,11 +3167,12 @@ unsafe fn solve_spp_batch_impl(
     let input_result = (|| {
         let sp3 = require_ref(sp3, fn_name, "sp3")?;
         let policy = require_ref(policy, fn_name, "policy")?;
-        let core_policy = solve_policy_from_c(fn_name, policy)?;
+        solve_policy_from_c(fn_name, policy)?;
         let rows = require_slice(inputs, input_count, fn_name, "inputs")?;
         let mut epochs = Vec::with_capacity(rows.len());
-        for row in rows {
-            reject_unusable_max_gdop(fn_name, &row.policy)?;
+        let mut row_policies = Vec::with_capacity(rows.len());
+        for (index, row) in rows.iter().enumerate() {
+            row_policies.push(batch_row_policy(fn_name, index, policy, &row.policy)?);
             let glonass = glonass_channels_from_c(fn_name, row)?;
             let solve_inputs = build_spp_solve_inputs(
                 fn_name,
@@ -3161,15 +3183,21 @@ unsafe fn solve_spp_batch_impl(
             )?;
             epochs.push(solve_inputs);
         }
-        Ok((sp3, core_policy, epochs))
+        Ok((sp3, row_policies, epochs))
     })();
     *out_batch = ptr::null_mut();
-    let (sp3, core_policy, epochs) = c_try!(input_result);
-    let results = if parallel {
-        sidereon::solve_spp_batch(&sp3.inner, &epochs, with_geodetic, core_policy)
-    } else {
-        sidereon::solve_spp_batch_serial(&sp3.inner, &epochs, with_geodetic, core_policy)
-    };
+    let (sp3, row_policies, epochs) = c_try!(input_result);
+    let mut results = Vec::with_capacity(epochs.len());
+    // The engine takes one policy, so rows in succession with the same one go together.
+    for rows in row_policies.chunk_by(|a, b| a == b) {
+        let rows_end = results.len() + rows.len();
+        let epochs = &epochs[results.len()..rows_end];
+        results.extend(if parallel {
+            sidereon::solve_spp_batch(&sp3.inner, epochs, with_geodetic, rows[0])
+        } else {
+            sidereon::solve_spp_batch_serial(&sp3.inner, epochs, with_geodetic, rows[0])
+        });
+    }
     let inner = results
         .into_iter()
         .enumerate()
@@ -3206,31 +3234,34 @@ unsafe fn solve_spp_batch_v3_impl(
         let sp3 = require_ref(sp3, fn_name, "sp3")?;
         let policy = require_ref(policy, fn_name, "policy")?;
         let arithmetic = nequick_g_arithmetic_from_c(fn_name, nequick_g_arithmetic)?;
-        let core_policy = solve_policy_from_c(fn_name, policy)?;
+        solve_policy_from_c(fn_name, policy)?;
         let rows = require_slice(inputs, input_count, fn_name, "inputs")?;
         let mut epochs = Vec::with_capacity(rows.len());
-        for row in rows {
-            crate::spp::reject_non_default_solve_policy(
-                fn_name,
-                &row.base.policy,
-                "per-epoch batch SPP inputs",
-            )?;
+        let mut row_policies = Vec::with_capacity(rows.len());
+        for (index, row) in rows.iter().enumerate() {
+            row_policies.push(batch_row_policy(fn_name, index, policy, &row.base.policy)?);
             let solve_inputs = crate::spp::build_spp_solve_inputs_v3(fn_name, row)?;
             epochs.push(solve_inputs);
         }
         Ok((
             NequickGArithmeticSource::new(&sp3.inner, arithmetic),
-            core_policy,
+            row_policies,
             epochs,
         ))
     })();
     *out_batch = ptr::null_mut();
-    let (source, core_policy, epochs) = c_try!(input_result);
-    let results = if parallel {
-        sidereon::solve_spp_batch(&source, &epochs, with_geodetic, core_policy)
-    } else {
-        sidereon::solve_spp_batch_serial(&source, &epochs, with_geodetic, core_policy)
-    };
+    let (source, row_policies, epochs) = c_try!(input_result);
+    let mut results = Vec::with_capacity(epochs.len());
+    // The engine takes one policy, so rows in succession with the same one go together.
+    for rows in row_policies.chunk_by(|a, b| a == b) {
+        let rows_end = results.len() + rows.len();
+        let epochs = &epochs[results.len()..rows_end];
+        results.extend(if parallel {
+            sidereon::solve_spp_batch(&source, epochs, with_geodetic, rows[0])
+        } else {
+            sidereon::solve_spp_batch_serial(&source, epochs, with_geodetic, rows[0])
+        });
+    }
     let inner = results
         .into_iter()
         .enumerate()
@@ -5796,79 +5827,112 @@ fn spp_batch_v3_serial_and_parallel_match_engine_with_models_and_defaults() {
         );
         assert!(bad_batch.is_null());
 
-        // Non-default per-epoch inputs.base.policy settings are refused on both
-        // serial and parallel V3 entry points (top-level policy controls batch policy).
-        let mut bad_pdop_row = row0;
-        bad_pdop_row.base.policy.use_validation_options = true;
-        bad_pdop_row.base.policy.validation.max_pdop_enabled = true;
-        bad_pdop_row.base.policy.validation.max_pdop = 6.0;
-
-        let mut bad_coarse_row = row0;
-        bad_coarse_row.base.policy.coarse_search_enabled = true;
-
-        let mut bad_radius_row = row0;
-        bad_radius_row.base.policy.use_validation_options = true;
-        bad_radius_row.base.policy.validation.max_plausible_radius_m = 10_000_000.0;
-
-        for (label, call_fn) in [
-            (
-                "sidereon_solve_spp_batch_serial_v3",
-                sidereon_solve_spp_batch_serial_v3
-                    as unsafe extern "C" fn(
-                        *const SidereonSp3,
-                        *const SidereonSppInputsV3,
-                        usize,
-                        bool,
-                        *const SidereonSppSolvePolicy,
-                        *mut *mut SidereonSppBatch,
-                    ) -> SidereonStatus,
-            ),
-            (
-                "sidereon_solve_spp_batch_parallel_v3",
-                sidereon_solve_spp_batch_parallel_v3
-                    as unsafe extern "C" fn(
-                        *const SidereonSp3,
-                        *const SidereonSppInputsV3,
-                        usize,
-                        bool,
-                        *const SidereonSppSolvePolicy,
-                        *mut *mut SidereonSppBatch,
-                    ) -> SidereonStatus,
-            ),
+        // A policy stated in a row applies to that row, on both entry points.
+        let limited = |configure: fn(&mut SidereonSppSolvePolicy)| {
+            let mut row = row0;
+            configure(&mut row.base.policy);
+            row
+        };
+        let pdop = limited(|policy| {
+            policy.validation.max_pdop_enabled = true;
+            policy.validation.max_pdop = 0.01;
+        });
+        let gdop = limited(|policy| {
+            policy.validation.max_gdop_enabled = true;
+            policy.validation.max_gdop = 0.01;
+        });
+        let radius = limited(|policy| policy.validation.min_plausible_radius_m = 7.0e6);
+        let rms = limited(|policy| policy.validation.max_converged_residual_rms_m = 1.0e-15);
+        let coarse = limited(|policy| {
+            policy.coarse_search_enabled = true;
+            policy.coarse_search_seeds = 4;
+        });
+        let rows = [row0, pdop, gdop, radius, rms, coarse, row1];
+        let mut other = policy;
+        other.validation.max_pdop_enabled = true;
+        other.validation.max_pdop = 1_000.0;
+        for call_fn in [
+            sidereon_solve_spp_batch_serial_v3
+                as unsafe extern "C" fn(
+                    *const SidereonSp3,
+                    *const SidereonSppInputsV3,
+                    usize,
+                    bool,
+                    *const SidereonSppSolvePolicy,
+                    *mut *mut SidereonSppBatch,
+                ) -> SidereonStatus,
+            sidereon_solve_spp_batch_parallel_v3,
         ] {
-            for bad_policy_row in [bad_pdop_row, bad_coarse_row, bad_radius_row] {
-                let mut rejected = ptr::null_mut();
-                assert_eq!(
-                    call_fn(
-                        &sp3_handle,
-                        &bad_policy_row,
-                        1,
-                        false,
-                        &policy,
-                        &mut rejected
-                    ),
-                    SidereonStatus::InvalidArgument
+            let mut batch = ptr::null_mut();
+            assert_eq!(
+                call_fn(
+                    &sp3_handle,
+                    rows.as_ptr(),
+                    rows.len(),
+                    true,
+                    &policy,
+                    &mut batch
+                ),
+                SidereonStatus::Ok
+            );
+            let bits = |solution: &ReceiverSolution| {
+                [
+                    solution.position.x_m,
+                    solution.position.y_m,
+                    solution.position.z_m,
+                ]
+                .map(f64::to_bits)
+            };
+            for (index, row) in rows.iter().enumerate() {
+                let core = &core_epochs[usize::from(index == rows.len() - 1)];
+                let want = sidereon_core::positioning::solve_with_policy(
+                    &sp3_handle.inner,
+                    core,
+                    true,
+                    solve_policy_from_c("test", &row.base.policy).unwrap(),
                 );
-                assert!(rejected.is_null());
-                let mut msg_buf = [0 as c_char; 256];
-                sidereon_last_error_message(msg_buf.as_mut_ptr(), msg_buf.len());
-                let msg = std::ffi::CStr::from_ptr(msg_buf.as_ptr()).to_string_lossy();
-                assert!(
-                    msg.starts_with(&format!("{label}:")),
-                    "expected {label}: prefix, got {msg}"
-                );
-                let mut info =
-                    std::mem::MaybeUninit::<crate::engine_error::SidereonEngineErrorInfo>::uninit();
-                assert_eq!(
-                    crate::engine_error::sidereon_last_engine_error_info(info.as_mut_ptr()),
-                    SidereonStatus::Ok
-                );
-                assert_eq!(
-                    info.assume_init().family,
-                    crate::engine_error::SidereonEngineErrorFamily::None
-                );
+                let got = (&*batch).inner[index].as_ref();
+                assert_eq!(got.is_ok(), want.is_ok(), "row {index}");
+                assert_eq!(got.is_ok(), index == 0 || index >= 5, "row {index}");
+                if let (Ok(got), Ok(want)) = (got, want) {
+                    assert_eq!(bits(got), bits(&want), "row {index}");
+                }
             }
+            sidereon_spp_batch_free(batch);
+
+            // Two policies that differ cannot both apply; the same one twice can.
+            let mut batch = ptr::null_mut();
+            assert_eq!(
+                call_fn(&sp3_handle, &pdop, 1, true, &other, &mut batch),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(batch.is_null());
+            let mut same = row0;
+            same.base.policy = other;
+            assert_eq!(
+                call_fn(&sp3_handle, &same, 1, true, &other, &mut batch),
+                SidereonStatus::Ok
+            );
+            assert!((&*batch).inner[0].is_ok());
+            sidereon_spp_batch_free(batch);
         }
+        // The V2 rows go the same way.
+        let mut v2 = [row0.base, pdop.base];
+        v2[0].base.ionosphere = false;
+        let mut batch = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_spp_batch_serial(
+                &sp3_handle,
+                v2.as_ptr(),
+                v2.len(),
+                true,
+                &policy,
+                &mut batch,
+            ),
+            SidereonStatus::Ok
+        );
+        assert!((&*batch).inner[0].is_ok() && (&*batch).inner[1].is_err());
+        sidereon_spp_batch_free(batch);
     }
 }
 
