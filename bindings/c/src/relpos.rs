@@ -179,78 +179,79 @@ pub extern "C" fn sidereon_relpos_options_default() -> SidereonRelposOptions {
 
 impl SidereonRelposOptions {
     fn to_core(self, op: &str) -> Result<RelposOptions, SidereonStatus> {
-        let mut options = RelposOptions::default();
-        options.mode = match self.mode {
-            x if x == SidereonRelposMode::Kinematic as u32 => RelposMode::Kinematic,
-            x if x == SidereonRelposMode::Static as u32 => RelposMode::Static,
-            _ => return Err(extra_invalid_arg(op, "invalid mode")),
-        };
-        options.dynamics = self.dynamics;
-        options.frequencies = self.frequencies;
-        options.systems = (0..u32::BITS)
-            .filter(|&bit| self.systems & (1 << bit) != 0)
-            .map(|bit| gnss_system_from_c_code(op, "systems", bit))
-            .collect::<Result<_, _>>()?;
-        options.elevation_mask_rad = self.elevation_mask_rad;
-        options.ambiguity_mode = match self.ambiguity_mode {
-            x if x == SidereonRelposAmbiguityMode::Off as u32 => RelposAmbiguityMode::Off,
-            x if x == SidereonRelposAmbiguityMode::Continuous as u32 => {
-                RelposAmbiguityMode::Continuous
-            }
-            x if x == SidereonRelposAmbiguityMode::Instantaneous as u32 => {
-                RelposAmbiguityMode::Instantaneous
-            }
-            x if x == SidereonRelposAmbiguityMode::FixAndHold as u32 => {
-                RelposAmbiguityMode::FixAndHold
-            }
-            _ => return Err(extra_invalid_arg(op, "invalid ambiguity_mode")),
-        };
-        options.glonass_ambiguity_mode = match self.glonass_ambiguity_mode {
-            x if x == SidereonRelposGlonassAmbiguityMode::Off as u32 => {
-                RelposGlonassAmbiguityMode::Off
-            }
-            x if x == SidereonRelposGlonassAmbiguityMode::On as u32 => {
-                RelposGlonassAmbiguityMode::On
-            }
-            x if x == SidereonRelposGlonassAmbiguityMode::Autocal as u32 => {
-                RelposGlonassAmbiguityMode::Autocal
-            }
-            x if x == SidereonRelposGlonassAmbiguityMode::FixAndHold as u32 => {
-                RelposGlonassAmbiguityMode::FixAndHold
-            }
-            _ => return Err(extra_invalid_arg(op, "invalid glonass_ambiguity_mode")),
-        };
-        options.beidou_ambiguities = self.beidou_ambiguities;
-        options.ambiguity_filter = self.ambiguity_filter;
-        options.max_outage = self.max_outage;
-        options.min_lock = self.min_lock;
-        options.min_fix_satellites = self.min_fix_satellites;
-        options.min_hold_satellites = self.min_hold_satellites;
-        options.min_drop_satellites = self.min_drop_satellites;
-        options.min_fix = self.min_fix;
-        options.code_phase_ratio = self.code_phase_ratio;
-        options.phase_error_m = self.phase_error_m;
-        options.phase_error_elevation_m = self.phase_error_elevation_m;
-        options.phase_error_baseline_m = self.phase_error_baseline_m;
-        options.satellite_clock_stability = self.satellite_clock_stability;
-        options.initial_bias_std_cycles = self.initial_bias_std_cycles;
-        options.bias_process_noise = self.bias_process_noise;
-        options.ratio_threshold = self.ratio_threshold;
-        options.max_position_variance_m2 = self.max_position_variance_m2;
-        options.min_ratio_threshold = self.min_ratio_threshold;
-        options.max_ratio_threshold = self.max_ratio_threshold;
-        options.ambiguity_elevation_mask_rad = self.ambiguity_elevation_mask_rad;
-        options.hold_elevation_mask_rad = self.hold_elevation_mask_rad;
-        options.slip_threshold_m = self.slip_threshold_m;
-        options.hold_variance_cycles2 = self.hold_variance_cycles2;
-        options.max_age_s = self.max_age_s;
-        options.max_innovation_m = self.max_innovation_m;
-        options.iterations = self.iterations;
-        options.base_ecef_m = self.base_ecef_m;
-        options.solid_earth_tide = self.solid_earth_tide;
-        options.antenna_offset_enu_m = self.antenna_offset_enu_m;
-        options.antenna_delta_enu_m = self.antenna_delta_enu_m;
-        Ok(options)
+        Ok(RelposOptions::default()
+            .with_mode(match self.mode {
+                x if x == SidereonRelposMode::Kinematic as u32 => RelposMode::Kinematic,
+                x if x == SidereonRelposMode::Static as u32 => RelposMode::Static,
+                _ => return Err(extra_invalid_arg(op, "invalid mode")),
+            })
+            .with_dynamics(self.dynamics)
+            .with_frequencies(self.frequencies)
+            .with_systems(
+                (0..u32::BITS)
+                    .filter(|&bit| self.systems & (1 << bit) != 0)
+                    .map(|bit| gnss_system_from_c_code(op, "systems", bit))
+                    .collect::<Result<_, _>>()?,
+            )
+            .with_elevation_mask_rad(self.elevation_mask_rad)
+            .with_ambiguity_mode(match self.ambiguity_mode {
+                x if x == SidereonRelposAmbiguityMode::Off as u32 => RelposAmbiguityMode::Off,
+                x if x == SidereonRelposAmbiguityMode::Continuous as u32 => {
+                    RelposAmbiguityMode::Continuous
+                }
+                x if x == SidereonRelposAmbiguityMode::Instantaneous as u32 => {
+                    RelposAmbiguityMode::Instantaneous
+                }
+                x if x == SidereonRelposAmbiguityMode::FixAndHold as u32 => {
+                    RelposAmbiguityMode::FixAndHold
+                }
+                _ => return Err(extra_invalid_arg(op, "invalid ambiguity_mode")),
+            })
+            .with_glonass_ambiguity_mode(match self.glonass_ambiguity_mode {
+                x if x == SidereonRelposGlonassAmbiguityMode::Off as u32 => {
+                    RelposGlonassAmbiguityMode::Off
+                }
+                x if x == SidereonRelposGlonassAmbiguityMode::On as u32 => {
+                    RelposGlonassAmbiguityMode::On
+                }
+                x if x == SidereonRelposGlonassAmbiguityMode::Autocal as u32 => {
+                    RelposGlonassAmbiguityMode::Autocal
+                }
+                x if x == SidereonRelposGlonassAmbiguityMode::FixAndHold as u32 => {
+                    RelposGlonassAmbiguityMode::FixAndHold
+                }
+                _ => return Err(extra_invalid_arg(op, "invalid glonass_ambiguity_mode")),
+            })
+            .with_beidou_ambiguities(self.beidou_ambiguities)
+            .with_ambiguity_filter(self.ambiguity_filter)
+            .with_max_outage(self.max_outage)
+            .with_min_lock(self.min_lock)
+            .with_min_fix_satellites(self.min_fix_satellites)
+            .with_min_hold_satellites(self.min_hold_satellites)
+            .with_min_drop_satellites(self.min_drop_satellites)
+            .with_min_fix(self.min_fix)
+            .with_code_phase_ratio(self.code_phase_ratio)
+            .with_phase_error_m(self.phase_error_m)
+            .with_phase_error_elevation_m(self.phase_error_elevation_m)
+            .with_phase_error_baseline_m(self.phase_error_baseline_m)
+            .with_satellite_clock_stability(self.satellite_clock_stability)
+            .with_initial_bias_std_cycles(self.initial_bias_std_cycles)
+            .with_bias_process_noise(self.bias_process_noise)
+            .with_ratio_threshold(self.ratio_threshold)
+            .with_max_position_variance_m2(self.max_position_variance_m2)
+            .with_min_ratio_threshold(self.min_ratio_threshold)
+            .with_max_ratio_threshold(self.max_ratio_threshold)
+            .with_ambiguity_elevation_mask_rad(self.ambiguity_elevation_mask_rad)
+            .with_hold_elevation_mask_rad(self.hold_elevation_mask_rad)
+            .with_slip_threshold_m(self.slip_threshold_m)
+            .with_hold_variance_cycles2(self.hold_variance_cycles2)
+            .with_max_age_s(self.max_age_s)
+            .with_max_innovation_m(self.max_innovation_m)
+            .with_iterations(self.iterations)
+            .with_base_ecef_m(self.base_ecef_m)
+            .with_solid_earth_tide(self.solid_earth_tide)
+            .with_antenna_offset_enu_m(self.antenna_offset_enu_m)
+            .with_antenna_delta_enu_m(self.antenna_delta_enu_m))
     }
 }
 

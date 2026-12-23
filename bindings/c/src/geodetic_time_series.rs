@@ -1020,11 +1020,10 @@ unsafe fn midas_options_from_c(
         return Ok(sidereon_core::geodetic_time_series::MidasOptions::default());
     }
     let options = require_ref(options, fn_name, "options")?;
-    let mut o = sidereon_core::geodetic_time_series::MidasOptions::default();
-    o.dominant_period_years = options.dominant_period_years;
-    o.period_tolerance_years = options.period_tolerance_years;
-    o.min_pairs = options.min_pairs;
-    Ok(o)
+    Ok(sidereon_core::geodetic_time_series::MidasOptions::default()
+        .with_dominant_period_years(options.dominant_period_years)
+        .with_period_tolerance_years(options.period_tolerance_years)
+        .with_min_pairs(options.min_pairs))
 }
 
 fn midas_options_to_c(
@@ -1118,11 +1117,12 @@ unsafe fn trajectory_fit_options_from_c(
         return Ok(sidereon_core::geodetic_time_series::TrajectoryFitOptions::default());
     }
     let options = require_ref(options, fn_name, "options")?;
-    let mut o = sidereon_core::geodetic_time_series::TrajectoryFitOptions::default();
-    o.loss = geodetic_loss_from_c(fn_name, options.loss)?;
-    o.f_scale_m = options.f_scale_m;
-    o.max_nfev = options.has_max_nfev.then_some(options.max_nfev);
-    Ok(o)
+    Ok(
+        sidereon_core::geodetic_time_series::TrajectoryFitOptions::default()
+            .with_loss(geodetic_loss_from_c(fn_name, options.loss)?)
+            .with_f_scale_m(options.f_scale_m)
+            .with_max_nfev(options.has_max_nfev.then_some(options.max_nfev)),
+    )
 }
 
 fn geodetic_loss_from_c(
@@ -1253,19 +1253,20 @@ unsafe fn step_options_from_c(
         return Ok(sidereon_core::geodetic_time_series::StepDetectionOptions::default());
     }
     let options = require_ref(options, fn_name, "options")?;
-    let mut midas = sidereon_core::geodetic_time_series::MidasOptions::default();
-    midas.dominant_period_years = options.midas.dominant_period_years;
-    midas.period_tolerance_years = options.midas.period_tolerance_years;
-    midas.min_pairs = options.midas.min_pairs;
+    let midas = sidereon_core::geodetic_time_series::MidasOptions::default()
+        .with_dominant_period_years(options.midas.dominant_period_years)
+        .with_period_tolerance_years(options.midas.period_tolerance_years)
+        .with_min_pairs(options.midas.min_pairs);
 
-    let mut o = sidereon_core::geodetic_time_series::StepDetectionOptions::default();
-    o.window_years = options.window_years;
-    o.score_threshold = options.score_threshold;
-    o.min_offset_m = options.min_offset_m;
-    o.min_samples_each_side = options.min_samples_each_side;
-    o.min_separation_years = options.min_separation_years;
-    o.midas = midas;
-    Ok(o)
+    Ok(
+        sidereon_core::geodetic_time_series::StepDetectionOptions::default()
+            .with_window_years(options.window_years)
+            .with_score_threshold(options.score_threshold)
+            .with_min_offset_m(options.min_offset_m)
+            .with_min_samples_each_side(options.min_samples_each_side)
+            .with_min_separation_years(options.min_separation_years)
+            .with_midas(midas),
+    )
 }
 
 fn step_options_to_c(

@@ -2966,101 +2966,123 @@ fn fusion_filter_config_from_c(
     raw: &SidereonFusionFilterConfig,
 ) -> Result<sidereon_core::fusion::InertialFilterConfig, SidereonStatus> {
     let imu_spec = imu_spec_from_c(raw.imu_spec);
-    let mut config = match sidereon_core::fusion::InertialFilterConfig::new(imu_spec) {
+    let config = match sidereon_core::fusion::InertialFilterConfig::new(imu_spec) {
         Ok(config) => config,
         Err(err) => return Err(map_fusion_error(fn_name, err)),
     };
-    config.filter_kind = fusion_filter_kind_from_c(fn_name, raw.filter_kind)?;
-    config.imu_model = sidereon_core::fusion::ImuErrorModel {
-        bias: sidereon_core::fusion::ImuBias {
-            accel_mps2: raw.imu_bias_accel_mps2,
-            gyro_rps: raw.imu_bias_gyro_rps,
-        },
-        calibration: sidereon_core::fusion::ImuCalibration {
-            accel_scale_misalignment: flat9_from_c(raw.imu_accel_scale_misalignment),
-            gyro_scale_misalignment: flat9_from_c(raw.imu_gyro_scale_misalignment),
-        },
-    };
-    config.imu_to_body_dcm = flat9_from_c(raw.imu_to_body_dcm);
+    let filter_kind = fusion_filter_kind_from_c(fn_name, raw.filter_kind)?;
     let mut mechanization = sidereon_core::fusion::MechanizationConfig::default();
     mechanization.coning_correction =
         coning_correction_from_c(fn_name, raw.mechanization.coning_correction)?;
-    config.mechanization = mechanization;
-    config.loose.lever_arm_body_m = raw.loose_lever_arm_body_m;
-    config.loose.fix_status_weighting = sidereon_core::fusion::GnssFixStatusWeighting {
-        single_sigma_multiplier: raw.loose_fix_status_weighting.single_sigma_multiplier,
-        float_sigma_multiplier: raw.loose_fix_status_weighting.float_sigma_multiplier,
-        fixed_sigma_multiplier: raw.loose_fix_status_weighting.fixed_sigma_multiplier,
-    };
-    config.loose.update_options.innovation_gate =
-        fusion_innovation_gate_from_c(raw.has_loose_innovation_gate, raw.loose_innovation_gate);
-    config
+    let transform = sidereon_core::fusion::UnscentedTransformOptions::default()
+        .with_alpha(raw.ukf_alpha)
+        .with_beta(raw.ukf_beta)
+        .with_kappa(raw.ukf_kappa);
+    let loose_update = config
         .loose
         .update_options
-        .joint_innovation_gate_probability = raw
-        .has_loose_joint_innovation_gate_probability
-        .then_some(raw.loose_joint_innovation_gate_probability);
-    config.loose.measurement_reweighting = raw.has_loose_measurement_reweighting.then_some(
-        sidereon_core::fusion::IggIiiMeasurementReweighting {
-            k0_sigma: raw.loose_measurement_reweighting.k0_sigma,
-            k1_sigma: raw.loose_measurement_reweighting.k1_sigma,
-        },
-    );
-    config.loose.prediction_adaptation = raw.has_loose_prediction_adaptation.then_some(
-        sidereon_core::fusion::YangPredictionAdaptiveFactor {
-            threshold: raw.loose_prediction_adaptation.threshold,
-            outlier_gate_probability: raw.loose_prediction_adaptation.outlier_gate_probability,
-        },
-    );
-    config.loose.stationary_updates = raw.has_loose_stationary_updates.then(|| {
-        let detector = sidereon_core::fusion::StationaryDetectorConfig::new(
-            raw.loose_stationary_updates.detector.window_len,
-            raw.loose_stationary_updates
-                .detector
-                .max_specific_force_norm_error_mps2,
-            raw.loose_stationary_updates
-                .detector
-                .max_body_rate_wrt_ecef_norm_rps,
+        .with_innovation_gate(fusion_innovation_gate_from_c(
+            raw.has_loose_innovation_gate,
+            raw.loose_innovation_gate,
+        ))
+        .with_joint_innovation_gate_probability(
+            raw.has_loose_joint_innovation_gate_probability
+                .then_some(raw.loose_joint_innovation_gate_probability),
         );
-        sidereon_core::fusion::StationaryUpdateConfig::new(
-            detector,
-            raw.loose_stationary_updates.zero_velocity_sigma_mps,
-            raw.loose_stationary_updates.zero_angular_rate_sigma_rps,
-        )
-    });
-    config.loose.non_holonomic = raw.has_loose_non_holonomic.then(|| {
-        sidereon_core::fusion::NonHolonomicConstraintConfig::new(
-            raw.loose_non_holonomic.lateral_velocity_sigma_mps,
-            raw.loose_non_holonomic.vertical_velocity_sigma_mps,
-            raw.loose_non_holonomic.min_speed_mps,
-            raw.loose_non_holonomic.max_body_rate_wrt_ecef_norm_rps,
-        )
-    });
-    config.tight.lever_arm_body_m = raw.tight_lever_arm_body_m;
-    config.tight.light_time = raw.tight_light_time;
-    config.tight.sagnac = raw.tight_sagnac;
-    config.tight.initial_clock_bias_variance_m2 = raw.tight_initial_clock_bias_variance_m2;
-    config.tight.initial_clock_drift_variance_m2_s2 = raw.tight_initial_clock_drift_variance_m2_s2;
-    config.tight.clock_bias_random_walk_m2_s = raw.tight_clock_bias_random_walk_m2_s;
-    config.tight.clock_drift_random_walk_m2_s3 = raw.tight_clock_drift_random_walk_m2_s3;
-    config.tight.update_options.innovation_gate =
-        fusion_innovation_gate_from_c(raw.has_tight_innovation_gate, raw.tight_innovation_gate);
-    config
+    let loose = config
+        .loose
+        .with_lever_arm_body_m(raw.loose_lever_arm_body_m)
+        .with_update_options(loose_update)
+        .with_fix_status_weighting(sidereon_core::fusion::GnssFixStatusWeighting {
+            single_sigma_multiplier: raw.loose_fix_status_weighting.single_sigma_multiplier,
+            float_sigma_multiplier: raw.loose_fix_status_weighting.float_sigma_multiplier,
+            fixed_sigma_multiplier: raw.loose_fix_status_weighting.fixed_sigma_multiplier,
+        })
+        .with_measurement_reweighting(raw.has_loose_measurement_reweighting.then_some(
+            sidereon_core::fusion::IggIiiMeasurementReweighting {
+                k0_sigma: raw.loose_measurement_reweighting.k0_sigma,
+                k1_sigma: raw.loose_measurement_reweighting.k1_sigma,
+            },
+        ))
+        .with_prediction_adaptation(raw.has_loose_prediction_adaptation.then_some(
+            sidereon_core::fusion::YangPredictionAdaptiveFactor {
+                threshold: raw.loose_prediction_adaptation.threshold,
+                outlier_gate_probability: raw.loose_prediction_adaptation.outlier_gate_probability,
+            },
+        ))
+        .with_stationary_updates(raw.has_loose_stationary_updates.then(|| {
+            let detector = sidereon_core::fusion::StationaryDetectorConfig::new(
+                raw.loose_stationary_updates.detector.window_len,
+                raw.loose_stationary_updates
+                    .detector
+                    .max_specific_force_norm_error_mps2,
+                raw.loose_stationary_updates
+                    .detector
+                    .max_body_rate_wrt_ecef_norm_rps,
+            );
+            sidereon_core::fusion::StationaryUpdateConfig::new(
+                detector,
+                raw.loose_stationary_updates.zero_velocity_sigma_mps,
+                raw.loose_stationary_updates.zero_angular_rate_sigma_rps,
+            )
+        }))
+        .with_non_holonomic(raw.has_loose_non_holonomic.then(|| {
+            sidereon_core::fusion::NonHolonomicConstraintConfig::new(
+                raw.loose_non_holonomic.lateral_velocity_sigma_mps,
+                raw.loose_non_holonomic.vertical_velocity_sigma_mps,
+                raw.loose_non_holonomic.min_speed_mps,
+                raw.loose_non_holonomic.max_body_rate_wrt_ecef_norm_rps,
+            )
+        }));
+    let tight_update = config
         .tight
         .update_options
-        .joint_innovation_gate_probability = raw
-        .has_tight_joint_innovation_gate_probability
-        .then_some(raw.tight_joint_innovation_gate_probability);
-    config.ukf_update_options.joint_innovation_gate_probability = raw
-        .has_ukf_joint_innovation_gate_probability
-        .then_some(raw.ukf_joint_innovation_gate_probability);
-    let mut transform = sidereon_core::fusion::UnscentedTransformOptions::default();
-    transform.alpha = raw.ukf_alpha;
-    transform.beta = raw.ukf_beta;
-    transform.kappa = raw.ukf_kappa;
-    config.ukf_update_options.transform = transform;
-    config.ukf_update_options.innovation_gate =
-        fusion_innovation_gate_from_c(raw.has_ukf_innovation_gate, raw.ukf_innovation_gate);
+        .with_innovation_gate(fusion_innovation_gate_from_c(
+            raw.has_tight_innovation_gate,
+            raw.tight_innovation_gate,
+        ))
+        .with_joint_innovation_gate_probability(
+            raw.has_tight_joint_innovation_gate_probability
+                .then_some(raw.tight_joint_innovation_gate_probability),
+        );
+    let tight = config
+        .tight
+        .with_lever_arm_body_m(raw.tight_lever_arm_body_m)
+        .with_light_time(raw.tight_light_time)
+        .with_sagnac(raw.tight_sagnac)
+        .with_initial_clock_bias_variance_m2(raw.tight_initial_clock_bias_variance_m2)
+        .with_initial_clock_drift_variance_m2_s2(raw.tight_initial_clock_drift_variance_m2_s2)
+        .with_clock_bias_random_walk_m2_s(raw.tight_clock_bias_random_walk_m2_s)
+        .with_clock_drift_random_walk_m2_s3(raw.tight_clock_drift_random_walk_m2_s3)
+        .with_update_options(tight_update);
+    let ukf_update = config
+        .ukf_update_options
+        .with_transform(transform)
+        .with_innovation_gate(fusion_innovation_gate_from_c(
+            raw.has_ukf_innovation_gate,
+            raw.ukf_innovation_gate,
+        ))
+        .with_joint_innovation_gate_probability(
+            raw.has_ukf_joint_innovation_gate_probability
+                .then_some(raw.ukf_joint_innovation_gate_probability),
+        );
+    let config = config
+        .with_filter_kind(filter_kind)
+        .with_imu_model(sidereon_core::fusion::ImuErrorModel {
+            bias: sidereon_core::fusion::ImuBias {
+                accel_mps2: raw.imu_bias_accel_mps2,
+                gyro_rps: raw.imu_bias_gyro_rps,
+            },
+            calibration: sidereon_core::fusion::ImuCalibration {
+                accel_scale_misalignment: flat9_from_c(raw.imu_accel_scale_misalignment),
+                gyro_scale_misalignment: flat9_from_c(raw.imu_gyro_scale_misalignment),
+            },
+        })
+        .with_imu_to_body_dcm(flat9_from_c(raw.imu_to_body_dcm))
+        .with_mechanization(mechanization)
+        .with_loose(loose)
+        .with_tight(tight)
+        .with_ukf_update_options(ukf_update);
     if let Err(err) = config.validate() {
         return Err(map_fusion_error(fn_name, err));
     }

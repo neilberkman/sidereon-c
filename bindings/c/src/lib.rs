@@ -3072,15 +3072,15 @@ fn build_state_propagator_from_c(
     let force_model =
         propagation_force_model_kind_from_c(fn_name, config, tide_system, legacy_gravity_check)?;
     let integrator = propagation_integrator_from_c(fn_name, config.integrator)?;
-    let mut options = IntegratorOptions::default();
-    options.method = propagation_method(config.integrator);
-    options.abs_tol = config.abs_tol;
-    options.rel_tol = config.rel_tol;
-    options.initial_step = config.initial_step_s;
-    options.min_step = config.min_step_s;
-    options.max_step = config.max_step_s;
-    options.max_steps = config.max_steps;
-    options.dense_output = false;
+    let options = IntegratorOptions::default()
+        .with_method(propagation_method(config.integrator))
+        .with_abs_tol(config.abs_tol)
+        .with_rel_tol(config.rel_tol)
+        .with_initial_step(config.initial_step_s)
+        .with_min_step(config.min_step_s)
+        .with_max_step(config.max_step_s)
+        .with_max_steps(config.max_steps)
+        .with_dense_output(false);
     let drag = if config.has_drag {
         Some(drag_parameters_from_c(fn_name, config.drag)?)
     } else {
@@ -3277,11 +3277,10 @@ fn pass_finder_options_from_c(
         ));
         return Err(SidereonStatus::InvalidArgument);
     }
-    let mut o = PassFinderOptions::default();
-    o.elevation_mask_deg = options.elevation_mask_deg;
-    o.coarse_step_seconds = options.step_seconds;
-    o.time_tolerance_seconds = options.time_tolerance_s;
-    Ok(o)
+    Ok(PassFinderOptions::default()
+        .with_elevation_mask_deg(options.elevation_mask_deg)
+        .with_coarse_step_seconds(options.step_seconds)
+        .with_time_tolerance_seconds(options.time_tolerance_s))
 }
 
 fn ground_station_from_c(station: &SidereonGroundStation) -> GroundStation {
@@ -4018,11 +4017,10 @@ unsafe fn predict_options_from_c(
         return Ok(PredictOptions::default());
     }
     let options = require_ref(options, fn_name, "options")?;
-    let mut o = PredictOptions::default();
-    o.carrier_hz = options.carrier_hz;
-    o.light_time = options.light_time;
-    o.sagnac = options.sagnac;
-    Ok(o)
+    Ok(PredictOptions::default()
+        .with_carrier_hz(options.carrier_hz)
+        .with_light_time(options.light_time)
+        .with_sagnac(options.sagnac))
 }
 
 fn calendar_epoch_to_c(epoch: CalendarEpoch) -> SidereonCalendarEpoch {
@@ -4488,9 +4486,8 @@ fn dted_options_from_c(
     fn_name: &str,
     options: &SidereonDtedLookupOptions,
 ) -> Result<DtedLookupOptions, SidereonStatus> {
-    let mut o = DtedLookupOptions::default();
-    o.interpolation = dted_interpolation_from_c(fn_name, options.interpolation)?;
-    Ok(o)
+    Ok(DtedLookupOptions::default()
+        .with_interpolation(dted_interpolation_from_c(fn_name, options.interpolation)?))
 }
 
 thread_local! {

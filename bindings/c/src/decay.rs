@@ -253,15 +253,15 @@ fn decay_config_from_c(
     config: &SidereonDecayConfig,
 ) -> Result<DecayConfig, SidereonStatus> {
     let drag = drag_parameters_from_c(fn_name, config.drag)?;
-    let mut options = IntegratorOptions::default();
-    options.method = propagation_method(config.integrator);
-    options.abs_tol = config.abs_tol;
-    options.rel_tol = config.rel_tol;
-    options.initial_step = config.initial_step_s;
-    options.min_step = config.min_step_s;
-    options.max_step = config.max_step_s;
-    options.max_steps = config.max_steps;
-    options.dense_output = false;
+    let options = IntegratorOptions::default()
+        .with_method(propagation_method(config.integrator))
+        .with_abs_tol(config.abs_tol)
+        .with_rel_tol(config.rel_tol)
+        .with_initial_step(config.initial_step_s)
+        .with_min_step(config.min_step_s)
+        .with_max_step(config.max_step_s)
+        .with_max_steps(config.max_steps)
+        .with_dense_output(false);
     Ok(DecayConfig::new(drag)
         .with_force_model(propagation_force_model_from_c(fn_name, config.force_model)?)
         .with_mu_km3_s2(config.mu_km3_s2_enabled.then_some(config.mu_km3_s2))

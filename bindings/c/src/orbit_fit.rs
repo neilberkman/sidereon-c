@@ -4097,15 +4097,15 @@ unsafe fn orbit_fit_options_from_c(
     } else {
         None
     };
-    let mut integrator_options = IntegratorOptions::default();
-    integrator_options.method = propagation_method(options.integrator);
-    integrator_options.abs_tol = options.abs_tol;
-    integrator_options.rel_tol = options.rel_tol;
-    integrator_options.initial_step = options.initial_step_s;
-    integrator_options.min_step = options.min_step_s;
-    integrator_options.max_step = options.max_step_s;
-    integrator_options.max_steps = options.max_steps;
-    integrator_options.dense_output = false;
+    let integrator_options = IntegratorOptions::default()
+        .with_method(propagation_method(options.integrator))
+        .with_abs_tol(options.abs_tol)
+        .with_rel_tol(options.rel_tol)
+        .with_initial_step(options.initial_step_s)
+        .with_min_step(options.min_step_s)
+        .with_max_step(options.max_step_s)
+        .with_max_steps(options.max_steps)
+        .with_dense_output(false);
 
     let mut solver_options = sidereon_core::astro::math::least_squares::SolveOptions::default();
     solver_options.gtol = options.solver_gtol;
@@ -4113,17 +4113,20 @@ unsafe fn orbit_fit_options_from_c(
     solver_options.xtol = options.solver_xtol;
     solver_options.max_nfev = options.solver_max_nfev;
 
-    let mut o = sidereon_core::ephemeris::OrbitFitOptions::default();
-    o.integrator = propagation_integrator_from_c(fn_name, options.integrator)?;
-    o.integrator_options = integrator_options;
-    o.solver_options = solver_options;
-    o.linear_solve =
-        sidereon_core::astro::math::least_squares::TrustRegionSolve::OwnedGaussianFirstTie;
-    o.geometry_thresholds = sidereon_core::geometry_quality::GeometryQualityThresholds::default();
-    o.min_ledger_samples = options.min_ledger_samples;
-    o.drag = drag;
-    o.space_weather = None;
-    o.propagation_context = propagation_context_from_c(&propagation_config, mode);
+    let mut o = sidereon_core::ephemeris::OrbitFitOptions::default()
+        .with_integrator(propagation_integrator_from_c(fn_name, options.integrator)?)
+        .with_integrator_options(integrator_options)
+        .with_solver_options(solver_options)
+        .with_linear_solve(
+            sidereon_core::astro::math::least_squares::TrustRegionSolve::OwnedGaussianFirstTie,
+        )
+        .with_geometry_thresholds(
+            sidereon_core::geometry_quality::GeometryQualityThresholds::default(),
+        )
+        .with_min_ledger_samples(options.min_ledger_samples)
+        .with_drag(drag)
+        .with_space_weather(None)
+        .with_propagation_context(propagation_context_from_c(&propagation_config, mode));
     if let Some(env) = environment {
         crate::force_models::configure_radiation(
             fn_name,
@@ -4132,13 +4135,13 @@ unsafe fn orbit_fit_options_from_c(
             env.earth_radiation_pressure,
         )?;
         if let Some(table) = env.space_weather.as_ref() {
-            o.space_weather = Some(table.to_space_weather_source());
+            o = o.with_space_weather(Some(table.to_space_weather_source()));
         }
-        o.propagation_context =
-            crate::force_models::force_context_from_c(env.context, o.propagation_context);
+        let context =
+            crate::force_models::force_context_from_c(env.context, o.propagation_context.clone());
+        o = o.with_propagation_context(context);
     }
-    o.force_model = force_model;
-    Ok(o)
+    Ok(o.with_force_model(force_model))
 }
 
 fn default_orbit_fit_options_c() -> SidereonOrbitFitOptions {

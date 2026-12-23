@@ -2555,23 +2555,21 @@ fn observe_options_from_c(
     let Some(options) = (unsafe { options.as_ref() }) else {
         return Ok(sidereon_core::astro::bodies::ObserveOptions::default());
     };
-    let mut o = sidereon_core::astro::bodies::ObserveOptions::default();
-    o.polar_motion =
-        options
-            .has_polar_motion
-            .then_some(sidereon_core::astro::frames::transforms::PolarMotion {
+    Ok(sidereon_core::astro::bodies::ObserveOptions::default()
+        .with_polar_motion(options.has_polar_motion.then_some(
+            sidereon_core::astro::frames::transforms::PolarMotion {
                 xp_rad: options.xp_rad,
                 yp_rad: options.yp_rad,
-            });
-    o.refraction = options
-        .has_refraction
-        .then_some(sidereon_core::astro::bodies::Refraction {
-            pressure_mbar: options.refraction.pressure_mbar,
-            temperature_c: options.refraction.temperature_c,
-        });
-    o.deflection = options.deflection;
-    o.aberration = options.aberration;
-    Ok(o)
+            },
+        ))
+        .with_refraction(options.has_refraction.then_some(
+            sidereon_core::astro::bodies::Refraction {
+                pressure_mbar: options.refraction.pressure_mbar,
+                temperature_c: options.refraction.temperature_c,
+            },
+        ))
+        .with_deflection(options.deflection)
+        .with_aberration(options.aberration))
 }
 
 fn map_observe_error(

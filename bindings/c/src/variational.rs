@@ -86,16 +86,15 @@ impl SidereonIntegratorOptions {
     }
 
     pub(crate) fn to_core(self) -> IntegratorOptions {
-        let mut options = IntegratorOptions::default();
-        options.method = propagation_method(self.integrator);
-        options.abs_tol = self.abs_tol;
-        options.rel_tol = self.rel_tol;
-        options.initial_step = self.initial_step_s;
-        options.min_step = self.min_step_s;
-        options.max_step = self.max_step_s;
-        options.max_steps = self.max_steps;
-        options.dense_output = false;
-        options
+        IntegratorOptions::default()
+            .with_method(propagation_method(self.integrator))
+            .with_abs_tol(self.abs_tol)
+            .with_rel_tol(self.rel_tol)
+            .with_initial_step(self.initial_step_s)
+            .with_min_step(self.min_step_s)
+            .with_max_step(self.max_step_s)
+            .with_max_steps(self.max_steps)
+            .with_dense_output(false)
     }
 }
 
@@ -154,20 +153,19 @@ impl SidereonIntegratorOptionsV2 {
     }
 
     pub(crate) fn to_core(self, operation: &str) -> Result<IntegratorOptions, SidereonStatus> {
-        let mut options = IntegratorOptions::default();
-        options.abs_tol = self.abs_tol;
-        options.rel_tol = self.rel_tol;
-        options.initial_step = self.initial_step_s;
-        options.min_step = self.min_step_s;
-        options.max_step = self.max_step_s;
-        options.max_steps = self.max_steps;
-        options.dense_output = self.dense_output;
-        options.method = if self.has_method {
-            Some(integration_method_from_c(operation, self.method)?)
-        } else {
-            propagation_method(self.integrator)
-        };
-        Ok(options)
+        Ok(IntegratorOptions::default()
+            .with_abs_tol(self.abs_tol)
+            .with_rel_tol(self.rel_tol)
+            .with_initial_step(self.initial_step_s)
+            .with_min_step(self.min_step_s)
+            .with_max_step(self.max_step_s)
+            .with_max_steps(self.max_steps)
+            .with_dense_output(self.dense_output)
+            .with_method(if self.has_method {
+                Some(integration_method_from_c(operation, self.method)?)
+            } else {
+                propagation_method(self.integrator)
+            }))
     }
 }
 
@@ -175,8 +173,7 @@ impl SidereonIntegratorOptionsV2 {
 /// `integrator` and leave the explicit method override unset.
 #[no_mangle]
 pub extern "C" fn sidereon_integrator_options_v2_default() -> SidereonIntegratorOptionsV2 {
-    let mut options = IntegratorOptions::default();
-    options.method = None;
+    let options = IntegratorOptions::default().with_method(None);
     SidereonIntegratorOptionsV2::from_core(
         SidereonPropagationIntegrator::Automatic as u32,
         &options,

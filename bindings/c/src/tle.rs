@@ -796,10 +796,10 @@ pub(crate) unsafe fn exact_pass_options_v1_from_c(
         ));
         return Err(SidereonStatus::InvalidArgument);
     }
-    let mut core_opts = PassFinderOptions::default();
-    core_opts.elevation_mask_deg = opts.elevation_mask_deg;
-    core_opts.coarse_step_seconds = opts.step_seconds;
-    core_opts.time_tolerance_seconds = opts.time_tolerance_s;
+    let core_opts = PassFinderOptions::default()
+        .with_elevation_mask_deg(opts.elevation_mask_deg)
+        .with_coarse_step_seconds(opts.step_seconds)
+        .with_time_tolerance_seconds(opts.time_tolerance_s);
     let mode = if opts.permissive_ut1 {
         sidereon_core::astro::time::ValidityMode::Permissive
     } else {
@@ -1829,13 +1829,10 @@ pub unsafe extern "C" fn sidereon_tle_find_exact_passes(
         let tle = c_try!(require_ref(tle, OP, "tle"));
         let station = c_try!(require_ref(station, OP, "station"));
         let core_options = match options.as_ref() {
-            Some(opts) => {
-                let mut o = PassFinderOptions::default();
-                o.elevation_mask_deg = opts.elevation_mask_deg;
-                o.coarse_step_seconds = opts.step_seconds;
-                o.time_tolerance_seconds = opts.time_tolerance_s;
-                o
-            }
+            Some(opts) => PassFinderOptions::default()
+                .with_elevation_mask_deg(opts.elevation_mask_deg)
+                .with_coarse_step_seconds(opts.step_seconds)
+                .with_time_tolerance_seconds(opts.time_tolerance_s),
             None => PassFinderOptions::default(),
         };
         let inner = c_try!(find_exact_passes_for_satellite(

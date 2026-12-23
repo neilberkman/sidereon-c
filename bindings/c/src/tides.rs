@@ -497,11 +497,11 @@ pub unsafe extern "C" fn sidereon_station_tide_displacement(
             }
             value => return station_tide_invalid_tag(FN, "validity_mode", value),
         };
-        let mut tide_options = sidereon_core::tides::StationDisplacementOptions::default();
-        tide_options.solid_earth_tide = options.solid_earth_tide;
-        tide_options.pole_tide = options.pole_tide;
-        tide_options.ocean_loading = loading.as_ref();
-        tide_options.solid_earth_tide_constants = constants;
+        let tide_options = sidereon_core::tides::StationDisplacementOptions::default()
+            .with_solid_earth_tide(options.solid_earth_tide)
+            .with_pole_tide(options.pole_tide)
+            .with_ocean_loading(loading.as_ref())
+            .with_solid_earth_tide_constants(constants);
         let result = match sidereon_core::tides::station_displacement_ecef_m_with_validity(
             position,
             epoch_value,
@@ -631,11 +631,11 @@ pub unsafe extern "C" fn sidereon_station_tide_displacement_batch(
                 value
             })
             .collect();
-        let mut core_options = sidereon_core::tides::StationDisplacementOptions::default();
-        core_options.solid_earth_tide = options.solid_earth_tide;
-        core_options.pole_tide = options.pole_tide;
-        core_options.ocean_loading = loading.as_ref();
-        core_options.solid_earth_tide_constants = constants;
+        let core_options = sidereon_core::tides::StationDisplacementOptions::default()
+            .with_solid_earth_tide(options.solid_earth_tide)
+            .with_pole_tide(options.pole_tide)
+            .with_ocean_loading(loading.as_ref())
+            .with_solid_earth_tide_constants(constants);
         let results = sidereon_core::tides::station_displacement_ecef_m_batch_with_validity(
             position,
             &core_epochs,
