@@ -45,6 +45,9 @@
  * Release each SidereonProductRequestTarget with
  * sidereon_product_request_target_free and each SidereonCommonIssuePlan with
  * sidereon_common_issue_plan_free.
+ * Release each SidereonExactCacheFlight with sidereon_exact_cache_flight_free
+ * and each SidereonExactCachePruneReport with
+ * sidereon_exact_cache_prune_report_free.
  * Release each non-null handle exactly once with its matching _free function.
  * Passing NULL to a _free function is a no-op.
  * Last-error storage is thread-local. Opaque handles are read-only shareable
@@ -53,7 +56,8 @@
  * SidereonGnssAttitudeProvider evaluation and cache-clear routes,
  * sidereon_orekit_gnss_attitude_provider_attitude,
  * sidereon_orekit_gnss_attitude_provider_attitude_batch,
- * sidereon_rtklib_relpos_update, sidereon_common_issue_plan_record, and
+ * sidereon_rtklib_relpos_update, sidereon_common_issue_plan_record,
+ * sidereon_exact_cache_flight_poll, and
  * sidereon_binary_pck_kernels_{push,push_bytes,load}
  * require exclusive access to their handles for the duration of the call.
  *
@@ -219,6 +223,11 @@
  * ABI version for `SidereonEphemerisSourceRef`.
  */
 #define SIDEREON_EPHEMERIS_SOURCE_REF_ABI_VERSION 1
+
+/**
+ * ABI version for SidereonExactCachePruneOptions.
+ */
+#define SIDEREON_EXACT_CACHE_PRUNE_OPTIONS_ABI_VERSION 1
 
 /**
  * ABI version for SidereonExactCacheSingleFlightOptions.
@@ -1604,6 +1613,29 @@ typedef enum SidereonErrorMetricsErrorKind {
      */
     SIDEREON_ERROR_METRICS_ERROR_KIND_ROTATION = 4,
 } SidereonErrorMetricsErrorKind;
+
+/**
+ * Result of one `sidereon_exact_cache_flight_poll`.
+ */
+typedef enum SidereonExactCacheFlightStep {
+    /**
+     * `out_entry` owns a verified committed entry that the request does not
+     * refuse.
+     */
+    SIDEREON_EXACT_CACHE_FLIGHT_STEP_HIT = 0,
+    /**
+     * `out_owner` owns acquisition; only this caller should fetch.
+     */
+    SIDEREON_EXACT_CACHE_FLIGHT_STEP_OWNER = 1,
+    /**
+     * Another caller owns acquisition. Poll again after `out_wait_ns`.
+     */
+    SIDEREON_EXACT_CACHE_FLIGHT_STEP_WAIT = 2,
+    /**
+     * A step introduced by a later engine version.
+     */
+    SIDEREON_EXACT_CACHE_FLIGHT_STEP_OTHER = 999,
+} SidereonExactCacheFlightStep;
 
 /**
  * Result discriminant written by `sidereon_exact_cache_open_single_flight`.
@@ -6020,6 +6052,82 @@ typedef enum SidereonExactCacheComponent {
     SIDEREON_EXACT_CACHE_COMPONENT_ARCHIVE = 1,
     SIDEREON_EXACT_CACHE_COMPONENT_PROVENANCE = 2,
 } SidereonExactCacheComponent;
+
+/**
+ * What a prune did with one selected entry, or would do in a dry run.
+ */
+typedef enum SidereonExactCachePruneAction {
+    /**
+     * No longer committed: new opens miss. The files stay for the path grace.
+     */
+    SIDEREON_EXACT_CACHE_PRUNE_ACTION_RETIRED = 0,
+    /**
+     * The files are deleted.
+     */
+    SIDEREON_EXACT_CACHE_PRUNE_ACTION_REMOVED = 1,
+    /**
+     * Another process holds the entry lock.
+     */
+    SIDEREON_EXACT_CACHE_PRUNE_ACTION_SKIPPED_LOCKED = 2,
+    /**
+     * A single-flight owner is fetching this product.
+     */
+    SIDEREON_EXACT_CACHE_PRUNE_ACTION_SKIPPED_IN_FLIGHT = 3,
+    /**
+     * Another entry was committed after the selection.
+     */
+    SIDEREON_EXACT_CACHE_PRUNE_ACTION_SKIPPED_CHANGED = 4,
+    /**
+     * A filesystem operation failed; the detail text names it. The commit of
+     * the entry is unchanged.
+     */
+    SIDEREON_EXACT_CACHE_PRUNE_ACTION_FAILED = 5,
+    /**
+     * An action introduced by a later engine version.
+     */
+    SIDEREON_EXACT_CACHE_PRUNE_ACTION_OTHER = 999,
+} SidereonExactCachePruneAction;
+
+/**
+ * Why a prune selected an entry.
+ */
+typedef enum SidereonExactCachePruneReason {
+    /**
+     * Older than the maximum age.
+     */
+    SIDEREON_EXACT_CACHE_PRUNE_REASON_AGE = 0,
+    /**
+     * Needed to get to the maximum total size.
+     */
+    SIDEREON_EXACT_CACHE_PRUNE_REASON_TOTAL_SIZE = 1,
+    /**
+     * Not committed: replaced by a later commit, or left by a process that
+     * died during publication.
+     */
+    SIDEREON_EXACT_CACHE_PRUNE_REASON_ABANDONED = 2,
+    /**
+     * A reason introduced by a later engine version.
+     */
+    SIDEREON_EXACT_CACHE_PRUNE_REASON_OTHER = 999,
+} SidereonExactCachePruneReason;
+
+/**
+ * Text of a prune report entry, passed as uint32_t.
+ */
+typedef enum SidereonExactCachePruneText {
+    /**
+     * Path relative to the cache root, with `/` separators.
+     */
+    SIDEREON_EXACT_CACHE_PRUNE_TEXT_RELATIVE_PATH = 0,
+    /**
+     * Code of the distribution source. Items only.
+     */
+    SIDEREON_EXACT_CACHE_PRUNE_TEXT_SOURCE = 1,
+    /**
+     * Error of a failed operation, or why a path is left alone.
+     */
+    SIDEREON_EXACT_CACHE_PRUNE_TEXT_DETAIL = 2,
+} SidereonExactCachePruneText;
 
 /**
  * Floating-point evaluation recipe for PROJ vertical-grid interpolation.
@@ -10574,12 +10682,25 @@ typedef struct SidereonExactCache SidereonExactCache;
 typedef struct SidereonExactCacheEntry SidereonExactCacheEntry;
 
 /**
+ * A single-flight open that never sleeps. Create with
+ * `sidereon_exact_cache_flight_begin`, call `sidereon_exact_cache_flight_poll`
+ * until it gives a hit or an owner, and release with
+ * `sidereon_exact_cache_flight_free`.
+ */
+typedef struct SidereonExactCacheFlight SidereonExactCacheFlight;
+
+/**
  * Exclusive right to fetch and publish one single-flight cache miss.
  *
  * Release with `sidereon_exact_cache_owner_free`. Releasing an unpublished
  * owner abandons the attempt and best-effort removes its in-flight marker.
  */
 typedef struct SidereonExactCacheOwner SidereonExactCacheOwner;
+
+/**
+ * Result of one prune. Release with `sidereon_exact_cache_prune_report_free`.
+ */
+typedef struct SidereonExactCachePruneReport SidereonExactCachePruneReport;
 
 typedef struct SidereonExactEpoch SidereonExactEpoch;
 
@@ -19199,6 +19320,132 @@ typedef struct SidereonExactCacheSingleFlightOptions {
      */
     uint64_t wait_timeout_ms;
 } SidereonExactCacheSingleFlightOptions;
+
+/**
+ * Limits and mode of `sidereon_exact_cache_prune`. Initialize with
+ * `sidereon_exact_cache_prune_options_init` and set at least one limit.
+ */
+typedef struct SidereonExactCachePruneOptions {
+    /**
+     * Must remain the initialized `sizeof(SidereonExactCachePruneOptions)`.
+     */
+    uint32_t struct_size;
+    /**
+     * Must remain SIDEREON_EXACT_CACHE_PRUNE_OPTIONS_ABI_VERSION.
+     */
+    uint32_t abi_version;
+    /**
+     * Whether `max_age_ms` is a limit.
+     */
+    bool has_max_age;
+    /**
+     * Retire entries committed at least this long ago.
+     */
+    uint64_t max_age_ms;
+    /**
+     * Whether `max_total_bytes` is a limit.
+     */
+    bool has_max_total_bytes;
+    /**
+     * Retire entries, the oldest commit first, until the committed entries
+     * together have at most this many bytes.
+     */
+    uint64_t max_total_bytes;
+    /**
+     * How long the files of a retired entry stay for callers that hold only
+     * their path. With zero they are deleted at once.
+     */
+    uint64_t path_grace_ms;
+    /**
+     * Make the same selection and tests and change nothing.
+     */
+    bool dry_run;
+} SidereonExactCachePruneOptions;
+
+/**
+ * One entry a prune selected. Its texts are read with
+ * `sidereon_exact_cache_prune_report_item_text`.
+ */
+typedef struct SidereonExactCachePruneItem {
+    /**
+     * Bytes of the entry's files.
+     */
+    uint64_t bytes;
+    /**
+     * Whether the commit time is known; false for an entry that is not
+     * committed.
+     */
+    bool has_committed_at;
+    /**
+     * Whole seconds of the commit time since 1970-01-01 UTC, rounded down.
+     */
+    int64_t committed_at_unix_seconds;
+    /**
+     * Nanoseconds after `committed_at_unix_seconds`.
+     */
+    uint32_t committed_at_nanoseconds;
+    /**
+     * SidereonExactCachePruneReason code.
+     */
+    uint32_t reason;
+    /**
+     * SidereonExactCachePruneAction code.
+     */
+    uint32_t action;
+    /**
+     * Whether the item has a detail text.
+     */
+    bool has_detail;
+} SidereonExactCachePruneItem;
+
+/**
+ * Counts of one prune. In a dry run every number is what the same prune would
+ * give.
+ */
+typedef struct SidereonExactCachePruneSummary {
+    /**
+     * Whether nothing was changed.
+     */
+    bool dry_run;
+    /**
+     * Committed entries found.
+     */
+    uint64_t entries_seen;
+    /**
+     * Bytes of the committed entries before the prune.
+     */
+    uint64_t bytes_before;
+    /**
+     * Bytes of the committed entries after the prune.
+     */
+    uint64_t bytes_after;
+    /**
+     * Bytes of the entries this prune retired, removed ones included.
+     */
+    uint64_t bytes_retired;
+    /**
+     * Bytes this prune deleted from disk.
+     */
+    uint64_t bytes_removed;
+    /**
+     * Bytes above the maximum total size that remain because entries were
+     * skipped or failed.
+     */
+    uint64_t bytes_over_limit;
+    /**
+     * Bytes on disk after the prune in entries that are not committed.
+     */
+    uint64_t bytes_uncommitted;
+    /**
+     * Selected entries, read with `sidereon_exact_cache_prune_report_item`.
+     */
+    size_t item_count;
+    /**
+     * Paths outside the cache layout, read with
+     * `sidereon_exact_cache_prune_report_untouched_text`.
+     */
+    size_t untouched_count;
+} SidereonExactCachePruneSummary;
 
 /**
  * One pass over a ground station.
@@ -48496,6 +48743,62 @@ enum SidereonStatus sidereon_exact_cache_entry_copy_path(const struct SidereonEx
 void sidereon_exact_cache_entry_free(struct SidereonExactCacheEntry *entry);
 
 /**
+ * Begin a single-flight open that the caller drives by polling.
+ *
+ * The protocol and the results are those of
+ * `sidereon_exact_cache_open_single_flight`, but no call sleeps, so a caller can
+ * wait on its own scheduler. The total wait counts from this call. A caller that
+ * begins again after refusing a hit passes what is left of its own total wait.
+ *
+ * `source` is one SidereonDistributionSource_* value encoded as uint32_t.
+ * `options` may be NULL for the engine's defaults. `wait_timeout_ms` 0 is allowed
+ * here: the first poll then gives no Wait. `replace_entry` is NULL or the
+ * identifier of a committed entry the caller read and refused; that entry counts
+ * as a miss. With `replace_unreadable` a commit whose entry cannot be read or
+ * verified counts as a miss instead of giving its error.
+ *
+ * Safety: `stable_path` and `identity` must be readable; `options` and
+ * `replace_entry` must be readable or NULL; `out_flight` must be writable storage
+ * for one handle pointer.
+ */
+enum SidereonStatus sidereon_exact_cache_flight_begin(const char *stable_path,
+                                                      const struct SidereonProductIdentity *identity,
+                                                      uint32_t source,
+                                                      const struct SidereonExactCacheSingleFlightOptions *options,
+                                                      const char *replace_entry,
+                                                      bool replace_unreadable,
+                                                      struct SidereonExactCacheFlight **out_flight);
+
+/**
+ * Release a single-flight open. NULL is a no-op. Entries and owners it gave stay
+ * valid.
+ *
+ * Safety: `flight` must be NULL or a live handle from
+ * `sidereon_exact_cache_flight_begin`.
+ */
+void sidereon_exact_cache_flight_free(struct SidereonExactCacheFlight *flight);
+
+/**
+ * Take one step of a single-flight open: a hit, the ownership, or the time to
+ * wait before the next call.
+ *
+ * The call does not sleep and does not wait for a lock. A hit writes one owned
+ * `out_entry`, the ownership one owned `out_owner`; the other handle stays NULL.
+ * `out_wait_ns` is the time to wait in nanoseconds with
+ * SIDEREON_EXACT_CACHE_FLIGHT_STEP_WAIT and 0 otherwise. When the total wait is
+ * over, the status is SIDEREON_STATUS_TIMEOUT. The flight needs exclusive access
+ * for the call.
+ *
+ * Safety: `flight` must be a live handle; the four output pointers must reference
+ * writable storage.
+ */
+enum SidereonStatus sidereon_exact_cache_flight_poll(struct SidereonExactCacheFlight *flight,
+                                                     enum SidereonExactCacheFlightStep *out_step,
+                                                     struct SidereonExactCacheEntry **out_entry,
+                                                     struct SidereonExactCacheOwner **out_owner,
+                                                     uint64_t *out_wait_ns);
+
+/**
  * Release an exact-cache handle and its cross-process lock. NULL is a no-op.
  */
 void sidereon_exact_cache_free(struct SidereonExactCache *cache);
@@ -48579,6 +48882,104 @@ enum SidereonStatus sidereon_exact_cache_owner_publish(struct SidereonExactCache
                                                        const uint8_t *provenance,
                                                        size_t provenance_len,
                                                        struct SidereonExactCacheEntry **out_entry);
+
+/**
+ * Remove committed exact-cache entries by age and total size.
+ *
+ * The prune covers `products/v1/<source>/<family>/<key>/` below `cache_root`, the
+ * layout of `sidereon_data_product_cache_relpath`. A cache at a path of another
+ * form is not found. A missing root is an empty cache.
+ *
+ * First every entry committed at least the maximum age ago is selected, then the
+ * oldest commits until the total fits. The age counts from the commit and not
+ * from the last use. An entry is retired first: new opens miss, but its files
+ * stay for the path grace, because a caller may hold the path of an earlier hit.
+ * The first prune after that deletes them, so disk space is normally freed by the
+ * second call. Entries that another process has locked or is fetching are
+ * skipped, and the prune never waits for a lock.
+ *
+ * `options` is required and needs at least one limit. A failure at one entry is
+ * an item of the report, not an error of the call.
+ *
+ * Safety: `cache_root` must be a null-terminated path; `options` must be readable;
+ * `out_report` must be writable storage for one handle pointer.
+ */
+enum SidereonStatus sidereon_exact_cache_prune(const char *cache_root,
+                                               const struct SidereonExactCachePruneOptions *options,
+                                               struct SidereonExactCachePruneReport **out_report);
+
+/**
+ * Initialize prune options with the engine's defaults: no limit, a path grace of
+ * one hour, and no dry run. A prune without a limit is refused, so at least one
+ * limit has to be set after this call.
+ *
+ * Safety: `out_options` must point to writable storage for one
+ * SidereonExactCachePruneOptions.
+ */
+enum SidereonStatus sidereon_exact_cache_prune_options_init(struct SidereonExactCachePruneOptions *out_options);
+
+/**
+ * Release a prune report. NULL is a no-op.
+ *
+ * Safety: `report` must be NULL or a live handle from
+ * `sidereon_exact_cache_prune`.
+ */
+void sidereon_exact_cache_prune_report_free(struct SidereonExactCachePruneReport *report);
+
+/**
+ * Copy one selected entry of a prune report, in the order the prune handled them.
+ *
+ * Safety: `report` must be a live handle; `out_item` must be writable.
+ */
+enum SidereonStatus sidereon_exact_cache_prune_report_item(const struct SidereonExactCachePruneReport *report,
+                                                           size_t index,
+                                                           struct SidereonExactCachePruneItem *out_item);
+
+/**
+ * Copy one text of a selected entry. `text` is a SidereonExactCachePruneText
+ * value encoded as uint32_t. The detail of an item without one is empty.
+ *
+ * Uses the standard variable-length byte-output contract; the text is not
+ * null-terminated.
+ *
+ * Safety: `report` must be a live handle; `out` must have `out_len` writable bytes
+ * or be NULL when `out_len` is zero; both count pointers must be live.
+ */
+enum SidereonStatus sidereon_exact_cache_prune_report_item_text(const struct SidereonExactCachePruneReport *report,
+                                                                size_t index,
+                                                                uint32_t text,
+                                                                uint8_t *out,
+                                                                size_t out_len,
+                                                                size_t *out_written,
+                                                                size_t *out_required);
+
+/**
+ * Counts of a prune report.
+ *
+ * Safety: `report` must be a live handle; `out_summary` must be writable.
+ */
+enum SidereonStatus sidereon_exact_cache_prune_report_summary(const struct SidereonExactCachePruneReport *report,
+                                                              struct SidereonExactCachePruneSummary *out_summary);
+
+/**
+ * Copy one text of a path the prune left alone because it is not part of the
+ * cache layout. `text` is SIDEREON_EXACT_CACHE_PRUNE_TEXT_RELATIVE_PATH or
+ * SIDEREON_EXACT_CACHE_PRUNE_TEXT_DETAIL encoded as uint32_t. The paths are
+ * sorted.
+ *
+ * Uses the standard variable-length byte-output contract; the text is not
+ * null-terminated.
+ *
+ * Safety: `report` must be a live handle; `out` must have `out_len` writable bytes
+ * or be NULL when `out_len` is zero; both count pointers must be live.
+ */
+enum SidereonStatus sidereon_exact_cache_prune_report_untouched_text(const struct SidereonExactCachePruneReport *report,
+                                                                     size_t index,
+                                                                     uint32_t text,
+                                                                     uint8_t *out,
+                                                                     size_t out_len,
+                                                                     size_t *out_written,
+                                                                     size_t *out_required);
 
 /**
  * Publish validated product, distributor archive, and provenance bytes as one
