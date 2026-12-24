@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The documentation of `sidereon_common_issue_plan_*`, `SidereonUltraIssue`, `sidereon_data_sp3_content_start_convention` and `sidereon_data_product_identity` named only ultra-rapid centers. Every center whose catalog entry lists issues takes part in a common issue and needs an issue time, the near-real-time center `wum_nrt` with its hourly issues included. Which centers are asked is unchanged.
+
 ## [4.8.0] - 2026-12-24
 
 ### Added

@@ -10653,8 +10653,12 @@ typedef struct SidereonClockRecords SidereonClockRecords;
 typedef struct SidereonClockSeries SidereonClockSeries;
 
 /**
- * Search for the newest issue that enough ultra-rapid centers have. Create
- * with sidereon_common_issue_plan_new and release with
+ * Search for the newest issue that enough centers have. Every center whose
+ * catalog entry lists issues takes part: the ultra-rapid centers `igs_ult`,
+ * `cod_ult`, `esa_ult` and `gfz_ult`, and the near-real-time center `wum_nrt`
+ * with its hourly issues.
+ *
+ * Create with sidereon_common_issue_plan_new and release with
  * sidereon_common_issue_plan_free. sidereon_common_issue_plan_record needs
  * exclusive access to the handle.
  */
@@ -17227,7 +17231,8 @@ typedef struct SidereonAnalysisCenterCode {
 } SidereonAnalysisCenterCode;
 
 /**
- * Date and issue time of an ultra-rapid product.
+ * Date and issue time of a product of a center whose catalog entry lists
+ * issues: the ultra-rapid centers and the near-real-time center `wum_nrt`.
  */
 typedef struct SidereonUltraIssue {
     int32_t year;
@@ -46438,8 +46443,8 @@ enum SidereonStatus sidereon_data_product_cache_relpath(const struct SidereonPro
  * values fail closed with SIDEREON_STATUS_INVALID_ARGUMENT.
  *
  * `sample` may be NULL to use the catalog default, including issue-aware
- * ultra-rapid transitions. `issue` may be NULL only for product lines that do
- * not require an ultra-rapid issue.
+ * ultra-rapid transitions. `issue` may be NULL only for product lines
+ * without issue times.
  *
  * Safety: non-null text pointers must reference null-terminated UTF-8 strings;
  * `out_identity` must reference writable storage.
@@ -46553,11 +46558,11 @@ enum SidereonStatus sidereon_data_publication_listing_urls_json(const char *cent
  * Return the cataloged relationship between an SP3 filename epoch and its
  * first content epoch.
  *
- * `issue` follows the product catalog rules: it is required for ultra-rapid
- * centers, must name a published issue, and must be NULL for product lines
- * without issue times. The signed offset is added to the filename epoch to
- * obtain the required first content epoch. Both outputs describe the same
- * catalog result.
+ * `issue` follows the product catalog rules: it is required for centers
+ * with issue times (the ultra-rapid ones and `wum_nrt`), must name a published
+ * issue, and must be NULL for product lines without issue times. The signed
+ * offset is added to the filename epoch to obtain the required first content
+ * epoch. Both outputs describe the same catalog result.
  *
  * Safety: `center` must reference a null-terminated UTF-8 string; a non-NULL
  * `issue` must do the same; both output pointers must reference writable

@@ -1803,11 +1803,11 @@ pub unsafe extern "C" fn sidereon_data_supported_samples(
 /// Return the cataloged relationship between an SP3 filename epoch and its
 /// first content epoch.
 ///
-/// `issue` follows the product catalog rules: it is required for ultra-rapid
-/// centers, must name a published issue, and must be NULL for product lines
-/// without issue times. The signed offset is added to the filename epoch to
-/// obtain the required first content epoch. Both outputs describe the same
-/// catalog result.
+/// `issue` follows the product catalog rules: it is required for centers
+/// with issue times (the ultra-rapid ones and `wum_nrt`), must name a published
+/// issue, and must be NULL for product lines without issue times. The signed
+/// offset is added to the filename epoch to obtain the required first content
+/// epoch. Both outputs describe the same catalog result.
 ///
 /// Safety: `center` must reference a null-terminated UTF-8 string; a non-NULL
 /// `issue` must do the same; both output pointers must reference writable
@@ -1887,8 +1887,8 @@ pub unsafe extern "C" fn sidereon_data_sp3_content_start_convention(
 /// values fail closed with SIDEREON_STATUS_INVALID_ARGUMENT.
 ///
 /// `sample` may be NULL to use the catalog default, including issue-aware
-/// ultra-rapid transitions. `issue` may be NULL only for product lines that do
-/// not require an ultra-rapid issue.
+/// ultra-rapid transitions. `issue` may be NULL only for product lines
+/// without issue times.
 ///
 /// Safety: non-null text pointers must reference null-terminated UTF-8 strings;
 /// `out_identity` must reference writable storage.

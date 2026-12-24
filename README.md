@@ -68,7 +68,7 @@ SidereonStatus status = sidereon_data_product_identity(
     SIDEREON_PRODUCT_FAMILY_SP3,
     2026, 7, 12,
     NULL,  /* catalog default cadence */
-    NULL,  /* no ultra-rapid issue */
+    NULL,  /* no issue time */
     &identity
 );
 
@@ -127,7 +127,7 @@ set. `sidereon_data_product_solution_class`
 distinguishes the IGS final-SP3 and broadcast-navigation product families.
 `sidereon_data_sp3_content_start_convention` reports the cataloged relationship
 between an SP3 filename epoch and its required first content epoch. It validates
-ultra-rapid issues strictly and returns both the typed convention and signed
+the issues of centers with issue times strictly and returns both the typed convention and signed
 seconds offset; exact requests built from identities apply the same catalog fact
 without allowing a caller override.
 
@@ -179,8 +179,9 @@ The decisions of a fetch are available without a transport.
 the URL to request and which credentials that request may carry.
 `sidereon_catalog_source_action` and `sidereon_summarize_catalog_sources` decide
 over an ordered list of sources, and `sidereon_common_issue_plan_*` finds the
-newest issue that several ultra-rapid centers have. For the cache,
-`sidereon_data_product_cache_relpath` gives the path of an entry and
+newest issue that several centers have. Every center whose catalog entry lists
+issues takes part: the ultra-rapid ones and `wum_nrt` with its hourly issues. For
+the cache, `sidereon_data_product_cache_relpath` gives the path of an entry and
 `sidereon_data_product_cache_lookup_alternatives` the other identities whose
 entry may hold the same product under another format version.
 `sidereon_exact_cache_flight_begin` and `sidereon_exact_cache_flight_poll` are
