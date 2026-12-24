@@ -47,9 +47,12 @@ pub struct SidereonSppInputs {
     pub klobuchar_alpha: [f64; 4],
     /// Klobuchar beta coefficients.
     pub klobuchar_beta: [f64; 4],
-    /// Surface pressure, hPa. Pressure, temperature and humidity all 0 mean that no
-    /// weather is stated; the standard atmosphere applies then. Stated weather is
-    /// refused with the RTKLIB troposphere model, which does not read it.
+    /// Surface pressure at the receiver, hPa. Pressure, temperature and humidity all
+    /// 0, as the init functions write them, mean that no weather is stated: the solve
+    /// takes the standard atmosphere at the receiver's height with a relative humidity
+    /// of 0.5. Other values apply as they are, 1013.25, 288.15 and 0.5 included.
+    /// Stated weather is refused with the RTKLIB troposphere model, which does not
+    /// read it.
     pub pressure_hpa: f64,
     /// Surface temperature, K.
     pub temperature_k: f64,
@@ -650,11 +653,9 @@ pub(crate) fn reject_unread_weather(
     met: SurfaceMet,
     model: sidereon_core::positioning::TroposphereModel,
 ) -> Result<(), SidereonStatus> {
-    let unstated = met == SurfaceMet::default()
-        || [met.pressure_hpa, met.temperature_k, met.relative_humidity] == [0.0; 3];
     if corrections.troposphere
         && model == sidereon_core::positioning::TroposphereModel::Rtklib
-        && !unstated
+        && met != SurfaceMet::UNSTATED
     {
         return Err(extra_invalid_arg(
             fn_name,
@@ -2194,9 +2195,12 @@ pub struct SidereonRinexSppOptions {
     pub initial_guess_enabled: bool,
     /// Optional initial state guess [x_m, y_m, z_m, clock_state].
     pub initial_guess: [f64; 4],
-    /// Surface pressure, hPa. Pressure, temperature and humidity all 0 mean that no
-    /// weather is stated; the standard atmosphere applies then. Stated weather is
-    /// refused with the RTKLIB troposphere model, which does not read it.
+    /// Surface pressure at the receiver, hPa. Pressure, temperature and humidity all
+    /// 0, as the init functions write them, mean that no weather is stated: the solve
+    /// takes the standard atmosphere at the receiver's height with a relative humidity
+    /// of 0.5. Other values apply as they are, 1013.25, 288.15 and 0.5 included.
+    /// Stated weather is refused with the RTKLIB troposphere model, which does not
+    /// read it.
     pub pressure_hpa: f64,
     /// Surface temperature, K.
     pub temperature_k: f64,

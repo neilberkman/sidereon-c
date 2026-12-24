@@ -18110,9 +18110,12 @@ typedef struct SidereonSppInputs {
      */
     double klobuchar_beta[4];
     /**
-     * Surface pressure, hPa. Pressure, temperature and humidity all 0 mean that no
-     * weather is stated; the standard atmosphere applies then. Stated weather is
-     * refused with the RTKLIB troposphere model, which does not read it.
+     * Surface pressure at the receiver, hPa. Pressure, temperature and humidity all
+     * 0, as the init functions write them, mean that no weather is stated: the solve
+     * takes the standard atmosphere at the receiver's height with a relative humidity
+     * of 0.5. Other values apply as they are, 1013.25, 288.15 and 0.5 included.
+     * Stated weather is refused with the RTKLIB troposphere model, which does not
+     * read it.
      */
     double pressure_hpa;
     /**
@@ -27805,7 +27808,8 @@ typedef struct SidereonPppAutoInitOptions {
      */
     bool spp_troposphere;
     /**
-     * SPP seed surface pressure (hPa).
+     * SPP seed surface pressure (hPa). Pressure, temperature and humidity all 0 mean
+     * that no weather is stated, as in SidereonSppInputs.
      */
     double spp_pressure_hpa;
     /**
@@ -28237,7 +28241,10 @@ typedef struct SidereonPppTroposphereOptions {
      */
     bool estimate_tropo_gradients;
     /**
-     * Surface pressure in hPa.
+     * Surface pressure at the receiver in hPa. Pressure, temperature and humidity all
+     * 0, as the init functions write them, mean that no weather is stated: the solve
+     * takes the standard atmosphere at the receiver's height with a relative humidity
+     * of 0.5. Other values apply as they are.
      */
     double pressure_hpa;
     /**
@@ -32016,9 +32023,12 @@ typedef struct SidereonRinexSppOptions {
      */
     double initial_guess[4];
     /**
-     * Surface pressure, hPa. Pressure, temperature and humidity all 0 mean that no
-     * weather is stated; the standard atmosphere applies then. Stated weather is
-     * refused with the RTKLIB troposphere model, which does not read it.
+     * Surface pressure at the receiver, hPa. Pressure, temperature and humidity all
+     * 0, as the init functions write them, mean that no weather is stated: the solve
+     * takes the standard atmosphere at the receiver's height with a relative humidity
+     * of 0.5. Other values apply as they are, 1013.25, 288.15 and 0.5 included.
+     * Stated weather is refused with the RTKLIB troposphere model, which does not
+     * read it.
      */
     double pressure_hpa;
     /**
@@ -58384,10 +58394,9 @@ enum SidereonStatus sidereon_mee2rv(const struct SidereonModifiedEquinoctialElem
                                     double *out_v_km_s);
 
 /**
- * Initialize a SidereonMet with the engine's standard-atmosphere defaults,
- * sourced from sidereon_core::positioning::SurfaceMet::default() (1013.25 hPa, 288.15 K,
- * 0.5 relative humidity) so C callers draw the standard atmosphere from the same
- * core source as the other bindings.
+ * Initialize a SidereonMet with the standard atmosphere at sea level: 1013.25 hPa,
+ * 288.15 K, 0.5 relative humidity. The functions that take a SidereonMet use it as
+ * the weather at the station, whatever its height, and refuse zeros.
  *
  * Safety: out_met must point to a SidereonMet.
  */

@@ -548,7 +548,9 @@ by `sidereon_blq_result_error_text`.
 and troposphere model (`RTKLIB` or `SaastamoinenNiell`). Initialize it with
 `sidereon_spp_model_options_init`; its fields are checked `uint32_t` tags, so an
 unknown value is refused rather than interpreted as an enum. The default
-troposphere model is `SaastamoinenNiell`. The additive
+troposphere model is `SaastamoinenNiell`. Surface weather of 0 hPa, 0 K and 0, which
+the init functions write, is not stated weather: the solve takes the standard
+atmosphere at the receiver's height. Other values apply as they are. The additive
 `*_with_models` SPP, broadcast-SPP, and RINEX-SPP entry points,
 `sidereon_solve_spp_v2_with_models_at_exact_epoch`,
 `sidereon_solve_broadcast_with_models_at_exact_epoch`,

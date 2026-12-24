@@ -83,7 +83,7 @@ static const uint64_t W5_EXTRAS_RAIM_SOLUTION_TEST_STATISTIC_BITS = UINT64_C(0x4
 static const uint64_t W5_EXTRAS_RAIM_SOLUTION_FIRST_NORMALIZED_RESIDUAL_BITS = UINT64_C(0x3ff5555555555556);
 #define W5_EXTRAS_RAIM_SOLUTION_WITHOUT_VARIANCES_REFUSED (true)
 
-/* SurfaceMet::default and the Saastamoinen/Niell troposphere at 0.5 rad.
+/* SurfaceMet::STANDARD_SEA_LEVEL and the Saastamoinen/Niell troposphere at 0.5 rad.
  */
 static const uint64_t W5_EXTRAS_MET_PRESSURE_HPA_BITS = UINT64_C(0x408faa0000000000);
 static const uint64_t W5_EXTRAS_MET_TEMPERATURE_K_BITS = UINT64_C(0x4072026666666666);

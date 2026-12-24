@@ -217,7 +217,7 @@ fn main() {
 
     // Troposphere.
     let receiver = Wgs84Geodetic::new(0.7, 0.1, 100.0).expect("receiver");
-    let surface = sidereon_core::positioning::SurfaceMet::default();
+    let surface = sidereon_core::positioning::SurfaceMet::STANDARD_SEA_LEVEL;
     let met = sidereon_core::atmosphere::troposphere::Met::new(
         surface.pressure_hpa,
         surface.temperature_k,
@@ -233,7 +233,7 @@ fn main() {
         tropo::tropo_zenith(tropo::TropoModel::Saastamoinen, receiver, met).expect("zenith");
     let mapping =
         tropo::tropo_mapping(tropo::MappingModel::Niell, 0.5, receiver, tt).expect("mapping");
-    p.comment("SurfaceMet::default and the Saastamoinen/Niell troposphere at 0.5 rad.");
+    p.comment("SurfaceMet::STANDARD_SEA_LEVEL and the Saastamoinen/Niell troposphere at 0.5 rad.");
     p.f64("MET_PRESSURE_HPA_BITS", surface.pressure_hpa);
     p.f64("MET_TEMPERATURE_K_BITS", surface.temperature_k);
     p.f64("MET_RELATIVE_HUMIDITY_BITS", surface.relative_humidity);

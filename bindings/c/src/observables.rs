@@ -217,17 +217,12 @@ pub unsafe extern "C" fn sidereon_emission_media_options_init(
                 "sidereon_emission_media_options_init",
                 "out_options"
             ));
-            let met = SurfaceMet::default();
             *out_options = SidereonEmissionMediaOptions {
                 carrier_hz: PredictOptions::default().carrier_hz,
                 min_elevation_enabled: false,
                 min_elevation_rad: 0.0,
                 troposphere_enabled: false,
-                met: SidereonMet {
-                    pressure_hpa: met.pressure_hpa,
-                    temperature_k: met.temperature_k,
-                    relative_humidity: met.relative_humidity,
-                },
+                met: crate::tropo::sea_level_met(),
                 ionex: ptr::null(),
                 ionex_policy_enabled: false,
                 ionex_policy: sidereon_ionex_slant_policy_default(),
@@ -249,18 +244,13 @@ pub unsafe extern "C" fn sidereon_emission_media_options_v2_init(
     const OP: &str = "sidereon_emission_media_options_v2_init";
     crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_options = c_try!(require_out(out_options, OP, "out_options"));
-        let met = SurfaceMet::default();
         *out_options = SidereonEmissionMediaOptionsV2 {
             abi_version: SIDEREON_EMISSION_MEDIA_OPTIONS_V2_ABI,
             carrier_hz: PredictOptions::default().carrier_hz,
             min_elevation_enabled: false,
             min_elevation_rad: 0.0,
             troposphere_enabled: false,
-            met: SidereonMet {
-                pressure_hpa: met.pressure_hpa,
-                temperature_k: met.temperature_k,
-                relative_humidity: met.relative_humidity,
-            },
+            met: crate::tropo::sea_level_met(),
             tropo_mapping_model: SidereonTropoMappingModel::Niell as u32,
             tropo_vmf1_ah: 0.0,
             tropo_vmf1_aw: 0.0,
@@ -1386,7 +1376,6 @@ pub unsafe extern "C" fn sidereon_media_predict_options_v1_init(
     crate::engine_error::observables_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_options = c_try!(require_out(out_options, OP, "out_options"));
         let defaults = PredictOptions::default();
-        let met = SurfaceMet::default();
         *out_options = SidereonMediaPredictOptionsV1 {
             abi_version: SIDEREON_MEDIA_PREDICT_OPTIONS_V1_ABI,
             prediction: SidereonObservablesOptions {
@@ -1395,11 +1384,7 @@ pub unsafe extern "C" fn sidereon_media_predict_options_v1_init(
                 sagnac: defaults.sagnac,
             },
             troposphere_enabled: false,
-            met: SidereonMet {
-                pressure_hpa: met.pressure_hpa,
-                temperature_k: met.temperature_k,
-                relative_humidity: met.relative_humidity,
-            },
+            met: crate::tropo::sea_level_met(),
             tropo_mapping_model: SidereonTropoMappingModel::Niell as u32,
             tropo_vmf1_ah: 0.0,
             tropo_vmf1_aw: 0.0,
