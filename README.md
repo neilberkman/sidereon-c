@@ -684,8 +684,11 @@ automatic trust-region fallback. Use `SidereonOrbitFitEstimator` (`AUTO`,
 solver, or explicit integration method.
 
 Default single-point positioning (SPP) uses RTKLIB demo5 `estpos` iteration,
-while reduced-orbit fits and SPP trust-region stages use SciPy's unbounded
-trust-region reflective formulation with Reference BLAS/LAPACK 3.12.1.
+while reduced-orbit fits and SPP trust-region stages use an unbounded
+trust-region reflective solver with Reference BLAS/LAPACK 3.12.1. Its default
+step is that of MINPACK's `lmpar`. The functions with a `subproblem` argument
+or option also take SciPy's step, `SIDEREON_TRUST_REGION_SUBPROBLEM_SCI_PY`;
+reduced-orbit fits and single-epoch solves have no option for it.
 
 Reduced-orbit GCRS trust-region fitting is exposed via
 `sidereon_reduced_orbit_fit_gcrs_trust_region` (using core's Netlib-compatible
