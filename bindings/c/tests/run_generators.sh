@@ -42,7 +42,7 @@ for bin in tests/valgen/src/bin/*.rs; do
 done
 
 echo "== PPP expected block =="
-cargo test --locked --quiet --lib ppp_fixture_parity::write_ppp_esbc_expected -- --ignored --exact
+cargo test --locked --quiet --lib ppp_fixture_tests::write_ppp_esbc_expected -- --ignored --exact
 
 echo "== Python transcribers =="
 for script in gen_fixture_header gen_dop_fixture_header gen_antex_fixture_header gen_constellation_fixture_header \

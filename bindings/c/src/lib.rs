@@ -994,7 +994,7 @@ mod ppp;
 mod ppp_cycle_slip;
 mod ppp_filter;
 #[cfg(test)]
-mod ppp_fixture_parity;
+mod ppp_fixture_tests;
 mod ppp_kinematic;
 mod ppp_prep;
 mod ppp_raim;
