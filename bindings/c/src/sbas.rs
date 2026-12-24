@@ -2783,7 +2783,7 @@ fn sbas_igp_delay_to_c(value: &SbasIgpDelay) -> SidereonSbasIgpDelay {
 }
 
 #[cfg(test)]
-mod sbas_mask_c_tests {
+pub(crate) mod sbas_mask_c_tests {
     use super::*;
     use sidereon_core::sbas::{SbasFastCorrections, SbasMessage, SbasPrnMask, SpareBits};
 
@@ -2920,8 +2920,8 @@ mod sbas_mask_c_tests {
         }
     }
 
-    #[test]
-    fn a_usable_grid_switches_the_ionosphere_of_the_inputs_on() {
+    /// A store with a grid of one usable point from S20, received at `tow_s` of a GPS week.
+    pub(crate) fn store_with_grid(week: u32, tow_s: f64) -> SidereonSbasCorrectionStore {
         use sidereon_core::sbas::{SbasIgpDelay, SbasIgpMask, SbasIonoDelays};
         let geo = sidereon_core::sbas::sbas_prn_to_sat(120).expect("S20");
         let mut store = SbasCorrectionStore::new();
@@ -2932,7 +2932,7 @@ mod sbas_mask_c_tests {
             vertical_delay: 8,
             givei: 0,
         };
-        for (message, tow_s) in [
+        for (message, received_s) in [
             (
                 SbasMessage::IgpMask(SbasIgpMask {
                     preamble: 0x53,
@@ -2941,7 +2941,7 @@ mod sbas_mask_c_tests {
                     mask,
                     reserved: SpareBits(vec![(0, 4), (0, 1)]),
                 }),
-                1.0,
+                tow_s - 1.0,
             ),
             (
                 SbasMessage::IonoDelays(SbasIonoDelays {
@@ -2952,12 +2952,18 @@ mod sbas_mask_c_tests {
                     entries,
                     reserved: SpareBits(vec![(0, 7)]),
                 }),
-                2.0,
+                tow_s,
             ),
         ] {
-            store.ingest(&message, geo, epoch(tow_s)).expect("message");
+            let received = GnssWeekTow::new(TimeScale::Gpst, week, received_s).expect("epoch");
+            store.ingest(&message, geo, received).expect("message");
         }
-        let store = SidereonSbasCorrectionStore { inner: store };
+        SidereonSbasCorrectionStore { inner: store }
+    }
+
+    #[test]
+    fn a_usable_grid_switches_the_ionosphere_of_the_inputs_on() {
+        let store = store_with_grid(2400, 2.0);
         // J2000 is second 561 600 of GPS week 1042.
         let grid_t = f64::from(2400 - 1042) * 604_800.0 + 2.0 - 561_600.0;
         let answers = |geo: &CStr, t: f64| unsafe {

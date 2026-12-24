@@ -1032,6 +1032,8 @@ mod spk;
 mod spp;
 mod ssr;
 mod staleness;
+#[cfg(test)]
+mod stated_options_tests;
 mod static_positioning;
 mod tca;
 mod tdm;
