@@ -177,6 +177,7 @@ pub unsafe extern "C" fn sidereon_sgp4_fit_tle(
             sample_count,
             config,
             None,
+            None,
             out_fit,
         )
     })
@@ -197,90 +198,133 @@ pub unsafe extern "C" fn sidereon_sgp4_fit_tle_with_omm_header(
     originator_len: usize,
     out_fit: *mut *mut SidereonSgp4TleFit,
 ) -> SidereonStatus {
-    engine_error_operation_boundary(
+    sgp4_fit_with_header_impl(
         "sidereon_sgp4_fit_tle_with_omm_header",
-        SidereonStatus::Panic,
-        || {
-            let output_range = c_try!(checked_output_range(
-                "sidereon_sgp4_fit_tle_with_omm_header",
-                out_fit,
-                1,
-                "out_fit"
+        samples,
+        sample_count,
+        config,
+        creation_date,
+        creation_date_len,
+        originator,
+        originator_len,
+        true,
+        None,
+        out_fit,
+    )
+}
+
+/// Fit a TLE with a choice of the trust-region step, a
+/// SidereonTrustRegionSubproblem code. sidereon_sgp4_fit_tle and
+/// sidereon_sgp4_fit_tle_with_omm_header use
+/// sidereon_trust_region_subproblem_default. An unknown code is refused with
+/// SIDEREON_STATUS_INVALID_ARGUMENT.
+///
+/// creation_date and originator are those of sidereon_sgp4_fit_tle_with_omm_header.
+/// Both NULL with length 0 give the fit of sidereon_sgp4_fit_tle, without a header.
+///
+/// Safety: samples and strings point to their given lengths; config is readable
+/// and out_fit points to writable handle storage.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_sgp4_fit_tle_with_subproblem(
+    samples: *const SidereonSgp4FitSample,
+    sample_count: usize,
+    config: *const SidereonSgp4FitConfig,
+    creation_date: *const u8,
+    creation_date_len: usize,
+    originator: *const u8,
+    originator_len: usize,
+    subproblem: u32,
+    out_fit: *mut *mut SidereonSgp4TleFit,
+) -> SidereonStatus {
+    let with_header = !creation_date.is_null()
+        || creation_date_len != 0
+        || !originator.is_null()
+        || originator_len != 0;
+    sgp4_fit_with_header_impl(
+        "sidereon_sgp4_fit_tle_with_subproblem",
+        samples,
+        sample_count,
+        config,
+        creation_date,
+        creation_date_len,
+        originator,
+        originator_len,
+        with_header,
+        Some(subproblem),
+        out_fit,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn sgp4_fit_with_header_impl(
+    fn_name: &'static str,
+    samples: *const SidereonSgp4FitSample,
+    sample_count: usize,
+    config: *const SidereonSgp4FitConfig,
+    creation_date: *const u8,
+    creation_date_len: usize,
+    originator: *const u8,
+    originator_len: usize,
+    with_header: bool,
+    subproblem: Option<u32>,
+    out_fit: *mut *mut SidereonSgp4TleFit,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let output_range = c_try!(checked_output_range(fn_name, out_fit, 1, "out_fit"));
+        if !samples.is_null() && sample_count != 0 {
+            let range = c_try!(checked_output_range(
+                fn_name,
+                samples.cast_mut(),
+                sample_count,
+                "samples"
             ));
-            if !samples.is_null() && sample_count != 0 {
-                let range = c_try!(checked_output_range(
-                    "sidereon_sgp4_fit_tle_with_omm_header",
-                    samples.cast_mut(),
-                    sample_count,
-                    "samples"
-                ));
-                c_try!(reject_overlapping_outputs(
-                    "sidereon_sgp4_fit_tle_with_omm_header",
-                    output_range,
-                    range,
-                    "out_fit",
-                    "samples"
-                ));
-            }
-            if !config.is_null() {
-                let range = c_try!(checked_output_range(
-                    "sidereon_sgp4_fit_tle_with_omm_header",
-                    config.cast_mut(),
-                    1,
-                    "config"
-                ));
-                c_try!(reject_overlapping_outputs(
-                    "sidereon_sgp4_fit_tle_with_omm_header",
-                    output_range,
-                    range,
-                    "out_fit",
-                    "config"
-                ));
-            }
-            if !config.is_null() {
-                let config_ref = &*config;
-                for (input, count, label) in [
-                    (config_ref.weights, config_ref.weight_count, "weights"),
-                    (
-                        config_ref.x_scale_values,
-                        if config_ref.x_scale_kind == SidereonSgp4XScaleKind::Values as u32 {
-                            config_ref.x_scale_value_count
-                        } else {
-                            0
-                        },
-                        "x_scale_values",
-                    ),
-                ] {
-                    if !input.is_null() && count != 0 {
-                        let range = c_try!(checked_output_range(
-                            "sidereon_sgp4_fit_tle_with_omm_header",
-                            input.cast_mut(),
-                            count,
-                            label
-                        ));
-                        c_try!(reject_overlapping_outputs(
-                            "sidereon_sgp4_fit_tle_with_omm_header",
-                            output_range,
-                            range,
-                            "out_fit",
-                            label
-                        ));
-                    }
-                }
-            }
-            for (input, len, label) in [
-                (creation_date, creation_date_len, "creation_date"),
-                (originator, originator_len, "originator"),
+            c_try!(reject_overlapping_outputs(
+                fn_name,
+                output_range,
+                range,
+                "out_fit",
+                "samples"
+            ));
+        }
+        if !config.is_null() {
+            let range = c_try!(checked_output_range(
+                fn_name,
+                config.cast_mut(),
+                1,
+                "config"
+            ));
+            c_try!(reject_overlapping_outputs(
+                fn_name,
+                output_range,
+                range,
+                "out_fit",
+                "config"
+            ));
+        }
+        if !config.is_null() {
+            let config_ref = &*config;
+            for (input, count, label) in [
+                (config_ref.weights, config_ref.weight_count, "weights"),
+                (
+                    config_ref.x_scale_values,
+                    if config_ref.x_scale_kind == SidereonSgp4XScaleKind::Values as u32 {
+                        config_ref.x_scale_value_count
+                    } else {
+                        0
+                    },
+                    "x_scale_values",
+                ),
             ] {
-                if !input.is_null() && len != 0 {
+                if !input.is_null() && count != 0 {
                     let range = c_try!(checked_output_range(
-                        "sidereon_sgp4_fit_tle_with_omm_header",
+                        fn_name,
                         input.cast_mut(),
-                        len,
+                        count,
                         label
                     ));
                     c_try!(reject_overlapping_outputs(
-                        "sidereon_sgp4_fit_tle_with_omm_header",
+                        fn_name,
                         output_range,
                         range,
                         "out_fit",
@@ -288,44 +332,60 @@ pub unsafe extern "C" fn sidereon_sgp4_fit_tle_with_omm_header(
                     ));
                 }
             }
-            let out_fit = c_try!(require_out(
-                out_fit,
-                "sidereon_sgp4_fit_tle_with_omm_header",
-                "out_fit"
-            ));
-            *out_fit = ptr::null_mut();
+        }
+        for (input, len, label) in [
+            (creation_date, creation_date_len, "creation_date"),
+            (originator, originator_len, "originator"),
+        ] {
+            if !input.is_null() && len != 0 {
+                let range = c_try!(checked_output_range(fn_name, input.cast_mut(), len, label));
+                c_try!(reject_overlapping_outputs(
+                    fn_name,
+                    output_range,
+                    range,
+                    "out_fit",
+                    label
+                ));
+            }
+        }
+        let out_fit = c_try!(require_out(out_fit, fn_name, "out_fit"));
+        *out_fit = ptr::null_mut();
+        let header = if with_header {
             let creation_date = c_try!(require_slice(
                 creation_date,
                 creation_date_len,
-                "sidereon_sgp4_fit_tle_with_omm_header",
+                fn_name,
                 "creation_date"
             ));
             let originator = c_try!(require_slice(
                 originator,
                 originator_len,
-                "sidereon_sgp4_fit_tle_with_omm_header",
+                fn_name,
                 "originator"
             ));
             let (Ok(creation_date), Ok(originator)) =
                 (str::from_utf8(creation_date), str::from_utf8(originator))
             else {
-                set_last_error("sidereon_sgp4_fit_tle_with_omm_header: invalid UTF-8");
+                set_last_error(format!("{fn_name}: invalid UTF-8"));
                 return SidereonStatus::InvalidToken;
             };
-            let header = sidereon_core::astro::sgp4::fit::FitOmmHeader {
+            Some(sidereon_core::astro::sgp4::fit::FitOmmHeader {
                 creation_date: creation_date.to_owned(),
                 originator: originator.to_owned(),
-            };
-            sgp4_fit_impl(
-                "sidereon_sgp4_fit_tle_with_omm_header",
-                samples,
-                sample_count,
-                config,
-                Some(header),
-                out_fit,
-            )
-        },
-    )
+            })
+        } else {
+            None
+        };
+        sgp4_fit_impl(
+            fn_name,
+            samples,
+            sample_count,
+            config,
+            header,
+            subproblem,
+            out_fit,
+        )
+    })
 }
 
 unsafe fn sgp4_fit_impl(
@@ -334,6 +394,7 @@ unsafe fn sgp4_fit_impl(
     sample_count: usize,
     config: *const SidereonSgp4FitConfig,
     header: Option<sidereon_core::astro::sgp4::fit::FitOmmHeader>,
+    subproblem: Option<u32>,
     out: *mut *mut SidereonSgp4TleFit,
 ) -> SidereonStatus {
     let samples = c_try!(require_slice(samples, sample_count, name, "samples"));
@@ -350,6 +411,11 @@ unsafe fn sgp4_fit_impl(
         .collect();
     let mut config = c_try!(sgp4_fit_config_from_c(name, config));
     config.omm_header = header;
+    if let Some(subproblem) = subproblem {
+        config.subproblem = c_try!(crate::trls::trust_region_subproblem_from_c(
+            name, subproblem
+        ));
+    }
     match sidereon_core::astro::sgp4::fit_tle(&samples, &config) {
         Ok(inner) => {
             write_boxed_handle(out, SidereonSgp4TleFit { inner });

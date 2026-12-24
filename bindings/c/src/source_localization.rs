@@ -327,36 +327,90 @@ pub unsafe extern "C" fn sidereon_locate_source_with(
     include_influence: bool,
     out_solution: *mut *mut SidereonSourceSolution,
 ) -> SidereonStatus {
-    engine_error_operation_boundary("sidereon_locate_source_with", SidereonStatus::Panic, || {
-        let out_solution = c_try!(require_out(
-            out_solution,
-            "sidereon_locate_source_with",
-            "out_solution"
-        ));
+    locate_source_with_impl(
+        "sidereon_locate_source_with",
+        sensors,
+        sensor_count,
+        arrival_times_s,
+        propagation_speed_m_s,
+        options,
+        include_influence,
+        None,
+        out_solution,
+    )
+}
+
+/// sidereon_locate_source_with with a choice of the trust-region step, a
+/// SidereonTrustRegionSubproblem code; it holds for the leave-one-out solves too.
+/// sidereon_locate_source_with uses sidereon_trust_region_subproblem_default. An
+/// unknown code is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
+///
+/// Safety: sensors and arrival_times_s point to sensor_count entries or NULL
+/// when sensor_count is 0; options is NULL or points to options; out_solution
+/// points to storage for a SidereonSourceSolution*.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_locate_source_with_subproblem(
+    sensors: *const SidereonSourceSensor,
+    sensor_count: usize,
+    arrival_times_s: *const f64,
+    propagation_speed_m_s: f64,
+    options: *const SidereonSourceLocateOptions,
+    include_influence: bool,
+    subproblem: u32,
+    out_solution: *mut *mut SidereonSourceSolution,
+) -> SidereonStatus {
+    locate_source_with_impl(
+        "sidereon_locate_source_with_subproblem",
+        sensors,
+        sensor_count,
+        arrival_times_s,
+        propagation_speed_m_s,
+        options,
+        include_influence,
+        Some(subproblem),
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn locate_source_with_impl(
+    fn_name: &'static str,
+    sensors: *const SidereonSourceSensor,
+    sensor_count: usize,
+    arrival_times_s: *const f64,
+    propagation_speed_m_s: f64,
+    options: *const SidereonSourceLocateOptions,
+    include_influence: bool,
+    subproblem: Option<u32>,
+    out_solution: *mut *mut SidereonSourceSolution,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, fn_name, "out_solution"));
         let inputs = (|| {
-            let parsed_sensors =
-                source_sensors_from_c("sidereon_locate_source_with", sensors, sensor_count)?;
-            let arrivals = require_slice(
-                arrival_times_s,
-                sensor_count,
-                "sidereon_locate_source_with",
-                "arrival_times_s",
-            )?
-            .to_vec();
-            let options = source_options_from_c("sidereon_locate_source_with", options)?;
-            Ok::<_, SidereonStatus>((parsed_sensors, arrivals, options))
+            let parsed_sensors = source_sensors_from_c(fn_name, sensors, sensor_count)?;
+            let arrivals =
+                require_slice(arrival_times_s, sensor_count, fn_name, "arrival_times_s")?.to_vec();
+            let options = source_options_from_c(fn_name, options)?;
+            let subproblem = subproblem
+                .map(|code| crate::trls::trust_region_subproblem_from_c(fn_name, code))
+                .transpose()?;
+            Ok::<_, SidereonStatus>((parsed_sensors, arrivals, options, subproblem))
         })();
         *out_solution = ptr::null_mut();
-        let (parsed_sensors, arrivals, options) = c_try!(inputs);
+        let (parsed_sensors, arrivals, options, subproblem) = c_try!(inputs);
         let mut config = CoreSourceLocateConfig::default();
         config.options = options;
         config.include_influence = include_influence;
+        if let Some(subproblem) = subproblem {
+            config.subproblem = subproblem;
+        }
         match core_locate_source_with(&parsed_sensors, &arrivals, propagation_speed_m_s, &config) {
             Ok(inner) => {
                 write_boxed_handle(out_solution, SidereonSourceSolution { inner });
                 SidereonStatus::Ok
             }
-            Err(err) => map_source_localization_error("sidereon_locate_source_with", err),
+            Err(err) => map_source_localization_error(fn_name, err),
         }
     })
 }

@@ -514,6 +514,7 @@ pub unsafe extern "C" fn sidereon_solve_static_position_sp3_v3(
         epoch_count,
         options,
         crate::ionex::default_nequick_g_arithmetic(),
+        None,
         out_error,
         out_solution,
     )
@@ -550,6 +551,42 @@ pub unsafe extern "C" fn sidereon_solve_static_position_sp3_v3_with_nequick_g_ar
         epoch_count,
         options,
         nequick_g_arithmetic,
+        None,
+        out_error,
+        out_solution,
+    )
+}
+
+/// `sidereon_solve_static_position_sp3_v3_with_nequick_g_arithmetic` with a
+/// choice of the trust-region step, a `SidereonTrustRegionSubproblem` code. The
+/// other static solves use `sidereon_trust_region_subproblem_default`. An unknown
+/// code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for
+/// the leave-one-out solves too.
+///
+/// Safety: `sp3` must be a live handle; `epochs` points to `epoch_count`
+/// entries or is NULL when `epoch_count == 0`; `options` may be NULL;
+/// `out_error` and `out_solution` must point to writable storage.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_static_position_sp3_v3_with_subproblem(
+    sp3: *const SidereonSp3,
+    epochs: *const SidereonStaticPositionEpochV3,
+    epoch_count: usize,
+    options: *const SidereonStaticPositionOptionsV2,
+    nequick_g_arithmetic: u32,
+    subproblem: u32,
+    out_error: *mut SidereonStaticPositionErrorKind,
+    out_solution: *mut *mut SidereonStaticPositionSolution,
+) -> SidereonStatus {
+    clear_outputs!([out_error, out_solution], [sp3, epochs => epoch_count, options]);
+    solve_static_position_sp3_v3_impl(
+        "sidereon_solve_static_position_sp3_v3_with_subproblem",
+        sp3,
+        epochs,
+        epoch_count,
+        options,
+        nequick_g_arithmetic,
+        Some(subproblem),
         out_error,
         out_solution,
     )
@@ -563,6 +600,7 @@ unsafe fn solve_static_position_sp3_v3_impl(
     epoch_count: usize,
     options: *const SidereonStaticPositionOptionsV2,
     nequick_g_arithmetic: u32,
+    subproblem: Option<u32>,
     out_error: *mut SidereonStaticPositionErrorKind,
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
@@ -578,6 +616,7 @@ unsafe fn solve_static_position_sp3_v3_impl(
             epoch_count,
             options,
             nequick_g_arithmetic,
+            subproblem,
             out_error,
             out_solution,
         )
@@ -611,6 +650,7 @@ pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v3(
         epoch_count,
         options,
         crate::ionex::default_nequick_g_arithmetic(),
+        None,
         out_error,
         out_solution,
     )
@@ -647,6 +687,42 @@ pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v3_with_nequic
         epoch_count,
         options,
         nequick_g_arithmetic,
+        None,
+        out_error,
+        out_solution,
+    )
+}
+
+/// `sidereon_solve_static_position_broadcast_v3_with_nequick_g_arithmetic` with a
+/// choice of the trust-region step, a `SidereonTrustRegionSubproblem` code. The
+/// other static solves use `sidereon_trust_region_subproblem_default`. An unknown
+/// code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for
+/// the leave-one-out solves too.
+///
+/// Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
+/// entries or is NULL when `epoch_count == 0`; `options` may be NULL;
+/// `out_error` and `out_solution` must point to writable storage.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v3_with_subproblem(
+    broadcast: *const SidereonBroadcastEphemeris,
+    epochs: *const SidereonStaticPositionEpochV3,
+    epoch_count: usize,
+    options: *const SidereonStaticPositionOptionsV2,
+    nequick_g_arithmetic: u32,
+    subproblem: u32,
+    out_error: *mut SidereonStaticPositionErrorKind,
+    out_solution: *mut *mut SidereonStaticPositionSolution,
+) -> SidereonStatus {
+    clear_outputs!([out_error, out_solution], [broadcast, epochs => epoch_count, options]);
+    solve_static_position_broadcast_v3_impl(
+        "sidereon_solve_static_position_broadcast_v3_with_subproblem",
+        broadcast,
+        epochs,
+        epoch_count,
+        options,
+        nequick_g_arithmetic,
+        Some(subproblem),
         out_error,
         out_solution,
     )
@@ -660,6 +736,7 @@ unsafe fn solve_static_position_broadcast_v3_impl(
     epoch_count: usize,
     options: *const SidereonStaticPositionOptionsV2,
     nequick_g_arithmetic: u32,
+    subproblem: Option<u32>,
     out_error: *mut SidereonStaticPositionErrorKind,
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
@@ -675,6 +752,7 @@ unsafe fn solve_static_position_broadcast_v3_impl(
             epoch_count,
             options,
             nequick_g_arithmetic,
+            subproblem,
             out_error,
             out_solution,
         )
@@ -689,6 +767,7 @@ unsafe fn solve_static_position_v3_common<E: EphemerisSource>(
     epoch_count: usize,
     options: *const SidereonStaticPositionOptionsV2,
     nequick_g_arithmetic: u32,
+    subproblem: Option<u32>,
     out_error: *mut SidereonStaticPositionErrorKind,
     out_solution: *mut *mut SidereonStaticPositionSolution,
 ) -> SidereonStatus {
@@ -722,6 +801,13 @@ unsafe fn solve_static_position_v3_common<E: EphemerisSource>(
         }
         None => CoreStaticSolveOptions::default(),
     };
+    let mut solve_options = solve_options;
+    if let Some(subproblem) = subproblem {
+        solve_options.subproblem = c_try!(static_position_validation(
+            out_error,
+            crate::trls::trust_region_subproblem_from_c(fn_name, subproblem)
+        ));
+    }
     let (epochs, solve_options) = c_try!(static_position_validation(
         out_error,
         static_epochs_v3_from_c(fn_name, epochs, epoch_count, solve_options)

@@ -5120,6 +5120,31 @@ typedef enum SidereonTrustRegionSolve {
 } SidereonTrustRegionSolve;
 
 /**
+ * Method of the trust-region step.
+ */
+enum SidereonTrustRegionSubproblem
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * The step of SciPy's least_squares(method="trf").
+     */
+    SIDEREON_TRUST_REGION_SUBPROBLEM_SCI_PY = 0,
+    /**
+     * The step of MINPACK's lmpar. Engine default.
+     */
+    SIDEREON_TRUST_REGION_SUBPROBLEM_MINPACK_LMPAR = 1,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonTrustRegionSubproblem SidereonTrustRegionSubproblem;
+#else
+typedef uint32_t SidereonTrustRegionSubproblem;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
  * Turn-timing convention for GNSS yaw attitude evaluation.
  */
 typedef enum SidereonTurnTiming {
@@ -5540,22 +5565,6 @@ enum SidereonSbasIonoVarianceModel
 typedef enum SidereonSbasIonoVarianceModel SidereonSbasIonoVarianceModel;
 #else
 typedef uint32_t SidereonSbasIonoVarianceModel;
-#endif // __STDC_VERSION__ >= 202311L
-#endif // __cplusplus
-
-enum SidereonTrustRegionSubproblem
-#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
-  : uint32_t
-#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
- {
-    SIDEREON_TRUST_REGION_SUBPROBLEM_SCI_PY = 0,
-    SIDEREON_TRUST_REGION_SUBPROBLEM_MINPACK_LMPAR = 1,
-};
-#ifndef __cplusplus
-#if __STDC_VERSION__ >= 202311L
-typedef enum SidereonTrustRegionSubproblem SidereonTrustRegionSubproblem;
-#else
-typedef uint32_t SidereonTrustRegionSubproblem;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
 
@@ -50259,13 +50268,27 @@ enum SidereonStatus sidereon_fit_all_sp3_precise_orbits_with_validity_v3(const s
  * When the fit returns `SIDEREON_STATUS_SOLVE` with engine error kind
  * `"did_not_converge"`, `*out_fit` receives the partial fit as it stood; when
  * the kind is `"not_representable"`, `out_fit->float_solution` receives the
- * binary64 solution.
+ * binary64 solution. `sidereon_fit_broadcast_ephemeris_with_subproblem` also
+ * takes the method of the trust-region step.
  */
 enum SidereonStatus sidereon_fit_broadcast_ephemeris(const struct SidereonEphemerisSourceRef *source,
                                                      const char *sat_id,
                                                      struct SidereonGnssWeekTow toe,
                                                      const struct SidereonBroadcastFitOptions *options,
                                                      struct SidereonBroadcastFit *out_fit);
+
+/**
+ * `sidereon_fit_broadcast_ephemeris` with a choice of the trust-region step, a
+ * `SidereonTrustRegionSubproblem` code. `sidereon_fit_broadcast_ephemeris` uses
+ * `sidereon_trust_region_subproblem_default`. An unknown code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ */
+enum SidereonStatus sidereon_fit_broadcast_ephemeris_with_subproblem(const struct SidereonEphemerisSourceRef *source,
+                                                                     const char *sat_id,
+                                                                     struct SidereonGnssWeekTow toe,
+                                                                     const struct SidereonBroadcastFitOptions *options,
+                                                                     uint32_t subproblem,
+                                                                     struct SidereonBroadcastFit *out_fit);
 
 /**
  * Fit the initial state and force parameters to inertial position observations.
@@ -52460,6 +52483,21 @@ enum SidereonStatus sidereon_geodetic_fit_trajectory(const struct SidereonGeodet
                                                      const struct SidereonGeodeticTrajectoryModel *model,
                                                      const struct SidereonGeodeticTrajectoryFitOptions *options,
                                                      struct SidereonGeodeticTrajectory **out_trajectory);
+
+/**
+ * sidereon_geodetic_fit_trajectory with a choice of the trust-region step, a
+ * SidereonTrustRegionSubproblem code. sidereon_geodetic_fit_trajectory uses
+ * sidereon_trust_region_subproblem_default. An unknown code is refused with
+ * SIDEREON_STATUS_INVALID_ARGUMENT.
+ *
+ * Safety: series and model must point to valid structs; options may be NULL
+ * for defaults; out_trajectory must point to handle storage.
+ */
+enum SidereonStatus sidereon_geodetic_fit_trajectory_with_subproblem(const struct SidereonGeodeticPositionSeries *series,
+                                                                     const struct SidereonGeodeticTrajectoryModel *model,
+                                                                     const struct SidereonGeodeticTrajectoryFitOptions *options,
+                                                                     uint32_t subproblem,
+                                                                     struct SidereonGeodeticTrajectory **out_trajectory);
 
 /**
  * Initialize MIDAS options with core defaults.
@@ -58237,6 +58275,25 @@ enum SidereonStatus sidereon_locate_source_with(const struct SidereonSourceSenso
                                                 const struct SidereonSourceLocateOptions *options,
                                                 bool include_influence,
                                                 struct SidereonSourceSolution **out_solution);
+
+/**
+ * sidereon_locate_source_with with a choice of the trust-region step, a
+ * SidereonTrustRegionSubproblem code; it holds for the leave-one-out solves too.
+ * sidereon_locate_source_with uses sidereon_trust_region_subproblem_default. An
+ * unknown code is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
+ *
+ * Safety: sensors and arrival_times_s point to sensor_count entries or NULL
+ * when sensor_count is 0; options is NULL or points to options; out_solution
+ * points to storage for a SidereonSourceSolution*.
+ */
+enum SidereonStatus sidereon_locate_source_with_subproblem(const struct SidereonSourceSensor *sensors,
+                                                           size_t sensor_count,
+                                                           const double *arrival_times_s,
+                                                           double propagation_speed_m_s,
+                                                           const struct SidereonSourceLocateOptions *options,
+                                                           bool include_influence,
+                                                           uint32_t subproblem,
+                                                           struct SidereonSourceSolution **out_solution);
 
 /**
  * Initialize versioned look-angle validity options with engine defaults
@@ -72539,6 +72596,29 @@ enum SidereonStatus sidereon_sgp4_fit_tle_with_omm_header(const struct SidereonS
                                                           size_t originator_len,
                                                           struct SidereonSgp4TleFit **out_fit);
 
+/**
+ * Fit a TLE with a choice of the trust-region step, a
+ * SidereonTrustRegionSubproblem code. sidereon_sgp4_fit_tle and
+ * sidereon_sgp4_fit_tle_with_omm_header use
+ * sidereon_trust_region_subproblem_default. An unknown code is refused with
+ * SIDEREON_STATUS_INVALID_ARGUMENT.
+ *
+ * creation_date and originator are those of sidereon_sgp4_fit_tle_with_omm_header.
+ * Both NULL with length 0 give the fit of sidereon_sgp4_fit_tle, without a header.
+ *
+ * Safety: samples and strings point to their given lengths; config is readable
+ * and out_fit points to writable handle storage.
+ */
+enum SidereonStatus sidereon_sgp4_fit_tle_with_subproblem(const struct SidereonSgp4FitSample *samples,
+                                                          size_t sample_count,
+                                                          const struct SidereonSgp4FitConfig *config,
+                                                          const uint8_t *creation_date,
+                                                          size_t creation_date_len,
+                                                          const uint8_t *originator,
+                                                          size_t originator_len,
+                                                          uint32_t subproblem,
+                                                          struct SidereonSgp4TleFit **out_fit);
+
 enum SidereonStatus sidereon_sgp4_last_error_info(struct SidereonSgp4ErrorInfo *out_info);
 
 /**
@@ -74760,6 +74840,26 @@ enum SidereonStatus sidereon_solve_static_position_broadcast_v3_with_nequick_g_a
                                                                                           struct SidereonStaticPositionSolution **out_solution);
 
 /**
+ * `sidereon_solve_static_position_broadcast_v3_with_nequick_g_arithmetic` with a
+ * choice of the trust-region step, a `SidereonTrustRegionSubproblem` code. The
+ * other static solves use `sidereon_trust_region_subproblem_default`. An unknown
+ * code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for
+ * the leave-one-out solves too.
+ *
+ * Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
+ * entries or is NULL when `epoch_count == 0`; `options` may be NULL;
+ * `out_error` and `out_solution` must point to writable storage.
+ */
+enum SidereonStatus sidereon_solve_static_position_broadcast_v3_with_subproblem(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                                const struct SidereonStaticPositionEpochV3 *epochs,
+                                                                                size_t epoch_count,
+                                                                                const struct SidereonStaticPositionOptionsV2 *options,
+                                                                                uint32_t nequick_g_arithmetic,
+                                                                                uint32_t subproblem,
+                                                                                enum SidereonStaticPositionErrorKind *out_error,
+                                                                                struct SidereonStaticPositionSolution **out_solution);
+
+/**
  * Solve a static multi-epoch pseudorange position from a loaded SP3 source.
  *
  * Safety: sp3 must be a live handle; epochs points to epoch_count epoch
@@ -74820,6 +74920,26 @@ enum SidereonStatus sidereon_solve_static_position_sp3_v3_with_nequick_g_arithme
                                                                                     uint32_t nequick_g_arithmetic,
                                                                                     enum SidereonStaticPositionErrorKind *out_error,
                                                                                     struct SidereonStaticPositionSolution **out_solution);
+
+/**
+ * `sidereon_solve_static_position_sp3_v3_with_nequick_g_arithmetic` with a
+ * choice of the trust-region step, a `SidereonTrustRegionSubproblem` code. The
+ * other static solves use `sidereon_trust_region_subproblem_default`. An unknown
+ * code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for
+ * the leave-one-out solves too.
+ *
+ * Safety: `sp3` must be a live handle; `epochs` points to `epoch_count`
+ * entries or is NULL when `epoch_count == 0`; `options` may be NULL;
+ * `out_error` and `out_solution` must point to writable storage.
+ */
+enum SidereonStatus sidereon_solve_static_position_sp3_v3_with_subproblem(const struct SidereonSp3 *sp3,
+                                                                          const struct SidereonStaticPositionEpochV3 *epochs,
+                                                                          size_t epoch_count,
+                                                                          const struct SidereonStaticPositionOptionsV2 *options,
+                                                                          uint32_t nequick_g_arithmetic,
+                                                                          uint32_t subproblem,
+                                                                          enum SidereonStaticPositionErrorKind *out_error,
+                                                                          struct SidereonStaticPositionSolution **out_solution);
 
 /**
  * Solve a multi-epoch static reference-station coordinate from parsed RINEX
@@ -82091,6 +82211,13 @@ enum SidereonStatus sidereon_true_to_mean_anomaly(double true_anomaly_rad,
  * Return the core default trust-region linear solver.
  */
 enum SidereonTrustRegionSolve sidereon_trust_region_solve_default(void);
+
+/**
+ * The engine's default trust-region step, for callers that take none from
+ * their own user. No function that takes a step replaces a value by it: 0 is
+ * SIDEREON_TRUST_REGION_SUBPROBLEM_SCI_PY, also in a struct filled with zeros.
+ */
+SidereonTrustRegionSubproblem sidereon_trust_region_subproblem_default(void);
 
 /**
  * Compute RTKLIB topocentric azimuth and elevation in radians. Non-finite
