@@ -340,9 +340,14 @@ pub fn map_decay_error(fn_name: &str, err: DecayError) -> SidereonStatus {
         fn_name,
         decay_error_value(&err),
     );
-    set_last_error(format!("{fn_name}: {err}"));
+    set_last_error(crate::covariance::refused_option_text(format!(
+        "{fn_name}: {err}"
+    )));
     match err {
         DecayError::InvalidConfig(_) => SidereonStatus::InvalidArgument,
+        DecayError::Propagation(ref source) if crate::covariance::is_refused_option(source) => {
+            SidereonStatus::InvalidArgument
+        }
         DecayError::Propagation(_)
         | DecayError::NoDecayWithinHorizon { .. }
         | DecayError::ScanBudgetExhausted { .. } => SidereonStatus::Solve,

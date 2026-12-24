@@ -2282,7 +2282,7 @@ pub unsafe extern "C" fn sidereon_observe(
             c_try!(reject_unused(
                 "sidereon_observe",
                 "a target other than the analytic Sun and Moon",
-                &[("polar motion", options.polar_motion.is_some())],
+                &[("has_polar_motion", options.polar_motion.is_some())],
             ));
         }
         let result = match target_kind {

@@ -1734,7 +1734,10 @@ fn map_tca_error(fn_name: &str, err: core_tca::TcaError) -> SidereonStatus {
         fn_name,
         tca_error_value(&err),
     );
-    extra_invalid_arg(fn_name, err)
+    extra_invalid_arg(
+        fn_name,
+        crate::covariance::refused_option_text(err.to_string()),
+    )
 }
 
 fn tca_finder_options_from_c(o: &SidereonTcaFinderOptions) -> core_tca::TcaFinderOptions {

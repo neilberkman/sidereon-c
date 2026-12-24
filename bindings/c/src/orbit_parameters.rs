@@ -272,7 +272,9 @@ fn map_parameter_fit_error(operation: &str, err: OrbitParameterFitError) -> Side
         operation,
         parameter_fit_error_value(&err),
     );
-    set_last_error(format!("{operation}: {err}"));
+    set_last_error(crate::covariance::refused_option_text(format!(
+        "{operation}: {err}"
+    )));
     status
 }
 
