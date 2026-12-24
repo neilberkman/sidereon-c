@@ -561,7 +561,8 @@ pub unsafe extern "C" fn sidereon_solve_static_position_sp3_v3_with_nequick_g_ar
 /// choice of the trust-region step, a `SidereonTrustRegionSubproblem` code. The
 /// other static solves use `sidereon_trust_region_subproblem_default`. An unknown
 /// code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for
-/// the leave-one-out solves too.
+/// the leave-one-out solves too. On an error `*out_solution` is NULL and
+/// `*out_error` has the kind of the error.
 ///
 /// Safety: `sp3` must be a live handle; `epochs` points to `epoch_count`
 /// entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -697,7 +698,8 @@ pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v3_with_nequic
 /// choice of the trust-region step, a `SidereonTrustRegionSubproblem` code. The
 /// other static solves use `sidereon_trust_region_subproblem_default`. An unknown
 /// code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for
-/// the leave-one-out solves too.
+/// the leave-one-out solves too. On an error `*out_solution` is NULL and
+/// `*out_error` has the kind of the error.
 ///
 /// Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
 /// entries or is NULL when `epoch_count == 0`; `options` may be NULL;

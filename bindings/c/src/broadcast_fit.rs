@@ -482,7 +482,8 @@ pub unsafe extern "C" fn sidereon_fit_broadcast_ephemeris(
 /// `sidereon_fit_broadcast_ephemeris` with a choice of the trust-region step, a
 /// `SidereonTrustRegionSubproblem` code. `sidereon_fit_broadcast_ephemeris` uses
 /// `sidereon_trust_region_subproblem_default`. An unknown code is refused with
-/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`. On an error `*out_fit` is cleared, or has
+/// the partial results that `sidereon_fit_broadcast_ephemeris` describes.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_fit_broadcast_ephemeris_with_subproblem(
     source: *const SidereonEphemerisSourceRef,

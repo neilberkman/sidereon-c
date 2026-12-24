@@ -465,7 +465,7 @@ pub unsafe extern "C" fn sidereon_geodetic_fit_trajectory(
 /// sidereon_geodetic_fit_trajectory with a choice of the trust-region step, a
 /// SidereonTrustRegionSubproblem code. sidereon_geodetic_fit_trajectory uses
 /// sidereon_trust_region_subproblem_default. An unknown code is refused with
-/// SIDEREON_STATUS_INVALID_ARGUMENT.
+/// SIDEREON_STATUS_INVALID_ARGUMENT. On an error *out_trajectory is NULL.
 ///
 /// Safety: series and model must point to valid structs; options may be NULL
 /// for defaults; out_trajectory must point to handle storage.

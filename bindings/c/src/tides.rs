@@ -1036,6 +1036,38 @@ mod tests {
         assert_eq!(output.ocean_loading_ecef_m, [0.0; 3]);
     }
 
+    /// The constants belong to the solid Earth tide.
+    #[test]
+    fn station_evaluation_refuses_constants_that_it_does_not_read() {
+        let position = [6_378_137.0, 0.0, 0.0];
+        let mut options = default_options();
+        options.constants = SidereonStationTideConstants::IersRoutine as u32;
+        let evaluate = |options: &SidereonStationTideOptions| {
+            let mut output = empty_displacement();
+            output.ecef_m = [7.0; 3];
+            let status = unsafe {
+                sidereon_station_tide_displacement(
+                    position.as_ptr(),
+                    &epoch(),
+                    options,
+                    &mut output,
+                )
+            };
+            (status, output)
+        };
+        let (status, output) = evaluate(&options);
+        assert_eq!(status, SidereonStatus::InvalidArgument);
+        assert_eq!(output.ecef_m, [0.0; 3]);
+        let mut message = [0_u8; 256];
+        let length =
+            unsafe { sidereon_last_error_message(message.as_mut_ptr().cast(), message.len()) };
+        let message = std::str::from_utf8(&message[..length]).expect("text");
+        assert!(message.contains("constants applies only with"), "{message}");
+
+        options.solid_earth_tide = true;
+        assert_eq!(evaluate(&options).0, SidereonStatus::Ok);
+    }
+
     #[test]
     fn displacement_output_may_overlap_position_input() {
         let position = [6_378_137.0, 0.0, 0.0];

@@ -64,8 +64,9 @@
  * Status and outputs:
  * SIDEREON_STATUS_OK is the only success value. On failure, the call records a
  * thread-local error message (sidereon_last_error_message); sidereon_status_message
- * maps a status code to a fixed name. Output handles may be set to NULL, and
- * scalar or count out-parameters may be initialized or cleared before validation
+ * maps a status code to a fixed name. Do not rely on the former content
+ * of an output after a failure: output handles may be set to NULL, and structs,
+ * scalars and counts may be cleared or overwritten, even before validation
  * completes. No newly owned handle is transferred unless the call returns
  * SIDEREON_STATUS_OK.
  *
@@ -50287,7 +50288,8 @@ enum SidereonStatus sidereon_fit_broadcast_ephemeris(const struct SidereonEpheme
  * `sidereon_fit_broadcast_ephemeris` with a choice of the trust-region step, a
  * `SidereonTrustRegionSubproblem` code. `sidereon_fit_broadcast_ephemeris` uses
  * `sidereon_trust_region_subproblem_default`. An unknown code is refused with
- * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`. On an error `*out_fit` is cleared, or has
+ * the partial results that `sidereon_fit_broadcast_ephemeris` describes.
  */
 enum SidereonStatus sidereon_fit_broadcast_ephemeris_with_subproblem(const struct SidereonEphemerisSourceRef *source,
                                                                      const char *sat_id,
@@ -52494,7 +52496,7 @@ enum SidereonStatus sidereon_geodetic_fit_trajectory(const struct SidereonGeodet
  * sidereon_geodetic_fit_trajectory with a choice of the trust-region step, a
  * SidereonTrustRegionSubproblem code. sidereon_geodetic_fit_trajectory uses
  * sidereon_trust_region_subproblem_default. An unknown code is refused with
- * SIDEREON_STATUS_INVALID_ARGUMENT.
+ * SIDEREON_STATUS_INVALID_ARGUMENT. On an error *out_trajectory is NULL.
  *
  * Safety: series and model must point to valid structs; options may be NULL
  * for defaults; out_trajectory must point to handle storage.
@@ -58286,7 +58288,8 @@ enum SidereonStatus sidereon_locate_source_with(const struct SidereonSourceSenso
  * sidereon_locate_source_with with a choice of the trust-region step, a
  * SidereonTrustRegionSubproblem code; it holds for the leave-one-out solves too.
  * sidereon_locate_source_with uses sidereon_trust_region_subproblem_default. An
- * unknown code is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
+ * unknown code is refused with SIDEREON_STATUS_INVALID_ARGUMENT. On an error
+ * *out_solution is NULL.
  *
  * Safety: sensors and arrival_times_s point to sensor_count entries or NULL
  * when sensor_count is 0; options is NULL or points to options; out_solution
@@ -72611,6 +72614,7 @@ enum SidereonStatus sidereon_sgp4_fit_tle_with_omm_header(const struct SidereonS
  *
  * creation_date and originator are those of sidereon_sgp4_fit_tle_with_omm_header.
  * Both NULL with length 0 give the fit of sidereon_sgp4_fit_tle, without a header.
+ * On an error *out_fit is NULL.
  *
  * Safety: samples and strings point to their given lengths; config is readable
  * and out_fit points to writable handle storage.
@@ -74850,7 +74854,8 @@ enum SidereonStatus sidereon_solve_static_position_broadcast_v3_with_nequick_g_a
  * choice of the trust-region step, a `SidereonTrustRegionSubproblem` code. The
  * other static solves use `sidereon_trust_region_subproblem_default`. An unknown
  * code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for
- * the leave-one-out solves too.
+ * the leave-one-out solves too. On an error `*out_solution` is NULL and
+ * `*out_error` has the kind of the error.
  *
  * Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
  * entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -74932,7 +74937,8 @@ enum SidereonStatus sidereon_solve_static_position_sp3_v3_with_nequick_g_arithme
  * choice of the trust-region step, a `SidereonTrustRegionSubproblem` code. The
  * other static solves use `sidereon_trust_region_subproblem_default`. An unknown
  * code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for
- * the leave-one-out solves too.
+ * the leave-one-out solves too. On an error `*out_solution` is NULL and
+ * `*out_error` has the kind of the error.
  *
  * Safety: `sp3` must be a live handle; `epochs` points to `epoch_count`
  * entries or is NULL when `epoch_count == 0`; `options` may be NULL;

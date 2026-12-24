@@ -546,4 +546,5 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
     -o "${target_dir}/trust_region_step_smoke_ci"
 "${target_dir}/trust_region_step_smoke_ci" \
-    "${here}/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"
+    "${here}/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3" \
+    "${here}/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"
