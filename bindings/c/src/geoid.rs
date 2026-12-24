@@ -818,6 +818,112 @@ pub unsafe extern "C" fn sidereon_geoid_undulations_deg(
     )
 }
 
+/// Geoid undulation N in metres above the WGS84 ellipsoid from the coarse
+/// built-in 30-degree grid, whose errors reach tens of metres. Use it to test code
+/// that takes a geoid, and sidereon_geoid_undulation for heights.
+///
+/// Safety: out_undulation_m points to a double.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_coarse_geoid_undulation(
+    lat_rad: f64,
+    lon_rad: f64,
+    out_undulation_m: *mut f64,
+) -> SidereonStatus {
+    clear_outputs!([out_undulation_m], []);
+    ffi_boundary(
+        "sidereon_coarse_geoid_undulation",
+        SidereonStatus::Panic,
+        || {
+            let out = c_try!(require_out(
+                out_undulation_m,
+                "sidereon_coarse_geoid_undulation",
+                "out_undulation_m"
+            ));
+            *out = c_try!(checked_geoid_value(
+                "sidereon_coarse_geoid_undulation",
+                sidereon_core::geoid::coarse_geoid_undulation(lat_rad, lon_rad)
+            ));
+            SidereonStatus::Ok
+        },
+    )
+}
+
+/// sidereon_coarse_geoid_undulation for many points in radians.
+///
+/// Safety: as sidereon_geoid_undulations_rad.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_coarse_geoid_undulations_rad(
+    points: *const SidereonGeoidPoint,
+    point_count: usize,
+    out: *mut f64,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [points => point_count]);
+    ffi_boundary(
+        "sidereon_coarse_geoid_undulations_rad",
+        SidereonStatus::Panic,
+        || {
+            let points =
+                geoid_points_from_c("sidereon_coarse_geoid_undulations_rad", points, point_count);
+            c_try!(init_copy_counts(
+                "sidereon_coarse_geoid_undulations_rad",
+                out_written,
+                out_required
+            ));
+            let points = c_try!(points);
+            let values = sidereon_core::geoid::coarse_geoid_undulations_rad(&points);
+            copy_geoid_values(
+                "sidereon_coarse_geoid_undulations_rad",
+                &values,
+                out,
+                len,
+                out_written,
+                out_required,
+            )
+        },
+    )
+}
+
+/// sidereon_coarse_geoid_undulation for many points in degrees.
+///
+/// Safety: as sidereon_geoid_undulations_deg.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_coarse_geoid_undulations_deg(
+    points: *const SidereonGeoidPoint,
+    point_count: usize,
+    out: *mut f64,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [points => point_count]);
+    ffi_boundary(
+        "sidereon_coarse_geoid_undulations_deg",
+        SidereonStatus::Panic,
+        || {
+            let points =
+                geoid_points_from_c("sidereon_coarse_geoid_undulations_deg", points, point_count);
+            c_try!(init_copy_counts(
+                "sidereon_coarse_geoid_undulations_deg",
+                out_written,
+                out_required
+            ));
+            let points = c_try!(points);
+            let values = sidereon_core::geoid::coarse_geoid_undulations_deg(&points);
+            copy_geoid_values(
+                "sidereon_coarse_geoid_undulations_deg",
+                &values,
+                out,
+                len,
+                out_written,
+                out_required,
+            )
+        },
+    )
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_egm96_undulations_rad(
     points: *const SidereonGeoidPoint,

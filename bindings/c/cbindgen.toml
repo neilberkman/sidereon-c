@@ -1344,6 +1344,8 @@ include = [
     "SidereonLeapSecondHandling",
     "SIDEREON_MAX_PRODUCT_REDIRECTS",
     "SidereonProductCredentialScope",
+    "SidereonEopMissingFieldPolicy",
+    "SidereonSp3ResidualToleranceKind",
     "SidereonProductSourceOutcome",
     "SidereonProductSourceSummaryKind",
     "SidereonCenterAbsenceReason",

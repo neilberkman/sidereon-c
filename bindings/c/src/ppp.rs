@@ -4040,6 +4040,29 @@ pub struct SidereonPppAutoInitOptions {
     pub spp_relative_humidity: f64,
 }
 
+/// ABI version for `SidereonPppAutoInitOptionsV2`.
+pub const SIDEREON_PPP_AUTO_INIT_OPTIONS_V2_ABI_VERSION: u32 = 1;
+
+/// Every engine option of the PPP auto-initialization. Initialize with
+/// sidereon_ppp_auto_init_options_v2_init, then override fields.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonPppAutoInitOptionsV2 {
+    /// sizeof(SidereonPppAutoInitOptionsV2).
+    pub struct_size: u32,
+    /// SIDEREON_PPP_AUTO_INIT_OPTIONS_V2_ABI_VERSION.
+    pub abi_version: u32,
+    /// The seed, and the troposphere of the SPP seed solve.
+    pub base: SidereonPppAutoInitOptions,
+    /// Correct the troposphere in the SPP seed solve, with the weather of the PPP
+    /// solve, where the PPP solve models it. True by default. When false,
+    /// base.spp_troposphere alone decides.
+    pub follow_ppp_troposphere: bool,
+    /// Limits each SPP seed solution has to meet, and the coarse search of its
+    /// solve.
+    pub spp_policy: SidereonSppSolvePolicy,
+}
+
 /// Runtime strategy for PPP auto-initialization solves. Values entering from C
 /// are validated before they are converted to the engine enum.
 #[repr(C)]
@@ -4085,8 +4108,9 @@ pub(crate) fn ppp_auto_init_strategy_from_c(
 }
 
 /// Initialize SidereonPppAutoInitOptions with the engine defaults (no explicit
-/// guess, an all-zero SPP cold start, the troposphere off, standard surface
-/// meteorology).
+/// guess, an all-zero SPP cold start, no troposphere of its own, standard surface
+/// meteorology). The seed solve follows the troposphere of the PPP solve;
+/// SidereonPppAutoInitOptionsV2 can switch that off.
 ///
 /// Safety: options must point to a writable SidereonPppAutoInitOptions.
 #[no_mangle]
@@ -4102,23 +4126,46 @@ pub unsafe extern "C" fn sidereon_ppp_auto_init_options_init(
                 "sidereon_ppp_auto_init_options_init",
                 "options"
             ));
-            let defaults = PppAutoInitOptions::default();
-            *options = SidereonPppAutoInitOptions {
-                has_initial_guess: defaults.initial_guess.is_some(),
-                initial_guess_position_m: defaults
-                    .initial_guess
-                    .map(|g| g.position_m)
-                    .unwrap_or([0.0; 3]),
-                initial_guess_clock_m: defaults.initial_guess.map(|g| g.clock_m).unwrap_or(0.0),
-                spp_initial_guess: defaults.spp_initial_guess,
-                spp_troposphere: defaults.spp_troposphere,
-                spp_pressure_hpa: defaults.spp_met.pressure_hpa,
-                spp_temperature_k: defaults.spp_met.temperature_k,
-                spp_relative_humidity: defaults.spp_met.relative_humidity,
-            };
+            *options = default_ppp_auto_init_options();
             SidereonStatus::Ok
         },
     )
+}
+
+fn default_ppp_auto_init_options() -> SidereonPppAutoInitOptions {
+    let defaults = PppAutoInitOptions::default();
+    SidereonPppAutoInitOptions {
+        has_initial_guess: defaults.initial_guess.is_some(),
+        initial_guess_position_m: defaults.initial_guess.map_or([0.0; 3], |g| g.position_m),
+        initial_guess_clock_m: defaults.initial_guess.map_or(0.0, |g| g.clock_m),
+        spp_initial_guess: defaults.spp_initial_guess,
+        spp_troposphere: defaults.spp_troposphere,
+        spp_pressure_hpa: defaults.spp_met.pressure_hpa,
+        spp_temperature_k: defaults.spp_met.temperature_k,
+        spp_relative_humidity: defaults.spp_met.relative_humidity,
+    }
+}
+
+/// Initialize SidereonPppAutoInitOptionsV2 with the engine defaults: those of
+/// sidereon_ppp_auto_init_options_init, a seed that follows the troposphere of the
+/// PPP solve, and the default limits of a receiver solve.
+///
+/// Safety: options must point to a writable SidereonPppAutoInitOptionsV2.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ppp_auto_init_options_v2_init(
+    options: *mut SidereonPppAutoInitOptionsV2,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_ppp_auto_init_options_v2_init";
+    ffi_boundary(FN, SidereonStatus::Panic, || {
+        c_try!(require_uninit_out(options, FN, "options")).write(SidereonPppAutoInitOptionsV2 {
+            struct_size: std::mem::size_of::<SidereonPppAutoInitOptionsV2>() as u32,
+            abi_version: SIDEREON_PPP_AUTO_INIT_OPTIONS_V2_ABI_VERSION,
+            base: default_ppp_auto_init_options(),
+            follow_ppp_troposphere: PppAutoInitOptions::default().follow_ppp_troposphere,
+            spp_policy: default_solve_policy(),
+        });
+        SidereonStatus::Ok
+    })
 }
 
 fn ppp_float_solve_options_to_c(

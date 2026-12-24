@@ -2627,7 +2627,7 @@ mod tests {
         for options in [meo, explicit] {
             let core_options =
                 crate::sp3::continuity_options_struct_from_c("test", &options).expect("options");
-            let core_report = sidereon_core::ephemeris::check_continuity(
+            let core_assessment = sidereon_core::ephemeris::assess_continuity(
                 &merged.inner.precise_ephemeris_samples(),
                 &core_options,
             )
@@ -2638,8 +2638,12 @@ mod tests {
                 })
             };
             let json: serde_json::Value = serde_json::from_slice(&bytes).expect("report JSON");
-            assert_eq!(json, crate::sp3::continuity_report_json(&core_report));
-            assert_eq!(json["pairs_checked"], core_report.pairs_checked);
+            assert_eq!(json, crate::sp3::continuity_report_json(&core_assessment));
+            assert_eq!(json["pairs_checked"], core_assessment.report.pairs_checked);
+            assert_eq!(
+                json["untested"].as_array().map(Vec::len),
+                Some(core_assessment.report.residuals_skipped)
+            );
 
             let epochs = merged.inner.epochs_j2000_seconds();
             let window = EpochWindow::new(epochs[60], epochs[70]).expect("window");
@@ -2656,7 +2660,8 @@ mod tests {
             assert_eq!(
                 verdict,
                 crate::sp3::window_continuity_verdict_json(
-                    core_report.verdict_for_window(window, stencil)
+                    core_assessment.verdict_for_window(window, stencil),
+                    core_assessment.untested_influencing(window, stencil),
                 )
             );
         }
@@ -2667,6 +2672,83 @@ mod tests {
         )
         .expect("valid continuity options");
         assert!(!explicit_report.attested());
+    }
+
+    #[test]
+    fn the_orbit_tolerance_takes_stated_limits() {
+        let (product, _, _, _) = merge_both(
+            &[coverage_source(0, 72, 0.0), coverage_source(60, 24, 0.8)],
+            &coverage_precedence(SidereonSp3MergePrecedenceScope::Cell),
+        );
+        let mut meo = unsafe { std::mem::zeroed::<SidereonSp3ContinuityOptions>() };
+        assert_eq!(
+            unsafe { sidereon_sp3_continuity_options_for_orbit_class(0, &mut meo) },
+            SidereonStatus::Ok
+        );
+        let mut tolerance = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            unsafe { sidereon_sp3_orbit_residual_tolerance_init(tolerance.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let mut tolerance: SidereonSp3OrbitResidualTolerance = unsafe { tolerance.assume_init() };
+        let report = |options: &SidereonSp3ContinuityOptions,
+                      tolerance: *const SidereonSp3OrbitResidualTolerance|
+         -> Vec<u8> {
+            unsafe {
+                rows(|out, len, w, r| {
+                    sidereon_sp3_continuity_report_json_v2(
+                        &*product, options, tolerance, out, len, w, r,
+                    )
+                })
+            }
+        };
+        let plain = report(&meo, ptr::null());
+        assert_eq!(report(&meo, &tolerance), plain);
+        // Without limits no sample is judged; with those of the systems all are again.
+        tolerance.built_in_limits = false;
+        let unjudged: serde_json::Value =
+            serde_json::from_slice(&report(&meo, &tolerance)).expect("report");
+        assert_eq!(unjudged["residuals_checked"], 0);
+        assert_eq!(unjudged["attested"], false);
+        assert_eq!(unjudged["untested"][0]["reason"], "no_orbit_limits");
+        let satellite = product.inner.satellites()[0];
+        let limits = [SidereonSp3OrbitLimits {
+            id: satellite_token_from_text(&satellite.system.letter().to_string()),
+            min_semi_major_axis_m: 25.0e6,
+            max_eccentricity: 0.03,
+        }; 2];
+        tolerance.limits = limits.as_ptr();
+        tolerance.limit_count = 1;
+        let judged: serde_json::Value =
+            serde_json::from_slice(&report(&meo, &tolerance)).expect("report");
+        assert!(judged["residuals_checked"].as_u64() > Some(0));
+        let refused = |options: &SidereonSp3ContinuityOptions,
+                       tolerance: &SidereonSp3OrbitResidualTolerance| {
+            let (mut written, mut required) = (9, 9);
+            let status = unsafe {
+                sidereon_sp3_continuity_report_json_v2(
+                    &*product,
+                    options,
+                    tolerance,
+                    ptr::null_mut(),
+                    0,
+                    &mut written,
+                    &mut required,
+                )
+            };
+            assert_eq!((written, required), (0, 0));
+            status
+        };
+        tolerance.limit_count = 2;
+        assert_eq!(refused(&meo, &tolerance), SidereonStatus::InvalidArgument);
+        tolerance.limit_count = 1;
+        tolerance.maximum_m = 0.1;
+        assert_eq!(refused(&meo, &tolerance), SidereonStatus::InvalidArgument);
+        tolerance.maximum_m = 1.0;
+        let mut fixed = meo;
+        fixed.residual_tolerance_enabled = SidereonSp3ResidualToleranceKind::Fixed as u8;
+        fixed.residual_tolerance_m = 1.0;
+        assert_eq!(refused(&fixed, &tolerance), SidereonStatus::InvalidArgument);
     }
 
     // --- continuity options -----------------------------------------------------
@@ -2720,7 +2802,18 @@ mod tests {
         );
         explicit.explicit_max_speed_m_s = f64::NAN;
         assert!(crate::sp3::continuity_options_struct_from_c("test", &explicit).is_err());
+        // A tolerance that the chosen check does not read is refused.
         let mut residual = options;
+        assert_eq!(residual.residual_tolerance_enabled, 2);
+        residual.residual_tolerance_m = 0.5;
+        assert!(crate::sp3::continuity_options_struct_from_c("test", &residual).is_err());
+        residual.residual_tolerance_enabled = 1;
+        assert_eq!(
+            crate::sp3::continuity_options_struct_from_c("test", &residual)
+                .expect("one tolerance")
+                .residual_tolerance_m,
+            Some(0.5)
+        );
         residual.residual_tolerance_m = f64::NAN;
         assert!(crate::sp3::continuity_options_struct_from_c("test", &residual).is_err());
         residual.residual_tolerance_enabled = 0;

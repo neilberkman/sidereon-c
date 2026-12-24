@@ -242,23 +242,67 @@ pub unsafe extern "C" fn sidereon_igs_erp_records_json(
     })
 }
 
-/// Convert ERP data to an Earth orientation provider for frame functions.
+/// Convert ERP data to an Earth orientation provider for frame functions. A day
+/// without celestial pole offsets gives no provider values;
+/// `sidereon_igs_erp_to_iers2010_provider_with_policy` takes them as zero.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_igs_erp_to_iers2010_provider(
     erp: *const SidereonIgsErp,
     restore_zonal_tides: u8,
     out: *mut *mut SidereonIers2010EarthOrientationProvider,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_igs_erp_to_iers2010_provider";
-    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
-        let out = c_try!(require_out(out, OP, "out"));
+    igs_erp_provider(
+        "sidereon_igs_erp_to_iers2010_provider",
+        erp,
+        restore_zonal_tides,
+        SidereonEopMissingFieldPolicy::Keep as u32,
+        out,
+    )
+}
+
+/// `sidereon_igs_erp_to_iers2010_provider` with a SidereonEopMissingFieldPolicy
+/// for the days without celestial pole offsets. Zero offsets leave out up to
+/// about 0.45 milliarcseconds: 14 mm on the ground and 60 mm at a GPS orbit.
+///
+/// Safety: erp must be a live handle; out must point to storage for a
+/// SidereonIers2010EarthOrientationProvider*.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_igs_erp_to_iers2010_provider_with_policy(
+    erp: *const SidereonIgsErp,
+    restore_zonal_tides: u8,
+    missing_celestial_pole: u32,
+    out: *mut *mut SidereonIers2010EarthOrientationProvider,
+) -> SidereonStatus {
+    igs_erp_provider(
+        "sidereon_igs_erp_to_iers2010_provider_with_policy",
+        erp,
+        restore_zonal_tides,
+        missing_celestial_pole,
+        out,
+    )
+}
+
+unsafe fn igs_erp_provider(
+    op: &str,
+    erp: *const SidereonIgsErp,
+    restore_zonal_tides: u8,
+    missing_celestial_pole: u32,
+    out: *mut *mut SidereonIers2010EarthOrientationProvider,
+) -> SidereonStatus {
+    engine_error_operation_boundary(op, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, op, "out"));
         *out = ptr::null_mut();
-        let erp = c_try!(require_ref(erp, OP, "erp"));
-        let policy = c_try!(erp_tide_policy(OP, restore_zonal_tides));
+        let erp = c_try!(require_ref(erp, op, "erp"));
+        let policy = c_try!(erp_tide_policy(op, restore_zonal_tides));
+        let missing = c_try!(crate::eop::missing_field_policy_from_c(
+            op,
+            "missing_celestial_pole",
+            missing_celestial_pole
+        ));
         let inner = c_try!(erp
             .inner
-            .to_iers2010_provider(policy)
-            .map_err(|e| map_igs_erp_error(OP, &e)));
+            .to_iers2010_provider_with_policy(policy, missing)
+            .map_err(|e| map_igs_erp_error(op, &e)));
         write_boxed_handle(
             out,
             SidereonIers2010EarthOrientationProvider {
@@ -475,12 +519,36 @@ fn igs_erp_records_provider_and_regularized_zonal_tides_match_engine() {
             sidereon_igs_erp_to_iers2010_provider(handle, 1, &mut provider),
             SidereonStatus::Ok
         );
-        let core_prov = core_jpl
-            .to_iers2010_provider(ErpZonalTidePolicy::RestoreIers2010)
-            .unwrap();
         let tdb_s = (mjd - 51544.5) * 86_400.0;
-        let exp_ori = core_prov.orientation_at_tdb_seconds(tdb_s).unwrap();
+        // The file has no dX and dY: only the policy that takes them as zero
+        // gives an orientation.
         let mut ori = std::mem::MaybeUninit::uninit();
+        assert_ne!(
+            crate::iers2010::sidereon_iers2010_earth_orientation_provider_orientation_at_tdb_seconds(
+                provider,
+                tdb_s,
+                ori.as_mut_ptr()
+            ),
+            SidereonStatus::Ok
+        );
+        crate::iers2010::sidereon_iers2010_earth_orientation_provider_free(provider);
+        assert_eq!(
+            sidereon_igs_erp_to_iers2010_provider_with_policy(handle, 1, 3, &mut provider),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(provider.is_null());
+        let zero = SidereonEopMissingFieldPolicy::Zero as u32;
+        assert_eq!(
+            sidereon_igs_erp_to_iers2010_provider_with_policy(handle, 1, zero, &mut provider),
+            SidereonStatus::Ok
+        );
+        let core_prov = core_jpl
+            .to_iers2010_provider_with_policy(
+                ErpZonalTidePolicy::RestoreIers2010,
+                sidereon_core::astro::time::eop::MissingFieldPolicy::Zero,
+            )
+            .unwrap();
+        let exp_ori = core_prov.orientation_at_tdb_seconds(tdb_s).unwrap();
         assert_eq!(
             crate::iers2010::sidereon_iers2010_earth_orientation_provider_orientation_at_tdb_seconds(
                 provider,

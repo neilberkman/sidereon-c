@@ -5952,83 +5952,110 @@ pub unsafe extern "C" fn sidereon_solve_static_reference_station_rinex(
     config: *const SidereonStaticReferenceStationRinexConfig,
     out_solution: *mut *mut SidereonStaticReferenceStationSolution,
 ) -> SidereonStatus {
-    engine_error_operation_boundary(
+    static_reference_station_rinex_impl(
         "sidereon_solve_static_reference_station_rinex",
-        SidereonStatus::Panic,
-        || {
-            let out_solution = c_try!(require_out(
-                out_solution,
-                "sidereon_solve_static_reference_station_rinex",
-                "out_solution"
-            ));
-            *out_solution = ptr::null_mut();
-            let sp3 = c_try!(require_ref(
-                sp3,
-                "sidereon_solve_static_reference_station_rinex",
-                "sp3"
-            ));
-            let reference_obs = c_try!(require_ref(
-                reference_obs,
-                "sidereon_solve_static_reference_station_rinex",
-                "reference_obs"
-            ));
-            let rover_obs = c_try!(require_ref(
-                rover_obs,
-                "sidereon_solve_static_reference_station_rinex",
-                "rover_obs"
-            ));
-            let config = c_try!(require_ref(
-                config,
-                "sidereon_solve_static_reference_station_rinex",
-                "config"
-            ));
-            let code_options = if config.enable_code_dgnss {
-                match RinexSppOptions::default_for(&rover_obs.inner) {
-                    Ok(options) => Some(options),
-                    Err(err) => {
-                        set_last_error(format!(
-                            "sidereon_solve_static_reference_station_rinex: {err}"
-                        ));
-                        return SidereonStatus::InvalidArgument;
-                    }
-                }
-            } else {
-                None
-            };
-            let carrier_options = if config.enable_carrier_rtk {
-                Some(c_try!(static_reference_carrier_options_from_c(
-                    "sidereon_solve_static_reference_station_rinex",
-                    config,
-                )))
-            } else {
-                None
-            };
-            let options = StaticReferenceStationRinexOptions::new(
-                code_options,
-                carrier_options,
-                config.with_geodetic,
-            );
-            match solve_static_reference_station_rinex(
-                &sp3.inner,
-                &reference_obs.inner,
-                &rover_obs.inner,
-                config.reference_position_m,
-                &options,
-            ) {
-                Ok(inner) => {
-                    write_boxed_handle(
-                        out_solution,
-                        SidereonStaticReferenceStationSolution { inner },
-                    );
-                    SidereonStatus::Ok
-                }
-                Err(err) => map_static_reference_error(
-                    "sidereon_solve_static_reference_station_rinex",
-                    &err,
-                ),
-            }
-        },
+        sp3,
+        reference_obs,
+        rover_obs,
+        config,
+        ptr::null(),
+        out_solution,
     )
+}
+
+/// `sidereon_solve_static_reference_station_rinex` with the limits the code-DGNSS
+/// solution has to meet and the coarse search of its solve. `code_policy` NULL takes
+/// the defaults. A policy is refused when `config` does not enable the code-DGNSS
+/// mode.
+///
+/// Safety: as `sidereon_solve_static_reference_station_rinex`; code_policy must be
+/// NULL or point to a SidereonSppSolvePolicy.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_static_reference_station_rinex_v2(
+    sp3: *const SidereonSp3,
+    reference_obs: *const SidereonRinexObs,
+    rover_obs: *const SidereonRinexObs,
+    config: *const SidereonStaticReferenceStationRinexConfig,
+    code_policy: *const SidereonSppSolvePolicy,
+    out_solution: *mut *mut SidereonStaticReferenceStationSolution,
+) -> SidereonStatus {
+    static_reference_station_rinex_impl(
+        "sidereon_solve_static_reference_station_rinex_v2",
+        sp3,
+        reference_obs,
+        rover_obs,
+        config,
+        code_policy,
+        out_solution,
+    )
+}
+
+unsafe fn static_reference_station_rinex_impl(
+    fn_name: &str,
+    sp3: *const SidereonSp3,
+    reference_obs: *const SidereonRinexObs,
+    rover_obs: *const SidereonRinexObs,
+    config: *const SidereonStaticReferenceStationRinexConfig,
+    code_policy: *const SidereonSppSolvePolicy,
+    out_solution: *mut *mut SidereonStaticReferenceStationSolution,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, fn_name, "out_solution"));
+        *out_solution = ptr::null_mut();
+        let sp3 = c_try!(require_ref(sp3, fn_name, "sp3"));
+        let reference_obs = c_try!(require_ref(reference_obs, fn_name, "reference_obs"));
+        let rover_obs = c_try!(require_ref(rover_obs, fn_name, "rover_obs"));
+        let config = c_try!(require_ref(config, fn_name, "config"));
+        let code_options = if config.enable_code_dgnss {
+            match RinexSppOptions::default_for(&rover_obs.inner) {
+                Ok(options) => Some(options),
+                Err(err) => {
+                    set_last_error(format!("{fn_name}: {err}"));
+                    return SidereonStatus::InvalidArgument;
+                }
+            }
+        } else {
+            None
+        };
+        let carrier_options = if config.enable_carrier_rtk {
+            Some(c_try!(static_reference_carrier_options_from_c(
+                fn_name, config,
+            )))
+        } else {
+            None
+        };
+        let mut options = StaticReferenceStationRinexOptions::new(
+            code_options,
+            carrier_options,
+            config.with_geodetic,
+        );
+        if let Some(policy) = code_policy.as_ref() {
+            if !config.enable_code_dgnss {
+                return extra_invalid_arg(
+                    fn_name,
+                    "code_policy is not read without config.enable_code_dgnss",
+                );
+            }
+            options = options
+                .with_code_policy(c_try!(crate::solve::solve_policy_from_c(fn_name, policy)));
+        }
+        match solve_static_reference_station_rinex(
+            &sp3.inner,
+            &reference_obs.inner,
+            &rover_obs.inner,
+            config.reference_position_m,
+            &options,
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(
+                    out_solution,
+                    SidereonStaticReferenceStationSolution { inner },
+                );
+                SidereonStatus::Ok
+            }
+            Err(err) => map_static_reference_error(fn_name, &err),
+        }
+    })
 }
 
 /// Solve one static dual-frequency wide-lane fixed RTK baseline directly from

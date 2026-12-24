@@ -1,14 +1,16 @@
 use super::*;
 use sidereon_core::data::{ArchiveCompression, DistributionSource, ProductDate};
 use sidereon_core::ephemeris::{
-    check_continuity, parse_exact_sp3 as core_parse_exact_sp3,
+    assess_continuity, check_continuity, parse_exact_sp3 as core_parse_exact_sp3,
     validate_exact_sp3 as core_validate_exact_sp3, ContinuityDefect, ContinuityOptionRejection,
     ContinuityOptions, ContinuityOptionsError, EpochWindow,
     ExactSp3Coverage as CoreExactSp3Coverage, ExactSp3Request as CoreExactSp3Request,
     ExactSp3ValidationError, MergeContinuityViolation, MergeToleranceError, MergeToleranceField,
-    OrbitClass, Sp3AccuracyRoundingPolicy, Sp3AccuracyRoundingReport, Sp3DetailedRoundingReport,
-    Sp3EpochIntervalError, Sp3EpochIntervalRejection, Sp3RoundingReport, Sp3WriteError, SpeedBound,
-    StencilExtent, UnusableSampleReason, WindowContinuityDecision, WindowContinuityVerdict,
+    OrbitClass, OrbitLimits, OrbitResidualTolerance, Sp3AccuracyRoundingPolicy,
+    Sp3AccuracyRoundingReport, Sp3DetailedRoundingReport, Sp3EpochIntervalError,
+    Sp3EpochIntervalRejection, Sp3RoundingReport, Sp3WriteError, SpeedBound, StencilExtent,
+    UntestedContinuitySample, UntestedSampleReason, UnusableSampleReason, WindowContinuityDecision,
+    WindowContinuityVerdict,
 };
 
 const SP3_FRAME_LABEL_MAX_BYTES: usize = 64;
@@ -141,6 +143,8 @@ pub enum SidereonSp3ErrorReason {
     NotMultiple = 16,
     /// The requested start predates the GPS week-numbering epoch.
     BeforeGpsEpoch = 17,
+    /// The value is outside the range of its field.
+    OutOfRange = 18,
     /// A reason this binding does not name.
     Other = 255,
 }
@@ -425,6 +429,61 @@ pub enum SidereonSp3SpeedBoundKind {
     ExplicitMaxSpeed = 2,
 }
 
+/// The hold-out residual check of a SidereonSp3ContinuityOptions.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SidereonSp3ResidualToleranceKind {
+    /// No residual check.
+    Off = 0,
+    /// The one tolerance of residual_tolerance_m for every sample.
+    Fixed = 1,
+    /// A tolerance that follows the interpolation error of each prediction, from
+    /// limits of the satellite's orbit. The default.
+    Orbit = 2,
+}
+
+/// ABI version for `SidereonSp3OrbitResidualTolerance`.
+pub const SIDEREON_SP3_ORBIT_RESIDUAL_TOLERANCE_ABI_VERSION: u32 = 1;
+
+/// Limits of the orbits of one satellite or of all satellites of a system.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonSp3OrbitLimits {
+    /// A satellite, such as "E14", or the letter of a system, such as "E", for
+    /// all its satellites. The limits of a satellite go before those of its
+    /// system.
+    pub id: SidereonSatelliteToken,
+    /// Smallest semi-major axis, meters. Positive.
+    pub min_semi_major_axis_m: f64,
+    /// Largest eccentricity, at least zero and below one.
+    pub max_eccentricity: f64,
+}
+
+/// The hold-out residual tolerance that follows the interpolation error of each
+/// prediction. Fill with sidereon_sp3_orbit_residual_tolerance_init, then
+/// override fields.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonSp3OrbitResidualTolerance {
+    /// sizeof(SidereonSp3OrbitResidualTolerance).
+    pub struct_size: u32,
+    /// SIDEREON_SP3_ORBIT_RESIDUAL_TOLERANCE_ABI_VERSION.
+    pub abi_version: u32,
+    /// Tolerance on top of the interpolation error, meters.
+    pub base_m: f64,
+    /// Factor on the bound of the interpolation error.
+    pub bound_factor: f64,
+    /// Largest tolerance a sample passes with, meters; at least base_m.
+    pub maximum_m: f64,
+    /// Orbit limits used before the built-in ones, or NULL.
+    pub limits: *const SidereonSp3OrbitLimits,
+    /// Number of entries in limits.
+    pub limit_count: usize,
+    /// Whether the built-in limits are used for a satellite without an entry. The
+    /// samples of a satellite without any limits are not judged.
+    pub built_in_limits: bool,
+}
+
 /// Continuity checks (sidereon_core::ephemeris::ContinuityOptions). Fill with
 /// sidereon_sp3_continuity_options_for_orbit_class, then override fields.
 /// Invalid bounds return SIDEREON_STATUS_INVALID_ARGUMENT; the thread-local
@@ -441,10 +500,12 @@ pub struct SidereonSp3ContinuityOptions {
     /// Explicit earth-fixed speed bound, meters per second, read when
     /// speed_bound_kind is ExplicitMaxSpeed; finite and non-negative.
     pub explicit_max_speed_m_s: f64,
-    /// Whether the hold-out residual check runs. Exactly 0 or 1.
+    /// The hold-out residual check, a SidereonSp3ResidualToleranceKind value.
     pub residual_tolerance_enabled: u8,
-    /// Hold-out residual tolerance, meters, read when
-    /// residual_tolerance_enabled is 1; finite and non-negative.
+    /// One hold-out residual tolerance for every sample, meters; finite and
+    /// non-negative. Read when residual_tolerance_enabled is 1. With 2 it has to
+    /// be NaN, as the init function writes it, or 0: set
+    /// residual_tolerance_enabled to 1 to state a tolerance here.
     pub residual_tolerance_m: f64,
     /// Multiple of the nominal spacing above which a node gap is a coverage
     /// gap for the hold-out replay; as for the other gap_threshold_factor
@@ -1123,6 +1184,7 @@ fn sp3_continuity_reason(reason: ContinuityOptionRejection) -> SidereonSp3ErrorR
     match reason {
         ContinuityOptionRejection::NotFinite => SidereonSp3ErrorReason::NotFinite,
         ContinuityOptionRejection::Negative => SidereonSp3ErrorReason::Negative,
+        ContinuityOptionRejection::OutOfRange => SidereonSp3ErrorReason::OutOfRange,
         _ => SidereonSp3ErrorReason::Other,
     }
 }
@@ -2244,8 +2306,10 @@ pub unsafe extern "C" fn sidereon_sp3_stencil_extent(
 /// The JSON object contains `decision` (`"accept"` or `"refuse"`), `accepted`,
 /// the influencing defect and splice arrays (`influencing_defects`,
 /// `influencing_splices`), and the complete defect and splice arrays
-/// (`all_defects`, `all_splices`). Standalone checks always have empty splice
-/// arrays. `orbit_class` and `residual_tolerance_m` use the same selectors as
+/// (`all_defects`, `all_splices`). `influencing_untested` holds the samples the
+/// residual check could not judge that the window rests on, as `untested` of
+/// `sidereon_sp3_continuity_report_json`; with any of them the decision is
+/// `"refuse"`. Standalone checks always have empty splice arrays. `orbit_class` and `residual_tolerance_m` use the same selectors as
 /// `sidereon_sp3_check_continuity`.
 ///
 /// A defect object has `kind` (`"duplicate_epoch"`, `"single_sample_series"`,
@@ -2306,8 +2370,10 @@ pub unsafe extern "C" fn sidereon_sp3_continuity_verdict_json(
 /// The JSON object contains `decision` (`"accept"` or `"refuse"`), `accepted`,
 /// the influencing defect and splice arrays (`influencing_defects`,
 /// `influencing_splices`), and the complete defect and splice arrays
-/// (`all_defects`, `all_splices`). Standalone checks always have empty splice
-/// arrays. `orbit_class` and `residual_tolerance_m` use the same selectors as
+/// (`all_defects`, `all_splices`). `influencing_untested` holds the samples the
+/// residual check could not judge that the window rests on, as `untested` of
+/// `sidereon_sp3_continuity_report_json`; with any of them the decision is
+/// `"refuse"`. Standalone checks always have empty splice arrays. `orbit_class` and `residual_tolerance_m` use the same selectors as
 /// `sidereon_sp3_check_continuity`.
 ///
 /// A defect object has `kind` (`"duplicate_epoch"`, `"single_sample_series"`,
@@ -2356,22 +2422,15 @@ pub unsafe extern "C" fn sidereon_sp3_continuity_verdict_json_with_gap_threshold
             residual_tolerance_m,
             gap_threshold_factor,
         ));
-        let window = c_try!(EpochWindow::new(from_j2000_s, through_j2000_s)
-            .map_err(|error| map_sp3_argument_error(FN_NAME, error)));
-        let stencil = c_try!(StencilExtent::for_sp3(&sp3.inner)
-            .map_err(|error| map_sp3_argument_error(FN_NAME, error)));
-        let report = c_try!(
-            check_continuity(&sp3.inner.precise_ephemeris_samples(), &options)
-                .map_err(|error| map_continuity_options_error(FN_NAME, error))
-        );
-        let value = window_continuity_verdict_json(report.verdict_for_window(window, stencil));
-        c_try!(copy_json_value_to_c(
+        c_try!(copy_continuity_verdict(
             FN_NAME,
-            &value,
+            sp3,
+            &options,
+            [from_j2000_s, through_j2000_s],
             out,
             out_len,
             out_written,
-            out_required
+            out_required,
         ));
         SidereonStatus::Ok
     })
@@ -2381,8 +2440,12 @@ pub unsafe extern "C" fn sidereon_sp3_continuity_verdict_json_with_gap_threshold
 /// SidereonSp3ContinuityOptions; see
 /// sidereon_sp3_continuity_options_for_orbit_class) and copy the whole report
 /// as JSON: `attested`, `defects` (each as the verdict JSON describes it, ordered
-/// by satellite then epoch), `pairs_checked`, `residuals_checked` and
-/// `residuals_skipped`. Reports rather than refuses.
+/// by satellite then epoch), `pairs_checked`, `residuals_checked`,
+/// `residuals_skipped` and `untested`: every sample the residual check could not
+/// judge, with `satellite`, `epoch_j2000_s`, `reason` (`"no_prediction"`,
+/// `"outside_nodes"`, `"tolerance_above_maximum"` or `"no_orbit_limits"`) and
+/// `tolerance_m` (null but for `"tolerance_above_maximum"`). A product with such
+/// samples is not attested. Reports rather than refuses.
 ///
 /// Uses the standard variable-length byte-output contract; JSON bytes are not
 /// null-terminated.
@@ -2407,13 +2470,14 @@ pub unsafe extern "C" fn sidereon_sp3_continuity_report_json(
         let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
         let options = c_try!(require_ref(options, FN_NAME, "options"));
         let options = c_try!(continuity_options_struct_from_c(FN_NAME, options));
-        let report = c_try!(
-            check_continuity(&sp3.inner.precise_ephemeris_samples(), &options)
-                .map_err(|error| map_continuity_options_error(FN_NAME, error))
-        );
+        let assessment = c_try!(assess_continuity(
+            &sp3.inner.precise_ephemeris_samples(),
+            &options
+        )
+        .map_err(|error| map_continuity_options_error(FN_NAME, error)));
         c_try!(copy_json_value_to_c(
             FN_NAME,
-            &continuity_report_json(&report),
+            &continuity_report_json(&assessment),
             out,
             out_len,
             out_written,
@@ -2450,18 +2514,57 @@ pub unsafe extern "C" fn sidereon_sp3_continuity_verdict_json_with_options(
         let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
         let options = c_try!(require_ref(options, FN_NAME, "options"));
         let options = c_try!(continuity_options_struct_from_c(FN_NAME, options));
-        let window = c_try!(EpochWindow::new(from_j2000_s, through_j2000_s)
-            .map_err(|error| map_sp3_argument_error(FN_NAME, error)));
-        let stencil = c_try!(StencilExtent::for_sp3(&sp3.inner)
-            .map_err(|error| map_sp3_argument_error(FN_NAME, error)));
-        let report = c_try!(
-            check_continuity(&sp3.inner.precise_ephemeris_samples(), &options)
-                .map_err(|error| map_continuity_options_error(FN_NAME, error))
-        );
-        let value = window_continuity_verdict_json(report.verdict_for_window(window, stencil));
+        c_try!(copy_continuity_verdict(
+            FN_NAME,
+            sp3,
+            &options,
+            [from_j2000_s, through_j2000_s],
+            out,
+            out_len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// `sidereon_sp3_continuity_report_json` with the constants and orbit limits of
+/// the tolerance that follows the orbit. `orbit_tolerance` NULL takes the
+/// defaults; otherwise `options->residual_tolerance_enabled` has to be 2.
+///
+/// Safety: as `sidereon_sp3_continuity_report_json`; `orbit_tolerance` must be
+/// NULL or point to an initialized SidereonSp3OrbitResidualTolerance.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sp3_continuity_report_json_v2(
+    sp3: *const SidereonSp3,
+    options: *const SidereonSp3ContinuityOptions,
+    orbit_tolerance: *const SidereonSp3OrbitResidualTolerance,
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_sp3_continuity_report_json_v2";
+    clear_outputs!(
+        [out_written, out_required; out => out_len],
+        [sp3, options, orbit_tolerance]
+    );
+    sp3_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(FN_NAME, out_written, out_required));
+        let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
+        let options = c_try!(continuity_options_with_orbit_tolerance_from_c(
+            FN_NAME,
+            options,
+            orbit_tolerance
+        ));
+        let assessment = c_try!(assess_continuity(
+            &sp3.inner.precise_ephemeris_samples(),
+            &options
+        )
+        .map_err(|error| map_continuity_options_error(FN_NAME, error)));
         c_try!(copy_json_value_to_c(
             FN_NAME,
-            &value,
+            &continuity_report_json(&assessment),
             out,
             out_len,
             out_written,
@@ -2469,6 +2572,104 @@ pub unsafe extern "C" fn sidereon_sp3_continuity_verdict_json_with_options(
         ));
         SidereonStatus::Ok
     })
+}
+
+/// `sidereon_sp3_continuity_verdict_json_with_options` with the constants and
+/// orbit limits of the tolerance that follows the orbit. `orbit_tolerance` NULL
+/// takes the defaults; otherwise `options->residual_tolerance_enabled` has to be
+/// 2.
+///
+/// Safety: as `sidereon_sp3_continuity_verdict_json_with_options`;
+/// `orbit_tolerance` must be NULL or point to an initialized
+/// SidereonSp3OrbitResidualTolerance.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_sp3_continuity_verdict_json_v2(
+    sp3: *const SidereonSp3,
+    options: *const SidereonSp3ContinuityOptions,
+    orbit_tolerance: *const SidereonSp3OrbitResidualTolerance,
+    from_j2000_s: f64,
+    through_j2000_s: f64,
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_sp3_continuity_verdict_json_v2";
+    clear_outputs!(
+        [out_written, out_required; out => out_len],
+        [sp3, options, orbit_tolerance]
+    );
+    sp3_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(FN_NAME, out_written, out_required));
+        let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
+        let options = c_try!(continuity_options_with_orbit_tolerance_from_c(
+            FN_NAME,
+            options,
+            orbit_tolerance
+        ));
+        c_try!(copy_continuity_verdict(
+            FN_NAME,
+            sp3,
+            &options,
+            [from_j2000_s, through_j2000_s],
+            out,
+            out_len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Fill *out with the engine's defaults: 0.2 m on top of the interpolation error,
+/// at most 1 m, with the built-in orbit limits.
+///
+/// Safety: out must point to writable storage for a
+/// SidereonSp3OrbitResidualTolerance.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sp3_orbit_residual_tolerance_init(
+    out: *mut SidereonSp3OrbitResidualTolerance,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_sp3_orbit_residual_tolerance_init";
+    ffi_boundary(FN_NAME, SidereonStatus::Panic, || {
+        let defaults = OrbitResidualTolerance::default();
+        c_try!(require_uninit_out(out, FN_NAME, "out")).write(SidereonSp3OrbitResidualTolerance {
+            struct_size: std::mem::size_of::<SidereonSp3OrbitResidualTolerance>() as u32,
+            abi_version: SIDEREON_SP3_ORBIT_RESIDUAL_TOLERANCE_ABI_VERSION,
+            base_m: defaults.base_m,
+            bound_factor: defaults.bound_factor,
+            maximum_m: defaults.maximum_m,
+            limits: ptr::null(),
+            limit_count: 0,
+            built_in_limits: defaults.built_in_limits,
+        });
+        SidereonStatus::Ok
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn copy_continuity_verdict(
+    fn_name: &str,
+    sp3: &SidereonSp3,
+    options: &ContinuityOptions,
+    [from_j2000_s, through_j2000_s]: [f64; 2],
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> Result<(), SidereonStatus> {
+    let window = EpochWindow::new(from_j2000_s, through_j2000_s)
+        .map_err(|error| map_sp3_argument_error(fn_name, error))?;
+    let stencil = StencilExtent::for_sp3(&sp3.inner)
+        .map_err(|error| map_sp3_argument_error(fn_name, error))?;
+    let assessment = assess_continuity(&sp3.inner.precise_ephemeris_samples(), options)
+        .map_err(|error| map_continuity_options_error(fn_name, error))?;
+    let value = window_continuity_verdict_json(
+        assessment.verdict_for_window(window, stencil),
+        assessment.untested_influencing(window, stencil),
+    );
+    copy_json_value_to_c(fn_name, &value, out, out_len, out_written, out_required)
 }
 
 /// Write the epoch count declared on SP3 header line 1.
@@ -4025,8 +4226,8 @@ pub unsafe extern "C" fn sidereon_sp3_align_clock_reference(
 ///
 /// Safety: out_options must point to a SidereonSp3MergeOptions.
 /// Fill *out_options with sidereon-core's ContinuityOptions::for_orbit_class:
-/// the class speed bound, a 1 m hold-out residual tolerance and the default
-/// gap threshold. orbit_class is a SidereonSp3OrbitClass value.
+/// the class speed bound, the hold-out residual tolerance that follows the orbit
+/// (residual_tolerance_enabled 2) and the default gap threshold. orbit_class is a SidereonSp3OrbitClass value.
 ///
 /// Safety: out_options must point to a SidereonSp3ContinuityOptions.
 #[no_mangle]
@@ -4390,8 +4591,14 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_continuity_verdict_json(
             .map_err(|error| map_sp3_argument_error(FN_NAME, error)));
         let value = report
             .inner
-            .continuity_verdict_for_window(window)
-            .map(window_continuity_verdict_json)
+            .continuity
+            .as_ref()
+            .map(|continuity| {
+                window_continuity_verdict_json(
+                    continuity.verdict_for_window(window),
+                    continuity.untested_influencing(window),
+                )
+            })
             .unwrap_or(serde_json::Value::Null);
         c_try!(copy_json_value_to_c(
             FN_NAME,
@@ -4408,7 +4615,8 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_continuity_verdict_json(
 /// Copy the merge's continuity post-condition as JSON: `null` when the merge
 /// did not verify continuity, otherwise an object with `attested`, `defects`
 /// (every defect over the merged product, as the verdict JSON describes each),
-/// `pairs_checked`, `residuals_checked`, `residuals_skipped` and `violations`:
+/// `pairs_checked`, `residuals_checked`, `residuals_skipped`, `untested` (as in
+/// `sidereon_sp3_continuity_report_json`) and `violations`:
 /// every violation attributed to the contributors it rests on, splices and
 /// single-contributor discontinuities alike, each as a splice object of the
 /// verdict JSON (`defect`, `from_sources`, `to_sources`, `sources`,
@@ -5581,6 +5789,16 @@ fn orbit_class_to_c(class: OrbitClass) -> SidereonSp3OrbitClass {
     }
 }
 
+fn residual_tolerance_kind_to_c(options: &ContinuityOptions) -> SidereonSp3ResidualToleranceKind {
+    if options.residual_tolerance_m.is_some() {
+        SidereonSp3ResidualToleranceKind::Fixed
+    } else if options.orbit_residual_tolerance.is_some() {
+        SidereonSp3ResidualToleranceKind::Orbit
+    } else {
+        SidereonSp3ResidualToleranceKind::Off
+    }
+}
+
 fn continuity_options_to_c(options: &ContinuityOptions) -> SidereonSp3ContinuityOptions {
     let (speed_bound_kind, orbit_class, explicit_max_speed_m_s) = match options.speed_bound {
         None => (
@@ -5603,7 +5821,7 @@ fn continuity_options_to_c(options: &ContinuityOptions) -> SidereonSp3Continuity
         speed_bound_kind: speed_bound_kind as u32,
         orbit_class: orbit_class as u32,
         explicit_max_speed_m_s,
-        residual_tolerance_enabled: u8::from(options.residual_tolerance_m.is_some()),
+        residual_tolerance_enabled: residual_tolerance_kind_to_c(options) as u8,
         residual_tolerance_m: options.residual_tolerance_m.unwrap_or(f64::NAN),
         gap_threshold_factor: options.interpolation.gap_threshold_factor(),
     }
@@ -5628,19 +5846,105 @@ pub(crate) fn continuity_options_struct_from_c(
             return Err(SidereonStatus::InvalidArgument);
         }
     };
-    let residual_tolerance_m = if data_distribution::bool_from_c(
-        fn_name,
-        "residual_tolerance_enabled",
-        options.residual_tolerance_enabled,
-    )? {
-        Some(options.residual_tolerance_m)
-    } else {
-        None
+    let kind = u32::from(options.residual_tolerance_enabled);
+    let (residual_tolerance_m, orbit) = match kind {
+        k if k == SidereonSp3ResidualToleranceKind::Off as u32 => (None, None),
+        k if k == SidereonSp3ResidualToleranceKind::Fixed as u32 => {
+            (Some(options.residual_tolerance_m), None)
+        }
+        k if k == SidereonSp3ResidualToleranceKind::Orbit as u32 => {
+            if !options.residual_tolerance_m.is_nan() && options.residual_tolerance_m != 0.0 {
+                return Err(extra_invalid_arg(
+                    fn_name,
+                    "residual_tolerance_m is not read with residual_tolerance_enabled 2; set \
+                     residual_tolerance_enabled to 1 to judge every sample by it",
+                ));
+            }
+            (None, Some(OrbitResidualTolerance::default()))
+        }
+        other => {
+            return Err(extra_invalid_arg(
+                fn_name,
+                format!("residual_tolerance_enabled must be 0, 1 or 2, got {other}"),
+            ));
+        }
     };
     let interpolation = interpolation_options_from_c(fn_name, options.gap_threshold_factor)?;
     ContinuityOptions::new(speed_bound, residual_tolerance_m)
         .map_err(|error| map_continuity_options_error(fn_name, error))
+        .map(|options| match orbit {
+            Some(orbit) => options.with_orbit_residual_tolerance(orbit),
+            None => options,
+        })
         .map(|options| options.with_interpolation_options(interpolation))
+}
+
+unsafe fn orbit_residual_tolerance_from_c(
+    fn_name: &str,
+    tolerance: &SidereonSp3OrbitResidualTolerance,
+) -> Result<OrbitResidualTolerance, SidereonStatus> {
+    if tolerance.struct_size as usize != std::mem::size_of::<SidereonSp3OrbitResidualTolerance>()
+        || tolerance.abi_version != SIDEREON_SP3_ORBIT_RESIDUAL_TOLERANCE_ABI_VERSION
+    {
+        return Err(extra_invalid_arg(
+            fn_name,
+            format!(
+                "unsupported orbit_tolerance struct_size {} or abi_version {}",
+                tolerance.struct_size, tolerance.abi_version
+            ),
+        ));
+    }
+    let mut out = OrbitResidualTolerance::default();
+    out.base_m = tolerance.base_m;
+    out.bound_factor = tolerance.bound_factor;
+    out.maximum_m = tolerance.maximum_m;
+    out.built_in_limits = tolerance.built_in_limits;
+    for row in require_slice(
+        tolerance.limits,
+        tolerance.limit_count,
+        fn_name,
+        "orbit_tolerance.limits",
+    )? {
+        let limits = OrbitLimits::new(row.min_semi_major_axis_m, row.max_eccentricity)
+            .map_err(|error| map_continuity_options_error(fn_name, error))?;
+        let system = (row.id.bytes[1] == 0)
+            .then(|| GnssSystem::from_letter(char::from(row.id.bytes[0] as u8)))
+            .flatten();
+        let repeated = match system {
+            Some(system) => out.systems.insert(system, limits),
+            None => {
+                let satellite = parse_satellite_token(fn_name, row.id.bytes.as_ptr())?;
+                out.satellites.insert(satellite, limits)
+            }
+        };
+        if repeated.is_some() {
+            return Err(extra_invalid_arg(
+                fn_name,
+                "orbit_tolerance.limits names a satellite or system twice",
+            ));
+        }
+    }
+    Ok(out)
+}
+
+unsafe fn continuity_options_with_orbit_tolerance_from_c(
+    fn_name: &str,
+    options: *const SidereonSp3ContinuityOptions,
+    orbit_tolerance: *const SidereonSp3OrbitResidualTolerance,
+) -> Result<ContinuityOptions, SidereonStatus> {
+    let options = require_ref(options, fn_name, "options")?;
+    let checks = continuity_options_struct_from_c(fn_name, options)?;
+    let Some(tolerance) = orbit_tolerance.as_ref() else {
+        return Ok(checks);
+    };
+    if checks.orbit_residual_tolerance.is_none() {
+        return Err(extra_invalid_arg(
+            fn_name,
+            "orbit_tolerance is read only with residual_tolerance_enabled 2",
+        ));
+    }
+    let tolerance = orbit_residual_tolerance_from_c(fn_name, tolerance)?;
+    Ok(checks.with_orbit_residual_tolerance(tolerance))
 }
 
 fn continuity_options_from_c(
@@ -5679,6 +5983,8 @@ fn map_continuity_options_error(fn_name: &str, error: ContinuityOptionsError) ->
             | "sidereon_sp3_continuity_verdict_json_with_gap_threshold_factor"
             | "sidereon_sp3_continuity_report_json"
             | "sidereon_sp3_continuity_verdict_json_with_options"
+            | "sidereon_sp3_continuity_report_json_v2"
+            | "sidereon_sp3_continuity_verdict_json_v2"
     ) {
         record_sp3_continuity_options_error(error);
     }
@@ -5843,10 +6149,37 @@ fn merge_continuity_violation_json(violation: &MergeContinuityViolation) -> serd
     })
 }
 
+fn untested_samples_json<'a>(
+    samples: impl IntoIterator<Item = &'a UntestedContinuitySample>,
+) -> Vec<serde_json::Value> {
+    samples
+        .into_iter()
+        .map(|sample| {
+            let (reason, tolerance_m) = match sample.reason {
+                UntestedSampleReason::NoPrediction => ("no_prediction", None),
+                UntestedSampleReason::OutsideNodes => ("outside_nodes", None),
+                UntestedSampleReason::ToleranceAboveMaximum { tolerance_m } => {
+                    ("tolerance_above_maximum", Some(tolerance_m))
+                }
+                UntestedSampleReason::NoOrbitLimits => ("no_orbit_limits", None),
+                _ => ("unknown", None),
+            };
+            serde_json::json!({
+                "satellite": sample.sat.to_string(),
+                "epoch_j2000_s": sample.epoch_j2000_s,
+                "reason": reason,
+                "tolerance_m": tolerance_m,
+            })
+        })
+        .collect()
+}
+
 pub(crate) fn continuity_report_json(
-    report: &sidereon_core::ephemeris::ContinuityReport,
+    assessment: &sidereon_core::ephemeris::ContinuityAssessment,
 ) -> serde_json::Value {
+    let report = &assessment.report;
     serde_json::json!({
+        "untested": untested_samples_json(&assessment.untested),
         "attested": report.attested(),
         "defects": report
             .defects
@@ -5863,6 +6196,7 @@ pub(crate) fn merge_continuity_report_json(
     report: &sidereon_core::ephemeris::MergeContinuityReport,
 ) -> serde_json::Value {
     serde_json::json!({
+        "untested": untested_samples_json(report.untested()),
         "attested": report.attested(),
         "defects": report
             .report
@@ -5883,6 +6217,7 @@ pub(crate) fn merge_continuity_report_json(
 
 pub(crate) fn window_continuity_verdict_json(
     verdict: WindowContinuityVerdict<'_>,
+    influencing_untested: Vec<&UntestedContinuitySample>,
 ) -> serde_json::Value {
     let decision = match verdict.decision {
         WindowContinuityDecision::Accept => "accept",
@@ -5891,6 +6226,7 @@ pub(crate) fn window_continuity_verdict_json(
     serde_json::json!({
         "decision": decision,
         "accepted": verdict.accepted(),
+        "influencing_untested": untested_samples_json(influencing_untested),
         "influencing_defects": verdict
             .influencing_defects
             .into_iter()
@@ -5989,6 +6325,8 @@ pub(crate) fn map_sp3_argument_error(fn_name: &str, err: CoreError) -> SidereonS
             | "sidereon_sp3_continuity_verdict_json_with_gap_threshold_factor"
             | "sidereon_sp3_continuity_report_json"
             | "sidereon_sp3_continuity_verdict_json_with_options"
+            | "sidereon_sp3_continuity_report_json_v2"
+            | "sidereon_sp3_continuity_verdict_json_v2"
     ) {
         match &err {
             CoreError::Sp3EpochInterval(error) => record_sp3_epoch_interval_error(*error),
@@ -7288,9 +7626,12 @@ mod window_continuity_c_tests {
         let options = continuity_options_from_c("test", 0, -1.0, 0.0).expect("options");
         let window = EpochWindow::new(from_j2000_s, through_j2000_s).expect("window");
         let stencil = StencilExtent::for_sp3(&sp3.inner).expect("stencil");
-        let report = check_continuity(&sp3.inner.precise_ephemeris_samples(), &options)
+        let assessment = assess_continuity(&sp3.inner.precise_ephemeris_samples(), &options)
             .expect("valid continuity options");
-        window_continuity_verdict_json(report.verdict_for_window(window, stencil))
+        window_continuity_verdict_json(
+            assessment.verdict_for_window(window, stencil),
+            assessment.untested_influencing(window, stencil),
+        )
     }
 
     fn merge_verdict_json(
@@ -7434,7 +7775,7 @@ mod window_continuity_c_tests {
             .continuity_verdict_for_window(
                 EpochWindow::new(seam - 600.0, seam + 600.0).expect("window"),
             )
-            .map(window_continuity_verdict_json)
+            .map(|verdict| window_continuity_verdict_json(verdict, Vec::new()))
             .expect("core verdict");
         assert_eq!(verdict, expected);
         // The splice the report carries crosses the window, so it influences.
@@ -7879,6 +8220,7 @@ mod sp3_interpolation_c_tests {
         let stencil = StencilExtent::for_sp3(unsafe { &(*sp3).inner }).expect("stencil");
         let expected = serde_json::to_vec(&window_continuity_verdict_json(
             core_wide.verdict_for_window(window, stencil),
+            Vec::new(),
         ))
         .expect("core verdict JSON");
         assert_eq!(required, expected.len());
