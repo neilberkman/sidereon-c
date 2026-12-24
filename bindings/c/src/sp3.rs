@@ -5921,7 +5921,7 @@ unsafe fn orbit_residual_tolerance_from_c(
         let limits = OrbitLimits::new(row.min_semi_major_axis_m, row.max_eccentricity)
             .map_err(|error| map_continuity_options_error(fn_name, error))?;
         let system = (row.id.bytes[1] == 0)
-            .then(|| GnssSystem::from_letter(char::from(row.id.bytes[0] as u8)))
+            .then(|| GnssSystem::from_letter(char::from(crate::c_char_to_u8(row.id.bytes[0]))))
             .flatten();
         let repeated = match system {
             Some(system) => out.systems.insert(system, limits),

@@ -1006,12 +1006,13 @@ fn refused_inputs_have_one_status() {
             }
             statuses
         };
-        let auto = |float: &SidereonPppFloatConfig, options: &SidereonPppAutoInitOptions| {
+        let auto_with = |float: &SidereonPppFloatConfig,
+                         fixed: &SidereonPppFixedConfig,
+                         options: &SidereonPppAutoInitOptions| {
             let float_v2 = SidereonPppFloatConfigV2 {
                 legacy: ptr::read(float),
                 estimate_residual_ionosphere: false,
             };
-            let fixed = &fixed_config;
             let fixed_v2 = SidereonPppFixedConfigV2 {
                 legacy: ptr::read(fixed),
                 estimate_residual_ionosphere: false,
@@ -1067,6 +1068,10 @@ fn refused_inputs_have_one_status() {
                 sidereon_ppp_fixed_solution_free(out);
             }
             statuses
+        };
+
+        let auto = |float: &SidereonPppFloatConfig, options: &SidereonPppAutoInitOptions| {
+            auto_with(float, &fixed_config, options)
         };
 
         let without_guess = c_init(sidereon_ppp_auto_init_options_init);
@@ -1128,6 +1133,26 @@ fn refused_inputs_have_one_status() {
         assert_eq!(direct(&float, &fixed), [refused; 6]);
         for options in [&with_guess, &without_guess] {
             assert_eq!(auto(&float, options), [refused; 10]);
+        }
+
+        // An ambiguity of the fixed solve without a wavelength, or without an offset.
+        for missing in ["wavelength", "offset"] {
+            let mut fixed = c_fixed_config(&fixture, &inputs);
+            match missing {
+                "wavelength" => fixed.ambiguity.wavelength_count -= 1,
+                _ => fixed.ambiguity.offset_count -= 1,
+            }
+            assert_eq!(direct(&float_config, &fixed)[..3], [SidereonStatus::Ok; 3]);
+            assert_eq!(
+                direct(&float_config, &fixed)[3..],
+                [refused; 3],
+                "{missing}"
+            );
+            for options in [&with_guess, &without_guess] {
+                let statuses = auto_with(&float_config, &fixed, options);
+                assert_eq!(statuses[..5], [SidereonStatus::Ok; 5]);
+                assert_eq!(statuses[5..], [refused; 5], "{missing}");
+            }
         }
 
         // The start alone reads its weather and its guess.
