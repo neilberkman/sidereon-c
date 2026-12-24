@@ -1,5 +1,5 @@
 /*
- * Smoke coverage for the universal-parity additions to the C binding:
+ * Smoke coverage for batch positioning and the encoders:
  *   1. Batch SPP (sidereon_solve_spp_batch_serial / _parallel) over a shared SP3.
  *   2. GPS LNAV navigation message encode + decode round-trip.
  *   3. OMM serializers (sidereon_omm_to_kvn / _xml / _json) with a KVN reader.
@@ -17,7 +17,7 @@
 
 #include "sidereon.h"
 #include "spp_fixture.h"
-#include "w6_parity_gaps_pins.h"
+#include "w6_batch_and_encoding_pins.h"
 
 static int failures = 0;
 
@@ -222,7 +222,7 @@ static void test_lnav(void) {
 
     /* Output is one 0/1 bit per byte, MSB first. The three subframes are
      * sidereon-core's own encoding of these parameters (tests/valgen,
-     * w6_parity_gaps), compared bit for bit. */
+     * w6_batch_and_encoding), compared bit for bit. */
     check(memcmp(sf1, W6_PG_LNAV_SF1, sizeof(sf1)) == 0 &&
               memcmp(sf2, W6_PG_LNAV_SF2, sizeof(sf2)) == 0 &&
               memcmp(sf3, W6_PG_LNAV_SF3, sizeof(sf3)) == 0,
@@ -389,9 +389,9 @@ int main(int argc, char **argv) {
     test_crinex_encode(argv[3]);
 
     if (failures != 0) {
-        fprintf(stderr, "parity_gaps_smoke: %d failure(s)\n", failures);
+        fprintf(stderr, "batch_and_encoding_smoke: %d failure(s)\n", failures);
         return 1;
     }
-    printf("parity_gaps_smoke: OK\n");
+    printf("batch_and_encoding_smoke: OK\n");
     return 0;
 }
