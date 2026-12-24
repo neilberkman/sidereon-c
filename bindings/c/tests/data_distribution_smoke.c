@@ -242,6 +242,7 @@ static int merge_input_identity_checks(void) {
     options.clock_tolerance_s = 2.5e-9;
     options.min_agree = 2;
     options.clock_min_common = 3;
+    options.precedence_scope = SIDEREON_SP3_MERGE_PRECEDENCE_SCOPE_SATELLITE_ARC;
     options.outlier_reject_enabled = 1;
     options.outlier_reject_position_tolerance_m = 1.25;
     options.outlier_reject_clock_tolerance_s = 7.5e-9;
@@ -318,7 +319,6 @@ static int merge_input_identity_checks(void) {
     sidereon_sp3_merge_input_identity_free(reversed_identity);
 
     options.combine = SIDEREON_SP3_MERGE_COMBINE_PRECEDENCE;
-    options.precedence_scope = SIDEREON_SP3_MERGE_PRECEDENCE_SCOPE_SATELLITE_ARC;
     uint8_t precedence_id[128];
     size_t precedence_written = 0;
     size_t precedence_required = 0;
@@ -363,15 +363,7 @@ static int merge_input_identity_checks(void) {
     sidereon_sp3_merge_input_identity_free(reversed_precedence_identity);
     sidereon_sp3_merge_input_identity_free(precedence_identity);
 
-    /* The scope belongs to the precedence combination; the others refuse it. */
     options.combine = SIDEREON_SP3_MERGE_COMBINE_MEDIAN;
-    struct SidereonSp3MergeInputIdentity *refused_scope = NULL;
-    if (sidereon_sp3_merge_input_identity(artifacts, 2, &options, &refused_scope) !=
-            SIDEREON_STATUS_INVALID_ARGUMENT ||
-        refused_scope != NULL) {
-        return 88;
-    }
-    options.precedence_scope = SIDEREON_SP3_MERGE_PRECEDENCE_SCOPE_CELL;
     uint8_t policy_id[128];
     size_t policy_written = 0;
     size_t policy_required = 0;

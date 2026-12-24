@@ -363,8 +363,10 @@ pub struct SidereonSp3MergeOptions {
     pub clock_min_common: usize,
     /// One of SidereonSp3MergeCombine_*.
     pub combine: u32,
-    /// One of SidereonSp3MergePrecedenceScope_*. A scope other than the default is
-    /// refused when combine is not SIDEREON_SP3_MERGE_COMBINE_PRECEDENCE.
+    /// One of SidereonSp3MergePrecedenceScope_*. Only
+    /// SIDEREON_SP3_MERGE_COMBINE_PRECEDENCE reads it: with another combine,
+    /// sidereon_sp3_merge refuses a scope other than the default.
+    /// sidereon_sp3_merge_input_identity accepts it and writes it into the identity.
     pub precedence_scope: u32,
     /// Enable contested-cell outlier rejection.
     /// Exactly 0 or 1.
@@ -4538,6 +4540,16 @@ pub unsafe extern "C" fn sidereon_sp3_merge(
             core_sources.push(source.inner.clone());
         }
         let options = c_try!(sp3_merge_options_from_c("sidereon_sp3_merge", options));
+        if options.combine != MergeCombine::Precedence {
+            c_try!(reject_unused(
+                "sidereon_sp3_merge",
+                "combine SIDEREON_SP3_MERGE_COMBINE_PRECEDENCE",
+                &[(
+                    "precedence_scope",
+                    options.precedence_scope != MergeOptions::default().precedence_scope,
+                )],
+            ));
+        }
         let (inner, report) = c_try!(guard_core(
             || merge(&core_sources, &options),
             |err| map_sp3_argument_error("sidereon_sp3_merge", err),
@@ -6673,16 +6685,6 @@ pub(crate) unsafe fn sp3_merge_options_from_c(
     merge_options.min_agree = options.min_agree;
     merge_options.clock_min_common = options.clock_min_common;
     merge_options.combine = combine;
-    if combine != MergeCombine::Precedence {
-        reject_unused(
-            fn_name,
-            "combine SIDEREON_SP3_MERGE_COMBINE_PRECEDENCE",
-            &[(
-                "precedence_scope",
-                precedence_scope != merge_options.precedence_scope,
-            )],
-        )?;
-    }
     merge_options.precedence_scope = precedence_scope;
     merge_options.outlier_reject = outlier_reject;
     merge_options.target_epoch_interval_s = target_epoch_interval_s;
