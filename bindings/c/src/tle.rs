@@ -710,10 +710,17 @@ pub struct SidereonLookAngle {
 pub struct SidereonPassFinderOptions {
     /// Elevation mask in degrees.
     pub elevation_mask_deg: f64,
-    /// Dense sampling step in seconds.
+    /// Longest sampling step in seconds.
     pub step_seconds: f64,
-    /// Zero selects orbital-period sampling with 0.5 s refinement. A positive
-    /// tolerance selects dense sampling with bisection to this many seconds.
+    /// Zero selects orbital-period sampling with 0.5 s refinement, the default.
+    /// A positive tolerance selects dense sampling with bisection to this many
+    /// seconds.
+    ///
+    /// The default search finds dips below the mask between two maxima, and for
+    /// satellites of at most six revolutions per day at apogee also dips and
+    /// short passes between two of its samples. It can miss those of at most
+    /// 0.5 s. A positive tolerance can miss dips and short passes of any length
+    /// that lie between two of its samples; a smaller `step_seconds` finds them.
     pub time_tolerance_s: f64,
 }
 
@@ -745,10 +752,16 @@ pub struct SidereonExactPassOptionsV1 {
     pub abi_version: u32,
     /// Elevation mask in degrees.
     pub elevation_mask_deg: f64,
-    /// Coarse sampling step in seconds.
+    /// Longest sampling step in seconds.
     pub step_seconds: f64,
     /// Zero selects the default exact event-finder search. A positive tolerance
     /// selects dense sampling with bisection to this many seconds.
+    ///
+    /// The default search finds dips below the mask between two maxima, and for
+    /// satellites of at most six revolutions per day at apogee also dips and
+    /// short passes between two of its samples. It can miss those of at most
+    /// 0.5 s. A positive tolerance can miss dips and short passes of any length
+    /// that lie between two of its samples; a smaller `step_seconds` finds them.
     pub time_tolerance_s: f64,
     /// UT1 validity mode: false selects Strict (refuses instants outside the
     /// UT1 table), true selects Permissive (falls back to long-term UT1 and
@@ -1730,8 +1743,9 @@ pub unsafe extern "C" fn sidereon_look_angles_values(
     })
 }
 
-/// Find dense passes over a ground station within [start_unix_us, end_unix_us).
-/// options may be NULL for defaults. On success writes a newly owned pass-list
+/// Find passes over a ground station within [start_unix_us, end_unix_us).
+/// options may be NULL for defaults; time_tolerance_s there says which dips and
+/// short passes a search can miss. On success writes a newly owned pass-list
 /// handle to *out_passes. Release it with sidereon_pass_list_free.
 /// A search of more than `1e8` sampling steps is refused.
 ///
@@ -1824,6 +1838,8 @@ pub unsafe extern "C" fn sidereon_look_angle_options_v1_init(
 /// `options` may be NULL for engine defaults. Delegates to
 /// `sidereon::passes::find_exact_passes_for_satellite`. Release the returned
 /// handle with `sidereon_exact_pass_list_free`.
+/// The field `time_tolerance_s` of the options says which dips and short passes a
+/// search can miss.
 /// A search of more than `1e8` sampling steps is refused.
 ///
 /// Safety: `tle` must be a live handle; `station` must point to a
@@ -1874,6 +1890,8 @@ pub unsafe extern "C" fn sidereon_tle_find_exact_passes(
 /// Delegates to `sidereon::passes::find_exact_passes_for_satellite_with_validity`.
 /// Query any UT1 departure with `sidereon_exact_pass_list_ut1_degraded`, and
 /// release the handle with `sidereon_exact_pass_list_free`.
+/// The field `time_tolerance_s` of the options says which dips and short passes a
+/// search can miss.
 /// A search of more than `1e8` sampling steps is refused.
 ///
 /// Safety: `tle` must be a live handle; `station` must point to a

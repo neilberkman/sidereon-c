@@ -19703,12 +19703,18 @@ typedef struct SidereonExactPassOptionsV1 {
      */
     double elevation_mask_deg;
     /**
-     * Coarse sampling step in seconds.
+     * Longest sampling step in seconds.
      */
     double step_seconds;
     /**
      * Zero selects the default exact event-finder search. A positive tolerance
      * selects dense sampling with bisection to this many seconds.
+     *
+     * The default search finds dips below the mask between two maxima, and for
+     * satellites of at most six revolutions per day at apogee also dips and
+     * short passes between two of its samples. It can miss those of at most
+     * 0.5 s. A positive tolerance can miss dips and short passes of any length
+     * that lie between two of its samples; a smaller `step_seconds` finds them.
      */
     double time_tolerance_s;
     /**
@@ -27689,12 +27695,19 @@ typedef struct SidereonPassFinderOptions {
      */
     double elevation_mask_deg;
     /**
-     * Dense sampling step in seconds.
+     * Longest sampling step in seconds.
      */
     double step_seconds;
     /**
-     * Zero selects orbital-period sampling with 0.5 s refinement. A positive
-     * tolerance selects dense sampling with bisection to this many seconds.
+     * Zero selects orbital-period sampling with 0.5 s refinement, the default.
+     * A positive tolerance selects dense sampling with bisection to this many
+     * seconds.
+     *
+     * The default search finds dips below the mask between two maxima, and for
+     * satellites of at most six revolutions per day at apogee also dips and
+     * short passes between two of its samples. It can miss those of at most
+     * 0.5 s. A positive tolerance can miss dips and short passes of any length
+     * that lie between two of its samples; a smaller `step_seconds` finds them.
      */
     double time_tolerance_s;
 } SidereonPassFinderOptions;
@@ -70452,6 +70465,8 @@ enum SidereonStatus sidereon_satellite_constellation_catalog_number(const struct
  * records its typed error payload for
  * `sidereon_satellite_constellation_exact_passes_error_payload`. Release the
  * handle with `sidereon_satellite_constellation_exact_passes_free`.
+ * The field `time_tolerance_s` of the options says which dips and short passes a
+ * search can miss.
  * A satellite whose search takes more than `1e8` sampling steps fails.
  *
  * Safety: `constellation` must be a live handle; `station` must point to a
@@ -70741,12 +70756,14 @@ enum SidereonStatus sidereon_satellite_constellation_look_angles_values(const st
                                                                         size_t *out_required);
 
 /**
- * Find dense passes over a ground station within [start_unix_us, end_unix_us)
+ * Find passes over a ground station within [start_unix_us, end_unix_us)
  * for every satellite in the constellation, flattened across the fleet: each
  * SidereonFleetPass carries the fleet-order satellite_index it belongs to.
  * options may be NULL for defaults. A satellite that fails to scan contributes
  * no passes. On success writes a newly owned handle to *out_passes. Release it
  * with sidereon_satellite_constellation_passes_free.
+ * The field `time_tolerance_s` of the options says which dips and short passes a
+ * search can miss.
  * A satellite whose search takes more than `1e8` sampling steps fails.
  *
  * Safety: constellation must be a live handle; station must point to a
@@ -81245,6 +81262,8 @@ enum SidereonStatus sidereon_tle_file_skipped(const struct SidereonTleFile *file
  * `options` may be NULL for engine defaults. Delegates to
  * `sidereon::passes::find_exact_passes_for_satellite`. Release the returned
  * handle with `sidereon_exact_pass_list_free`.
+ * The field `time_tolerance_s` of the options says which dips and short passes a
+ * search can miss.
  * A search of more than `1e8` sampling steps is refused.
  *
  * Safety: `tle` must be a live handle; `station` must point to a
@@ -81263,6 +81282,8 @@ enum SidereonStatus sidereon_tle_find_exact_passes(const struct SidereonTle *tle
  * Delegates to `sidereon::passes::find_exact_passes_for_satellite_with_validity`.
  * Query any UT1 departure with `sidereon_exact_pass_list_ut1_degraded`, and
  * release the handle with `sidereon_exact_pass_list_free`.
+ * The field `time_tolerance_s` of the options says which dips and short passes a
+ * search can miss.
  * A search of more than `1e8` sampling steps is refused.
  *
  * Safety: `tle` must be a live handle; `station` must point to a
@@ -81276,8 +81297,9 @@ enum SidereonStatus sidereon_tle_find_exact_passes_with_validity(const struct Si
                                                                  struct SidereonExactPassList **out_passes);
 
 /**
- * Find dense passes over a ground station within [start_unix_us, end_unix_us).
- * options may be NULL for defaults. On success writes a newly owned pass-list
+ * Find passes over a ground station within [start_unix_us, end_unix_us).
+ * options may be NULL for defaults; time_tolerance_s there says which dips and
+ * short passes a search can miss. On success writes a newly owned pass-list
  * handle to *out_passes. Release it with sidereon_pass_list_free.
  * A search of more than `1e8` sampling steps is refused.
  *
