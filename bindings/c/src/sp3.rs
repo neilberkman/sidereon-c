@@ -363,7 +363,8 @@ pub struct SidereonSp3MergeOptions {
     pub clock_min_common: usize,
     /// One of SidereonSp3MergeCombine_*.
     pub combine: u32,
-    /// One of SidereonSp3MergePrecedenceScope_*.
+    /// One of SidereonSp3MergePrecedenceScope_*. A scope other than the default is
+    /// refused when combine is not SIDEREON_SP3_MERGE_COMBINE_PRECEDENCE.
     pub precedence_scope: u32,
     /// Enable contested-cell outlier rejection.
     /// Exactly 0 or 1.
@@ -6672,6 +6673,16 @@ pub(crate) unsafe fn sp3_merge_options_from_c(
     merge_options.min_agree = options.min_agree;
     merge_options.clock_min_common = options.clock_min_common;
     merge_options.combine = combine;
+    if combine != MergeCombine::Precedence {
+        reject_unused(
+            fn_name,
+            "combine SIDEREON_SP3_MERGE_COMBINE_PRECEDENCE",
+            &[(
+                "precedence_scope",
+                precedence_scope != merge_options.precedence_scope,
+            )],
+        )?;
+    }
     merge_options.precedence_scope = precedence_scope;
     merge_options.outlier_reject = outlier_reject;
     merge_options.target_epoch_interval_s = target_epoch_interval_s;

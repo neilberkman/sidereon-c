@@ -173,7 +173,8 @@ pub struct SidereonPseudorangeVarianceOptions {
     pub has_cn0: bool,
     /// Carrier-to-noise density, dB-Hz, used when has_cn0 is true.
     pub cn0_dbhz: f64,
-    /// C/N0 scaling term, meters squared.
+    /// C/N0 scaling term, meters squared. A stated value is refused where the model
+    /// does not use the C/N0.
     pub cn0_scale_m2: f64,
 }
 
@@ -239,6 +240,11 @@ pub unsafe extern "C" fn sidereon_pseudorange_variance(
             let opts = c_try!(pseudorange_variance_options_from_c(
                 "sidereon_pseudorange_variance",
                 options
+            ));
+            c_try!(reject_unused_cn0_scale(
+                "sidereon_pseudorange_variance",
+                &opts,
+                false
             ));
             match sidereon_core::quality::pseudorange_variance(elevation_deg, opts) {
                 Ok(v) => {

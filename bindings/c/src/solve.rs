@@ -1169,9 +1169,8 @@ pub struct SidereonFallbackOptions {
     /// Arithmetic of NeQuick-G on both sources, a SidereonNequickGArithmetic
     /// code.
     pub nequick_g_arithmetic: u32,
-    /// Limits and coarse search for the solve on either source, or NULL to
-    /// return every fix. With `use_validation_options` false the engine's
-    /// default limits apply, which is not the same as NULL.
+    /// Limits and coarse search for the solve on either source. NULL is the
+    /// engine's default limits and no coarse search.
     pub policy: *const SidereonSppSolvePolicy,
     /// Inputs of the solve on broadcast, or NULL for those of the precise
     /// solve. They are for models that depend on the source, such as ionosphere
@@ -1298,6 +1297,11 @@ pub unsafe extern "C" fn sidereon_solve_with_fallback_v2(
                 }
                 None => None,
             };
+            crate::spp::reject_unused_nequick_g_arithmetic(
+                FN,
+                arithmetic,
+                std::iter::once(&precise_inputs).chain(&broadcast_inputs),
+            )?;
             let staleness = StalenessPolicy {
                 max_staleness_s: options.staleness.max_staleness_s,
             };
@@ -1495,7 +1499,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float(
                 )?;
                 let solve_config =
                     ppp_float_config_from_c("sidereon_solve_ppp_auto_init_float", float_config)?;
-                let auto_options = ppp_auto_init_options_from_c(options);
+                let auto_options = checked_ppp_auto_init_options_from_c(
+                    "sidereon_solve_ppp_auto_init_float",
+                    options,
+                )?;
                 Ok((sp3, epochs, solve_config, auto_options))
             })();
             *out_solution = ptr::null_mut();
@@ -1549,7 +1556,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_with_strategy(
         match solve_ppp_auto_init_float_with_strategy(
             &sp3.inner,
             &epochs,
-            ppp_auto_init_options_from_c(options),
+            c_try!(checked_ppp_auto_init_options_from_c(
+                "sidereon_solve_ppp_auto_init_float_with_strategy",
+                options
+            )),
             solve_config,
             strategy,
         ) {
@@ -1627,7 +1637,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed(
                     ppp_float_config_from_c("sidereon_solve_ppp_auto_init_fixed", float_config)?;
                 let fixed_solve_config =
                     ppp_fixed_config_from_c("sidereon_solve_ppp_auto_init_fixed", fixed_config)?;
-                let auto_options = ppp_auto_init_options_from_c(options);
+                let auto_options = checked_ppp_auto_init_options_from_c(
+                    "sidereon_solve_ppp_auto_init_fixed",
+                    options,
+                )?;
                 Ok((
                     sp3,
                     epochs,
@@ -1700,7 +1713,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_strategy(
         match solve_ppp_auto_init_fixed_with_strategy(
             &sp3.inner,
             &epochs,
-            ppp_auto_init_options_from_c(options),
+            c_try!(checked_ppp_auto_init_options_from_c(
+                "sidereon_solve_ppp_auto_init_fixed_with_strategy",
+                options
+            )),
             float_solve_config,
             fixed_solve_config,
             strategy,
@@ -1759,7 +1775,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_with_source(
         let options = c_try!(require_ref(options, FN, "options"));
         let epochs = c_try!(ppp_epochs_from_c(FN, config.epochs, config.epoch_count));
         let solve_config = c_try!(ppp_float_config_from_c(FN, config));
-        let auto_options = ppp_auto_init_options_from_c(options);
+        let auto_options = c_try!(checked_ppp_auto_init_options_from_c(
+            "sidereon_solve_ppp_auto_init_float_with_source",
+            options
+        ));
         let outcome = c_try!(crate::ephemeris_source::with_observable_ephemeris_source(
             FN,
             source,
@@ -1810,7 +1829,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_with_source_and_stra
             float_config,
             false,
             ptr::null(),
-            ppp_auto_init_options_from_c(options),
+            c_try!(checked_ppp_auto_init_options_from_c(
+                "sidereon_solve_ppp_auto_init_float_with_source_and_strategy",
+                options
+            )),
             strategy,
             out,
         )
@@ -1984,7 +2006,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_source(
         ));
         let float_solve_config = c_try!(ppp_float_config_from_c(FN, float_config));
         let fixed_solve_config = c_try!(ppp_fixed_config_from_c(FN, fixed_config));
-        let auto_options = ppp_auto_init_options_from_c(options);
+        let auto_options = c_try!(checked_ppp_auto_init_options_from_c(
+            "sidereon_solve_ppp_auto_init_fixed_with_source",
+            options
+        ));
         let outcome = c_try!(crate::ephemeris_source::with_observable_ephemeris_source(
             FN,
             source,
@@ -2038,7 +2063,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_source_and_stra
             fixed_config,
             [false; 2],
             ptr::null(),
-            ppp_auto_init_options_from_c(options),
+            c_try!(checked_ppp_auto_init_options_from_c(
+                "sidereon_solve_ppp_auto_init_fixed_with_source_and_strategy",
+                options
+            )),
             strategy,
             out,
         )
@@ -2530,8 +2558,9 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_serial_v3(
 /// `sidereon_solve_spp_batch_serial_v3` is exact. An unknown code is refused
 /// with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
 /// NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
-/// corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
-/// same result.
+/// corrects the ionosphere and has no SBAS grid. Where the ionosphere is
+/// corrected without it, the fast code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: `sp3` is a live handle; `inputs` points to `input_count`
 /// `SidereonSppInputsV3` (or NULL when 0); `policy` points to a
@@ -2624,8 +2653,9 @@ pub unsafe extern "C" fn sidereon_solve_spp_batch_parallel_v3(
 /// `sidereon_solve_spp_batch_parallel_v3` is exact. An unknown code is refused
 /// with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
 /// NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
-/// corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
-/// same result.
+/// corrects the ionosphere and has no SBAS grid. Where the ionosphere is
+/// corrected without it, the fast code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: `sp3` is a live handle; `inputs` points to `input_count`
 /// `SidereonSppInputsV3` (or NULL when 0); `policy` points to a
@@ -2867,6 +2897,7 @@ pub(crate) unsafe fn ppp_float_config_from_c(
     fn_name: &str,
     config: &SidereonPppFloatConfig,
 ) -> Result<PppFloatSolveConfigInner, SidereonStatus> {
+    reject_unused_ztd_tolerance(fn_name, &config.tropo, &config.options)?;
     Ok(PppFloatSolveConfigInner::new(
         ppp_weights_from_c(&config.weights),
         ppp_tropo_from_c(fn_name, &config.tropo)?,
@@ -2938,6 +2969,7 @@ unsafe fn ppp_fixed_config_from_c(
     fn_name: &str,
     config: &SidereonPppFixedConfig,
 ) -> Result<PppFixedSolveConfigInner, SidereonStatus> {
+    reject_unused_ztd_tolerance(fn_name, &config.tropo, &config.options)?;
     let wavelengths_m = ppp_f64_map_from_c(
         fn_name,
         config.ambiguity.wavelengths_m,
@@ -3055,6 +3087,55 @@ unsafe fn run_moving_baseline(
     })
 }
 
+/// Refuse the options of the seed solve beside an explicit seed, with which no
+/// seed solve runs.
+fn reject_seed_options_beside_guess(
+    fn_name: &str,
+    options: &SidereonPppAutoInitOptions,
+) -> Result<(), SidereonStatus> {
+    let default = PppAutoInitOptions::default();
+    reject_unused(
+        fn_name,
+        "has_initial_guess false",
+        &[
+            (
+                "spp_initial_guess",
+                options.has_initial_guess && options.spp_initial_guess != default.spp_initial_guess,
+            ),
+            (
+                "spp_troposphere",
+                options.has_initial_guess && options.spp_troposphere && !default.spp_troposphere,
+            ),
+        ],
+    )
+}
+
+/// The auto-init options of a solve.
+fn checked_ppp_auto_init_options_from_c(
+    fn_name: &str,
+    options: &SidereonPppAutoInitOptions,
+) -> Result<PppAutoInitOptions, SidereonStatus> {
+    reject_seed_options_beside_guess(fn_name, options)?;
+    Ok(ppp_auto_init_options_from_c(options))
+}
+
+/// Refuse a tolerance of the zenith delay where the solve does not estimate it.
+fn reject_unused_ztd_tolerance(
+    fn_name: &str,
+    tropo: &SidereonPppTroposphereOptions,
+    options: &SidereonPppFloatOptions,
+) -> Result<(), SidereonStatus> {
+    let default = PppFloatSolveOptions::default().ztd_tolerance_m;
+    reject_unused(
+        fn_name,
+        "tropo.estimate_ztd",
+        &[(
+            "options.ztd_tolerance_m",
+            !(tropo.enabled && tropo.estimate_ztd) && is_stated(options.ztd_tolerance_m, default),
+        )],
+    )
+}
+
 fn ppp_auto_init_options_from_c(options: &SidereonPppAutoInitOptions) -> PppAutoInitOptions {
     let mut o = PppAutoInitOptions::default();
     o.initial_guess = options.has_initial_guess.then_some(PppInitialGuess {
@@ -3071,7 +3152,7 @@ fn ppp_auto_init_options_from_c(options: &SidereonPppAutoInitOptions) -> PppAuto
     o
 }
 
-unsafe fn ppp_auto_init_options_v2_from_c(
+pub(crate) unsafe fn ppp_auto_init_options_v2_from_c(
     fn_name: &str,
     options: *const SidereonPppAutoInitOptionsV2,
 ) -> Result<PppAutoInitOptions, SidereonStatus> {
@@ -3089,9 +3170,18 @@ unsafe fn ppp_auto_init_options_v2_from_c(
             ),
         ));
     }
-    let mut out = ppp_auto_init_options_from_c(&options.base);
+    let mut out = checked_ppp_auto_init_options_from_c(fn_name, &options.base)?;
     out.follow_ppp_troposphere = options.follow_ppp_troposphere;
     out.spp_policy = solve_policy_from_c(fn_name, &options.spp_policy)?;
+    reject_unused(
+        fn_name,
+        "has_initial_guess false",
+        &[(
+            "spp_policy",
+            options.base.has_initial_guess
+                && crate::spp::stated_solve_policy(fn_name, &options.spp_policy)?.is_some(),
+        )],
+    )?;
     Ok(out)
 }
 
@@ -3466,6 +3556,13 @@ pub(crate) fn rtk_static_arc_config_from_c(
     fn_name: &str,
     config: &SidereonRtkStaticArcConfig,
 ) -> Result<RtkStaticArcConfig, SidereonStatus> {
+    reject_filter_options_in_static_rtk(
+        fn_name,
+        config.arc.baseline_prior_sigma_m,
+        config.arc.ambiguity_prior_sigma_m,
+        &config.arc.update_options,
+    )?;
+    reject_unused_partial_ambiguities(fn_name, &config.fixed_options)?;
     let arc = unsafe { rtk_arc_config_from_c(fn_name, &config.arc)? };
     let opts = ValidatedFixedSolveOpts {
         float: rtk_float_options_from_c(&config.float_options),
@@ -3616,6 +3713,7 @@ unsafe fn solve_spp_batch_v3_impl(
             let solve_inputs = crate::spp::build_spp_solve_inputs_v3(fn_name, row)?;
             epochs.push(solve_inputs);
         }
+        crate::spp::reject_unused_nequick_g_arithmetic(fn_name, arithmetic, &epochs)?;
         Ok((
             NequickGArithmeticSource::new(&sp3.inner, arithmetic),
             row_policies,
@@ -3753,7 +3851,17 @@ unsafe fn data_problem_from_c(
     Ok(DataProblem {
         kind,
         x0,
-        loss: trls_loss_from_c(fn_name, "loss", problem.loss)?,
+        loss: {
+            let loss = trls_loss_from_c(fn_name, "loss", problem.loss)?;
+            if problem.loss == SidereonTrlsLoss::Linear as u32 {
+                reject_unused(
+                    fn_name,
+                    "a loss other than linear",
+                    &[("f_scale", is_stated(problem.f_scale, 1.0))],
+                )?;
+            }
+            loss
+        },
         f_scale: problem.f_scale,
         x_scale,
         max_nfev,
@@ -4026,6 +4134,17 @@ pub(crate) fn ppp_tropo_from_c(
         o.mapping = mapping;
         Ok(o)
     } else {
+        reject_unused(
+            fn_name,
+            "tropo.enabled",
+            &[
+                ("tropo.estimate_ztd", tropo.estimate_ztd),
+                (
+                    "tropo.estimate_tropo_gradients",
+                    tropo.estimate_tropo_gradients,
+                ),
+            ],
+        )?;
         Ok(PppTroposphereOptionsInner::disabled())
     }
 }
@@ -6634,12 +6753,13 @@ fn a_cost_beyond_binary64_is_named_in_the_error() {
         }
     };
     let options = sidereon_trls_solve_options_v1_default();
-    // Every finite difference is zero, so the solve ends where it starts.
+    // Every finite difference is zero, so the solve ends where it starts, with the
+    // cost it cannot state.
     let (a, b) = ([1.0, 2.0, 3.0], [1e160; 3]);
-    assert_eq!(solve(a, b, None), Some(f64::INFINITY));
+    assert_eq!(solve(a, b, None), None);
     assert_eq!(solve(a, b, Some(&options)), None);
     // The minimum has a cost within binary64, the start has none.
     let (a, b) = ([1e160, 2e160, 3e160], [4e159, 8e159, 1.2e160]);
-    assert_eq!(solve(a, b, None), None);
+    assert!(solve(a, b, None).unwrap().is_finite());
     assert!(solve(a, b, Some(&options)).unwrap().is_finite());
 }

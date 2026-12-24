@@ -61,13 +61,15 @@ pub struct SidereonSourceSensor {
 pub struct SidereonSourceLocateOptions {
     /// SidereonSourceSolveMode as a uint32_t.
     pub mode: u32,
-    /// Reference sensor index when mode is SIDEREON_SOURCE_SOLVE_MODE_TDOA.
+    /// Reference sensor index when mode is SIDEREON_SOURCE_SOLVE_MODE_TDOA; another
+    /// index than 0 is refused in the other mode.
     pub reference_sensor: usize,
     /// Timing standard deviation in seconds for covariance and CRLB scaling.
     pub timing_sigma_s: f64,
     /// SidereonSourceLoss as a uint32_t.
     pub loss: u32,
-    /// Residual scale in seconds for non-linear loss functions.
+    /// Residual scale in seconds for non-linear loss functions. A stated value is
+    /// refused with the linear loss.
     pub f_scale_s: f64,
     /// Whether ftol is present.
     pub has_ftol: bool,
@@ -923,6 +925,13 @@ fn source_options_from_c(
     o.mode = source_solve_mode_from_c(fn_name, options.mode, options.reference_sensor)?;
     o.timing_sigma_s = options.timing_sigma_s;
     o.loss = source_loss_from_c(fn_name, "options.loss", options.loss)?;
+    if options.loss == SidereonSourceLoss::Linear as u32 {
+        reject_unused(
+            fn_name,
+            "a loss other than linear",
+            &[("f_scale_s", is_stated(options.f_scale_s, o.f_scale_s))],
+        )?;
+    }
     o.f_scale_s = options.f_scale_s;
     o.ftol = options.has_ftol.then_some(options.ftol);
     o.xtol = options.has_xtol.then_some(options.xtol);
@@ -1069,7 +1078,14 @@ fn source_solve_mode_from_c(
     reference_sensor: usize,
 ) -> Result<CoreSourceSolveMode, SidereonStatus> {
     match mode {
-        value if value == SidereonSourceSolveMode::Toa as u32 => Ok(CoreSourceSolveMode::Toa),
+        value if value == SidereonSourceSolveMode::Toa as u32 => {
+            reject_unused(
+                fn_name,
+                "the mode SIDEREON_SOURCE_SOLVE_MODE_TDOA",
+                &[("reference_sensor", reference_sensor != 0)],
+            )?;
+            Ok(CoreSourceSolveMode::Toa)
+        }
         value if value == SidereonSourceSolveMode::Tdoa as u32 => {
             Ok(CoreSourceSolveMode::Tdoa { reference_sensor })
         }

@@ -422,6 +422,10 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_config_set_dynamics(
     })
 }
 /// Set measurement weights, troposphere, and corrections from the existing lossless PPP config.
+/// The kinematic solve has no elevation cutoff, no residual screen and none of the
+/// iteration options of the static solves; one of them stated in `input` is refused
+/// with SIDEREON_STATUS_INVALID_ARGUMENT. The epochs and the initial state of `input`
+/// are not read.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_ppp_kinematic_config_set_measurement_config(
     config: *mut SidereonPppKinematicConfig,
@@ -430,6 +434,41 @@ pub unsafe extern "C" fn sidereon_ppp_kinematic_config_set_measurement_config(
     let f = "sidereon_ppp_kinematic_config_set_measurement_config";
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         let input = c_try!(require_ref(input, f, "input"));
+        let options = crate::ppp::default_ppp_float_options();
+        c_try!(reject_unused(
+            f,
+            "the static PPP solves",
+            &[
+                ("elevation_cutoff_deg", input.has_elevation_cutoff_deg),
+                ("residual_screen", input.residual_screen),
+                (
+                    "options.max_iterations",
+                    is_stated(input.options.max_iterations, options.max_iterations),
+                ),
+                (
+                    "options.position_tolerance_m",
+                    is_stated(
+                        input.options.position_tolerance_m,
+                        options.position_tolerance_m,
+                    ),
+                ),
+                (
+                    "options.clock_tolerance_m",
+                    is_stated(input.options.clock_tolerance_m, options.clock_tolerance_m),
+                ),
+                (
+                    "options.ambiguity_tolerance_m",
+                    is_stated(
+                        input.options.ambiguity_tolerance_m,
+                        options.ambiguity_tolerance_m,
+                    ),
+                ),
+                (
+                    "options.ztd_tolerance_m",
+                    is_stated(input.options.ztd_tolerance_m, options.ztd_tolerance_m),
+                ),
+            ],
+        ));
         let weights = crate::solve::ppp_weights_from_c(&input.weights);
         let tropo = c_try!(crate::solve::ppp_tropo_from_c(f, &input.tropo));
         let corrections = c_try!(crate::solve::ppp_range_corrections_from_c(

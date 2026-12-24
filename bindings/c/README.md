@@ -94,6 +94,16 @@ a `SidereonDop` of geometry scalars. Free every handle with its `_free`
 function. See `include/sidereon.h` for the full surface and per-function safety
 notes.
 
+## Options that a call does not read
+
+A stated field that the chosen mode does not read is refused with
+`SIDEREON_STATUS_INVALID_ARGUMENT`, and the message names the field: for example
+surface weather with the RTKLIB troposphere model, or the scale of a loss with the
+linear loss. A field counts as stated when a flag says so, or when it is neither 0
+nor the default. C cannot tell a flag that was set to false from one that was left
+out, so the data of a correction that is switched off are accepted. Values beside a
+`has_` flag that is false are not looked at.
+
 ## Public parity routes
 
 ### CCSDS TDM
@@ -537,7 +547,8 @@ by `sidereon_blq_result_error_text`.
 `SidereonSppModelOptions` selects the receiver QZSS clock (`GPS` or `Separate`)
 and troposphere model (`RTKLIB` or `SaastamoinenNiell`). Initialize it with
 `sidereon_spp_model_options_init`; its fields are checked `uint32_t` tags, so an
-unknown value is refused rather than interpreted as an enum. The additive
+unknown value is refused rather than interpreted as an enum. The default
+troposphere model is `SaastamoinenNiell`. The additive
 `*_with_models` SPP, broadcast-SPP, and RINEX-SPP entry points,
 `sidereon_solve_spp_v2_with_models_at_exact_epoch`,
 `sidereon_solve_broadcast_with_models_at_exact_epoch`,
@@ -545,8 +556,8 @@ unknown value is refused rather than interpreted as an enum. The additive
 `sidereon_ssr_solve_broadcast_v2_with_models_at_exact_epoch`, and
 `sidereon_solve_spp_batch_v2_serial` accept these choices. Static callers use
 `SidereonStaticPositionOptionsV2` and
-`sidereon_static_position_options_v2_init`. Existing input and options layouts
-retain their GPS-clock and RTKLIB-troposphere defaults.
+`sidereon_static_position_options_v2_init`. Input and options layouts without these
+fields use the same defaults.
 
 `sidereon_ppp_corrections_build_with_validity_and_tide_constants` selects strict
 or permissive validity and either `Conventions` or `IersRoutine` station-tide

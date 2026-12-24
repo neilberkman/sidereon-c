@@ -119,7 +119,9 @@ pub struct SidereonRadiationShadowOptions {
     pub shadow_function: u32,
     /// Earth figure as SidereonEarthShadowModel.
     pub earth_shadow_model: u32,
-    /// Whether the Moon is included under apparent-disc occultation.
+    /// Whether the Moon is included under apparent-disc occultation. The conical
+    /// shadow has no Moon: with it, true is refused with
+    /// SIDEREON_STATUS_INVALID_ARGUMENT. The default options have true.
     pub moon_eclipse_enabled: bool,
 }
 
@@ -158,6 +160,12 @@ macro_rules! configure_shadow {
         let shadow_function = shadow_function_from_c($operation, options.shadow_function)?;
         let earth_model =
             crate::almanac::earth_shadow_model_from_c($operation, options.earth_shadow_model)?;
+        if shadow_function == ShadowFunction::Conical && options.moon_eclipse_enabled {
+            return Err(extra_invalid_arg(
+                $operation,
+                "shadow_function SIDEREON_SHADOW_FUNCTION_CONICAL and moon_eclipse_enabled contradict each other",
+            ));
+        }
         Ok($model
             .with_shadow_function(shadow_function)
             .with_earth_shadow_model(earth_model)

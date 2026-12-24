@@ -67,6 +67,11 @@ pub unsafe extern "C" fn sidereon_weight_vector(
             entries,
             count
         ));
+        c_try!(reject_unused_cn0_scale(
+            "sidereon_weight_vector",
+            &opts,
+            entries.is_empty() || entries.iter().any(|entry| entry.cn0_dbhz.is_some())
+        ));
         let map = sidereon_core::quality::weight_vector(&entries, opts);
         write_entry_map_positional(&entries, &map, out_values, out_present);
         SidereonStatus::Ok
@@ -2981,6 +2986,11 @@ pub unsafe extern "C" fn sidereon_sigmas(
             options
         ));
         let entries = c_try!(weight_entries_from_c("sidereon_sigmas", entries, count));
+        c_try!(reject_unused_cn0_scale(
+            "sidereon_sigmas",
+            &opts,
+            entries.is_empty() || entries.iter().any(|entry| entry.cn0_dbhz.is_some())
+        ));
         let map = sidereon_core::quality::sigmas(&entries, opts);
         write_entry_map_positional(&entries, &map, out_values, out_present);
         SidereonStatus::Ok

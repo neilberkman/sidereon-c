@@ -103,7 +103,8 @@ pub struct SidereonDataProblem {
     /// SciPy `loss`. Stored as a uint32_t; use the SidereonTrlsLoss
     /// discriminants.
     pub loss: u32,
-    /// SciPy `f_scale` (only consulted for a robust loss).
+    /// SciPy `f_scale` (a stated value is refused with the
+    /// linear loss).
     pub f_scale: f64,
     /// SciPy `x_scale` mode. Stored as a uint32_t; use the SidereonTrlsXScale
     /// discriminants.

@@ -57,6 +57,7 @@ pub struct SidereonSgp4FitConfig {
     pub fit_bstar: bool,
     pub bstar_seed: f64,
     pub use_velocity: bool,
+    /// Whether velocity_weight_s is given. Refused without use_velocity.
     pub has_velocity_weight_s: bool,
     pub velocity_weight_s: f64,
     pub weights: *const f64,
@@ -74,6 +75,7 @@ pub struct SidereonSgp4FitConfig {
     pub x_scale_values: *const f64,
     pub x_scale_value_count: usize,
     pub loss: u32,
+    /// Scale of the loss. A stated value is refused with the linear loss.
     pub f_scale: f64,
     pub catalog_number: u32,
     pub classification: [c_char; TLE_FIELD_C_BYTES],
@@ -512,6 +514,21 @@ unsafe fn sgp4_fit_config_from_c(
     } else {
         Some(require_slice(config.weights, config.weight_count, fn_name, "weights")?.to_vec())
     };
+    let default = sidereon_core::astro::sgp4::FitConfig::default();
+    if sgp4_loss_from_c(fn_name, config.loss)? == default.loss {
+        reject_unused(
+            fn_name,
+            "a loss other than linear",
+            &[("f_scale", is_stated(config.f_scale, default.f_scale))],
+        )?;
+    }
+    if !config.use_velocity {
+        reject_unused(
+            fn_name,
+            "use_velocity",
+            &[("velocity_weight_s", config.has_velocity_weight_s)],
+        )?;
+    }
     Ok(sidereon_core::astro::sgp4::FitConfig::default()
         .with_epoch(sgp4_fit_epoch_from_c(fn_name, config)?)
         .with_fit_bstar(config.fit_bstar)

@@ -8,6 +8,9 @@ pub struct SidereonStaticPositionSolution {
 }
 
 /// One static-position epoch, expressed with the existing SPP V2 input bundle.
+/// A policy stated in `inputs.policy` applies to the whole solve; epochs that state
+/// different policies are refused with SIDEREON_STATUS_INVALID_ARGUMENT, as is
+/// `inputs.robust_enabled`, which the solve options take.
 /// To pass Galileo NeQuick-G coefficients or an SBAS ionospheric grid per
 /// epoch, use `SidereonStaticPositionEpochV3` with
 /// `sidereon_solve_static_position_sp3_v3` or
@@ -31,10 +34,16 @@ pub const SIDEREON_STATIC_POSITION_EPOCH_V3_ABI_VERSION: u32 = 1;
 /// BeiDou Klobuchar, GLONASS channels, meteorology, and pseudorange code).
 /// Initialize with `sidereon_static_position_epoch_v3_init`.
 ///
-/// Robust reweighting, QZSS clock model, and troposphere model are solve-wide
-/// settings on `SidereonStaticPositionOptionsV2`; setting `inputs.base.robust_enabled`
-/// or a per-epoch `inputs.models` value that disagrees with the solve options
-/// is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// The solve has one QZSS clock model, one troposphere model and one policy. A model
+/// left at its default in `SidereonStaticPositionOptionsV2`, and the policy, are taken
+/// from the epochs that state them, that is, differ from the default in
+/// `inputs.models` or `inputs.base.policy`. Epochs that state different limits or
+/// coarse searches are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. An epoch without the troposphere correction does
+/// not count for the troposphere model, nor one without a QZSS pseudorange for the QZSS
+/// clock. Robust reweighting is stated in the solve options only;
+/// `inputs.base.robust_enabled` is refused. The start is
+/// `SidereonStaticPositionOptions.initial_position_m`; of `inputs.base.base.initial_guess`
+/// only the clock is read.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonStaticPositionEpochV3 {
@@ -115,7 +124,7 @@ pub unsafe extern "C" fn sidereon_static_position_options_v2_init(
             *out = SidereonStaticPositionOptionsV2 {
                 base: SidereonStaticPositionOptions {
                     initial_position_m: core_defaults.initial_position_m,
-                    with_geodetic: default_with_geodetic(),
+                    with_geodetic: DEFAULT_WITH_GEODETIC,
                     robust_enabled: false,
                     robust,
                 },
@@ -337,7 +346,7 @@ pub unsafe extern "C" fn sidereon_static_position_options_init(
             let defaults = CoreStaticSolveOptions::default();
             *out_options = SidereonStaticPositionOptions {
                 initial_position_m: defaults.initial_position_m,
-                with_geodetic: default_with_geodetic(),
+                with_geodetic: DEFAULT_WITH_GEODETIC,
                 robust_enabled: false,
                 robust: default_robust_config(),
             };
@@ -482,8 +491,8 @@ pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v2(
 /// using `SidereonStaticPositionEpochV3` (supporting per-epoch Galileo
 /// NeQuick-G and SBAS ionospheric grids) and optional
 /// `SidereonStaticPositionOptionsV2` (NULL selects engine defaults).
-/// Per-epoch non-default `epochs[i].inputs.base.policy` settings are refused
-/// with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// Settings of the whole solve that epochs state are taken as described at
+/// `SidereonStaticPositionEpochV3`.
 ///
 /// Safety: `sp3` must be a live handle; `epochs` points to `epoch_count`
 /// entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -515,8 +524,9 @@ pub unsafe extern "C" fn sidereon_solve_static_position_sp3_v3(
 /// `sidereon_solve_static_position_sp3_v3` is exact. An unknown code is refused
 /// with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
 /// NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
-/// corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
-/// same result.
+/// corrects the ionosphere and has no SBAS grid. Where the ionosphere is
+/// corrected without it, the fast code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: `sp3` must be a live handle; `epochs` points to `epoch_count`
 /// entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -578,8 +588,8 @@ unsafe fn solve_static_position_sp3_v3_impl(
 /// using `SidereonStaticPositionEpochV3` (supporting per-epoch Galileo
 /// NeQuick-G and SBAS ionospheric grids) and optional
 /// `SidereonStaticPositionOptionsV2` (NULL selects engine defaults).
-/// Per-epoch non-default `epochs[i].inputs.base.policy` settings are refused
-/// with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// Settings of the whole solve that epochs state are taken as described at
+/// `SidereonStaticPositionEpochV3`.
 ///
 /// Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
 /// entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -611,8 +621,9 @@ pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v3(
 /// `sidereon_solve_static_position_broadcast_v3` is exact. An unknown code is
 /// refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every
 /// epoch. NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
-/// corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
-/// same result.
+/// corrects the ionosphere and has no SBAS grid. Where the ionosphere is
+/// corrected without it, the fast code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
 /// entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -711,9 +722,22 @@ unsafe fn solve_static_position_v3_common<E: EphemerisSource>(
         }
         None => CoreStaticSolveOptions::default(),
     };
-    let epochs = c_try!(static_position_validation(
+    let (epochs, solve_options) = c_try!(static_position_validation(
         out_error,
-        static_epochs_v3_from_c(fn_name, epochs, epoch_count, &solve_options)
+        static_epochs_v3_from_c(fn_name, epochs, epoch_count, solve_options)
+    ));
+    c_try!(static_position_validation(
+        out_error,
+        crate::spp::reject_nequick_g_arithmetic_unless_read(
+            fn_name,
+            arithmetic,
+            epochs.iter().map(|epoch| {
+                (
+                    epoch.corrections.ionosphere,
+                    epoch.galileo_nequick.is_some() && epoch.sbas_iono.is_none(),
+                )
+            })
+        )
     ));
     match core_solve_static(&source, &epochs, solve_options) {
         Ok(inner) => {
@@ -764,16 +788,16 @@ unsafe fn solve_static_position_v2_common<E: EphemerisSource>(
                 return status;
             }
         };
-    let epochs = c_try!(static_position_validation(
-        out_error,
-        static_epochs_from_c(fn_name, epochs, epoch_count)
-    ));
     let mut solve_options = c_try!(static_position_validation(
         out_error,
         static_options_from_c(fn_name, &options.base)
     ));
     solve_options.qzss_clock = qzss_clock;
     solve_options.troposphere_model = troposphere_model;
+    let (epochs, solve_options) = c_try!(static_position_validation(
+        out_error,
+        static_epochs_from_c(fn_name, epochs, epoch_count, solve_options)
+    ));
     match core_solve_static(source, &epochs, solve_options) {
         Ok(inner) => {
             write_boxed_handle(out_solution, SidereonStaticPositionSolution { inner });
@@ -1362,13 +1386,13 @@ unsafe fn solve_static_position_common(
         require_out(out_solution, fn_name, "out_solution")
     ));
     *out_solution = ptr::null_mut();
-    let epochs = c_try!(static_position_validation(
-        out_error,
-        static_epochs_from_c(fn_name, epochs, epoch_count)
-    ));
     let options = c_try!(static_position_validation(
         out_error,
         static_options_from_c(fn_name, options)
+    ));
+    let (epochs, options) = c_try!(static_position_validation(
+        out_error,
+        static_epochs_from_c(fn_name, epochs, epoch_count, options)
     ));
     match core_solve_static(source, &epochs, options) {
         Ok(inner) => {
@@ -1398,19 +1422,159 @@ unsafe fn static_position_validation<T>(
     })
 }
 
+/// The settings of a whole static solve that its epochs can state as well. One the
+/// solve options leave at the default is taken from the epochs that state it.
+struct StaticSharedSettings<'a> {
+    fn_name: &'a str,
+    qzss_clock: Option<sidereon_core::positioning::QzssClock>,
+    troposphere_model: Option<sidereon_core::positioning::TroposphereModel>,
+    validation: Option<SolutionValidationOptions>,
+    coarse_search_seeds: Option<usize>,
+}
+
+impl<'a> StaticSharedSettings<'a> {
+    fn new(fn_name: &'a str, options: &CoreStaticSolveOptions) -> Self {
+        let default = CoreStaticSolveOptions::default();
+        Self {
+            fn_name,
+            qzss_clock: (options.qzss_clock != default.qzss_clock).then_some(options.qzss_clock),
+            troposphere_model: (options.troposphere_model != default.troposphere_model)
+                .then_some(options.troposphere_model),
+            validation: None,
+            coarse_search_seeds: None,
+        }
+    }
+
+    fn take<T: Copy + PartialEq>(
+        fn_name: &str,
+        index: usize,
+        name: &str,
+        shared: &mut Option<T>,
+        stated: Option<T>,
+    ) -> Result<(), SidereonStatus> {
+        let Some(stated) = stated else {
+            return Ok(());
+        };
+        let Some(before) = shared else {
+            *shared = Some(stated);
+            return Ok(());
+        };
+        if *before == stated {
+            return Ok(());
+        }
+        Err(extra_invalid_arg(
+            fn_name,
+            format!(
+                "epochs[{index}].{name} differs from the value stated in the solve options or by an earlier epoch"
+            ),
+        ))
+    }
+
+    /// Whether an epoch states robust reweighting, which only the solve options take.
+    fn reject_robust(
+        &self,
+        index: usize,
+        inputs: &SidereonSppInputsV2,
+    ) -> Result<(), SidereonStatus> {
+        if inputs.robust_enabled {
+            return Err(extra_invalid_arg(
+                self.fn_name,
+                format!(
+                    "epochs[{index}] must configure robust reweighting on the solve options, not per-epoch inputs"
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn take_policy(
+        &mut self,
+        index: usize,
+        policy: &SidereonSppSolvePolicy,
+    ) -> Result<(), SidereonStatus> {
+        let stated = crate::solve::solve_policy_from_c(self.fn_name, policy)?;
+        let limits =
+            !crate::spp::has_default_limits(policy.use_validation_options, &policy.validation);
+        Self::take(
+            self.fn_name,
+            index,
+            "policy.validation",
+            &mut self.validation,
+            limits.then_some(stated.validation),
+        )?;
+        Self::take(
+            self.fn_name,
+            index,
+            "policy.coarse_search_seeds",
+            &mut self.coarse_search_seeds,
+            stated.coarse_search_seeds,
+        )
+    }
+
+    /// The models of an epoch. One that does not correct the troposphere, or has no
+    /// QZSS pseudorange, does not read the model in question.
+    fn take_models(&mut self, index: usize, inputs: &SolveInputs) -> Result<(), SidereonStatus> {
+        let default = SolveInputs::default();
+        let qzss = inputs
+            .observations
+            .iter()
+            .any(|observation| observation.satellite_id.system == GnssSystem::Qzss);
+        Self::take(
+            self.fn_name,
+            index,
+            "inputs.models.qzss_clock",
+            &mut self.qzss_clock,
+            (qzss && inputs.qzss_clock != default.qzss_clock).then_some(inputs.qzss_clock),
+        )?;
+        Self::take(
+            self.fn_name,
+            index,
+            "inputs.models.troposphere_model",
+            &mut self.troposphere_model,
+            (inputs.corrections.troposphere
+                && inputs.troposphere_model != default.troposphere_model)
+                .then_some(inputs.troposphere_model),
+        )
+    }
+
+    /// The options with the shared settings, and the weather of each epoch checked
+    /// against the troposphere model of the solve.
+    fn apply(
+        self,
+        options: CoreStaticSolveOptions,
+        epochs: &[CoreStaticEpoch],
+    ) -> Result<CoreStaticSolveOptions, SidereonStatus> {
+        let validation = self.validation.unwrap_or(options.validation);
+        let qzss_clock = self.qzss_clock.unwrap_or(options.qzss_clock);
+        let troposphere_model = self.troposphere_model.unwrap_or(options.troposphere_model);
+        for epoch in epochs {
+            crate::spp::reject_unread_weather(
+                self.fn_name,
+                epoch.corrections,
+                epoch.met,
+                troposphere_model,
+            )?;
+        }
+        Ok(options
+            .with_validation(validation)
+            .with_coarse_search_seeds(self.coarse_search_seeds)
+            .with_qzss_clock(qzss_clock)
+            .with_troposphere_model(troposphere_model))
+    }
+}
+
 unsafe fn static_epochs_from_c(
     fn_name: &str,
     epochs: *const SidereonStaticPositionEpoch,
     epoch_count: usize,
-) -> Result<Vec<CoreStaticEpoch>, SidereonStatus> {
+    options: CoreStaticSolveOptions,
+) -> Result<(Vec<CoreStaticEpoch>, CoreStaticSolveOptions), SidereonStatus> {
     let raw = require_slice(epochs, epoch_count, fn_name, "epochs")?;
     let mut out = Vec::with_capacity(raw.len());
+    let mut shared = StaticSharedSettings::new(fn_name, &options);
     for (idx, epoch) in raw.iter().enumerate() {
-        crate::spp::reject_non_default_solve_policy(
-            fn_name,
-            &epoch.inputs.policy,
-            "static position solve",
-        )?;
+        shared.reject_robust(idx, &epoch.inputs)?;
+        shared.take_policy(idx, &epoch.inputs.policy)?;
         let glonass_channels = glonass_channels_from_c(fn_name, &epoch.inputs)?;
         let solve_inputs = build_spp_solve_inputs(
             fn_name,
@@ -1435,17 +1599,19 @@ unsafe fn static_epochs_from_c(
         core_epoch.weights = weights;
         out.push(core_epoch);
     }
-    Ok(out)
+    let options = shared.apply(options, &out)?;
+    Ok((out, options))
 }
 
 unsafe fn static_epochs_v3_from_c(
     fn_name: &str,
     epochs: *const SidereonStaticPositionEpochV3,
     epoch_count: usize,
-    solve_options: &CoreStaticSolveOptions,
-) -> Result<Vec<CoreStaticEpoch>, SidereonStatus> {
+    solve_options: CoreStaticSolveOptions,
+) -> Result<(Vec<CoreStaticEpoch>, CoreStaticSolveOptions), SidereonStatus> {
     let raw = require_slice(epochs, epoch_count, fn_name, "epochs")?;
     let mut out = Vec::with_capacity(raw.len());
+    let mut shared = StaticSharedSettings::new(fn_name, &solve_options);
     for (idx, epoch) in raw.iter().enumerate() {
         if epoch.abi_version != SIDEREON_STATIC_POSITION_EPOCH_V3_ABI_VERSION {
             set_last_error(format!(
@@ -1454,29 +1620,10 @@ unsafe fn static_epochs_v3_from_c(
             ));
             return Err(SidereonStatus::InvalidArgument);
         }
-        if epoch.inputs.base.robust_enabled {
-            set_last_error(format!(
-                "{fn_name}: epochs[{idx}] must configure robust reweighting on SidereonStaticPositionOptionsV2, not per-epoch inputs"
-            ));
-            return Err(SidereonStatus::InvalidArgument);
-        }
-        crate::spp::reject_non_default_solve_policy(
-            fn_name,
-            &epoch.inputs.base.policy,
-            "static position solve",
-        )?;
+        shared.reject_robust(idx, &epoch.inputs.base)?;
+        shared.take_policy(idx, &epoch.inputs.base.policy)?;
         let solve_inputs = crate::spp::build_spp_solve_inputs_v3(fn_name, &epoch.inputs)?;
-        let default_inputs = SolveInputs::default();
-        if (solve_inputs.qzss_clock != default_inputs.qzss_clock
-            && solve_inputs.qzss_clock != solve_options.qzss_clock)
-            || (solve_inputs.troposphere_model != default_inputs.troposphere_model
-                && solve_inputs.troposphere_model != solve_options.troposphere_model)
-        {
-            set_last_error(format!(
-                "{fn_name}: epochs[{idx}] per-epoch model selector conflicts with SidereonStaticPositionOptionsV2::models"
-            ));
-            return Err(SidereonStatus::InvalidArgument);
-        }
+        shared.take_models(idx, &solve_inputs)?;
         let weights = if epoch.weight_count == 0 {
             None
         } else {
@@ -1493,7 +1640,8 @@ unsafe fn static_epochs_v3_from_c(
         core_epoch.weights = weights;
         out.push(core_epoch);
     }
-    Ok(out)
+    let options = shared.apply(solve_options, &out)?;
+    Ok((out, options))
 }
 
 unsafe fn static_options_from_c(
@@ -2664,15 +2812,14 @@ mod tests {
             );
             assert_eq!(err_kind, SidereonStaticPositionErrorKind::InvalidInput);
 
-            let mut bad_model = ep;
-            bad_model.inputs.models.troposphere_model =
-                SidereonTroposphereModel::SaastamoinenNiell as u32;
+            let mut first_robust: SidereonStaticPositionEpoch = std::mem::zeroed();
+            first_robust.inputs = bad_robust.inputs.base;
             assert_eq!(
-                sidereon_solve_static_position_sp3_v3(
+                sidereon_solve_static_position_sp3(
                     &sp3,
-                    &bad_model,
+                    &first_robust,
                     1,
-                    ptr::null(),
+                    &opts.base,
                     &mut err_kind,
                     &mut sol
                 ),
@@ -2695,110 +2842,161 @@ mod tests {
             );
             assert_eq!(err_kind, SidereonStaticPositionErrorKind::InvalidInput);
 
-            // Non-default per-epoch inputs.base.policy settings are refused on both
-            // SP3 and broadcast V3 static-position entry points.
-            let make_bad_policies = |base_ep: SidereonStaticPositionEpochV3| {
-                let mut pdop = base_ep;
-                pdop.inputs.base.policy.use_validation_options = true;
-                pdop.inputs.base.policy.validation.max_pdop_enabled = true;
-                pdop.inputs.base.policy.validation.max_pdop = 6.0;
-
-                let mut coarse = base_ep;
-                coarse.inputs.base.policy.coarse_search_enabled = true;
-
-                let mut radius = base_ep;
-                radius.inputs.base.policy.use_validation_options = true;
-                radius.inputs.base.policy.validation.min_plausible_radius_m = 5_000_000.0;
-
-                [pdop, coarse, radius]
+            // Two epochs. A model or a policy that one of them states is that of the
+            // solve; the other epoch leaves it at the default.
+            let with_limits = |epoch: SidereonStaticPositionEpochV3, max_pdop: f64| {
+                let mut stated = epoch;
+                stated.inputs.base.policy.use_validation_options = true;
+                stated.inputs.base.policy.validation.max_pdop_enabled = true;
+                stated.inputs.base.policy.validation.max_pdop = max_pdop;
+                stated
             };
+            ep.inputs.galileo_nequick.present = false;
+            let mut later = ep;
+            later.inputs.base.base.t_rx_j2000_s += 1.0e-3;
+            let mut later_rtklib = later;
+            later_rtklib.inputs.models.troposphere_model = SidereonTroposphereModel::Rtklib as u32;
+            let mut later_rtklib_off = later_rtklib;
+            later_rtklib_off.inputs.base.base.troposphere = false;
+            let mut later_coarse = later;
+            later_coarse.inputs.base.policy.coarse_search_enabled = true;
+            later_coarse.inputs.base.policy.coarse_search_seeds = 4;
+            let expected = |later: &SidereonStaticPositionEpochV3,
+                            change: fn(&mut CoreStaticSolveOptions)| {
+                let epochs = [&ep, later].map(|epoch| {
+                    CoreStaticEpoch::from_solve_inputs(
+                        crate::spp::build_spp_solve_inputs_v3("test", &epoch.inputs).unwrap(),
+                    )
+                });
+                let mut options = CoreStaticSolveOptions::default()
+                    .with_initial_position_m(opts.base.initial_position_m);
+                change(&mut options);
+                core_solve_static(&sp3.inner, &epochs, options)
+                    .map(|solution| solution.position.as_array().map(f64::to_bits))
+                    .map_err(|error| format!("{error}"))
+            };
+            let mut start = opts;
+            start.models = std::mem::zeroed();
+            start.models.troposphere_model = SidereonTroposphereModel::SaastamoinenNiell as u32;
+            let mut solve_pair = |later: &SidereonStaticPositionEpochV3| {
+                let pair = [ep, *later];
+                let mut sol = ptr::null_mut();
+                let status = sidereon_solve_static_position_sp3_v3(
+                    &sp3,
+                    pair.as_ptr(),
+                    2,
+                    &start,
+                    &mut err_kind,
+                    &mut sol,
+                );
+                let position = sol
+                    .as_ref()
+                    .map(|sol| sol.inner.position.as_array().map(f64::to_bits));
+                sidereon_static_position_solution_free(sol);
+                (status, position)
+            };
+            let ok =
+                |position: Result<[u64; 3], String>| (SidereonStatus::Ok, Some(position.unwrap()));
+            let plain = ok(expected(&later, |_| ()));
+            assert_eq!(solve_pair(&later), plain);
+            let rtklib = ok(expected(&later_rtklib, |options| {
+                options.troposphere_model = sidereon_core::positioning::TroposphereModel::Rtklib;
+            }));
+            assert_ne!(rtklib, plain);
+            assert_eq!(solve_pair(&later_rtklib), rtklib);
+            // An epoch without the troposphere correction does not choose the model.
+            assert_eq!(
+                solve_pair(&later_rtklib_off),
+                ok(expected(&later_rtklib_off, |_| ()))
+            );
+            assert_eq!(
+                solve_pair(&later_coarse),
+                ok(expected(&later, |options| {
+                    options.coarse_search_seeds = Some(4);
+                }))
+            );
+            assert_eq!(solve_pair(&with_limits(later, 1_000.0)), plain);
+            assert!(expected(&later, |options| {
+                options.validation.max_pdop = Some(0.01);
+            })
+            .is_err());
+            assert_eq!(
+                solve_pair(&with_limits(later, 0.01)),
+                (SidereonStatus::Solve, None)
+            );
 
-            for bad_ep in make_bad_policies(ep) {
-                let mut rejected = ptr::null_mut();
-                assert_eq!(
-                    sidereon_solve_static_position_sp3_v3(
-                        &sp3,
-                        &bad_ep,
-                        1,
-                        &opts,
-                        &mut err_kind,
-                        &mut rejected
-                    ),
-                    SidereonStatus::InvalidArgument
-                );
-                assert_eq!(err_kind, SidereonStaticPositionErrorKind::InvalidInput);
-                assert!(rejected.is_null());
-                let mut msg_buf = [0 as c_char; 256];
-                sidereon_last_error_message(msg_buf.as_mut_ptr(), msg_buf.len());
-                let msg = std::ffi::CStr::from_ptr(msg_buf.as_ptr()).to_string_lossy();
-                assert!(
-                    msg.starts_with("sidereon_solve_static_position_sp3_v3:"),
-                    "unexpected error prefix: {msg}"
-                );
-                let mut info =
-                    std::mem::MaybeUninit::<crate::engine_error::SidereonEngineErrorInfo>::uninit();
-                assert_eq!(
-                    crate::engine_error::sidereon_last_engine_error_info(info.as_mut_ptr()),
-                    SidereonStatus::Ok
-                );
-                assert_eq!(
-                    info.assume_init().family,
-                    crate::engine_error::SidereonEngineErrorFamily::None
-                );
-            }
-
-            for bad_ep in make_bad_policies(ep) {
-                let mut first: SidereonStaticPositionEpoch = std::mem::zeroed();
-                first.inputs = bad_ep.inputs.base;
-                let mut rejected = ptr::null_mut();
-                assert_eq!(
-                    sidereon_solve_static_position_sp3(
-                        &sp3,
-                        &first,
-                        1,
-                        &opts.base,
-                        &mut err_kind,
-                        &mut rejected
-                    ),
-                    SidereonStatus::InvalidArgument
-                );
-                assert_eq!(err_kind, SidereonStaticPositionErrorKind::InvalidInput);
-                assert!(rejected.is_null());
-            }
-
-            for bad_ep in make_bad_policies(bc_ep) {
-                let mut rejected = ptr::null_mut();
-                assert_eq!(
-                    sidereon_solve_static_position_broadcast_v3(
-                        broadcast_handle,
-                        &bad_ep,
-                        1,
-                        ptr::null(),
-                        &mut err_kind,
-                        &mut rejected
-                    ),
-                    SidereonStatus::InvalidArgument
-                );
-                assert_eq!(err_kind, SidereonStaticPositionErrorKind::InvalidInput);
-                assert!(rejected.is_null());
-                let mut msg_buf = [0 as c_char; 256];
-                sidereon_last_error_message(msg_buf.as_mut_ptr(), msg_buf.len());
-                let msg = std::ffi::CStr::from_ptr(msg_buf.as_ptr()).to_string_lossy();
-                assert!(
-                    msg.starts_with("sidereon_solve_static_position_broadcast_v3:"),
-                    "unexpected error prefix: {msg}"
-                );
-                let mut info =
-                    std::mem::MaybeUninit::<crate::engine_error::SidereonEngineErrorInfo>::uninit();
-                assert_eq!(
-                    crate::engine_error::sidereon_last_engine_error_info(info.as_mut_ptr()),
-                    SidereonStatus::Ok
-                );
-                assert_eq!(
-                    info.assume_init().family,
-                    crate::engine_error::SidereonEngineErrorFamily::None
-                );
-            }
+            // Epochs that state different limits are refused, in the first functions too.
+            let pair = [with_limits(ep, 6.0), with_limits(later, 7.0)];
+            let first_pair = pair.map(|epoch| SidereonStaticPositionEpoch {
+                inputs: epoch.inputs.base,
+                weights: ptr::null(),
+                weight_count: 0,
+            });
+            let mut rejected = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_static_position_sp3_v3(
+                    &sp3,
+                    pair.as_ptr(),
+                    2,
+                    &opts,
+                    &mut err_kind,
+                    &mut rejected
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(err_kind, SidereonStaticPositionErrorKind::InvalidInput);
+            assert!(rejected.is_null());
+            let mut msg_buf = [0 as c_char; 256];
+            sidereon_last_error_message(msg_buf.as_mut_ptr(), msg_buf.len());
+            let msg = std::ffi::CStr::from_ptr(msg_buf.as_ptr()).to_string_lossy();
+            assert!(
+                msg.starts_with(
+                    "sidereon_solve_static_position_sp3_v3: epochs[1].policy.validation"
+                ),
+                "unexpected error: {msg}"
+            );
+            assert_eq!(
+                sidereon_solve_static_position_sp3(
+                    &sp3,
+                    first_pair.as_ptr(),
+                    2,
+                    &opts.base,
+                    &mut err_kind,
+                    &mut rejected
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            // A limit applies in every static solve.
+            let strict = with_limits(ep, 0.01);
+            let first_strict = SidereonStaticPositionEpoch {
+                inputs: strict.inputs.base,
+                weights: ptr::null(),
+                weight_count: 0,
+            };
+            assert_eq!(
+                sidereon_solve_static_position_sp3(
+                    &sp3,
+                    &first_strict,
+                    1,
+                    &opts.base,
+                    &mut err_kind,
+                    &mut rejected
+                ),
+                SidereonStatus::Solve
+            );
+            assert_eq!(err_kind, SidereonStaticPositionErrorKind::Singular);
+            assert_eq!(
+                sidereon_solve_static_position_broadcast_v3(
+                    broadcast_handle,
+                    &with_limits(bc_ep, 0.01),
+                    1,
+                    ptr::null(),
+                    &mut err_kind,
+                    &mut rejected
+                ),
+                SidereonStatus::Solve
+            );
+            assert!(rejected.is_null());
 
             crate::broadcast::sidereon_broadcast_ephemeris_free(broadcast_handle);
         }

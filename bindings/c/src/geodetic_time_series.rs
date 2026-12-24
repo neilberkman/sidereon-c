@@ -178,7 +178,7 @@ pub struct SidereonGeodeticTrajectoryModel {
 pub struct SidereonGeodeticTrajectoryFitOptions {
     /// Robust loss selector, as SidereonGeodeticTrajectoryLoss.
     pub loss: u32,
-    /// Robust loss scale, meters.
+    /// Robust loss scale, meters. A stated value is refused with the linear loss.
     pub f_scale_m: f64,
     /// Whether max_nfev overrides the solver default.
     pub has_max_nfev: bool,
@@ -1117,6 +1117,14 @@ unsafe fn trajectory_fit_options_from_c(
         return Ok(sidereon_core::geodetic_time_series::TrajectoryFitOptions::default());
     }
     let options = require_ref(options, fn_name, "options")?;
+    if options.loss == SidereonGeodeticTrajectoryLoss::Linear as u32 {
+        let default = sidereon_core::geodetic_time_series::TrajectoryFitOptions::default();
+        reject_unused(
+            fn_name,
+            "a loss other than linear",
+            &[("f_scale_m", is_stated(options.f_scale_m, default.f_scale_m))],
+        )?;
+    }
     Ok(
         sidereon_core::geodetic_time_series::TrajectoryFitOptions::default()
             .with_loss(geodetic_loss_from_c(fn_name, options.loss)?)

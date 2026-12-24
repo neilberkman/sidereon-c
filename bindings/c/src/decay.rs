@@ -16,6 +16,9 @@ pub struct SidereonDecayConfig {
     /// Absolute tolerance.
     pub abs_tol: f64,
     /// Relative tolerance.
+    /// Only Dormand-Prince 5(4) reads it. With Dormand-Prince 8(5,3), which the
+    /// automatic choice runs, another value than the default is refused, and so is
+    /// one of initial_step_s. RK4 reads no field but initial_step_s and max_steps.
     pub rel_tol: f64,
     /// Initial integration step in seconds.
     pub initial_step_s: f64,
@@ -220,16 +223,27 @@ pub unsafe extern "C" fn sidereon_estimate_decay_with_space_weather_table_and_po
     })
 }
 
-fn default_decay_config() -> SidereonDecayConfig {
+/// The engine's decay configuration for the drag of the init function.
+fn default_core_decay_config() -> DecayConfig {
     let drag = DragParameters::from_bc_factor_m2_kg(
         0.01,
         SpaceWeather::default(),
         DragForce::DEFAULT_REENTRY_ALTITUDE_KM,
     )
     .expect("default drag parameters are valid");
-    let core = DecayConfig::new(drag);
+    DecayConfig::new(drag)
+}
+
+/// The force model of the decay estimate and of propagated close-approach
+/// covariances unless the caller says otherwise.
+pub(crate) fn default_low_orbit_force_model() -> u32 {
+    propagation_force_model_to_c(default_core_decay_config().force_model) as u32
+}
+
+fn default_decay_config() -> SidereonDecayConfig {
+    let core = default_core_decay_config();
     SidereonDecayConfig {
-        force_model: default_low_orbit_force_model(),
+        force_model: propagation_force_model_to_c(core.force_model) as u32,
         integrator: SidereonPropagationIntegrator::Automatic as u32,
         abs_tol: core.options.abs_tol,
         rel_tol: core.options.rel_tol,

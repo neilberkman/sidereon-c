@@ -108,8 +108,7 @@ pub struct SidereonRelposOptions {
     pub antenna_delta_enu_m: [[f64; 3]; 2],
 }
 
-/// RTKLIB defaults. Disable dynamics and select GLONASS Off or On before
-/// creating a filter with the default constellations.
+/// The engine's defaults. A filter can be created from them.
 #[no_mangle]
 pub extern "C" fn sidereon_relpos_options_default() -> SidereonRelposOptions {
     let options = RelposOptions::default();
@@ -713,9 +712,11 @@ mod tests {
         let mut filter = ptr::null_mut();
         assert_eq!(
             unsafe { sidereon_rtklib_relpos_new(&options, &mut filter) },
-            SidereonStatus::InvalidArgument
+            SidereonStatus::Ok
         );
-        assert!(filter.is_null());
+        // The default options make a filter.
+        unsafe { sidereon_rtklib_relpos_free(filter) };
+        filter = ptr::null_mut();
         let base = [6378137.0, 0.0, 0.0];
         options.dynamics = false;
         options.frequencies = 1;

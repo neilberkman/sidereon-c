@@ -85,6 +85,7 @@ pub struct SidereonOrbitParameterFitOptions {
     /// or full-step length in formal standard deviations for column-scaled fits.
     pub convergence_threshold: f64,
     /// Maximum condition number of the scaled normal equations for column-scaled fits.
+    /// A stated value is refused with another estimator.
     pub max_condition_number: f64,
     /// Residual count below which ledger entries are marked low-sample.
     pub min_ledger_samples: usize,
@@ -184,6 +185,16 @@ unsafe fn options_v2_from_c(
     options.observation_sigma_m = input.observation_sigma_m;
     options.max_iterations = input.max_iterations;
     options.convergence_threshold = input.convergence_threshold;
+    if options.estimator != od::OrbitParameterEstimator::ColumnScaled {
+        reject_unused(
+            operation,
+            "the column-scaled estimator",
+            &[(
+                "max_condition_number",
+                is_stated(input.max_condition_number, options.max_condition_number),
+            )],
+        )?;
+    }
     options.max_condition_number = input.max_condition_number;
     options.min_ledger_samples = input.min_ledger_samples;
     Ok(options)
@@ -1301,6 +1312,7 @@ pub struct SidereonOrbitParameterFitOptionsV2 {
     /// or full-step length in formal standard deviations for column-scaled fits.
     pub convergence_threshold: f64,
     /// Maximum condition number of the scaled normal equations for column-scaled fits.
+    /// A stated value is refused with another estimator.
     pub max_condition_number: f64,
     /// Residual count below which ledger entries are marked low-sample.
     pub min_ledger_samples: usize,

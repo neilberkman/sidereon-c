@@ -118,7 +118,8 @@ pub struct SidereonRtkMeasurementModel {
     pub sagnac: bool,
     /// One of SidereonRtkStochasticModel_* encoded as uint32_t.
     pub stochastic: u32,
-    /// Simple-model elevation weighting flag.
+    /// Simple-model elevation weighting flag. True is refused with the RTKLIB
+    /// model, which always weights by elevation.
     pub elevation_weighting: bool,
 }
 
@@ -148,7 +149,8 @@ pub struct SidereonRtkFixedOptions {
     pub ratio_threshold: f64,
     /// Enable partial ambiguity resolution.
     pub partial_ambiguity_resolution: bool,
-    /// Minimum ambiguities to hold during partial ambiguity resolution.
+    /// Minimum ambiguities to hold during partial ambiguity resolution. A stated
+    /// value is refused without partial_ambiguity_resolution.
     pub partial_min_ambiguities: usize,
 }
 
@@ -1113,7 +1115,9 @@ pub struct SidereonRtkArcReferenceEntry {
 
 /// Per-epoch sequential-update controls for the RTK arc, mirroring
 /// sidereon_core::rtk_filter::UpdateOpts. Initialize with
-/// sidereon_rtk_arc_update_options_init, then override fields.
+/// sidereon_rtk_arc_update_options_init, then override fields. A static solve has
+/// no sequential filter: it reads only receiver_antenna_corrections and the
+/// float-only systems, and refuses another stated field.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonRtkArcUpdateOptions {
@@ -1151,7 +1155,8 @@ pub struct SidereonRtkArcUpdateOptions {
 
 /// Optional preprocessing for an RTK arc, mirroring
 /// sidereon_core::rtk_filter::RtkArcPreprocessing. Zeroed fields disable every
-/// stage.
+/// stage. The init functions switch cycle-slip preprocessing on with the policy
+/// SplitArc.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonRtkArcPreprocessing {
@@ -1178,15 +1183,17 @@ pub struct SidereonRtkArcConfig {
     pub base_m: [f64; 3],
     /// Reference-selection mode, a SidereonRtkArcReferenceMode value.
     pub reference_mode: u32,
-    /// Fixed reference satellite id token for the Satellite mode (NULL otherwise).
+    /// Fixed reference satellite id token for the Satellite mode (NULL otherwise, else refused).
     pub reference_satellite: *const c_char,
-    /// Per-constellation references for the PerSystem mode.
+    /// Per-constellation references for the PerSystem mode; a count other than 0 is
+    /// refused in another mode.
     pub reference_per_system: *const SidereonRtkArcReferenceEntry,
     /// Number of per-system references.
     pub reference_per_system_count: usize,
     /// Measurement model (sigmas, Sagnac, stochastic model).
     pub model: SidereonRtkMeasurementModel,
-    /// Baseline prior sigma (metres) for the initial information matrix.
+    /// Baseline prior sigma (metres) for the initial information matrix. A static
+    /// solve refuses a stated value, also of the next field.
     pub baseline_prior_sigma_m: f64,
     /// Ambiguity prior sigma (metres) for each new SD ambiguity column.
     pub ambiguity_prior_sigma_m: f64,
@@ -1431,17 +1438,18 @@ pub struct SidereonRtkRinexStaticBaselineConfig {
     pub arc_options: SidereonRtkRinexArcOptions,
     /// Reference-selection mode, a SidereonRtkArcReferenceMode value.
     pub reference_mode: u32,
-    /// Fixed reference satellite id token for the Satellite mode (NULL otherwise).
+    /// Fixed reference satellite id token for the Satellite mode (NULL otherwise, else refused).
     pub reference_satellite: *const c_char,
-    /// Per-constellation references for the PerSystem mode.
+    /// Per-constellation references for the PerSystem mode; a count other than 0 is
+    /// refused in another mode.
     pub reference_per_system: *const SidereonRtkArcReferenceEntry,
     /// Number of per-system references.
     pub reference_per_system_count: usize,
     /// Measurement model.
     pub model: SidereonRtkMeasurementModel,
-    /// Baseline prior sigma (metres).
+    /// Baseline prior sigma (metres). A static solve refuses a stated value.
     pub baseline_prior_sigma_m: f64,
-    /// Ambiguity prior sigma (metres).
+    /// Ambiguity prior sigma (metres). A static solve refuses a stated value.
     pub ambiguity_prior_sigma_m: f64,
     /// Initial rover-minus-base ECEF baseline (metres).
     pub initial_baseline_m: [f64; 3],
@@ -1468,17 +1476,18 @@ pub struct SidereonRtkRinexWideLaneFixedConfig {
     pub arc_options: SidereonRtkRinexDualArcOptions,
     /// Reference-selection mode, a SidereonRtkArcReferenceMode value.
     pub reference_mode: u32,
-    /// Fixed reference satellite id token for the Satellite mode (NULL otherwise).
+    /// Fixed reference satellite id token for the Satellite mode (NULL otherwise, else refused).
     pub reference_satellite: *const c_char,
-    /// Per-constellation references for the PerSystem mode.
+    /// Per-constellation references for the PerSystem mode; a count other than 0 is
+    /// refused in another mode.
     pub reference_per_system: *const SidereonRtkArcReferenceEntry,
     /// Number of per-system references.
     pub reference_per_system_count: usize,
     /// Measurement model for the final narrow-lane solve.
     pub model: SidereonRtkMeasurementModel,
-    /// Baseline prior sigma (metres).
+    /// Baseline prior sigma (metres). A static solve refuses a stated value.
     pub baseline_prior_sigma_m: f64,
-    /// Ambiguity prior sigma (metres).
+    /// Ambiguity prior sigma (metres). A static solve refuses a stated value.
     pub ambiguity_prior_sigma_m: f64,
     /// Initial rover-minus-base ECEF baseline (metres).
     pub initial_baseline_m: [f64; 3],
@@ -1637,15 +1646,17 @@ pub struct SidereonRtkWideLaneArcConfig {
     pub base_m: [f64; 3],
     /// Reference-selection mode, a SidereonRtkArcReferenceMode value.
     pub reference_mode: u32,
-    /// Fixed reference satellite id token for the Satellite mode (NULL otherwise).
+    /// Fixed reference satellite id token for the Satellite mode (NULL otherwise, else refused).
     pub reference_satellite: *const c_char,
-    /// Per-constellation references for the PerSystem mode.
+    /// Per-constellation references for the PerSystem mode; a count other than 0 is
+    /// refused in another mode.
     pub reference_per_system: *const SidereonRtkArcReferenceEntry,
     /// Number of per-system references.
     pub reference_per_system_count: usize,
     /// Wide-lane estimation controls.
     pub options: SidereonRtkWideLaneOptions,
-    /// Whether cycle_slip carries a value.
+    /// Whether cycle_slip carries a value. The init functions write true: arcs are
+    /// split at cycle slips.
     pub has_cycle_slip: bool,
     /// Optional dual-frequency cycle-slip preprocessing.
     pub cycle_slip: SidereonRtkDualCycleSlipConfig,
@@ -1662,9 +1673,10 @@ pub struct SidereonRtkIonosphereFreeArcConfig {
     pub initial_baseline_m: [f64; 3],
     /// Reference-selection mode, a SidereonRtkArcReferenceMode value.
     pub reference_mode: u32,
-    /// Fixed reference satellite id token for the Satellite mode (NULL otherwise).
+    /// Fixed reference satellite id token for the Satellite mode (NULL otherwise, else refused).
     pub reference_satellite: *const c_char,
-    /// Per-constellation references for the PerSystem mode.
+    /// Per-constellation references for the PerSystem mode; a count other than 0 is
+    /// refused in another mode.
     pub reference_per_system: *const SidereonRtkArcReferenceEntry,
     /// Number of per-system references.
     pub reference_per_system_count: usize,
@@ -1904,7 +1916,8 @@ pub struct SidereonRtkWideLaneFixedArcConfig {
     pub ionosphere_free: SidereonRtkIonosphereFreeArcConfig,
     /// Selected final branch (`SidereonRtkWideLaneFixedArcSolveBranch`).
     pub solve_branch: u32,
-    /// Static branch configuration (read when `solve_branch == Static`).
+    /// Static branch configuration (read when `solve_branch == Static`; the other
+    /// one is not looked at).
     pub static_config: SidereonRtkStaticArcConfig,
     /// Sequential branch configuration (read when `solve_branch == Sequential`).
     pub sequential_config: SidereonRtkArcConfig,
@@ -1999,7 +2012,7 @@ pub struct SidereonStaticReferenceStationRinexConfig {
     pub enable_carrier_rtk: bool,
     /// Include geodetic coordinates in the selected result.
     pub with_geodetic: bool,
-    /// Carrier RTK options, used only when enable_carrier_rtk is true.
+    /// Carrier RTK options, not looked at when enable_carrier_rtk is false.
     pub carrier: SidereonRtkRinexStaticBaselineConfig,
 }
 
@@ -2200,8 +2213,9 @@ pub unsafe extern "C" fn sidereon_rtk_rinex_wide_lane_fixed_config_init(
 }
 
 /// Initialize `SidereonRtkRinexWideLaneOptions` with the choices of
-/// `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline`: a satellite with a
-/// detected cycle slip is left out.
+/// `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline`, the engine's defaults: an
+/// arc is split at a detected cycle slip, and a part with fewer than 10 epochs is
+/// left out.
 ///
 /// Safety: out_options must point to writable storage for one
 /// SidereonRtkRinexWideLaneOptions.
@@ -6059,9 +6073,10 @@ unsafe fn static_reference_station_rinex_impl(
 }
 
 /// Solve one static dual-frequency wide-lane fixed RTK baseline directly from
-/// parsed RINEX OBS plus SP3. A satellite with a detected cycle slip is left
-/// out; `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options` takes
-/// another choice. Release the result with
+/// parsed RINEX OBS plus SP3. An arc is split at a detected cycle slip, and a part
+/// with fewer than 10 epochs is left out;
+/// `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options` takes another
+/// choice. Release the result with
 /// sidereon_rtk_wide_lane_fixed_rinex_solution_free.
 ///
 /// Safety: sp3, base_obs, rover_obs, and config must be live handles/pointers;
@@ -6508,7 +6523,7 @@ pub(crate) fn default_rtk_measurement_model() -> SidereonRtkMeasurementModel {
     SidereonRtkMeasurementModel {
         code_sigma_m: RTK_CODE_SIGMA_M,
         phase_sigma_m: RTK_PHASE_SIGMA_M,
-        sagnac: true,
+        sagnac: RTK_SAGNAC,
         stochastic: SidereonRtkStochasticModel::Simple as u32,
         elevation_weighting: false,
     }
@@ -6585,19 +6600,6 @@ fn default_rtk_arc_update_options_value() -> SidereonRtkArcUpdateOptions {
     }
 }
 
-/// The cycle-slip policies where the caller states none. The engine has no
-/// default for them yet.
-mod default_cycle_slip_policy {
-    use super::CycleSlipPolicy;
-
-    /// `SidereonRtkArcPreprocessing`, beside a flag that is off.
-    pub(super) const ARC_PREPROCESSING: CycleSlipPolicy = CycleSlipPolicy::Error;
-    /// `SidereonRtkDualCycleSlipConfig`, beside a flag that is off.
-    pub(super) const DUAL_FREQUENCY: CycleSlipPolicy = CycleSlipPolicy::SplitArc;
-    /// The wide-lane solve from RINEX.
-    pub(super) const RINEX_WIDE_LANE: CycleSlipPolicy = CycleSlipPolicy::DropSatellite;
-}
-
 fn rtk_cycle_slip_policy_to_c(policy: CycleSlipPolicy) -> u32 {
     match policy {
         CycleSlipPolicy::Error => SidereonRtkCycleSlipPolicy::Error as u32,
@@ -6607,23 +6609,19 @@ fn rtk_cycle_slip_policy_to_c(policy: CycleSlipPolicy) -> u32 {
 }
 
 pub(crate) fn default_rtk_arc_preprocessing() -> SidereonRtkArcPreprocessing {
+    let defaults = RtkArcPreprocessing::default();
     SidereonRtkArcPreprocessing {
-        has_cycle_slip: false,
-        cycle_slip: rtk_cycle_slip_policy_to_c(default_cycle_slip_policy::ARC_PREPROCESSING),
-        has_hatch_window_cap: false,
-        hatch_window_cap: 0,
-        has_elevation_mask_deg: false,
-        elevation_mask_deg: 0.0,
+        has_cycle_slip: defaults.cycle_slip.is_some(),
+        cycle_slip: rtk_cycle_slip_policy_to_c(defaults.cycle_slip.unwrap_or_default()),
+        has_hatch_window_cap: defaults.hatch_window_cap.is_some(),
+        hatch_window_cap: defaults.hatch_window_cap.unwrap_or(0),
+        has_elevation_mask_deg: defaults.elevation_mask_deg.is_some(),
+        elevation_mask_deg: defaults.elevation_mask_deg.unwrap_or(0.0),
     }
 }
 
-/// The engine has no default for these arguments.
-fn default_wide_lane_options() -> WideLaneOptions {
-    WideLaneOptions::new(2, 0.5)
-}
-
 pub(crate) fn default_rtk_wide_lane_options() -> SidereonRtkWideLaneOptions {
-    let defaults = default_wide_lane_options();
+    let defaults = WideLaneOptions::default();
     SidereonRtkWideLaneOptions {
         min_epochs: defaults.min_epochs,
         tolerance_cycles: defaults.tolerance_cycles,
@@ -6632,13 +6630,13 @@ pub(crate) fn default_rtk_wide_lane_options() -> SidereonRtkWideLaneOptions {
 }
 
 pub(crate) fn default_rtk_dual_cycle_slip_config() -> SidereonRtkDualCycleSlipConfig {
-    let defaults = sidereon_core::rtk_filter::CycleSlipOptions::default();
+    let defaults = RtkDualCycleSlipConfig::default();
     SidereonRtkDualCycleSlipConfig {
-        policy: rtk_cycle_slip_policy_to_c(default_cycle_slip_policy::DUAL_FREQUENCY),
+        policy: rtk_cycle_slip_policy_to_c(defaults.policy),
         options: SidereonCycleSlipOptions {
-            gf_threshold_m: defaults.gf_threshold_m,
-            mw_threshold_cycles: defaults.mw_threshold_cycles,
-            min_arc_gap_s: defaults.min_arc_gap_s,
+            gf_threshold_m: defaults.options.gf_threshold_m,
+            mw_threshold_cycles: defaults.options.mw_threshold_cycles,
+            min_arc_gap_s: defaults.options.min_arc_gap_s,
         },
     }
 }
@@ -6648,10 +6646,7 @@ fn default_rtk_rinex_wide_lane_options() -> SidereonRtkRinexWideLaneOptions {
         struct_size: std::mem::size_of::<SidereonRtkRinexWideLaneOptions>() as u32,
         abi_version: SIDEREON_RTK_RINEX_WIDE_LANE_OPTIONS_ABI_VERSION,
         has_cycle_slip: true,
-        cycle_slip: SidereonRtkDualCycleSlipConfig {
-            policy: rtk_cycle_slip_policy_to_c(default_cycle_slip_policy::RINEX_WIDE_LANE),
-            ..default_rtk_dual_cycle_slip_config()
-        },
+        cycle_slip: default_rtk_dual_cycle_slip_config(),
         wide_lane: default_rtk_wide_lane_options(),
     }
 }
@@ -6664,7 +6659,7 @@ pub(crate) fn default_rtk_wide_lane_arc_config() -> SidereonRtkWideLaneArcConfig
         reference_per_system: ptr::null(),
         reference_per_system_count: 0,
         options: default_rtk_wide_lane_options(),
-        has_cycle_slip: false,
+        has_cycle_slip: true,
         cycle_slip: default_rtk_dual_cycle_slip_config(),
     }
 }
@@ -6677,7 +6672,7 @@ pub(crate) fn default_rtk_ionosphere_free_arc_config() -> SidereonRtkIonosphereF
         reference_satellite: ptr::null(),
         reference_per_system: ptr::null(),
         reference_per_system_count: 0,
-        apply_troposphere: true,
+        apply_troposphere: RTK_APPLY_TROPOSPHERE,
     }
 }
 
@@ -6746,7 +6741,7 @@ fn default_rtk_rinex_wide_lane_fixed_config() -> SidereonRtkRinexWideLaneFixedCo
         float_options: default_rtk_float_options(),
         fixed_options: default_rtk_fixed_options(),
         residual_options: default_rtk_residual_options(),
-        apply_troposphere: true,
+        apply_troposphere: RTK_APPLY_TROPOSPHERE,
     }
 }
 
@@ -6755,7 +6750,7 @@ fn default_static_reference_station_rinex_config() -> SidereonStaticReferenceSta
         reference_position_m: [0.0; 3],
         enable_code_dgnss: true,
         enable_carrier_rtk: true,
-        with_geodetic: default_with_geodetic(),
+        with_geodetic: DEFAULT_WITH_GEODETIC,
         carrier: default_rtk_rinex_static_baseline_config(),
     }
 }
@@ -6777,6 +6772,21 @@ fn rtk_fixed_options_from_c(options: &SidereonRtkFixedOptions) -> FixedSolveOpts
         partial_ambiguity_resolution: options.partial_ambiguity_resolution,
         partial_min_ambiguities: options.partial_min_ambiguities,
     }
+}
+
+pub(crate) fn reject_unused_partial_ambiguities(
+    fn_name: &str,
+    options: &SidereonRtkFixedOptions,
+) -> Result<(), SidereonStatus> {
+    reject_unused(
+        fn_name,
+        "fixed_options.partial_ambiguity_resolution",
+        &[(
+            "fixed_options.partial_min_ambiguities",
+            !options.partial_ambiguity_resolution
+                && is_stated(options.partial_min_ambiguities, RTK_PARTIAL_MIN_AMBIGUITIES),
+        )],
+    )
 }
 
 fn rtk_residual_options_from_c(
@@ -6918,6 +6928,13 @@ unsafe fn rtk_rinex_static_config_from_c(
     wavelengths_m: BTreeMap<String, f64>,
     offsets_m: BTreeMap<String, f64>,
 ) -> Result<RtkStaticArcConfig, SidereonStatus> {
+    reject_filter_options_in_static_rtk(
+        fn_name,
+        config.baseline_prior_sigma_m,
+        config.ambiguity_prior_sigma_m,
+        &config.update_options,
+    )?;
+    reject_unused_partial_ambiguities(fn_name, &config.fixed_options)?;
     let arc = RtkArcConfig::new(
         config.base_m,
         rtk_reference_selection_from_c(
@@ -6959,6 +6976,19 @@ unsafe fn rtk_rinex_wide_lane_static_config_from_c(
     config: &SidereonRtkRinexWideLaneFixedConfig,
     reference: BaselineReferenceSelection,
 ) -> Result<RtkStaticArcConfig, SidereonStatus> {
+    reject_filter_options_in_static_rtk(
+        fn_name,
+        config.baseline_prior_sigma_m,
+        config.ambiguity_prior_sigma_m,
+        &config.update_options,
+    )?;
+    reject_unused_partial_ambiguities(fn_name, &config.fixed_options)?;
+    // The wide-lane stage has searched the arcs for cycle slips by the policy the
+    // caller chose. Its ambiguities carry the wavelengths and offsets of this solve.
+    let preprocessing = RtkArcPreprocessing {
+        cycle_slip: None,
+        ..RtkArcPreprocessing::default()
+    };
     let arc = RtkArcConfig::new(
         config.base_m,
         reference,
@@ -6969,7 +6999,7 @@ unsafe fn rtk_rinex_wide_lane_static_config_from_c(
         BTreeMap::new(),
         BTreeMap::new(),
         rtk_arc_update_opts_from_c(fn_name, &config.update_options)?,
-        RtkArcPreprocessing::default(),
+        preprocessing,
     );
     Ok(RtkStaticArcConfig::new(
         arc,

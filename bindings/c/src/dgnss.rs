@@ -50,6 +50,9 @@ pub struct SidereonDgnssSolution {
 /// `field = "base_observations"`, `reason = "duplicate satellite observation"`)
 /// regardless of input order.
 ///
+/// The ionosphere and troposphere switches of inputs and their data are not read:
+/// the base corrections remove both delays.
+///
 /// Safety: sp3 is a live handle; base_position_m points to 3 doubles;
 /// base_observations points to base_count SidereonCodeObservation; out_corrections
 /// points to a SidereonDgnssCorrections*.
@@ -327,10 +330,9 @@ pub unsafe extern "C" fn sidereon_dgnss_position_solve(
                 "sidereon_dgnss_position_solve",
                 "inputs"
             ));
-            c_try!(crate::spp::reject_non_default_solve_policy(
+            let policy = c_try!(crate::solve::solve_policy_from_c(
                 "sidereon_dgnss_position_solve",
-                &inputs.policy,
-                "DGNSS position solve"
+                &inputs.policy
             ));
             let glonass_channels = c_try!(glonass_channels_from_c(
                 "sidereon_dgnss_position_solve",
@@ -343,19 +345,20 @@ pub unsafe extern "C" fn sidereon_dgnss_position_solve(
                 robust_config_from_c(inputs),
                 glonass_channels,
             ));
-            match sidereon_core::dgnss::solve_position(
+            match sidereon_core::dgnss::solve_position_with_policy(
                 &sp3.inner,
                 base_pos,
                 &base_obs,
                 &rover_obs,
                 solve_inputs,
                 inputs.base.with_geodetic,
+                policy,
             ) {
                 Ok(inner) => {
                     write_boxed_handle(out_solution, SidereonDgnssSolution { inner });
                     SidereonStatus::Ok
                 }
-                Err(err) => map_dgnss_error("sidereon_dgnss_position_solve", err),
+                Err(err) => map_dgnss_policy_error("sidereon_dgnss_position_solve", err),
             }
         },
     )
@@ -364,9 +367,8 @@ pub unsafe extern "C" fn sidereon_dgnss_position_solve(
 /// Solve differential GNSS position using the complete `SidereonSppInputsV3`
 /// input struct (exposing Galileo NeQuick-G, SBAS iono grid, QZSS clock model,
 /// troposphere model, BeiDou Klobuchar, GLONASS channels, and robust
-/// reweighting). Non-default `inputs.base.policy` settings are refused with
-/// `SIDEREON_STATUS_INVALID_ARGUMENT`. Release the returned handle with
-/// `sidereon_dgnss_solution_free`.
+/// reweighting). `inputs.base.policy` applies to the rover solve. Release the
+/// returned handle with `sidereon_dgnss_solution_free`.
 ///
 /// Safety: `sp3` is a live handle; `base_position_m` points to 3 doubles;
 /// `base_observations` points to `base_count` entries; `rover_observations`
@@ -397,25 +399,22 @@ pub unsafe extern "C" fn sidereon_dgnss_position_solve_v3(
             rover_count
         ));
         let inputs = c_try!(require_ref(inputs, OP, "inputs"));
-        c_try!(crate::spp::reject_non_default_solve_policy(
-            OP,
-            &inputs.base.policy,
-            "DGNSS position solve",
-        ));
+        let policy = c_try!(crate::solve::solve_policy_from_c(OP, &inputs.base.policy));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
-        match sidereon_core::dgnss::solve_position(
+        match sidereon_core::dgnss::solve_position_with_policy(
             &sp3.inner,
             base_pos,
             &base_obs,
             &rover_obs,
             solve_inputs,
             inputs.base.base.with_geodetic,
+            policy,
         ) {
             Ok(inner) => {
                 write_boxed_handle(out_solution, SidereonDgnssSolution { inner });
                 SidereonStatus::Ok
             }
-            Err(err) => map_dgnss_error(OP, err),
+            Err(err) => map_dgnss_policy_error(OP, err),
         }
     })
 }
@@ -697,6 +696,29 @@ unsafe fn code_observations_from_c(
         });
     }
     Ok(out)
+}
+
+fn map_dgnss_policy_error(
+    fn_name: &str,
+    err: sidereon_core::dgnss::DgnssPolicyError,
+) -> SidereonStatus {
+    use sidereon_core::dgnss::{DgnssError, DgnssPolicyError};
+    use sidereon_core::positioning::SolvePolicyError;
+    match err {
+        DgnssPolicyError::Dgnss(err) => map_dgnss_error(fn_name, err),
+        DgnssPolicyError::Rover(SolvePolicyError::Solve(err)) => {
+            map_dgnss_error(fn_name, DgnssError::Spp(err))
+        }
+        DgnssPolicyError::Rover(refused) => {
+            crate::engine_error::RecordEngineError::record_engine_error(fn_name, &refused);
+            set_last_error(format!("{fn_name}: rover solve: {refused}"));
+            SidereonStatus::Solve
+        }
+        err => {
+            set_last_error(format!("{fn_name}: {err}"));
+            SidereonStatus::Solve
+        }
+    }
 }
 
 fn map_dgnss_error(fn_name: &str, err: sidereon_core::dgnss::DgnssError) -> SidereonStatus {
@@ -1431,49 +1453,10 @@ mod tests {
             );
             assert!(bad_sol.is_null());
 
-            // Non-default inputs.base.policy settings are refused with InvalidArgument.
-            let mut bad_pdop = v3;
-            bad_pdop.base.policy.use_validation_options = true;
-            bad_pdop.base.policy.validation.max_pdop_enabled = true;
-            bad_pdop.base.policy.validation.max_pdop = 6.0;
-
-            let mut bad_coarse = v3;
-            bad_coarse.base.policy.coarse_search_enabled = true;
-
-            let mut bad_rms = v3;
-            bad_rms.base.policy.use_validation_options = true;
-            bad_rms.base.policy.validation.max_converged_residual_rms_m = 250.0;
-
-            for bad_policy_v3 in [bad_pdop, bad_coarse, bad_rms] {
-                let mut rejected = ptr::null_mut();
-                assert_eq!(
-                    sidereon_dgnss_position_solve_v3(
-                        &sp3,
-                        base_pos.as_ptr(),
-                        c_base.as_ptr(),
-                        c_base.len(),
-                        c_rover.as_ptr(),
-                        c_rover.len(),
-                        &bad_policy_v3,
-                        &mut rejected,
-                    ),
-                    SidereonStatus::InvalidArgument
-                );
-                assert!(rejected.is_null());
-                let mut msg_buf = [0 as c_char; 256];
-                sidereon_last_error_message(msg_buf.as_mut_ptr(), msg_buf.len());
-                let msg = std::ffi::CStr::from_ptr(msg_buf.as_ptr()).to_string_lossy();
-                assert!(
-                    msg.starts_with("sidereon_dgnss_position_solve_v3:"),
-                    "unexpected error prefix: {msg}"
-                );
-                let mut info = std::mem::MaybeUninit::<SidereonEngineErrorInfo>::uninit();
-                assert_eq!(
-                    sidereon_last_engine_error_info(info.as_mut_ptr()),
-                    SidereonStatus::Ok
-                );
-                assert_eq!(info.assume_init().family, SidereonEngineErrorFamily::None);
-                assert_eq!(
+            // The policy of the inputs applies to the rover solve, in both functions.
+            let solve = |inputs: &crate::spp::SidereonSppInputsV3, first: bool| {
+                let mut out = ptr::null_mut();
+                let status = if first {
                     sidereon_dgnss_position_solve(
                         &sp3,
                         base_pos.as_ptr(),
@@ -1481,13 +1464,71 @@ mod tests {
                         c_base.len(),
                         c_rover.as_ptr(),
                         c_rover.len(),
-                        &bad_policy_v3.base,
-                        &mut rejected,
-                    ),
-                    SidereonStatus::InvalidArgument
+                        &inputs.base,
+                        &mut out,
+                    )
+                } else {
+                    sidereon_dgnss_position_solve_v3(
+                        &sp3,
+                        base_pos.as_ptr(),
+                        c_base.as_ptr(),
+                        c_base.len(),
+                        c_rover.as_ptr(),
+                        c_rover.len(),
+                        inputs,
+                        &mut out,
+                    )
+                };
+                let position = out
+                    .as_ref()
+                    .map(|out| out.inner.solution.position.as_array().map(f64::to_bits));
+                sidereon_dgnss_solution_free(out);
+                (status, position)
+            };
+            let mut wide = v3;
+            wide.base.policy.use_validation_options = true;
+            wide.base.policy.validation.max_pdop_enabled = true;
+            wide.base.policy.validation.max_pdop = 1_000.0;
+            let mut strict = wide;
+            strict.base.policy.validation.max_pdop = 0.01;
+            let mut coarse = v3;
+            coarse.base.policy.coarse_search_enabled = true;
+            coarse.base.policy.coarse_search_seeds = 4;
+            let coarse_expected = sidereon_core::dgnss::solve_position_with_policy(
+                &sp3.inner,
+                base_pos,
+                &code_observations_from_c("test", c_base.as_ptr(), c_base.len()).unwrap(),
+                &code_observations_from_c("test", c_rover.as_ptr(), c_rover.len()).unwrap(),
+                crate::spp::build_spp_solve_inputs_v3("test", &v3).unwrap(),
+                false,
+                sidereon_core::positioning::SolvePolicy::default()
+                    .with_coarse_search_seeds(Some(4)),
+            )
+            .expect("coarse search")
+            .solution
+            .position
+            .as_array()
+            .map(f64::to_bits);
+            for first in [false, true] {
+                let plain = solve(&v3, first);
+                assert_eq!(plain.0, SidereonStatus::Ok);
+                assert_eq!(solve(&wide, first), plain);
+                assert_eq!(solve(&strict, first), (SidereonStatus::Solve, None));
+                let mut info = std::mem::MaybeUninit::<SidereonEngineErrorInfo>::uninit();
+                assert_eq!(
+                    sidereon_last_engine_error_info(info.as_mut_ptr()),
+                    SidereonStatus::Ok
                 );
-                assert!(rejected.is_null());
+                assert_eq!(
+                    info.assume_init().family,
+                    SidereonEngineErrorFamily::SppPolicy
+                );
+                assert!(get_last_error_string().contains("rover solve: "));
             }
+            assert_eq!(
+                solve(&coarse, false),
+                (SidereonStatus::Ok, Some(coarse_expected))
+            );
         }
     }
 }

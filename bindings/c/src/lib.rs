@@ -227,6 +227,7 @@ use sidereon_core::orbit::{
     ReducedOrbit, ReducedOrbitError, ReducedOrbitSource, ReducedOrbitSourceDriftOptions,
     ReducedOrbitSourceError, ReducedOrbitSourceFitOptions, ReducedOrbitSourceSampling,
 };
+use sidereon_core::positioning::DEFAULT_WITH_GEODETIC;
 use sidereon_core::positioning::{
     solve_broadcast, solve_static as core_solve_static, solve_with_fallback, BroadcastReason,
     Corrections, DopplerObservation as CoreDopplerObservation, EphemerisSource, FallbackError,
@@ -309,10 +310,11 @@ use sidereon_core::rtcm::{
 };
 use sidereon_core::rtk::{BaselineReferenceSelection, CycleSlipReceiver};
 use sidereon_core::rtk_filter::defaults::{
-    AMBIGUITY_TOL_M as RTK_AMBIGUITY_TOL_M, CODE_SIGMA_M as RTK_CODE_SIGMA_M,
-    MAX_ITERATIONS as RTK_MAX_ITERATIONS, PARTIAL_MIN_AMBIGUITIES as RTK_PARTIAL_MIN_AMBIGUITIES,
-    PHASE_SIGMA_M as RTK_PHASE_SIGMA_M, POSITION_TOL_M as RTK_POSITION_TOL_M,
-    RATIO_THRESHOLD as RTK_RATIO_THRESHOLD,
+    AMBIGUITY_TOL_M as RTK_AMBIGUITY_TOL_M, APPLY_TROPOSPHERE as RTK_APPLY_TROPOSPHERE,
+    CODE_SIGMA_M as RTK_CODE_SIGMA_M, MAX_ITERATIONS as RTK_MAX_ITERATIONS,
+    PARTIAL_MIN_AMBIGUITIES as RTK_PARTIAL_MIN_AMBIGUITIES, PHASE_SIGMA_M as RTK_PHASE_SIGMA_M,
+    POSITION_TOL_M as RTK_POSITION_TOL_M, RATIO_THRESHOLD as RTK_RATIO_THRESHOLD,
+    SAGNAC as RTK_SAGNAC,
 };
 use sidereon_core::rtk_filter::{
     build_dual_frequency_rinex_rtk_arc, build_rinex_rtk_arc, fix_wide_lane_rtk_arc,
@@ -1042,6 +1044,8 @@ mod tle;
 mod tolerances;
 mod trls;
 mod tropo;
+#[cfg(test)]
+mod unread_options_tests;
 mod variational;
 mod velocity;
 pub use acquisition::*;
@@ -2235,19 +2239,6 @@ fn default_solve_policy() -> SidereonSppSolvePolicy {
     }
 }
 
-/// Whether a solve adds geodetic coordinates unless the caller says otherwise,
-/// the same for every solve. To be read from the engine once its default is true.
-fn default_with_geodetic() -> bool {
-    true
-}
-
-/// The force model of the decay estimate and of propagated close-approach
-/// covariances unless the caller says otherwise. To be read from the engine once
-/// `DecayConfig::new` has it.
-fn default_low_orbit_force_model() -> u32 {
-    SidereonPropagationForceModel::TwoBodyJ2 as u32
-}
-
 fn default_spp_inputs_v2() -> SidereonSppInputsV2 {
     let defaults = SolveInputs::default();
     SidereonSppInputsV2 {
@@ -2265,7 +2256,7 @@ fn default_spp_inputs_v2() -> SidereonSppInputsV2 {
             pressure_hpa: defaults.met.pressure_hpa,
             temperature_k: defaults.met.temperature_k,
             relative_humidity: defaults.met.relative_humidity,
-            with_geodetic: default_with_geodetic(),
+            with_geodetic: DEFAULT_WITH_GEODETIC,
             pseudorange_code: SidereonPseudorangeCode::SingleFrequency as u32,
         },
         beidou_klobuchar_enabled: false,
@@ -2326,10 +2317,9 @@ unsafe fn build_spp_solve_inputs(
             temperature_k: inputs.temperature_k,
             relative_humidity: inputs.relative_humidity,
         },
-        troposphere_model: sidereon_core::positioning::TroposphereModel::Rtklib,
         robust,
         pseudorange_code: pseudorange_code_from_c(fn_name, inputs.pseudorange_code)?,
-        qzss_clock: sidereon_core::positioning::QzssClock::Gps,
+        ..SolveInputs::default()
     })
 }
 
@@ -2459,6 +2449,95 @@ unsafe fn rtk_float_only_systems_from_c(
     Ok(out)
 }
 
+/// Refuse stated options that the chosen mode does not read. An option is stated
+/// where it differs from its default; a zero that a struct filled with zeros has
+/// does not count.
+fn reject_unused(
+    fn_name: &str,
+    condition: &str,
+    options: &[(&str, bool)],
+) -> Result<(), SidereonStatus> {
+    match options.iter().find(|(_, stated)| *stated) {
+        Some((name, _)) => Err(extra_invalid_arg(
+            fn_name,
+            format!("{name} applies only with {condition}"),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Whether a positive number is stated, for `reject_unused`.
+fn is_stated<T: Default + PartialEq>(value: T, default: T) -> bool {
+    value != default && value != T::default()
+}
+
+/// Refuse the settings of the sequential filter in a static RTK solve.
+fn reject_filter_options_in_static_rtk(
+    fn_name: &str,
+    baseline_prior_sigma_m: f64,
+    ambiguity_prior_sigma_m: f64,
+    update: &SidereonRtkArcUpdateOptions,
+) -> Result<(), SidereonStatus> {
+    let arc = default_rtk_arc_config();
+    let default = arc.update_options;
+    reject_unused(
+        fn_name,
+        "the sequential filter, not with a static solve",
+        &[
+            (
+                "baseline_prior_sigma_m",
+                is_stated(baseline_prior_sigma_m, arc.baseline_prior_sigma_m),
+            ),
+            (
+                "ambiguity_prior_sigma_m",
+                is_stated(ambiguity_prior_sigma_m, arc.ambiguity_prior_sigma_m),
+            ),
+            (
+                "update_options.hold_sigma_m",
+                is_stated(update.hold_sigma_m, default.hold_sigma_m),
+            ),
+            (
+                "update_options.position_tol_m",
+                is_stated(update.position_tol_m, default.position_tol_m),
+            ),
+            (
+                "update_options.ambiguity_tol_m",
+                is_stated(update.ambiguity_tol_m, default.ambiguity_tol_m),
+            ),
+            (
+                "update_options.max_iterations",
+                is_stated(update.max_iterations, default.max_iterations),
+            ),
+            (
+                "update_options.process_noise_baseline_sigma_m",
+                is_stated(
+                    update.process_noise_baseline_sigma_m,
+                    default.process_noise_baseline_sigma_m,
+                ),
+            ),
+            (
+                "update_options.dynamics_velocity_propagated",
+                is_stated(
+                    update.dynamics_velocity_propagated,
+                    default.dynamics_velocity_propagated,
+                ),
+            ),
+            (
+                "update_options.report_residuals",
+                is_stated(update.report_residuals, default.report_residuals),
+            ),
+            (
+                "update_options.ar_arming_sigma_m",
+                is_stated(update.has_ar_arming_sigma_m, default.has_ar_arming_sigma_m),
+            ),
+            (
+                "update_options.ratio_threshold",
+                is_stated(update.ratio_threshold, default.ratio_threshold),
+            ),
+        ],
+    )
+}
+
 fn rtk_model_from_c(
     fn_name: &str,
     model: &SidereonRtkMeasurementModel,
@@ -2467,7 +2546,14 @@ fn rtk_model_from_c(
         value if value == SidereonRtkStochasticModel::Simple as u32 => StochasticModel::Simple {
             elevation_weighting: model.elevation_weighting,
         },
-        value if value == SidereonRtkStochasticModel::Rtklib as u32 => StochasticModel::Rtklib,
+        value if value == SidereonRtkStochasticModel::Rtklib as u32 => {
+            reject_unused(
+                fn_name,
+                "the stochastic model SIDEREON_RTK_STOCHASTIC_MODEL_SIMPLE",
+                &[("elevation_weighting", model.elevation_weighting)],
+            )?;
+            StochasticModel::Rtklib
+        }
         _ => {
             set_last_error(format!("{fn_name}: invalid RTK stochastic model"));
             return Err(SidereonStatus::InvalidArgument);
@@ -4170,6 +4256,25 @@ fn pseudorange_variance_options_from_c(
     Ok(o)
 }
 
+/// Refuse a C/N0 scale that neither the variance model nor an entry reads.
+fn reject_unused_cn0_scale(
+    fn_name: &str,
+    options: &sidereon_core::quality::PseudorangeVarianceOptions,
+    entries_read_it: bool,
+) -> Result<(), SidereonStatus> {
+    let default = sidereon_core::quality::PseudorangeVarianceOptions::default().cn0_scale_m2;
+    let read = entries_read_it
+        || options.model == sidereon_core::quality::PseudorangeVarianceModel::ElevationCn0;
+    reject_unused(
+        fn_name,
+        "the variance model that uses the C/N0 or an entry with its own C/N0",
+        &[(
+            "cn0_scale_m2",
+            !read && is_stated(options.cn0_scale_m2, default),
+        )],
+    )
+}
+
 unsafe fn read_vec3(
     fn_name: &str,
     arg_name: &str,
@@ -4926,6 +5031,20 @@ unsafe fn rtk_reference_selection_from_c(
     reference_per_system: *const SidereonRtkArcReferenceEntry,
     reference_per_system_count: usize,
 ) -> Result<BaselineReferenceSelection, SidereonStatus> {
+    if reference_mode != SidereonRtkArcReferenceMode::Satellite as u32 {
+        reject_unused(
+            fn_name,
+            "the reference mode SIDEREON_RTK_ARC_REFERENCE_MODE_SATELLITE",
+            &[("reference_satellite", !reference_satellite.is_null())],
+        )?;
+    }
+    if reference_mode != SidereonRtkArcReferenceMode::PerSystem as u32 {
+        reject_unused(
+            fn_name,
+            "the reference mode SIDEREON_RTK_ARC_REFERENCE_MODE_PER_SYSTEM",
+            &[("reference_per_system", reference_per_system_count != 0)],
+        )?;
+    }
     match reference_mode {
         value if value == SidereonRtkArcReferenceMode::Auto as u32 => {
             Ok(BaselineReferenceSelection::Auto)

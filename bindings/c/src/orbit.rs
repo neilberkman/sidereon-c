@@ -172,7 +172,9 @@ pub unsafe extern "C" fn sidereon_rtn_to_eci_covariance(
 /// `[1e-9, 1e9]` km/s and not on the line of `r1_km`, gives the transfer plane,
 /// and `dm` is ignored; for all others any finite `v1_km_s` gives the same
 /// result. Anything else, and a `dtsec` for which no orbit with `nrev`
-/// revolutions exists, returns `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// revolutions exists, returns `SIDEREON_STATUS_INVALID_ARGUMENT`, as does the
+/// high-energy branch (`de` 1) without a complete revolution, where only one
+/// orbit exists.
 ///
 /// Safety: r1/r2/v1_km(_s) point to 3 doubles each; out_v1/out_v2 point to 3.
 #[no_mangle]
@@ -222,6 +224,14 @@ pub unsafe extern "C" fn sidereon_lambert_battin(
                 return SidereonStatus::InvalidArgument;
             }
         };
+        c_try!(reject_unused(
+            "sidereon_lambert_battin",
+            "at least one revolution",
+            &[(
+                "de 1",
+                nrev == 0 && matches!(de, sidereon_core::astro::lambert::DirectionOfEnergy::High)
+            )],
+        ));
         match sidereon_core::astro::lambert::battin(&r1, &r2, &v1, dm, de, nrev, dtsec) {
             Ok((vt1, vt2)) => {
                 c_try!(copy_exact_f64s(
