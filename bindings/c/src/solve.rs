@@ -208,6 +208,9 @@ pub unsafe extern "C" fn sidereon_solve_rtk_fixed(
 /// Solve a static multi-epoch float PPP arc. On success writes a newly owned
 /// solution handle to *out_solution. Release it with
 /// sidereon_ppp_float_solution_free.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`.
 ///
 /// Safety: sp3 and config must point to live handles/structs, and out_solution
 /// must point to storage for a SidereonPppFloatSolution*.
@@ -238,9 +241,11 @@ pub unsafe extern "C" fn sidereon_solve_ppp_float(
         })();
         *out_solution = ptr::null_mut();
         let (sp3, epochs, initial_state, solve_config) = c_try!(input_result);
-        let inner = c_try!(guard(fn_name, SidereonStatus::Solve, || {
-            sidereon::solve_ppp_float(&sp3.inner, &epochs, initial_state, solve_config)
-        }));
+        let inner =
+            match sidereon::solve_ppp_float(&sp3.inner, &epochs, initial_state, solve_config) {
+                Ok(inner) => inner,
+                Err(error) => return map_ppp_facade_error(fn_name, &error, error.to_string()),
+            };
         write_boxed_handle(out_solution, SidereonPppFloatSolution { inner });
         SidereonStatus::Ok
     })
@@ -248,6 +253,9 @@ pub unsafe extern "C" fn sidereon_solve_ppp_float(
 
 /// Solve a static multi-epoch float PPP arc with the additive residual-ionosphere
 /// configuration. This delegates to the same engine solve as the legacy route.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_ppp_float_v2(
     sp3: *const SidereonSp3,
@@ -261,6 +269,9 @@ pub unsafe extern "C" fn sidereon_solve_ppp_float_v2(
 /// `sidereon_solve_ppp_float_v2` with precomputed correction tables (tides, phase
 /// wind-up, satellite antenna, code bias), indexed like the epochs of config.
 /// correction_lookup is NULL for none.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`.
 ///
 /// Safety: sp3 and config must point to live handles/structs,
 /// correction_lookup must be NULL or a live handle, and out_solution must point
@@ -324,6 +335,9 @@ unsafe fn solve_ppp_float_impl(
 
 /// Solve exactly one float PPP epoch. `config.legacy.epoch_count` must be one;
 /// unlike the multi-epoch route this delegates to the core single-epoch entry point.
+/// A refused input is `SIDEREON_STATUS_INVALID_ARGUMENT`, an epoch outside the UT1
+/// table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that does not succeed
+/// `SIDEREON_STATUS_SOLVE`.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_ppp_float_epoch(
     sp3: *const SidereonSp3,
@@ -342,6 +356,9 @@ pub unsafe extern "C" fn sidereon_solve_ppp_float_epoch(
 /// `sidereon_solve_ppp_float_epoch` with precomputed correction tables (tides,
 /// phase wind-up, satellite antenna, code bias). correction_lookup is NULL for none;
 /// the rows of epoch 0 apply.
+/// A refused input is `SIDEREON_STATUS_INVALID_ARGUMENT`, an epoch outside the UT1
+/// table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that does not succeed
+/// `SIDEREON_STATUS_SOLVE`.
 ///
 /// Safety: as `sidereon_solve_ppp_float_epoch`; correction_lookup must be NULL or a
 /// live handle.
@@ -414,6 +431,9 @@ unsafe fn solve_ppp_float_epoch_impl(
 /// Solve a static integer-fixed PPP arc from a PPP float solution. On success
 /// writes a newly owned solution handle to *out_solution. Release it with
 /// sidereon_ppp_fixed_solution_free.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`.
 ///
 /// Safety: sp3, float_solution, and config must point to live handles/structs,
 /// and out_solution must point to storage for a SidereonPppFixedSolution*.
@@ -458,25 +478,9 @@ pub unsafe extern "C" fn sidereon_solve_ppp_fixed(
         let inner =
             match sidereon::solve_ppp_fixed(&sp3.inner, &epochs, float_solution, solve_config) {
                 Ok(inner) => inner,
-                Err(err) => {
-                    crate::engine_error::record_engine_error(
-                        SidereonEngineErrorFamily::Facade,
-                        fn_name,
-                        crate::engine_error::facade_error_value(&err),
-                    );
-                    let status = match &err {
-                        sidereon::Error::PppFixed(
-                            sidereon_core::precise_positioning::FixedSolveError::Float(
-                                sidereon_core::precise_positioning::FloatSolveError::InvalidInput {
-                                    ..
-                                },
-                            ),
-                        ) => SidereonStatus::InvalidArgument,
-                        _ if ut1_refusal(&err) => SidereonStatus::Ut1OutsideCoverage,
-                        _ => SidereonStatus::Solve,
-                    };
-                    set_last_error(format!("{fn_name}: {err}"));
-                    return status;
+                Err(error) => {
+                    let message = format!("{fn_name}: {error}");
+                    return map_ppp_facade_error(fn_name, &error, message);
                 }
             };
         write_boxed_handle(out_solution, SidereonPppFixedSolution { inner });
@@ -485,6 +489,9 @@ pub unsafe extern "C" fn sidereon_solve_ppp_fixed(
 }
 
 /// Solve a fixed PPP arc with the additive residual-ionosphere configuration.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_ppp_fixed_v2(
     sp3: *const SidereonSp3,
@@ -499,6 +506,9 @@ pub unsafe extern "C" fn sidereon_solve_ppp_fixed_v2(
 /// `sidereon_solve_ppp_fixed_v2` with precomputed correction tables (tides, phase
 /// wind-up, satellite antenna, code bias), indexed like the epochs of config.
 /// correction_lookup is NULL for none.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`.
 ///
 /// Safety: sp3, float_solution, and config must point to live handles/structs,
 /// correction_lookup must be NULL or a live handle, and out_solution must point
@@ -1457,6 +1467,10 @@ pub unsafe extern "C" fn sidereon_solve_moving_baseline(
 /// ignored). On success writes a newly owned solution handle to *out_solution;
 /// release it with sidereon_ppp_float_solution_free. Delegates to
 /// sidereon_core::precise_positioning::solve_ppp_auto_init_float.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+/// without an initial guess, give the same statuses.
 ///
 /// Safety: sp3, float_config, and options must point to live handles/structs;
 /// out_solution must point to storage for a SidereonPppFloatSolution*.
@@ -1528,6 +1542,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float(
 
 /// Solve a float PPP arc with the selected auto-init strategy. The strategy is
 /// validated as a SidereonPppAutoInitStrategy value before delegation.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+/// without an initial guess, give the same statuses.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_with_strategy(
     sp3: *const SidereonSp3,
@@ -1586,6 +1604,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_with_strategy(
 /// success writes a newly owned solution handle to *out_solution; release it with
 /// sidereon_ppp_fixed_solution_free. Delegates to
 /// sidereon_core::precise_positioning::solve_ppp_auto_init_fixed.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+/// without an initial guess, give the same statuses.
 ///
 /// Safety: sp3, float_config, fixed_config, and options must point to live
 /// handles/structs; out_solution must point to storage for a
@@ -1678,6 +1700,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed(
 
 /// Solve an integer-fixed PPP arc with the selected auto-init strategy. The
 /// strategy is validated before the engine performs either solve.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+/// without an initial guess, give the same statuses.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_strategy(
     sp3: *const SidereonSp3,
@@ -1740,6 +1766,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_strategy(
 /// any `EphemerisSource + ObservableEphemerisSource` described by
 /// `SidereonEphemerisSourceRef`. Delegates to
 /// `sidereon_core::precise_positioning::solve_ppp_auto_init_float`.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+/// without an initial guess, give the same statuses.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_with_source(
     source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
@@ -1810,6 +1840,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_with_source(
 /// `EphemerisSource + ObservableEphemerisSource` described by
 /// `SidereonEphemerisSourceRef`. Delegates to
 /// `sidereon_core::precise_positioning::solve_ppp_auto_init_float_with_strategy`.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+/// without an initial guess, give the same statuses.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_with_source_and_strategy(
     source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
@@ -1843,6 +1877,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_with_source_and_stra
 /// residual-ionosphere states and precomputed correction tables (tides, phase
 /// wind-up, satellite antenna, code bias). correction_lookup is NULL for none;
 /// it is indexed like the epochs.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+/// without an initial guess, give the same statuses.
 ///
 /// Safety: source, the configurations and options must point to live structs,
 /// correction_lookup must be NULL or a live handle, and out_solution must point
@@ -1957,6 +1995,10 @@ unsafe fn solve_ppp_auto_init_float_impl(
 /// against any `EphemerisSource + ObservableEphemerisSource` described by
 /// `SidereonEphemerisSourceRef`. Delegates to
 /// `sidereon_core::precise_positioning::solve_ppp_auto_init_fixed`.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+/// without an initial guess, give the same statuses.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_source(
     source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
@@ -2042,6 +2084,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_source(
 /// any `EphemerisSource + ObservableEphemerisSource` described by
 /// `SidereonEphemerisSourceRef`. Delegates to
 /// `sidereon_core::precise_positioning::solve_ppp_auto_init_fixed_with_strategy`.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+/// without an initial guess, give the same statuses.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_source_and_strategy(
     source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
@@ -2077,6 +2123,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_source_and_stra
 /// residual-ionosphere states and precomputed correction tables (tides, phase
 /// wind-up, satellite antenna, code bias). correction_lookup is NULL for none;
 /// it is used by the float and the fixed solve and is indexed like the epochs of float_config.
+/// A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+/// epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+/// does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+/// without an initial guess, give the same statuses.
 ///
 /// Safety: source, the configurations and options must point to live structs,
 /// correction_lookup must be NULL or a live handle, and out_solution must point
@@ -2924,9 +2974,25 @@ fn map_ppp_float_core_error(
     ppp_float_status(error)
 }
 
+fn map_ppp_facade_error(fn_name: &str, error: &sidereon::Error, message: String) -> SidereonStatus {
+    crate::engine_error::record_engine_error(
+        SidereonEngineErrorFamily::Facade,
+        fn_name,
+        crate::engine_error::facade_error_value(error),
+    );
+    set_last_error(message);
+    match error {
+        sidereon::Error::PppFloat(inner) => ppp_float_status(inner),
+        sidereon::Error::PppFixed(inner) => ppp_fixed_status(inner),
+        _ => SidereonStatus::Solve,
+    }
+}
+
 /// The status of a failed PPP solve: a refused input, UT1 outside its table, or a solve
-/// that did not succeed.
-fn ppp_float_status(error: &sidereon_core::precise_positioning::FloatSolveError) -> SidereonStatus {
+/// that did not succeed. Every PPP function takes it from here.
+pub(crate) fn ppp_float_status(
+    error: &sidereon_core::precise_positioning::FloatSolveError,
+) -> SidereonStatus {
     use sidereon_core::precise_positioning::FloatSolveError as Error;
     match error {
         Error::InvalidClockCount { .. }
@@ -2949,11 +3015,19 @@ fn ppp_fixed_status(error: &sidereon_core::precise_positioning::FixedSolveError)
 fn ppp_auto_init_status(
     error: &sidereon_core::precise_positioning::PppAutoInitError,
 ) -> SidereonStatus {
+    use sidereon_core::positioning::SppError;
     use sidereon_core::precise_positioning::PppAutoInitError as Error;
     match error {
         Error::Float(inner) => ppp_float_status(inner),
         Error::Fixed(inner) => ppp_fixed_status(inner),
-        _ => SidereonStatus::Solve,
+        Error::EmptyEpochs => SidereonStatus::InvalidArgument,
+        Error::CodeSeedFailed { source, .. } => match source {
+            SppError::InvalidInput { .. } | SppError::DuplicateObservation { .. } => {
+                SidereonStatus::InvalidArgument
+            }
+            SppError::Ut1OutsideCoverage(_) => SidereonStatus::Ut1OutsideCoverage,
+            _ => SidereonStatus::Solve,
+        },
     }
 }
 
@@ -6777,4 +6851,34 @@ fn a_cost_beyond_binary64_is_named_in_the_error() {
     let (a, b) = ([1e160, 2e160, 3e160], [4e159, 8e159, 1.2e160]);
     assert!(solve(a, b, None).unwrap().is_finite());
     assert!(solve(a, b, Some(&options)).unwrap().is_finite());
+}
+
+/// The errors of the engine are built here, not provoked by a solve.
+#[cfg(test)]
+mod ppp_status_tests {
+    use super::*;
+    use sidereon_core::astro::time::DegradeReason;
+    use sidereon_core::positioning::SppError;
+    use sidereon_core::precise_positioning::{FixedSolveError, FloatSolveError, PppAutoInitError};
+
+    #[test]
+    fn ut1_outside_its_table_has_one_status() {
+        let float = || FloatSolveError::Ut1OutsideCoverage(DegradeReason::AfterCoverage);
+        let fixed = || FixedSolveError::Float(float());
+        let start = PppAutoInitError::CodeSeedFailed {
+            epoch_index: 0,
+            source: SppError::Ut1OutsideCoverage(DegradeReason::AfterCoverage),
+        };
+        for status in [
+            map_ppp_float_core_error("test", &float()),
+            map_ppp_fixed_core_error("test", &fixed()),
+            map_ppp_facade_error("test", &sidereon::Error::PppFloat(float()), String::new()),
+            map_ppp_facade_error("test", &sidereon::Error::PppFixed(fixed()), String::new()),
+            ppp_auto_init_status(&PppAutoInitError::Float(float())),
+            ppp_auto_init_status(&PppAutoInitError::Fixed(fixed())),
+            ppp_auto_init_status(&start),
+        ] {
+            assert_eq!(status, SidereonStatus::Ut1OutsideCoverage);
+        }
+    }
 }

@@ -73939,6 +73939,10 @@ enum SidereonStatus sidereon_solve_moving_baseline(const struct SidereonMovingBa
  * success writes a newly owned solution handle to *out_solution; release it with
  * sidereon_ppp_fixed_solution_free. Delegates to
  * sidereon_core::precise_positioning::solve_ppp_auto_init_fixed.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+ * without an initial guess, give the same statuses.
  *
  * Safety: sp3, float_config, fixed_config, and options must point to live
  * handles/structs; out_solution must point to storage for a
@@ -73955,6 +73959,10 @@ enum SidereonStatus sidereon_solve_ppp_auto_init_fixed(const struct SidereonSp3 
  * residual-ionosphere states and precomputed correction tables (tides, phase
  * wind-up, satellite antenna, code bias). correction_lookup is NULL for none;
  * it is used by the float and the fixed solve and is indexed like the epochs of float_config.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+ * without an initial guess, give the same statuses.
  *
  * Safety: source, the configurations and options must point to live structs,
  * correction_lookup must be NULL or a live handle, and out_solution must point
@@ -73973,6 +73981,10 @@ enum SidereonStatus sidereon_solve_ppp_auto_init_fixed_v2(const struct SidereonE
  * against any `EphemerisSource + ObservableEphemerisSource` described by
  * `SidereonEphemerisSourceRef`. Delegates to
  * `sidereon_core::precise_positioning::solve_ppp_auto_init_fixed`.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+ * without an initial guess, give the same statuses.
  */
 enum SidereonStatus sidereon_solve_ppp_auto_init_fixed_with_source(const struct SidereonEphemerisSourceRef *source,
                                                                    const struct SidereonPppFloatConfig *float_config,
@@ -73985,6 +73997,10 @@ enum SidereonStatus sidereon_solve_ppp_auto_init_fixed_with_source(const struct 
  * any `EphemerisSource + ObservableEphemerisSource` described by
  * `SidereonEphemerisSourceRef`. Delegates to
  * `sidereon_core::precise_positioning::solve_ppp_auto_init_fixed_with_strategy`.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+ * without an initial guess, give the same statuses.
  */
 enum SidereonStatus sidereon_solve_ppp_auto_init_fixed_with_source_and_strategy(const struct SidereonEphemerisSourceRef *source,
                                                                                 const struct SidereonPppFloatConfig *float_config,
@@ -73996,6 +74012,10 @@ enum SidereonStatus sidereon_solve_ppp_auto_init_fixed_with_source_and_strategy(
 /**
  * Solve an integer-fixed PPP arc with the selected auto-init strategy. The
  * strategy is validated before the engine performs either solve.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+ * without an initial guess, give the same statuses.
  */
 enum SidereonStatus sidereon_solve_ppp_auto_init_fixed_with_strategy(const struct SidereonSp3 *sp3,
                                                                      const struct SidereonPppFloatConfig *float_config,
@@ -74011,6 +74031,10 @@ enum SidereonStatus sidereon_solve_ppp_auto_init_fixed_with_strategy(const struc
  * ignored). On success writes a newly owned solution handle to *out_solution;
  * release it with sidereon_ppp_float_solution_free. Delegates to
  * sidereon_core::precise_positioning::solve_ppp_auto_init_float.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+ * without an initial guess, give the same statuses.
  *
  * Safety: sp3, float_config, and options must point to live handles/structs;
  * out_solution must point to storage for a SidereonPppFloatSolution*.
@@ -74025,6 +74049,10 @@ enum SidereonStatus sidereon_solve_ppp_auto_init_float(const struct SidereonSp3 
  * residual-ionosphere states and precomputed correction tables (tides, phase
  * wind-up, satellite antenna, code bias). correction_lookup is NULL for none;
  * it is indexed like the epochs.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+ * without an initial guess, give the same statuses.
  *
  * Safety: source, the configurations and options must point to live structs,
  * correction_lookup must be NULL or a live handle, and out_solution must point
@@ -74042,6 +74070,10 @@ enum SidereonStatus sidereon_solve_ppp_auto_init_float_v2(const struct SidereonE
  * any `EphemerisSource + ObservableEphemerisSource` described by
  * `SidereonEphemerisSourceRef`. Delegates to
  * `sidereon_core::precise_positioning::solve_ppp_auto_init_float`.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+ * without an initial guess, give the same statuses.
  */
 enum SidereonStatus sidereon_solve_ppp_auto_init_float_with_source(const struct SidereonEphemerisSourceRef *source,
                                                                    const struct SidereonPppFloatConfig *float_config,
@@ -74053,6 +74085,10 @@ enum SidereonStatus sidereon_solve_ppp_auto_init_float_with_source(const struct 
  * `EphemerisSource + ObservableEphemerisSource` described by
  * `SidereonEphemerisSourceRef`. Delegates to
  * `sidereon_core::precise_positioning::solve_ppp_auto_init_float_with_strategy`.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+ * without an initial guess, give the same statuses.
  */
 enum SidereonStatus sidereon_solve_ppp_auto_init_float_with_source_and_strategy(const struct SidereonEphemerisSourceRef *source,
                                                                                 const struct SidereonPppFloatConfig *float_config,
@@ -74063,6 +74099,10 @@ enum SidereonStatus sidereon_solve_ppp_auto_init_float_with_source_and_strategy(
 /**
  * Solve a float PPP arc with the selected auto-init strategy. The strategy is
  * validated as a SidereonPppAutoInitStrategy value before delegation.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`. The point solves of the start, which run
+ * without an initial guess, give the same statuses.
  */
 enum SidereonStatus sidereon_solve_ppp_auto_init_float_with_strategy(const struct SidereonSp3 *sp3,
                                                                      const struct SidereonPppFloatConfig *float_config,
@@ -74074,6 +74114,9 @@ enum SidereonStatus sidereon_solve_ppp_auto_init_float_with_strategy(const struc
  * Solve a static integer-fixed PPP arc from a PPP float solution. On success
  * writes a newly owned solution handle to *out_solution. Release it with
  * sidereon_ppp_fixed_solution_free.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`.
  *
  * Safety: sp3, float_solution, and config must point to live handles/structs,
  * and out_solution must point to storage for a SidereonPppFixedSolution*.
@@ -74085,6 +74128,9 @@ enum SidereonStatus sidereon_solve_ppp_fixed(const struct SidereonSp3 *sp3,
 
 /**
  * Solve a fixed PPP arc with the additive residual-ionosphere configuration.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`.
  */
 enum SidereonStatus sidereon_solve_ppp_fixed_v2(const struct SidereonSp3 *sp3,
                                                 const struct SidereonPppFloatSolution *float_solution,
@@ -74095,6 +74141,9 @@ enum SidereonStatus sidereon_solve_ppp_fixed_v2(const struct SidereonSp3 *sp3,
  * `sidereon_solve_ppp_fixed_v2` with precomputed correction tables (tides, phase
  * wind-up, satellite antenna, code bias), indexed like the epochs of config.
  * correction_lookup is NULL for none.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`.
  *
  * Safety: sp3, float_solution, and config must point to live handles/structs,
  * correction_lookup must be NULL or a live handle, and out_solution must point
@@ -74110,6 +74159,9 @@ enum SidereonStatus sidereon_solve_ppp_fixed_v3(const struct SidereonSp3 *sp3,
  * Solve a static multi-epoch float PPP arc. On success writes a newly owned
  * solution handle to *out_solution. Release it with
  * sidereon_ppp_float_solution_free.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`.
  *
  * Safety: sp3 and config must point to live handles/structs, and out_solution
  * must point to storage for a SidereonPppFloatSolution*.
@@ -74121,6 +74173,9 @@ enum SidereonStatus sidereon_solve_ppp_float(const struct SidereonSp3 *sp3,
 /**
  * Solve exactly one float PPP epoch. `config.legacy.epoch_count` must be one;
  * unlike the multi-epoch route this delegates to the core single-epoch entry point.
+ * A refused input is `SIDEREON_STATUS_INVALID_ARGUMENT`, an epoch outside the UT1
+ * table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that does not succeed
+ * `SIDEREON_STATUS_SOLVE`.
  */
 enum SidereonStatus sidereon_solve_ppp_float_epoch(const struct SidereonSp3 *sp3,
                                                    const struct SidereonPppFloatConfigV2 *config,
@@ -74130,6 +74185,9 @@ enum SidereonStatus sidereon_solve_ppp_float_epoch(const struct SidereonSp3 *sp3
  * `sidereon_solve_ppp_float_epoch` with precomputed correction tables (tides,
  * phase wind-up, satellite antenna, code bias). correction_lookup is NULL for none;
  * the rows of epoch 0 apply.
+ * A refused input is `SIDEREON_STATUS_INVALID_ARGUMENT`, an epoch outside the UT1
+ * table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that does not succeed
+ * `SIDEREON_STATUS_SOLVE`.
  *
  * Safety: as `sidereon_solve_ppp_float_epoch`; correction_lookup must be NULL or a
  * live handle.
@@ -74142,6 +74200,9 @@ enum SidereonStatus sidereon_solve_ppp_float_epoch_v2(const struct SidereonSp3 *
 /**
  * Solve a static multi-epoch float PPP arc with the additive residual-ionosphere
  * configuration. This delegates to the same engine solve as the legacy route.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`.
  */
 enum SidereonStatus sidereon_solve_ppp_float_v2(const struct SidereonSp3 *sp3,
                                                 const struct SidereonPppFloatConfigV2 *config,
@@ -74151,6 +74212,9 @@ enum SidereonStatus sidereon_solve_ppp_float_v2(const struct SidereonSp3 *sp3,
  * `sidereon_solve_ppp_float_v2` with precomputed correction tables (tides, phase
  * wind-up, satellite antenna, code bias), indexed like the epochs of config.
  * correction_lookup is NULL for none.
+ * A refused input, including no epochs, is `SIDEREON_STATUS_INVALID_ARGUMENT`, an
+ * epoch outside the UT1 table `SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE`, and a solve that
+ * does not succeed `SIDEREON_STATUS_SOLVE`.
  *
  * Safety: sp3 and config must point to live handles/structs,
  * correction_lookup must be NULL or a live handle, and out_solution must point

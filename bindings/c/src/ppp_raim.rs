@@ -354,13 +354,7 @@ fn map_fde_error(fn_name: &str, error: core::RaimFdeError) -> SidereonStatus {
                 "kind": "solve", "message": error.to_string(),
                 "fields": {"cause": crate::engine_error::ppp_float_solve_error_value(cause)}
             }),
-            match cause {
-                core::FloatSolveError::InvalidClockCount { .. }
-                | core::FloatSolveError::InvalidSolveOption { .. }
-                | core::FloatSolveError::InvalidInput { .. } => SidereonStatus::InvalidArgument,
-                core::FloatSolveError::Ut1OutsideCoverage(_) => SidereonStatus::Ut1OutsideCoverage,
-                _ => SidereonStatus::Solve,
-            },
+            crate::solve::ppp_float_status(cause),
         ),
     };
     record_engine_error(SidereonEngineErrorFamily::PppRaim, fn_name, tree);
