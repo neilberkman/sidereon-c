@@ -82,22 +82,26 @@ pub struct SidereonMet {
     pub relative_humidity: f64,
 }
 
-/// Initialize a SidereonMet with the engine's standard-atmosphere defaults,
-/// sourced from sidereon_core::positioning::SurfaceMet::default() (1013.25 hPa, 288.15 K,
-/// 0.5 relative humidity) so C callers draw the standard atmosphere from the same
-/// core source as the other bindings.
+/// The engine's standard atmosphere at sea level.
+pub(crate) fn sea_level_met() -> SidereonMet {
+    let met = Met::STANDARD_SEA_LEVEL;
+    SidereonMet {
+        pressure_hpa: met.pressure_hpa,
+        temperature_k: met.temperature_k,
+        relative_humidity: met.relative_humidity,
+    }
+}
+
+/// Initialize a SidereonMet with the standard atmosphere at sea level: 1013.25 hPa,
+/// 288.15 K, 0.5 relative humidity. The functions that take a SidereonMet use it as
+/// the weather at the station, whatever its height, and refuse zeros.
 ///
 /// Safety: out_met must point to a SidereonMet.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_met_init(out_met: *mut SidereonMet) -> SidereonStatus {
     ffi_boundary("sidereon_met_init", SidereonStatus::Panic, || {
         let out_met = c_try!(require_out(out_met, "sidereon_met_init", "out_met"));
-        let met = SurfaceMet::default();
-        *out_met = SidereonMet {
-            pressure_hpa: met.pressure_hpa,
-            temperature_k: met.temperature_k,
-            relative_humidity: met.relative_humidity,
-        };
+        *out_met = sea_level_met();
         SidereonStatus::Ok
     })
 }

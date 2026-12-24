@@ -4117,15 +4117,19 @@ pub(crate) fn ppp_tropo_from_c(
     if tropo.enabled {
         // The core validates the surface meteorology and rejects non-physical
         // values; map that rejection to a status code rather than unwrapping.
-        let met = Met::new(
+        let stated = [
             tropo.pressure_hpa,
             tropo.temperature_k,
             tropo.relative_humidity,
-        )
-        .map_err(|err| {
-            set_last_error(format!("{fn_name}: {err}"));
-            SidereonStatus::InvalidArgument
-        })?;
+        ];
+        let met = if stated == [0.0; 3] {
+            Met::UNSTATED
+        } else {
+            Met::new(stated[0], stated[1], stated[2]).map_err(|err| {
+                set_last_error(format!("{fn_name}: {err}"));
+                SidereonStatus::InvalidArgument
+            })?
+        };
         let mapping = ppp_tropo_mapping_from_c(fn_name, tropo)?;
         let mut o = PppTroposphereOptionsInner::new(met);
         o.enabled = true;

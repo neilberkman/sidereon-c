@@ -140,7 +140,7 @@ static const uint8_t W3M_REAL_1046[69] = { 0xd3, 0x00, 0x3f, 0x41, 0x60, 0xd5, 0
 /* test_ppp_auto_init: sidereon_core::precise_positioning auto-initialised
  * PPP of the committed ESBC arc. */
 #define W3M_PPP_AUTO_HAS_INITIAL_GUESS false
-#define W3M_PPP_AUTO_SPP_PRESSURE_HPA UINT64_C(0x408faa0000000000)
+#define W3M_PPP_AUTO_SPP_PRESSURE_HPA UINT64_C(0x0000000000000000)
 static const uint64_t W3M_PPP_AUTO_FLOAT_POSITION[3] = { UINT64_C(0x414b545447519ce7), UINT64_C(0x412040caf3f6cd4d), UINT64_C(0x4153f6204c97189b) };
 static const uint64_t W3M_PPP_AUTO_FIXED_POSITION[3] = { UINT64_C(0x414b5454459e5a47), UINT64_C(0x412040cac2b00c75), UINT64_C(0x4153f62053b2e51f) };
 

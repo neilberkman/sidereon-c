@@ -307,14 +307,13 @@ static void test_raim(void) {
 
 static void test_tropo(void) {
     SidereonGeodetic receiver = {0.7, 0.1, 100.0};
-    // The standard-atmosphere met comes from the same core source
-    // (sidereon_core::spp::SurfaceMet::default()) as the other bindings.
+    // The standard atmosphere at sea level.
     SidereonMet met = {0.0, 0.0, 0.0};
     check(sidereon_met_init(&met) == SIDEREON_STATUS_OK &&
               same_bits(met.pressure_hpa, W5_EXTRAS_MET_PRESSURE_HPA_BITS) &&
               same_bits(met.temperature_k, W5_EXTRAS_MET_TEMPERATURE_K_BITS) &&
               same_bits(met.relative_humidity, W5_EXTRAS_MET_RELATIVE_HUMIDITY_BITS),
-          "met_init equals core SurfaceMet::default triad");
+          "met_init equals the standard atmosphere at sea level");
     SidereonZenithDelay zd = {0.0, 0.0};
     check(sidereon_tropo_zenith_delay(receiver, &met, &zd) == SIDEREON_STATUS_OK &&
               same_bits(zd.dry_m, W5_EXTRAS_ZENITH_DRY_M_BITS) &&

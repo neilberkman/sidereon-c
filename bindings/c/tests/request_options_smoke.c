@@ -312,11 +312,11 @@ static void test_emission_media_and_positioning_v3(const char *sp3_path, const c
               tropo, has_tropo, statuses, rstatuses) == SIDEREON_STATUS_OK,
           "broadcast emission media batch v2");
 
-    /* SPP defaults (day_of_year == 1.0, standard SurfaceMet). */
+    /* SPP defaults: day_of_year 1.0 and no weather stated. */
     SidereonSppInputsV3 v3;
     CHECK(sidereon_spp_inputs_v3_init(&v3) == SIDEREON_STATUS_OK, "spp inputs v3 init");
-    CHECK(v3.base.base.day_of_year == 1.0 && v3.base.base.pressure_hpa == 1013.25 &&
-              v3.base.base.temperature_k == 288.15 && v3.base.base.relative_humidity == 0.5,
+    CHECK(v3.base.base.day_of_year == 1.0 && v3.base.base.pressure_hpa == 0.0 &&
+              v3.base.base.temperature_k == 0.0 && v3.base.base.relative_humidity == 0.0,
           "spp inputs v3 engine defaults");
 
     /* RINEX SPP V3 with signal_policy override + satellites allow-list. */

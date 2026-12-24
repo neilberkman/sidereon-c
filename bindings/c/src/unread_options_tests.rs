@@ -8,6 +8,7 @@ use crate::signal::*;
 use crate::solve::*;
 use crate::sp3::*;
 use crate::spp::*;
+use crate::tropo::*;
 
 unsafe fn init<T>(function: unsafe extern "C" fn(*mut T) -> SidereonStatus) -> T {
     let mut out = std::mem::MaybeUninit::uninit();
@@ -55,6 +56,50 @@ fn single_point_inputs() {
         let nequick = build_spp_solve_inputs_v3("test", &inputs).expect("valid inputs");
         // One solve of several that reads it is enough.
         assert!(reject_unused_nequick_g_arithmetic("test", fast, [&klobuchar, &nequick]).is_ok());
+    }
+}
+
+/// The init functions state no weather. The sea-level values are stated ones.
+#[test]
+fn stated_weather() {
+    use sidereon_core::atmosphere::troposphere::Met;
+    unsafe {
+        let sea_level = init(sidereon_met_init);
+        assert_eq!(
+            [
+                sea_level.pressure_hpa,
+                sea_level.temperature_k,
+                sea_level.relative_humidity
+            ],
+            [1013.25, 288.15, 0.5]
+        );
+
+        let mut inputs = init(sidereon_spp_inputs_v3_init);
+        inputs.base.base.troposphere = true;
+        inputs.models.troposphere_model = SidereonTroposphereModel::Rtklib as u32;
+        let built = build_spp_solve_inputs_v3("test", &inputs).expect("no weather");
+        assert_eq!(built.met, SurfaceMet::UNSTATED);
+        inputs.base.base.pressure_hpa = sea_level.pressure_hpa;
+        inputs.base.base.temperature_k = sea_level.temperature_k;
+        inputs.base.base.relative_humidity = sea_level.relative_humidity;
+        refused(build_spp_solve_inputs_v3("test", &inputs), "pressure_hpa");
+        inputs.models.troposphere_model = SidereonTroposphereModel::SaastamoinenNiell as u32;
+        let built = build_spp_solve_inputs_v3("test", &inputs).expect("sea-level weather");
+        assert_eq!(built.met, SurfaceMet::STANDARD_SEA_LEVEL);
+
+        let mut tropo = init(sidereon_ppp_float_config_init).tropo;
+        tropo.enabled = true;
+        let built = ppp_tropo_from_c("test", &tropo).expect("no weather");
+        assert_eq!(built.met, Met::UNSTATED);
+        tropo.pressure_hpa = 1013.25;
+        assert_eq!(
+            ppp_tropo_from_c("test", &tropo).err(),
+            Some(SidereonStatus::InvalidArgument)
+        );
+        tropo.temperature_k = 288.15;
+        tropo.relative_humidity = 0.5;
+        let built = ppp_tropo_from_c("test", &tropo).expect("sea-level weather");
+        assert_eq!(built.met, Met::STANDARD_SEA_LEVEL);
     }
 }
 

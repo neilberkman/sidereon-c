@@ -241,7 +241,10 @@ pub struct SidereonPppTroposphereOptions {
     pub estimate_ztd: bool,
     /// Estimate north/east horizontal troposphere gradient states.
     pub estimate_tropo_gradients: bool,
-    /// Surface pressure in hPa.
+    /// Surface pressure at the receiver in hPa. Pressure, temperature and humidity all
+    /// 0, as the init functions write them, mean that no weather is stated: the solve
+    /// takes the standard atmosphere at the receiver's height with a relative humidity
+    /// of 0.5. Other values apply as they are.
     pub pressure_hpa: f64,
     /// Surface temperature in kelvin.
     pub temperature_k: f64,
@@ -4045,7 +4048,8 @@ pub struct SidereonPppAutoInitOptions {
     /// Apply the troposphere correction in the SPP seed solve. The ionosphere is
     /// always off in the seed. True is refused when has_initial_guess is true.
     pub spp_troposphere: bool,
-    /// SPP seed surface pressure (hPa).
+    /// SPP seed surface pressure (hPa). Pressure, temperature and humidity all 0 mean
+    /// that no weather is stated, as in SidereonSppInputs.
     pub spp_pressure_hpa: f64,
     /// SPP seed surface temperature (K).
     pub spp_temperature_k: f64,
@@ -4535,7 +4539,7 @@ pub(crate) fn default_ppp_measurement_weights() -> SidereonPppMeasurementWeights
 }
 
 pub(crate) fn default_ppp_troposphere_options() -> SidereonPppTroposphereOptions {
-    let met = SurfaceMet::default();
+    let met = PppTroposphereOptionsInner::disabled().met;
     SidereonPppTroposphereOptions {
         enabled: false,
         estimate_ztd: false,

@@ -527,7 +527,10 @@ fn test_options(
     options.min_agree = 2;
     options.clock_min_common = 3;
     options.combine = combine;
-    options.precedence_scope = MergePrecedenceScope::SatelliteArc;
+    // The scope is read by the precedence combination only.
+    if combine == MergeCombine::Precedence {
+        options.precedence_scope = MergePrecedenceScope::SatelliteArc;
+    }
     options.outlier_reject = Some(OutlierRejectOptions::new(1.25, 7.5e-9));
     options.target_epoch_interval_s = Some(900.0);
     options.systems = Some(systems.into_iter().collect::<BTreeSet<_>>());
