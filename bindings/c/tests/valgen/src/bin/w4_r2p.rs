@@ -1,4 +1,4 @@
-//! Engine values round2_parity_smoke.c checks, written as
+//! Engine values data_and_covariance_smoke.c checks, written as
 //! tests/w4_r2p_pins.h. Each section builds the inputs the C test passes and
 //! calls the sidereon-core function the C route calls.
 

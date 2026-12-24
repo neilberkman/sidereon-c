@@ -32,7 +32,7 @@ static const uint64_t PIN_SCENARIO_DOPPLER_HZ_BITS = UINT64_C(0xbfb6eacf6a1f4358
 static const uint64_t PIN_SCENARIO_GEOMETRIC_RANGE_M_BITS = UINT64_C(0x41733f3670013e3d);
 static const uint64_t PIN_SCENARIO_THERMAL_NOISE_M_BITS = UINT64_C(0xbfc20e80d98bf56c);
 
-/* round2_parity_smoke.c TLE fit: sidereon_core::astro::sgp4::fit_tle of the
+/* data_and_covariance_smoke.c TLE fit: sidereon_core::astro::sgp4::fit_tle of the
  * three samples that test builds. */
 static const uint64_t PIN_FIT_RMS_POSITION_KM_BITS = UINT64_C(0x3db348bf5009680a);
 static const uint64_t PIN_FIT_MAX_POSITION_KM_BITS = UINT64_C(0x3db6017450c8d7f9);
@@ -45,7 +45,7 @@ static const uint64_t PIN_FIT_TLE_RMS_POSITION_KM_BITS = UINT64_C(0x000000000000
 #define PIN_FIT_LINE1 "1 25544U          26168.18949189  .00000000  00000-0  17172-3 0  9993"
 #define PIN_FIT_LINE2 "2 25544  51.6332 300.0813 0004737 195.1146 164.9702 15.49273435571752"
 
-/* round2_parity_smoke.c observation QC of the 120-epoch ESBC file under the
+/* data_and_covariance_smoke.c observation QC of the 120-epoch ESBC file under the
  * default options. */
 #define PIN_QC_SATELLITE_SIGNAL_COUNT 659
 #define PIN_QC_SYSTEM_SIGNAL_COUNT 78

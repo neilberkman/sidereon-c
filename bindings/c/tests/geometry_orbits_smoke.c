@@ -1,6 +1,6 @@
 /*
- * Focused C smoke for the capability-parity additions that bring the C binding
- * level with the Elixir interface. Each exercise delegates to the engine; this
+ * Checks of geometry, observable, velocity, orbit and atmosphere functions. Each
+ * exercise delegates to the engine; this
  * program only marshals inputs and asserts the surfaced structure:
  *
  *   1. SP3-backed geometry (sidereon_sp3_geometry_visible /
@@ -30,7 +30,7 @@
 
 #include "broadcast_fixture.h"
 #include "spp_fixture.h"
-#include "w5_parity_pins.h"
+#include "w5_geometry_orbits_pins.h"
 
 static int fail(const char *what, int code) {
     char message[512];
@@ -55,7 +55,7 @@ static uint64_t f64_to_bits(double value) {
     return bits;
 }
 
-/* Exact agreement with a pinned engine value (tests/valgen, bin w5_parity). */
+/* Exact agreement with a pinned engine value (tests/valgen, bin w5_geometry_orbits). */
 static bool same_bits(double value, uint64_t want) {
     return f64_to_bits(value) == want;
 }
@@ -761,7 +761,7 @@ int main(int argc, char **argv) {
     sidereon_sp3_free(sp3);
 
     if (rc == 0) {
-        printf("parity smoke: OK\n");
+        printf("geometry_orbits_smoke: OK\n");
     }
     return rc;
 }

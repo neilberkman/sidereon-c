@@ -1,5 +1,5 @@
 /*
- * Round-2 parity smoke for local-core additions in the C binding:
+ * Checks of data handling and covariance functions against engine values:
  * covariance transport/propagation, CNAV/RINEX-4 record evaluation, SGP4 TLE
  * fitting, observation QC/lint/repair, EGM96/geoid batches, NMEA
  * parse/accumulate/GGA writing, space-weather tables, and NTRIP sans-IO.

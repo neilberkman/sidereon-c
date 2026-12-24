@@ -13,7 +13,7 @@
 # antenna reference point and the carrier static reference-station solve on
 # the same stations (rtk_rinex_smoke.c), the first row of the synthetic
 # scenario (domain018_smoke.c), whose JSON it reads from that test's source,
-# the TLE fit and observation QC of round2_parity_smoke.c, the broadcast
+# the TLE fit and observation QC of data_and_covariance_smoke.c, the broadcast
 # store count and NAV writer length of rinex_nav_clock_smoke.c, and the merged
 # GPS constellation catalog, its CSV and its SP3-id validation (smoke.c).
 [package]

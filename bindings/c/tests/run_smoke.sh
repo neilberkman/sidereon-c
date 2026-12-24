@@ -235,20 +235,20 @@ echo "== running robustness_smoke program =="
 # reduced-orbit fit/eval/drift, and NRLMSISE-00 atmosphere density. Uses the GRG
 # SP3 (geometry + observables + reduced orbit) and the ESBC broadcast NAV
 # (broadcast observables + velocity). Built with the same warnings-as-errors.
-echo "== compiling parity_smoke program =="
-parity_out="${target_dir}/parity_smoke"
+echo "== compiling geometry_orbits_smoke program =="
+geometry_orbits_out="${target_dir}/geometry_orbits_smoke"
 cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -I"${binding_root}/include" \
     -I"${here}" \
-    "${here}/parity_smoke.c" \
+    "${here}/geometry_orbits_smoke.c" \
     -L"${lib_dir}" \
     -lsidereon \
     -Wl,-rpath,"${lib_dir}" \
     -lm \
-    -o "${parity_out}"
+    -o "${geometry_orbits_out}"
 
-echo "== running parity_smoke program =="
-"${parity_out}" "${sp3_path}" "${nav_path}"
+echo "== running geometry_orbits_smoke program =="
+"${geometry_orbits_out}" "${sp3_path}" "${nav_path}"
 
 # Capability-parity additions surface: RF link budget, frequencies/combinations,
 # carrier-phase combinations + Hatch smoothing, GNSS signal scalars, weighting +
@@ -554,20 +554,20 @@ echo "== running core012_smoke program =="
 # Round-2 local-core parity sweep: covariance propagation/transport,
 # CNAV/RINEX-4 accessors, SGP4 TLE fitting, RINEX QC/lint/repair, EGM96/geoid
 # batches, NMEA sans-IO, space-weather tables, and NTRIP sans-IO.
-echo "== compiling round2_parity_smoke program =="
-round2_parity_out="${target_dir}/round2_parity_smoke"
+echo "== compiling data_and_covariance_smoke program =="
+data_and_covariance_out="${target_dir}/data_and_covariance_smoke"
 cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -I"${binding_root}/include" \
     -I"${here}" \
-    "${here}/round2_parity_smoke.c" \
+    "${here}/data_and_covariance_smoke.c" \
     -L"${lib_dir}" \
     -lsidereon \
     -Wl,-rpath,"${lib_dir}" \
     -lm \
-    -o "${round2_parity_out}"
+    -o "${data_and_covariance_out}"
 
-echo "== running round2_parity_smoke program =="
-"${round2_parity_out}" "${local_core_fixtures}"
+echo "== running data_and_covariance_smoke program =="
+"${data_and_covariance_out}" "${local_core_fixtures}"
 
 # Phase B local-core additions: new ASTRO, terrain, drag, sample-grid, bias,
 # SBAS, SSR, and shared-label API.
