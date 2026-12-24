@@ -157,7 +157,11 @@ pub unsafe extern "C" fn sidereon_fde_solve_spp(
         *out_solution = ptr::null_mut();
         let sp3 = c_try!(require_ref(sp3, "sidereon_fde_solve_spp", "sp3"));
         let inputs = c_try!(require_ref(inputs, "sidereon_fde_solve_spp", "inputs"));
-        let options = c_try!(require_ref(options, "sidereon_fde_solve_spp", "options"));
+        let options = &FdeOptionsWithPolicy::from(c_try!(require_ref(
+            options,
+            "sidereon_fde_solve_spp",
+            "options"
+        )));
         let solve_inputs = c_try!(build_spp_solve_inputs(
             "sidereon_fde_solve_spp",
             inputs,
@@ -213,11 +217,11 @@ pub unsafe extern "C" fn sidereon_fde_solve_broadcast(
                 "sidereon_fde_solve_broadcast",
                 "inputs"
             ));
-            let options = c_try!(require_ref(
+            let options = &FdeOptionsWithPolicy::from(c_try!(require_ref(
                 options,
                 "sidereon_fde_solve_broadcast",
                 "options"
-            ));
+            )));
             let solve_inputs = c_try!(build_spp_solve_inputs(
                 "sidereon_fde_solve_broadcast",
                 inputs,
@@ -266,11 +270,11 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_spp(
                 "sidereon_robust_fde_solve_spp",
                 "robust"
             ));
-            let options = c_try!(require_ref(
+            let options = &FdeOptionsWithPolicy::from(c_try!(require_ref(
                 options,
                 "sidereon_robust_fde_solve_spp",
                 "options"
-            ));
+            )));
             let solve_inputs = c_try!(build_spp_solve_inputs(
                 "sidereon_robust_fde_solve_spp",
                 inputs,
@@ -324,11 +328,11 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_broadcast(
                 "sidereon_robust_fde_solve_broadcast",
                 "robust"
             ));
-            let options = c_try!(require_ref(
+            let options = &FdeOptionsWithPolicy::from(c_try!(require_ref(
                 options,
                 "sidereon_robust_fde_solve_broadcast",
                 "options"
-            ));
+            )));
             let solve_inputs = c_try!(build_spp_solve_inputs(
                 "sidereon_robust_fde_solve_broadcast",
                 inputs,
@@ -374,8 +378,9 @@ pub unsafe extern "C" fn sidereon_fde_solve_spp_v2(
 /// `SidereonNequickGArithmetic` code. `sidereon_fde_solve_spp_v2` is exact. An
 /// unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G
 /// is evaluated where `inputs.galileo_nequick.present` is set, the ionosphere
-/// is corrected and no SBAS grid is given. Elsewhere both codes give the same
-/// result.
+/// is corrected and no SBAS grid is given. Where the ionosphere is corrected
+/// without it, the fast code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_fde_solve_spp_v2`.
 #[no_mangle]
@@ -418,6 +423,11 @@ unsafe fn fde_solve_spp_v2_impl(
             &inputs.base.policy
         ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
+        c_try!(crate::spp::reject_unused_nequick_g_arithmetic(
+            operation,
+            arithmetic,
+            [&solve_inputs]
+        ));
         run_fde(
             operation,
             &NequickGArithmeticSource::new(&sp3.inner, arithmetic),
@@ -454,8 +464,9 @@ pub unsafe extern "C" fn sidereon_fde_solve_broadcast_v2(
 /// a `SidereonNequickGArithmetic` code. `sidereon_fde_solve_broadcast_v2` is
 /// exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 /// NeQuick-G is evaluated where `inputs.galileo_nequick.present` is set, the
-/// ionosphere is corrected and no SBAS grid is given. Elsewhere both codes give
-/// the same result.
+/// ionosphere is corrected and no SBAS grid is given. Where the ionosphere is
+/// corrected without it, the fast code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_fde_solve_broadcast_v2`.
 #[no_mangle]
@@ -498,6 +509,11 @@ unsafe fn fde_solve_broadcast_v2_impl(
             &inputs.base.policy
         ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
+        c_try!(crate::spp::reject_unused_nequick_g_arithmetic(
+            operation,
+            arithmetic,
+            [&solve_inputs]
+        ));
         run_fde(
             operation,
             &NequickGArithmeticSource::new(broadcast.inner.as_ref(), arithmetic),
@@ -532,8 +548,9 @@ pub unsafe extern "C" fn sidereon_fde_solve_with_source(
 /// a `SidereonNequickGArithmetic` code. `sidereon_fde_solve_with_source` is
 /// exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 /// NeQuick-G is evaluated where `inputs.galileo_nequick.present` is set, the
-/// ionosphere is corrected and no SBAS grid is given. Elsewhere both codes give
-/// the same result.
+/// ionosphere is corrected and no SBAS grid is given. Where the ionosphere is
+/// corrected without it, the fast code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_fde_solve_with_source`.
 #[no_mangle]
@@ -576,6 +593,11 @@ unsafe fn fde_solve_with_source_impl(
             &inputs.base.policy
         ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
+        c_try!(crate::spp::reject_unused_nequick_g_arithmetic(
+            operation,
+            arithmetic,
+            [&solve_inputs]
+        ));
         let with_geodetic = inputs.base.base.with_geodetic;
         match crate::ephemeris_source::with_ephemeris_source(operation, source, |eph| {
             let eph = &NequickGArithmeticSource::new(eph, arithmetic);
@@ -620,7 +642,8 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_spp_v2(
 /// `sidereon_robust_fde_solve_spp_v2` is exact. An unknown code is refused with
 /// `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
 /// `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
-/// SBAS grid is given. Elsewhere both codes give the same result.
+/// SBAS grid is given. Where the ionosphere is corrected without it, the fast
+/// code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_robust_fde_solve_spp_v2`.
 #[no_mangle]
@@ -661,12 +684,18 @@ unsafe fn robust_fde_solve_spp_v2_impl(
         let sp3 = c_try!(require_ref(sp3, operation, "sp3"));
         let inputs = c_try!(require_ref(inputs, operation, "inputs"));
         let robust = c_try!(require_ref(robust, operation, "robust"));
+        c_try!(reject_other_robust(operation, &inputs.base, robust));
         let options = &c_try!(fde_options_with_policy(
             operation,
             c_try!(require_ref(options, operation, "options")),
             &inputs.base.policy
         ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
+        c_try!(crate::spp::reject_unused_nequick_g_arithmetic(
+            operation,
+            arithmetic,
+            [&solve_inputs]
+        ));
         run_robust_fde(
             operation,
             &NequickGArithmeticSource::new(&sp3.inner, arithmetic),
@@ -705,7 +734,8 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_broadcast_v2(
 /// `sidereon_robust_fde_solve_broadcast_v2` is exact. An unknown code is
 /// refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
 /// where `inputs.galileo_nequick.present` is set, the ionosphere is corrected
-/// and no SBAS grid is given. Elsewhere both codes give the same result.
+/// and no SBAS grid is given. Where the ionosphere is corrected without it, the
+/// fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_robust_fde_solve_broadcast_v2`.
 #[no_mangle]
@@ -746,12 +776,18 @@ unsafe fn robust_fde_solve_broadcast_v2_impl(
         let broadcast = c_try!(require_ref(broadcast, operation, "broadcast"));
         let inputs = c_try!(require_ref(inputs, operation, "inputs"));
         let robust = c_try!(require_ref(robust, operation, "robust"));
+        c_try!(reject_other_robust(operation, &inputs.base, robust));
         let options = &c_try!(fde_options_with_policy(
             operation,
             c_try!(require_ref(options, operation, "options")),
             &inputs.base.policy
         ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
+        c_try!(crate::spp::reject_unused_nequick_g_arithmetic(
+            operation,
+            arithmetic,
+            [&solve_inputs]
+        ));
         run_robust_fde(
             operation,
             &NequickGArithmeticSource::new(broadcast.inner.as_ref(), arithmetic),
@@ -790,7 +826,8 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_with_source(
 /// `sidereon_robust_fde_solve_with_source` is exact. An unknown code is refused
 /// with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
 /// `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
-/// SBAS grid is given. Elsewhere both codes give the same result.
+/// SBAS grid is given. Where the ionosphere is corrected without it, the fast
+/// code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_robust_fde_solve_with_source`.
 #[no_mangle]
@@ -831,12 +868,18 @@ unsafe fn robust_fde_solve_with_source_impl(
         let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
         let inputs = c_try!(require_ref(inputs, operation, "inputs"));
         let robust = c_try!(require_ref(robust, operation, "robust"));
+        c_try!(reject_other_robust(operation, &inputs.base, robust));
         let options = &c_try!(fde_options_with_policy(
             operation,
             c_try!(require_ref(options, operation, "options")),
             &inputs.base.policy
         ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
+        c_try!(crate::spp::reject_unused_nequick_g_arithmetic(
+            operation,
+            arithmetic,
+            [&solve_inputs]
+        ));
         let with_geodetic = inputs.base.base.with_geodetic;
         let robust_cfg = robust_config_value_from_c(robust);
         match crate::ephemeris_source::with_ephemeris_source(operation, source, |eph| {
@@ -1198,22 +1241,36 @@ fn default_fde_options() -> SidereonFdeOptions {
     }
 }
 
-/// The options with the limits stated in the policy of the inputs. They apply to
-/// every solve of the search, like those of the options.
+/// The options of a search and the coarse search stated in the policy of its inputs.
+struct FdeOptionsWithPolicy {
+    options: SidereonFdeOptions,
+    coarse_search_seeds: Option<usize>,
+}
+
+impl From<&SidereonFdeOptions> for FdeOptionsWithPolicy {
+    fn from(options: &SidereonFdeOptions) -> Self {
+        Self {
+            options: *options,
+            coarse_search_seeds: None,
+        }
+    }
+}
+
+/// The options with the policy stated in the inputs. Its limits apply to every solve
+/// of the search, like those of the options.
 fn fde_options_with_policy(
     fn_name: &str,
     options: &SidereonFdeOptions,
     policy: &SidereonSppSolvePolicy,
-) -> Result<SidereonFdeOptions, SidereonStatus> {
-    if policy.coarse_search_enabled {
-        return Err(extra_invalid_arg(
-            fn_name,
-            "policy.coarse_search_enabled is not supported by fault detection and exclusion",
-        ));
-    }
+) -> Result<FdeOptionsWithPolicy, SidereonStatus> {
+    let coarse_search_seeds =
+        crate::solve::solve_policy_from_c(fn_name, policy)?.coarse_search_seeds;
     let mut options = *options;
     if crate::spp::has_default_limits(policy.use_validation_options, &policy.validation) {
-        return Ok(options);
+        return Ok(FdeOptionsWithPolicy {
+            options,
+            coarse_search_seeds,
+        });
     }
     if !crate::spp::has_default_limits(options.use_validation_options, &options.validation)
         && validation_options_from_c(true, &options.validation)
@@ -1226,19 +1283,23 @@ fn fde_options_with_policy(
     }
     options.use_validation_options = true;
     options.validation = policy.validation;
-    Ok(options)
+    Ok(FdeOptionsWithPolicy {
+        options,
+        coarse_search_seeds,
+    })
 }
 
-/// The engine FDE options the C record states.
+/// The engine FDE options the C record and the policy state.
 unsafe fn fde_spp_options_from_c(
     fn_name: &str,
-    options: &SidereonFdeOptions,
+    stated: &FdeOptionsWithPolicy,
 ) -> Result<FdeSppOptions, SidereonStatus> {
+    let options = &stated.options;
     let raim = raim_options_from_fde_c(fn_name, options)?;
     let validation = validation_options_from_c(options.use_validation_options, &options.validation);
     let mut fde = FdeOptions::new(raim, options.max_exclusions);
     fde.max_exclusion_rms_m = options.max_exclusion_rms_m;
-    Ok(FdeSppOptions::new(fde, validation))
+    Ok(FdeSppOptions::new(fde, validation).with_coarse_search_seeds(stated.coarse_search_seeds))
 }
 
 /// Write an FDE outcome into a newly owned handle, or map its failure. A fault
@@ -1318,7 +1379,7 @@ unsafe fn run_fde(
     eph: &dyn EphemerisSource,
     inputs: SolveInputs,
     with_geodetic: bool,
-    options: &SidereonFdeOptions,
+    options: &FdeOptionsWithPolicy,
     out_solution: *mut *mut SidereonFdeSolution,
 ) -> SidereonStatus {
     let out_solution = match require_out(out_solution, fn_name, "out_solution") {
@@ -1334,7 +1395,7 @@ unsafe fn run_fde(
         fn_name,
         fde_spp(eph, &inputs, with_geodetic, &fde_options),
         out_solution,
-        options,
+        &options.options,
     )
 }
 
@@ -1344,7 +1405,7 @@ unsafe fn run_robust_fde(
     inputs: SolveInputs,
     with_geodetic: bool,
     robust: RobustConfig,
-    options: &SidereonFdeOptions,
+    options: &FdeOptionsWithPolicy,
     out_solution: *mut *mut SidereonFdeSolution,
 ) -> SidereonStatus {
     let out_solution = match require_out(out_solution, fn_name, "out_solution") {
@@ -1360,8 +1421,26 @@ unsafe fn run_robust_fde(
         fn_name,
         spp_robust_fde_driver(eph, &inputs, with_geodetic, robust, &fde_options),
         out_solution,
-        options,
+        &options.options,
     )
+}
+
+/// Refuse inputs that state another robust setting than the argument, which the
+/// solve uses.
+fn reject_other_robust(
+    fn_name: &str,
+    inputs: &SidereonSppInputsV2,
+    robust: &SidereonSppRobustConfig,
+) -> Result<(), SidereonStatus> {
+    if robust_config_from_c(inputs)
+        .is_some_and(|stated| stated != robust_config_value_from_c(robust))
+    {
+        return Err(extra_invalid_arg(
+            fn_name,
+            "the inputs state another robust setting than the robust argument, which the solve uses",
+        ));
+    }
+    Ok(())
 }
 
 /// Build the engine [`RaimOptions`] from the C FDE options.
@@ -1610,6 +1689,16 @@ mod broadcast_fde_v2_tests {
             },
             SidereonStatus::Ok
         );
+        // The variance of this model depends on the age of the grid points.
+        assert_eq!(
+            unsafe {
+                crate::sbas::sidereon_sbas_iono_grid_set_variance_model(
+                    sbas_grid,
+                    crate::sbas::SidereonSbasIonoVarianceModel::RtklibAgeScaled as u32,
+                )
+            },
+            SidereonStatus::Ok
+        );
         let mut got_iodi = 0u8;
         assert_eq!(
             unsafe { sidereon_sbas_iono_grid_iodi(sbas_grid, &mut got_iodi) },
@@ -1649,11 +1738,29 @@ mod broadcast_fde_v2_tests {
         }
 
         let mut with_sbas_inputs = base_inputs.clone();
-        with_sbas_inputs.sbas_iono = Some(sidereon_core::sbas::SbasIonoGrid::new(core_igps, 3));
+        with_sbas_inputs.sbas_iono = Some(
+            sidereon_core::sbas::SbasIonoGrid::new(core_igps, 3)
+                .with_variance_model(sidereon_core::sbas::SbasIonoVarianceModel::RtklibAgeScaled),
+        );
         let mut with_zero_t0_inputs = base_inputs.clone();
-        with_zero_t0_inputs.sbas_iono =
-            Some(sidereon_core::sbas::SbasIonoGrid::new(core_igps_zero_t0, 3));
+        with_zero_t0_inputs.sbas_iono = Some(
+            sidereon_core::sbas::SbasIonoGrid::new(core_igps_zero_t0, 3)
+                .with_variance_model(sidereon_core::sbas::SbasIonoVarianceModel::RtklibAgeScaled),
+        );
         inputs_v3.sbas_iono = sbas_grid;
+        // The grid corrects every satellite, so coefficients beside it are refused.
+        let mut refused: *mut SidereonFdeSolution = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_fde_solve_broadcast_v2(broadcast, &inputs_v3, &fde_opts, &mut refused)
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(refused.is_null());
+        inputs_v3.base.base.klobuchar_alpha = [0.0; 4];
+        inputs_v3.base.base.klobuchar_beta = [0.0; 4];
+        inputs_v3.base.beidou_klobuchar_enabled = false;
+        inputs_v3.galileo_nequick.present = false;
 
         let expected_sbas = fde_spp(nav_core, &with_sbas_inputs, true, &FdeSppOptions::default())
             .expect("core fde_spp with sbas");
@@ -1726,7 +1833,7 @@ mod broadcast_fde_v2_tests {
         );
 
         // Case C: limits stated in inputs.base.policy apply in all 6 FDE V2/source
-        // entry points. A coarse search and contradicting limits are refused.
+        // entry points, and so does a coarse search. Contradicting limits are refused.
         let sp3_bytes = std::fs::read(
             std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"),
@@ -1796,15 +1903,19 @@ mod broadcast_fde_v2_tests {
         options.validation = wide.base.policy.validation;
         assert_eq!(run(&wide, &options), plain);
         options.validation.max_gdop = 999.0;
+        for (status, _) in run(&wide, &options) {
+            assert_eq!(status, SidereonStatus::InvalidArgument);
+        }
         let mut coarse = inputs_v3;
         coarse.base.policy.coarse_search_enabled = true;
         coarse.base.policy.coarse_search_seeds = 4;
-        for (status, _) in run(&wide, &options)
-            .into_iter()
-            .chain(run(&coarse, &fde_opts))
-        {
-            assert_eq!(status, SidereonStatus::InvalidArgument);
-        }
+        assert!(run(&coarse, &fde_opts)
+            .iter()
+            .all(|(status, _)| *status == SidereonStatus::Ok));
+        coarse.base.policy.coarse_search_seeds = 10_001;
+        assert!(run(&coarse, &fde_opts)
+            .iter()
+            .all(|(status, _)| *status == SidereonStatus::Solve));
 
         unsafe {
             sidereon_sp3_free(sp3);

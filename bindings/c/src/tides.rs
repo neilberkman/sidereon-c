@@ -488,6 +488,16 @@ pub unsafe extern "C" fn sidereon_station_tide_displacement(
             Some(value) => value,
             None => return station_tide_invalid_tag(FN, "constants", options.constants),
         };
+        if !options.solid_earth_tide {
+            c_try!(reject_unused(
+                FN,
+                "solid_earth_tide",
+                &[(
+                    "constants",
+                    options.constants != sidereon_station_tide_constants_default() as u32
+                )],
+            ));
+        }
         let validity = match options.validity_mode {
             value if value == SidereonStationTideValidityMode::Strict as u32 => {
                 sidereon_core::astro::time::ValidityMode::Strict
@@ -605,6 +615,16 @@ pub unsafe extern "C" fn sidereon_station_tide_displacement_batch(
             Some(value) => value,
             None => return station_tide_invalid_tag(FN, "constants", options.constants),
         };
+        if !options.solid_earth_tide {
+            c_try!(reject_unused(
+                FN,
+                "solid_earth_tide",
+                &[(
+                    "constants",
+                    options.constants != sidereon_station_tide_constants_default() as u32
+                )],
+            ));
+        }
         let validity = match options.validity_mode {
             value if value == SidereonStationTideValidityMode::Strict as u32 => {
                 sidereon_core::astro::time::ValidityMode::Strict

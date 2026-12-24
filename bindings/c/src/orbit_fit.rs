@@ -521,6 +521,9 @@ pub struct SidereonOrbitFitOptions {
     /// Absolute propagation tolerance.
     pub abs_tol: f64,
     /// Relative propagation tolerance.
+    /// Only Dormand-Prince 5(4) reads it. With Dormand-Prince 8(5,3), which the
+    /// automatic choice runs, another value than the default is refused, and so is
+    /// one of initial_step_s. RK4 reads no field but initial_step_s and max_steps.
     pub rel_tol: f64,
     /// Initial integration step, seconds.
     pub initial_step_s: f64,
@@ -558,7 +561,8 @@ pub struct SidereonOrbitFitOptionsV2 {
     pub base: SidereonOrbitFitOptions,
     /// Estimator selector, as SidereonOrbitFitEstimator.
     pub estimator: u32,
-    /// Trust-region subproblem solver, as SidereonTrustRegionSolve.
+    /// Trust-region subproblem solver, as SidereonTrustRegionSolve. A stated value
+    /// is refused with the normalized QR estimator, as the solver tolerances are.
     pub linear_solve: u32,
     /// Whether explicit_method overrides base.integrator's method selection.
     pub has_explicit_method: bool,
@@ -2633,7 +2637,30 @@ pub(crate) unsafe fn orbit_fit_options_v2_from_c(
     let options = require_ref(options, fn_name, "options")?;
     let mut core = orbit_fit_options_from_c(fn_name, &options.base, Some(environment), mode)?;
     core.estimator = orbit_fit_estimator_from_c(fn_name, options.estimator)?;
-    core.linear_solve = trust_region_solve_from_c(fn_name, options.linear_solve)?;
+    let default = sidereon_core::ephemeris::OrbitFitOptions::default();
+    let linear_solve = trust_region_solve_from_c(fn_name, options.linear_solve)?;
+    if options.estimator == SidereonOrbitFitEstimator::NormalizedQr as u32 {
+        reject_unused(
+            fn_name,
+            "an estimator other than SIDEREON_ORBIT_FIT_ESTIMATOR_NORMALIZED_QR",
+            &[
+                (
+                    "solver_gtol",
+                    is_stated(options.base.solver_gtol, default.solver_options.gtol),
+                ),
+                (
+                    "solver_ftol",
+                    is_stated(options.base.solver_ftol, default.solver_options.ftol),
+                ),
+                (
+                    "solver_xtol",
+                    is_stated(options.base.solver_xtol, default.solver_options.xtol),
+                ),
+                ("linear_solve", linear_solve != default.linear_solve),
+            ],
+        )?;
+    }
+    core.linear_solve = linear_solve;
     if options.has_explicit_method {
         core.integrator_options.method = Some(crate::variational::integration_method_from_c(
             fn_name,
@@ -5206,7 +5233,7 @@ mod tests {
         );
         assert_eq!(
             sidereon_trust_region_solve_default(),
-            SidereonTrustRegionSolve::NalgebraLu
+            SidereonTrustRegionSolve::OwnedGaussianFirstTie
         );
 
         let core_sp3 = Sp3::parse(IGS_SP3_BYTES).expect("valid SP3");
@@ -5668,24 +5695,25 @@ mod tests {
                 SidereonStatus::Ok
             );
             assert_fit_report_matches_core(report, &expected_sample_tr_dp853);
-            // Confirm explicit DP853 on TrustRegion differs from release default method on TrustRegion.
-            let mut core_sample_tr_default =
-                sidereon_core::ephemeris::OrbitFitOptions::trust_region(
-                    sidereon_core::astro::math::least_squares::TrustRegionSolve::NalgebraLu,
-                );
-            core_sample_tr_default.force_model = ForceModelKind::TwoBody {
+            // The stated method takes effect: 5(4) gives another fit.
+            let mut core_sample_tr_dp54 = sidereon_core::ephemeris::OrbitFitOptions::trust_region(
+                sidereon_core::astro::math::least_squares::TrustRegionSolve::NalgebraLu,
+            );
+            core_sample_tr_dp54.force_model = ForceModelKind::TwoBody {
                 mu_km3_s2: MU_EARTH,
             };
-            let expected_sample_tr_default =
+            core_sample_tr_dp54.integrator_options.method =
+                Some(IntegrationMethod::DormandPrince54);
+            let expected_sample_tr_dp54 =
                 sidereon_core::ephemeris::fit_precise_ephemeris_sample_orbit(
                     &core_samples,
                     sat,
-                    &core_sample_tr_default,
+                    &core_sample_tr_dp54,
                 )
-                .expect("core default TrustRegion sample fit");
+                .expect("core explicit DP54 TrustRegion sample fit");
             assert_ne!(
                 expected_sample_tr_dp853.fits[&sat].fit_rms_3d_m.to_bits(),
-                expected_sample_tr_default.fits[&sat].fit_rms_3d_m.to_bits()
+                expected_sample_tr_dp54.fits[&sat].fit_rms_3d_m.to_bits()
             );
             sidereon_orbit_fit_report_free(report);
 
@@ -5873,7 +5901,6 @@ mod tests {
                     configure(&mut v2.base);
                     v2.base.integrator = SidereonPropagationIntegrator::Rk4 as u32;
                     v2.base.initial_step_s = 300.0;
-                    v2.base.max_step_s = 300.0;
                     let mut v3 = std::mem::MaybeUninit::uninit();
                     assert_eq!(
                         sidereon_orbit_fit_options_v3_init(v3.as_mut_ptr()),
@@ -5883,7 +5910,6 @@ mod tests {
                     configure(&mut v3.base.base);
                     v3.base.base.integrator = SidereonPropagationIntegrator::Rk4 as u32;
                     v3.base.base.initial_step_s = 300.0;
-                    v3.base.base.max_step_s = 300.0;
 
                     let mut core = orbit_fit_options_v2_from_c("test", &v2, ptr::null(), mode)
                         .expect("valid options");

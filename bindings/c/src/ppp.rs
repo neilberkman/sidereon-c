@@ -236,7 +236,8 @@ pub struct SidereonPppVmfSiteSample {
 pub struct SidereonPppTroposphereOptions {
     /// Enable troposphere correction.
     pub enabled: bool,
-    /// Estimate zenith troposphere residual as a state component.
+    /// Estimate zenith troposphere residual as a state component. Refused, like
+    /// the gradients, when enabled is false.
     pub estimate_ztd: bool,
     /// Estimate north/east horizontal troposphere gradient states.
     pub estimate_tropo_gradients: bool,
@@ -268,7 +269,8 @@ pub struct SidereonPppFloatOptions {
     pub clock_tolerance_m: f64,
     /// Ambiguity update tolerance in meters.
     pub ambiguity_tolerance_m: f64,
-    /// Zenith troposphere update tolerance in meters.
+    /// Zenith troposphere update tolerance in meters. A stated value is refused
+    /// where the zenith delay is not estimated.
     pub ztd_tolerance_m: f64,
 }
 
@@ -2621,6 +2623,16 @@ pub unsafe extern "C" fn sidereon_ppp_corrections_build_with_validity_and_tide_c
                 return SidereonStatus::InvalidArgument;
             }
         };
+        if !options.solid_earth_tide
+            && tide_constants != sidereon_core::tides::StationTideConstants::default()
+        {
+            *out_error_kind = SidereonPppCorrectionsErrorKind::InvalidInput;
+            c_try!(reject_unused(
+                FN,
+                "solid_earth_tide",
+                &[("tide_constants", true)]
+            ));
+        }
         match sidereon_core::ppp_corrections::build_with_validity_and_tide_constants(
             &sp3.inner,
             &epochs,
@@ -4028,9 +4040,10 @@ pub struct SidereonPppAutoInitOptions {
     /// Explicit receiver clock seed (metres), duplicated across every epoch.
     pub initial_guess_clock_m: f64,
     /// SPP cold-start guess [x_m, y_m, z_m, b_m] for every per-epoch seed solve.
+    /// A stated value is refused when has_initial_guess is true: no seed solve runs.
     pub spp_initial_guess: [f64; 4],
     /// Apply the troposphere correction in the SPP seed solve. The ionosphere is
-    /// always off in the seed.
+    /// always off in the seed. True is refused when has_initial_guess is true.
     pub spp_troposphere: bool,
     /// SPP seed surface pressure (hPa).
     pub spp_pressure_hpa: f64,
@@ -4059,7 +4072,7 @@ pub struct SidereonPppAutoInitOptionsV2 {
     /// base.spp_troposphere alone decides.
     pub follow_ppp_troposphere: bool,
     /// Limits each SPP seed solution has to meet, and the coarse search of its
-    /// solve.
+    /// solve. A stated policy is refused when base.has_initial_guess is true.
     pub spp_policy: SidereonSppSolvePolicy,
 }
 

@@ -1203,6 +1203,8 @@ pub struct SidereonRefraction {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonObserveOptions {
+    /// Whether xp_rad and yp_rad are given. Refused for the analytic Sun and Moon,
+    /// which do not use them.
     pub has_polar_motion: bool,
     pub xp_rad: f64,
     pub yp_rad: f64,
@@ -2273,6 +2275,16 @@ pub unsafe extern "C" fn sidereon_observe(
                 return SidereonStatus::InvalidArgument;
             }
         };
+        if matches!(
+            target_kind,
+            SidereonObserveTargetKind::Sun | SidereonObserveTargetKind::Moon
+        ) {
+            c_try!(reject_unused(
+                "sidereon_observe",
+                "a target other than the analytic Sun and Moon",
+                &[("polar motion", options.polar_motion.is_some())],
+            ));
+        }
         let result = match target_kind {
             SidereonObserveTargetKind::Sun => sidereon_core::astro::bodies::observe(
                 &station,

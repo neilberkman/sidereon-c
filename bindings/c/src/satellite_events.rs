@@ -3737,7 +3737,6 @@ mod tests {
                         configure(fit);
                         fit.integrator = SidereonPropagationIntegrator::Rk4 as u32;
                         fit.initial_step_s = 600.0;
-                        fit.max_step_s = 600.0;
                     }
                     if let Some(permissive) = permissive {
                         v1.gap_fit.permissive_ut1 = permissive;

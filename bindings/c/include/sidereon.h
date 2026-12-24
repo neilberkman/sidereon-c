@@ -17577,7 +17577,8 @@ typedef struct SidereonDataProblem {
      */
     uint32_t loss;
     /**
-     * SciPy `f_scale` (only consulted for a robust loss).
+     * SciPy `f_scale` (a stated value is refused with the
+     * linear loss).
      */
     double f_scale;
     /**
@@ -17833,6 +17834,9 @@ typedef struct SidereonDecayConfig {
     double abs_tol;
     /**
      * Relative tolerance.
+     * Only Dormand-Prince 5(4) reads it. With Dormand-Prince 8(5,3), which the
+     * automatic choice runs, another value than the default is refused, and so is
+     * one of initial_step_s. RK4 reads no field but initial_step_s and max_steps.
      */
     double rel_tol;
     /**
@@ -18106,7 +18110,9 @@ typedef struct SidereonSppInputs {
      */
     double klobuchar_beta[4];
     /**
-     * Surface pressure, hPa.
+     * Surface pressure, hPa. Pressure, temperature and humidity all 0 mean that no
+     * weather is stated; the standard atmosphere applies then. Stated weather is
+     * refused with the RTKLIB troposphere model, which does not read it.
      */
     double pressure_hpa;
     /**
@@ -18265,10 +18271,10 @@ typedef struct SidereonSppInputsV2 {
     struct SidereonSppRobustConfig robust;
     /**
      * Solve policy controls. A policy is stated by a coarse search or by a limit
-     * that differs from the engine's. An operation that cannot apply a stated
-     * policy refuses it with SIDEREON_STATUS_INVALID_ARGUMENT: the DGNSS, static
-     * and placement solves, and a coarse search in fault detection and exclusion.
-     * In a batch it applies to its row.
+     * that differs from the engine's. In a batch it applies to its row. A static
+     * solve takes what its epochs state alike, and a DGNSS solve applies it to the
+     * rover. sidereon_solve_with_fallback_v2 has a policy of its own and refuses
+     * one stated here with SIDEREON_STATUS_INVALID_ARGUMENT.
      */
     struct SidereonSppSolvePolicy policy;
     /**
@@ -18315,7 +18321,8 @@ typedef struct SidereonSppInputsV3 {
      */
     struct SidereonGalileoNequickCoeffs galileo_nequick;
     /**
-     * Optional SBAS ionospheric grid handle, or NULL.
+     * Optional SBAS ionospheric grid handle, or NULL. It corrects every satellite:
+     * where the ionosphere is corrected, coefficients beside it are refused.
      */
     const struct SidereonSbasIonoGrid *sbas_iono;
     /**
@@ -19017,7 +19024,9 @@ typedef struct SidereonRadiationShadowOptions {
      */
     uint32_t earth_shadow_model;
     /**
-     * Whether the Moon is included under apparent-disc occultation.
+     * Whether the Moon is included under apparent-disc occultation. The conical
+     * shadow has no Moon: with it, true is refused with
+     * SIDEREON_STATUS_INVALID_ARGUMENT. The default options have true.
      */
     bool moon_eclipse_enabled;
 } SidereonRadiationShadowOptions;
@@ -19730,9 +19739,8 @@ typedef struct SidereonFallbackOptions {
      */
     uint32_t nequick_g_arithmetic;
     /**
-     * Limits and coarse search for the solve on either source, or NULL to
-     * return every fix. With `use_validation_options` false the engine's
-     * default limits apply, which is not the same as NULL.
+     * Limits and coarse search for the solve on either source. NULL is the
+     * engine's default limits and no coarse search.
      */
     const struct SidereonSppSolvePolicy *policy;
     /**
@@ -20122,6 +20130,9 @@ typedef struct SidereonTcaPropagatedCovariancePcOptions {
     double abs_tol;
     /**
      * Relative tolerance.
+     * Only Dormand-Prince 5(4) reads it. With Dormand-Prince 8(5,3), which the
+     * automatic choice runs, another value than the default is refused, and so is
+     * one of initial_step_s. RK4 reads no field but initial_step_s and max_steps.
      */
     double rel_tol;
     /**
@@ -20190,7 +20201,8 @@ typedef struct SidereonSolarRadiationPressure {
 } SidereonSolarRadiationPressure;
 
 /**
- * Additive force components for composite numerical propagation.
+ * Additive force components for composite numerical propagation. They are not
+ * looked at with another force model.
  */
 typedef struct SidereonForceModelComponents {
     /**
@@ -20334,6 +20346,9 @@ typedef struct SidereonOrbitFitOptions {
     double abs_tol;
     /**
      * Relative propagation tolerance.
+     * Only Dormand-Prince 5(4) reads it. With Dormand-Prince 8(5,3), which the
+     * automatic choice runs, another value than the default is refused, and so is
+     * one of initial_step_s. RK4 reads no field but initial_step_s and max_steps.
      */
     double rel_tol;
     /**
@@ -20398,7 +20413,8 @@ typedef struct SidereonOrbitFitOptionsV2 {
      */
     uint32_t estimator;
     /**
-     * Trust-region subproblem solver, as SidereonTrustRegionSolve.
+     * Trust-region subproblem solver, as SidereonTrustRegionSolve. A stated value
+     * is refused with the normalized QR estimator, as the solver tolerances are.
      */
     uint32_t linear_solve;
     /**
@@ -20564,6 +20580,9 @@ typedef struct SidereonIntegratorOptions {
     double abs_tol;
     /**
      * Relative error tolerance.
+     * Only Dormand-Prince 5(4) reads it. With Dormand-Prince 8(5,3), which the
+     * automatic choice runs, another value than the default is refused, and so is
+     * one of initial_step_s. RK4 reads no field but initial_step_s and max_steps.
      */
     double rel_tol;
     /**
@@ -20669,6 +20688,7 @@ typedef struct SidereonOrbitParameterFitOptions {
     double convergence_threshold;
     /**
      * Maximum condition number of the scaled normal equations for column-scaled fits.
+     * A stated value is refused with another estimator.
      */
     double max_condition_number;
     /**
@@ -20702,6 +20722,9 @@ typedef struct SidereonIntegratorOptionsV2 {
     double abs_tol;
     /**
      * Relative error tolerance.
+     * Only Dormand-Prince 5(4) reads it. With Dormand-Prince 8(5,3), which the
+     * automatic choice runs, another value than the default is refused, and so is
+     * one of initial_step_s. RK4 reads no field but initial_step_s and max_steps.
      */
     double rel_tol;
     /**
@@ -20874,6 +20897,7 @@ typedef struct SidereonOrbitParameterFitOptionsV2 {
     double convergence_threshold;
     /**
      * Maximum condition number of the scaled normal equations for column-scaled fits.
+     * A stated value is refused with another estimator.
      */
     double max_condition_number;
     /**
@@ -21222,11 +21246,12 @@ typedef struct SidereonRtkWideLaneArcConfig {
      */
     uint32_t reference_mode;
     /**
-     * Fixed reference satellite id token for the Satellite mode (NULL otherwise).
+     * Fixed reference satellite id token for the Satellite mode (NULL otherwise, else refused).
      */
     const char *reference_satellite;
     /**
-     * Per-constellation references for the PerSystem mode.
+     * Per-constellation references for the PerSystem mode; a count other than 0 is
+     * refused in another mode.
      */
     const struct SidereonRtkArcReferenceEntry *reference_per_system;
     /**
@@ -21238,7 +21263,8 @@ typedef struct SidereonRtkWideLaneArcConfig {
      */
     struct SidereonRtkWideLaneOptions options;
     /**
-     * Whether cycle_slip carries a value.
+     * Whether cycle_slip carries a value. The init functions write true: arcs are
+     * split at cycle slips.
      */
     bool has_cycle_slip;
     /**
@@ -22681,7 +22707,7 @@ typedef struct SidereonGeodeticTrajectoryFitOptions {
      */
     uint32_t loss;
     /**
-     * Robust loss scale, meters.
+     * Robust loss scale, meters. A stated value is refused with the linear loss.
      */
     double f_scale_m;
     /**
@@ -25545,7 +25571,8 @@ typedef struct SidereonSourceLocateOptions {
      */
     uint32_t mode;
     /**
-     * Reference sensor index when mode is SIDEREON_SOURCE_SOLVE_MODE_TDOA.
+     * Reference sensor index when mode is SIDEREON_SOURCE_SOLVE_MODE_TDOA; another
+     * index than 0 is refused in the other mode.
      */
     size_t reference_sensor;
     /**
@@ -25557,7 +25584,8 @@ typedef struct SidereonSourceLocateOptions {
      */
     uint32_t loss;
     /**
-     * Residual scale in seconds for non-linear loss functions.
+     * Residual scale in seconds for non-linear loss functions. A stated value is
+     * refused with the linear loss.
      */
     double f_scale_s;
     /**
@@ -26013,7 +26041,8 @@ typedef struct SidereonRtkMeasurementModel {
      */
     uint32_t stochastic;
     /**
-     * Simple-model elevation weighting flag.
+     * Simple-model elevation weighting flag. True is refused with the RTKLIB
+     * model, which always weights by elevation.
      */
     bool elevation_weighting;
 } SidereonRtkMeasurementModel;
@@ -26061,7 +26090,8 @@ typedef struct SidereonRtkFixedOptions {
      */
     bool partial_ambiguity_resolution;
     /**
-     * Minimum ambiguities to hold during partial ambiguity resolution.
+     * Minimum ambiguities to hold during partial ambiguity resolution. A stated
+     * value is refused without partial_ambiguity_resolution.
      */
     size_t partial_min_ambiguities;
 } SidereonRtkFixedOptions;
@@ -26840,6 +26870,10 @@ typedef struct SidereonRefraction {
 } SidereonRefraction;
 
 typedef struct SidereonObserveOptions {
+    /**
+     * Whether xp_rad and yp_rad are given. Refused for the analytic Sun and Moon,
+     * which do not use them.
+     */
     bool has_polar_motion;
     double xp_rad;
     double yp_rad;
@@ -27762,11 +27796,12 @@ typedef struct SidereonPppAutoInitOptions {
     double initial_guess_clock_m;
     /**
      * SPP cold-start guess [x_m, y_m, z_m, b_m] for every per-epoch seed solve.
+     * A stated value is refused when has_initial_guess is true: no seed solve runs.
      */
     double spp_initial_guess[4];
     /**
      * Apply the troposphere correction in the SPP seed solve. The ionosphere is
-     * always off in the seed.
+     * always off in the seed. True is refused when has_initial_guess is true.
      */
     bool spp_troposphere;
     /**
@@ -27808,7 +27843,7 @@ typedef struct SidereonPppAutoInitOptionsV2 {
     bool follow_ppp_troposphere;
     /**
      * Limits each SPP seed solution has to meet, and the coarse search of its
-     * solve.
+     * solve. A stated policy is refused when base.has_initial_guess is true.
      */
     struct SidereonSppSolvePolicy spp_policy;
 } SidereonPppAutoInitOptionsV2;
@@ -28193,7 +28228,8 @@ typedef struct SidereonPppTroposphereOptions {
      */
     bool enabled;
     /**
-     * Estimate zenith troposphere residual as a state component.
+     * Estimate zenith troposphere residual as a state component. Refused, like
+     * the gradients, when enabled is false.
      */
     bool estimate_ztd;
     /**
@@ -28337,7 +28373,8 @@ typedef struct SidereonPppFloatOptions {
      */
     double ambiguity_tolerance_m;
     /**
-     * Zenith troposphere update tolerance in meters.
+     * Zenith troposphere update tolerance in meters. A stated value is refused
+     * where the zenith delay is not estimated.
      */
     double ztd_tolerance_m;
 } SidereonPppFloatOptions;
@@ -30163,11 +30200,12 @@ typedef struct SidereonRtkIonosphereFreeArcConfig {
      */
     uint32_t reference_mode;
     /**
-     * Fixed reference satellite id token for the Satellite mode (NULL otherwise).
+     * Fixed reference satellite id token for the Satellite mode (NULL otherwise, else refused).
      */
     const char *reference_satellite;
     /**
-     * Per-constellation references for the PerSystem mode.
+     * Per-constellation references for the PerSystem mode; a count other than 0 is
+     * refused in another mode.
      */
     const struct SidereonRtkArcReferenceEntry *reference_per_system;
     /**
@@ -30233,6 +30271,9 @@ typedef struct SidereonStatePropagationConfig {
     double abs_tol;
     /**
      * Relative tolerance.
+     * Only Dormand-Prince 5(4) reads it. With Dormand-Prince 8(5,3), which the
+     * automatic choice runs, another value than the default is refused, and so is
+     * one of initial_step_s. RK4 reads no field but initial_step_s and max_steps.
      */
     double rel_tol;
     /**
@@ -30357,7 +30398,8 @@ typedef struct SidereonPseudorangeVarianceOptions {
      */
     double cn0_dbhz;
     /**
-     * C/N0 scaling term, meters squared.
+     * C/N0 scaling term, meters squared. A stated value is refused where the model
+     * does not use the C/N0.
      */
     double cn0_scale_m2;
 } SidereonPseudorangeVarianceOptions;
@@ -31974,7 +32016,9 @@ typedef struct SidereonRinexSppOptions {
      */
     double initial_guess[4];
     /**
-     * Surface pressure, hPa.
+     * Surface pressure, hPa. Pressure, temperature and humidity all 0 mean that no
+     * weather is stated; the standard atmosphere applies then. Stated weather is
+     * refused with the RTKLIB troposphere model, which does not read it.
      */
     double pressure_hpa;
     /**
@@ -33374,7 +33418,9 @@ typedef struct SidereonRtcmFrameSkip {
 /**
  * Per-epoch sequential-update controls for the RTK arc, mirroring
  * sidereon_core::rtk_filter::UpdateOpts. Initialize with
- * sidereon_rtk_arc_update_options_init, then override fields.
+ * sidereon_rtk_arc_update_options_init, then override fields. A static solve has
+ * no sequential filter: it reads only receiver_antenna_corrections and the
+ * float-only systems, and refuses another stated field.
  */
 typedef struct SidereonRtkArcUpdateOptions {
     /**
@@ -33438,7 +33484,8 @@ typedef struct SidereonRtkArcUpdateOptions {
 /**
  * Optional preprocessing for an RTK arc, mirroring
  * sidereon_core::rtk_filter::RtkArcPreprocessing. Zeroed fields disable every
- * stage.
+ * stage. The init functions switch cycle-slip preprocessing on with the policy
+ * SplitArc.
  */
 typedef struct SidereonRtkArcPreprocessing {
     /**
@@ -33481,11 +33528,12 @@ typedef struct SidereonRtkArcConfig {
      */
     uint32_t reference_mode;
     /**
-     * Fixed reference satellite id token for the Satellite mode (NULL otherwise).
+     * Fixed reference satellite id token for the Satellite mode (NULL otherwise, else refused).
      */
     const char *reference_satellite;
     /**
-     * Per-constellation references for the PerSystem mode.
+     * Per-constellation references for the PerSystem mode; a count other than 0 is
+     * refused in another mode.
      */
     const struct SidereonRtkArcReferenceEntry *reference_per_system;
     /**
@@ -33497,7 +33545,8 @@ typedef struct SidereonRtkArcConfig {
      */
     struct SidereonRtkMeasurementModel model;
     /**
-     * Baseline prior sigma (metres) for the initial information matrix.
+     * Baseline prior sigma (metres) for the initial information matrix. A static
+     * solve refuses a stated value, also of the next field.
      */
     double baseline_prior_sigma_m;
     /**
@@ -34112,11 +34161,12 @@ typedef struct SidereonRtkRinexStaticBaselineConfig {
      */
     uint32_t reference_mode;
     /**
-     * Fixed reference satellite id token for the Satellite mode (NULL otherwise).
+     * Fixed reference satellite id token for the Satellite mode (NULL otherwise, else refused).
      */
     const char *reference_satellite;
     /**
-     * Per-constellation references for the PerSystem mode.
+     * Per-constellation references for the PerSystem mode; a count other than 0 is
+     * refused in another mode.
      */
     const struct SidereonRtkArcReferenceEntry *reference_per_system;
     /**
@@ -34128,11 +34178,11 @@ typedef struct SidereonRtkRinexStaticBaselineConfig {
      */
     struct SidereonRtkMeasurementModel model;
     /**
-     * Baseline prior sigma (metres).
+     * Baseline prior sigma (metres). A static solve refuses a stated value.
      */
     double baseline_prior_sigma_m;
     /**
-     * Ambiguity prior sigma (metres).
+     * Ambiguity prior sigma (metres). A static solve refuses a stated value.
      */
     double ambiguity_prior_sigma_m;
     /**
@@ -34179,11 +34229,12 @@ typedef struct SidereonRtkRinexWideLaneFixedConfig {
      */
     uint32_t reference_mode;
     /**
-     * Fixed reference satellite id token for the Satellite mode (NULL otherwise).
+     * Fixed reference satellite id token for the Satellite mode (NULL otherwise, else refused).
      */
     const char *reference_satellite;
     /**
-     * Per-constellation references for the PerSystem mode.
+     * Per-constellation references for the PerSystem mode; a count other than 0 is
+     * refused in another mode.
      */
     const struct SidereonRtkArcReferenceEntry *reference_per_system;
     /**
@@ -34195,11 +34246,11 @@ typedef struct SidereonRtkRinexWideLaneFixedConfig {
      */
     struct SidereonRtkMeasurementModel model;
     /**
-     * Baseline prior sigma (metres).
+     * Baseline prior sigma (metres). A static solve refuses a stated value.
      */
     double baseline_prior_sigma_m;
     /**
-     * Ambiguity prior sigma (metres).
+     * Ambiguity prior sigma (metres). A static solve refuses a stated value.
      */
     double ambiguity_prior_sigma_m;
     /**
@@ -34318,7 +34369,8 @@ typedef struct SidereonRtkWideLaneFixedArcConfig {
      */
     uint32_t solve_branch;
     /**
-     * Static branch configuration (read when `solve_branch == Static`).
+     * Static branch configuration (read when `solve_branch == Static`; the other
+     * one is not looked at).
      */
     struct SidereonRtkStaticArcConfig static_config;
     /**
@@ -35809,6 +35861,9 @@ typedef struct SidereonSgp4FitConfig {
     bool fit_bstar;
     double bstar_seed;
     bool use_velocity;
+    /**
+     * Whether velocity_weight_s is given. Refused without use_velocity.
+     */
     bool has_velocity_weight_s;
     double velocity_weight_s;
     const double *weights;
@@ -35826,6 +35881,9 @@ typedef struct SidereonSgp4FitConfig {
     const double *x_scale_values;
     size_t x_scale_value_count;
     uint32_t loss;
+    /**
+     * Scale of the loss. A stated value is refused with the linear loss.
+     */
     double f_scale;
     uint32_t catalog_number;
     char classification[TLE_FIELD_C_BYTES];
@@ -36608,6 +36666,9 @@ typedef struct SidereonSppPlacementOptionsV1 {
 
 /**
  * One static-position epoch, expressed with the existing SPP V2 input bundle.
+ * A policy stated in `inputs.policy` applies to the whole solve; epochs that state
+ * different policies are refused with SIDEREON_STATUS_INVALID_ARGUMENT, as is
+ * `inputs.robust_enabled`, which the solve options take.
  * To pass Galileo NeQuick-G coefficients or an SBAS ionospheric grid per
  * epoch, use `SidereonStaticPositionEpochV3` with
  * `sidereon_solve_static_position_sp3_v3` or
@@ -36664,10 +36725,16 @@ typedef struct SidereonStaticPositionOptionsV2 {
  * BeiDou Klobuchar, GLONASS channels, meteorology, and pseudorange code).
  * Initialize with `sidereon_static_position_epoch_v3_init`.
  *
- * Robust reweighting, QZSS clock model, and troposphere model are solve-wide
- * settings on `SidereonStaticPositionOptionsV2`; setting `inputs.base.robust_enabled`
- * or a per-epoch `inputs.models` value that disagrees with the solve options
- * is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * The solve has one QZSS clock model, one troposphere model and one policy. A model
+ * left at its default in `SidereonStaticPositionOptionsV2`, and the policy, are taken
+ * from the epochs that state them, that is, differ from the default in
+ * `inputs.models` or `inputs.base.policy`. Epochs that state different limits or
+ * coarse searches are refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. An epoch without the troposphere correction does
+ * not count for the troposphere model, nor one without a QZSS pseudorange for the QZSS
+ * clock. Robust reweighting is stated in the solve options only;
+ * `inputs.base.robust_enabled` is refused. The start is
+ * `SidereonStaticPositionOptions.initial_position_m`; of `inputs.base.base.initial_guess`
+ * only the clock is read.
  */
 typedef struct SidereonStaticPositionEpochV3 {
     /**
@@ -36713,7 +36780,7 @@ typedef struct SidereonStaticReferenceStationRinexConfig {
      */
     bool with_geodetic;
     /**
-     * Carrier RTK options, used only when enable_carrier_rtk is true.
+     * Carrier RTK options, not looked at when enable_carrier_rtk is false.
      */
     struct SidereonRtkRinexStaticBaselineConfig carrier;
 } SidereonStaticReferenceStationRinexConfig;
@@ -37372,7 +37439,8 @@ typedef struct SidereonSp3MergeOptions {
      */
     uint32_t combine;
     /**
-     * One of SidereonSp3MergePrecedenceScope_*.
+     * One of SidereonSp3MergePrecedenceScope_*. A scope other than the default is
+     * refused when combine is not SIDEREON_SP3_MERGE_COMBINE_PRECEDENCE.
      */
     uint32_t precedence_scope;
     /**
@@ -46933,9 +47001,8 @@ enum SidereonStatus sidereon_dgnss_position_solve(const struct SidereonSp3 *sp3,
  * Solve differential GNSS position using the complete `SidereonSppInputsV3`
  * input struct (exposing Galileo NeQuick-G, SBAS iono grid, QZSS clock model,
  * troposphere model, BeiDou Klobuchar, GLONASS channels, and robust
- * reweighting). Non-default `inputs.base.policy` settings are refused with
- * `SIDEREON_STATUS_INVALID_ARGUMENT`. Release the returned handle with
- * `sidereon_dgnss_solution_free`.
+ * reweighting). `inputs.base.policy` applies to the rover solve. Release the
+ * returned handle with `sidereon_dgnss_solution_free`.
  *
  * Safety: `sp3` is a live handle; `base_position_m` points to 3 doubles;
  * `base_observations` points to `base_count` entries; `rover_observations`
@@ -46963,6 +47030,9 @@ enum SidereonStatus sidereon_dgnss_position_solve_v3(const struct SidereonSp3 *s
  * `SIDEREON_ENGINE_ERROR_FAMILY_DGNSS` (`kind = "invalid_input"`,
  * `field = "base_observations"`, `reason = "duplicate satellite observation"`)
  * regardless of input order.
+ *
+ * The ionosphere and troposphere switches of inputs and their data are not read:
+ * the base corrections remove both delays.
  *
  * Safety: sp3 is a live handle; base_position_m points to 3 doubles;
  * base_observations points to base_count SidereonCodeObservation; out_corrections
@@ -49777,8 +49847,9 @@ enum SidereonStatus sidereon_fde_solve_broadcast_v2(const struct SidereonBroadca
  * a `SidereonNequickGArithmetic` code. `sidereon_fde_solve_broadcast_v2` is
  * exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  * NeQuick-G is evaluated where `inputs.galileo_nequick.present` is set, the
- * ionosphere is corrected and no SBAS grid is given. Elsewhere both codes give
- * the same result.
+ * ionosphere is corrected and no SBAS grid is given. Where the ionosphere is
+ * corrected without it, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_fde_solve_broadcast_v2`.
  */
@@ -49823,8 +49894,9 @@ enum SidereonStatus sidereon_fde_solve_spp_v2(const struct SidereonSp3 *sp3,
  * `SidereonNequickGArithmetic` code. `sidereon_fde_solve_spp_v2` is exact. An
  * unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G
  * is evaluated where `inputs.galileo_nequick.present` is set, the ionosphere
- * is corrected and no SBAS grid is given. Elsewhere both codes give the same
- * result.
+ * is corrected and no SBAS grid is given. Where the ionosphere is corrected
+ * without it, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_fde_solve_spp_v2`.
  */
@@ -49848,8 +49920,9 @@ enum SidereonStatus sidereon_fde_solve_with_source(const struct SidereonEphemeri
  * a `SidereonNequickGArithmetic` code. `sidereon_fde_solve_with_source` is
  * exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  * NeQuick-G is evaluated where `inputs.galileo_nequick.present` is set, the
- * ionosphere is corrected and no SBAS grid is given. Elsewhere both codes give
- * the same result.
+ * ionosphere is corrected and no SBAS grid is given. Where the ionosphere is
+ * corrected without it, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_fde_solve_with_source`.
  */
@@ -57703,7 +57776,9 @@ struct SidereonLambdaSearchOptionsV1 sidereon_lambda_search_options_v1_default(v
  * `[1e-9, 1e9]` km/s and not on the line of `r1_km`, gives the transfer plane,
  * and `dm` is ignored; for all others any finite `v1_km_s` gives the same
  * result. Anything else, and a `dtsec` for which no orbit with `nrev`
- * revolutions exists, returns `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * revolutions exists, returns `SIDEREON_STATUS_INVALID_ARGUMENT`, as does the
+ * high-energy branch (`de` 1) without a complete revolution, where only one
+ * orbit exists.
  *
  * Safety: r1/r2/v1_km(_s) point to 3 doubles each; out_v1/out_v2 point to 3.
  */
@@ -63048,6 +63123,10 @@ enum SidereonStatus sidereon_ppp_kinematic_config_set_initial_state(struct Sider
 
 /**
  * Set measurement weights, troposphere, and corrections from the existing lossless PPP config.
+ * The kinematic solve has no elevation cutoff, no residual screen and none of the
+ * iteration options of the static solves; one of them stated in `input` is refused
+ * with SIDEREON_STATUS_INVALID_ARGUMENT. The epochs and the initial state of `input`
+ * are not read.
  */
 enum SidereonStatus sidereon_ppp_kinematic_config_set_measurement_config(struct SidereonPppKinematicConfig *config,
                                                                          const struct SidereonPppFloatConfig *input);
@@ -64872,8 +64951,8 @@ enum SidereonStatus sidereon_propagate_state_with_dense_output(const struct Side
 /**
  * Propagate to an absolute TDB epoch using a `SidereonIntegrationMethod` and
  * request continuous dense output. Select Dormand–Prince 5(4) for a dense
- * handle. An explicit Dormand–Prince 8(5,3) request returns a typed
- * invalid-argument error. RK4 returns a NULL dense handle.
+ * handle. Dormand–Prince 8(5,3) and RK4 give the final state and a NULL dense
+ * handle.
  *
  * Safety: config is readable; environment is NULL or readable with live handles;
  * additional_forces has additional_force_count live handles; out_final_state and
@@ -65686,8 +65765,7 @@ enum SidereonStatus sidereon_reliability_report_summary(const struct SidereonRel
                                                         struct SidereonReliabilitySummary *out_summary);
 
 /**
- * RTKLIB defaults. Disable dynamics and select GLONASS Off or On before
- * creating a filter with the default constellations.
+ * The engine's defaults. A filter can be created from them.
  */
 struct SidereonRelposOptions sidereon_relpos_options_default(void);
 
@@ -67341,7 +67419,8 @@ enum SidereonStatus sidereon_rinex_spp_inputs_solve(const struct SidereonRinexSp
  * exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  * NeQuick-G is evaluated where the epochs were assembled with
  * `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and the ionosphere correction.
- * Elsewhere both codes give the same result.
+ * Where the ionosphere is corrected without it, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_rinex_spp_inputs_solve`.
  */
@@ -67480,7 +67559,8 @@ enum SidereonStatus sidereon_robust_fde_solve_broadcast_v2(const struct Sidereon
  * `sidereon_robust_fde_solve_broadcast_v2` is exact. An unknown code is
  * refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
  * where `inputs.galileo_nequick.present` is set, the ionosphere is corrected
- * and no SBAS grid is given. Elsewhere both codes give the same result.
+ * and no SBAS grid is given. Where the ionosphere is corrected without it, the
+ * fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_robust_fde_solve_broadcast_v2`.
  */
@@ -67513,7 +67593,8 @@ enum SidereonStatus sidereon_robust_fde_solve_spp_v2(const struct SidereonSp3 *s
  * `sidereon_robust_fde_solve_spp_v2` is exact. An unknown code is refused with
  * `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
  * `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
- * SBAS grid is given. Elsewhere both codes give the same result.
+ * SBAS grid is given. Where the ionosphere is corrected without it, the fast
+ * code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_robust_fde_solve_spp_v2`.
  */
@@ -67540,7 +67621,8 @@ enum SidereonStatus sidereon_robust_fde_solve_with_source(const struct SidereonE
  * `sidereon_robust_fde_solve_with_source` is exact. An unknown code is refused
  * with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
  * `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
- * SBAS grid is given. Elsewhere both codes give the same result.
+ * SBAS grid is given. Where the ionosphere is corrected without it, the fast
+ * code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_robust_fde_solve_with_source`.
  */
@@ -69525,8 +69607,9 @@ enum SidereonStatus sidereon_rtk_rinex_wide_lane_fixed_config_init(struct Sidere
 
 /**
  * Initialize `SidereonRtkRinexWideLaneOptions` with the choices of
- * `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline`: a satellite with a
- * detected cycle slip is left out.
+ * `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline`, the engine's defaults: an
+ * arc is split at a detected cycle slip, and a part with fewer than 10 epochs is
+ * left out.
  *
  * Safety: out_options must point to writable storage for one
  * SidereonRtkRinexWideLaneOptions.
@@ -73548,10 +73631,8 @@ enum SidereonStatus sidereon_solve_broadcast(const struct SidereonBroadcastEphem
  * Solve SPP position from broadcast ephemeris and attach a Doppler velocity
  * solution when the Doppler rows are usable.
  *
- * `inputs->policy` applies to the position when it is stated: with a coarse
- * search, or with a limit that differs from the engine's defaults. A position it
- * refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
- * function leaves them state no policy, and every fix is returned.
+ * `inputs->policy` applies to the position. One it refuses gives
+ * `SIDEREON_STATUS_SOLVE` and no solution.
  *
  * Safety: broadcast must be a live handle; inputs must point to a valid SPP V2
  * input; doppler_observations points to doppler_count rows or is NULL when
@@ -73565,12 +73646,10 @@ enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity(const struct 
 
 /**
  * Solve SPP and Doppler velocity with an explicit Earth rotation convention.
- * NULL options select RTKLIB resdop.
+ * NULL options select the derivative of the range.
  *
- * `inputs->policy` applies to the position when it is stated: with a coarse
- * search, or with a limit that differs from the engine's defaults. A position it
- * refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
- * function leaves them state no policy, and every fix is returned.
+ * `inputs->policy` applies to the position. One it refuses gives
+ * `SIDEREON_STATUS_SOLVE` and no solution.
  */
 enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity_v2(const struct SidereonBroadcastEphemeris *broadcast,
                                                                       const struct SidereonSppInputsV2 *inputs,
@@ -73583,12 +73662,10 @@ enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity_v2(const stru
  * Solve SPP and Doppler velocity from broadcast ephemeris using
  * `SidereonSppInputsV3` (exposing Galileo NeQuick-G, SBAS iono grid, QZSS
  * clock model, and troposphere model) and explicit Doppler Earth-rotation
- * options. NULL options select RTKLIB resdop.
+ * options. NULL options select the derivative of the range.
  *
- * `inputs->base.policy` applies to the position when it is stated: with a coarse
- * search, or with a limit that differs from the engine's defaults. A position it
- * refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
- * function leaves them state no policy, and every fix is returned.
+ * `inputs->base.policy` applies to the position. One it refuses gives
+ * `SIDEREON_STATUS_SOLVE` and no solution.
  */
 enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity_v3(const struct SidereonBroadcastEphemeris *broadcast,
                                                                       const struct SidereonSppInputsV3 *inputs,
@@ -73603,8 +73680,9 @@ enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity_v3(const stru
  * `sidereon_solve_broadcast_with_doppler_velocity_v3` is exact. An unknown
  * code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is
  * evaluated where `inputs.galileo_nequick.present` is set, the ionosphere is
- * corrected and no SBAS grid is given. Elsewhere both codes give the same
- * result.
+ * corrected and no SBAS grid is given. Where the ionosphere is corrected
+ * without it, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_solve_broadcast_with_doppler_velocity_v3`.
  */
@@ -74111,8 +74189,9 @@ enum SidereonStatus sidereon_solve_spp_batch_parallel_v3(const struct SidereonSp
  * `sidereon_solve_spp_batch_parallel_v3` is exact. An unknown code is refused
  * with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
  * NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
- * corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
- * same result.
+ * corrects the ionosphere and has no SBAS grid. Where the ionosphere is
+ * corrected without it, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: `sp3` is a live handle; `inputs` points to `input_count`
  * `SidereonSppInputsV3` (or NULL when 0); `policy` points to a
@@ -74170,8 +74249,9 @@ enum SidereonStatus sidereon_solve_spp_batch_serial_v3(const struct SidereonSp3 
  * `sidereon_solve_spp_batch_serial_v3` is exact. An unknown code is refused
  * with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
  * NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
- * corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
- * same result.
+ * corrects the ionosphere and has no SBAS grid. Where the ionosphere is
+ * corrected without it, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: `sp3` is a live handle; `inputs` points to `input_count`
  * `SidereonSppInputsV3` (or NULL when 0); `policy` points to a
@@ -74219,8 +74299,9 @@ enum SidereonStatus sidereon_solve_spp_batch_v3_serial(const struct SidereonSp3 
  * `sidereon_solve_spp_batch_v3_serial` is exact. An unknown code is refused
  * with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
  * NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
- * corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
- * same result.
+ * corrects the ionosphere and has no SBAS grid. Where the ionosphere is
+ * corrected without it, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: `sp3` is a live handle; `epochs` points to `epoch_count` readable
  * `SidereonSppBatchInputV3` rows (or NULL when `epoch_count == 0`);
@@ -74269,7 +74350,8 @@ enum SidereonStatus sidereon_solve_spp_from_rinex_obs_v2(const struct SidereonBr
  * `sidereon_solve_spp_from_rinex_obs_v2` is exact. An unknown code is refused
  * with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
  * options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and the
- * ionosphere correction. Elsewhere both codes give the same result.
+ * ionosphere correction. Where the ionosphere is corrected without it, the
+ * fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: handles must be live, options and policy readable or NULL, and output writable.
  */
@@ -74302,7 +74384,8 @@ enum SidereonStatus sidereon_solve_spp_from_rinex_obs_v3(const struct SidereonBr
  * `sidereon_solve_spp_from_rinex_obs_v3` is exact. An unknown code is refused
  * with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
  * options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and the
- * ionosphere correction. Elsewhere both codes give the same result.
+ * ionosphere correction. Where the ionosphere is corrected without it, the
+ * fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: handles must be live, `options` and `policy` readable or NULL, and
  * `out_solutions` writable.
@@ -74373,7 +74456,8 @@ enum SidereonStatus sidereon_solve_spp_from_rinex_obs_with_source_v2(const struc
  * `sidereon_solve_spp_from_rinex_obs_with_source_v2` is exact. An unknown code
  * is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
  * where the options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and
- * the ionosphere correction. Elsewhere both codes give the same result.
+ * the ionosphere correction. Where the ionosphere is corrected without it, the
+ * fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: handles must be live, `source`, `options`, and `policy` readable
  * (`options` and `policy` may be NULL for defaults), and `out_solutions`
@@ -74410,7 +74494,8 @@ enum SidereonStatus sidereon_solve_spp_from_rinex_obs_with_source_v3(const struc
  * `sidereon_solve_spp_from_rinex_obs_with_source_v3` is exact. An unknown code
  * is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
  * where the options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and
- * the ionosphere correction. Elsewhere both codes give the same result.
+ * the ionosphere correction. Where the ionosphere is corrected without it, the
+ * fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: handles must be live, `source`, `options`, and `policy` readable
  * (`options` and `policy` may be NULL for defaults), and `out_solutions`
@@ -74481,7 +74566,8 @@ enum SidereonStatus sidereon_solve_spp_v3_at_exact_epoch(const struct SidereonEp
  * `sidereon_solve_spp_v3_at_exact_epoch` is exact. An unknown code is refused
  * with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
  * `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
- * SBAS grid is given. Elsewhere both codes give the same result.
+ * SBAS grid is given. Where the ionosphere is corrected without it, the fast
+ * code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: `source`, `inputs`, and `receive_epoch` must point to live/readable
  * values; `out_solution` must point to writable storage.
@@ -74497,8 +74583,9 @@ enum SidereonStatus sidereon_solve_spp_v3_at_exact_epoch_with_nequick_g_arithmet
  * `SidereonNequickGArithmetic` code. `sidereon_solve_spp_v3` is exact. An
  * unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G
  * is evaluated where `inputs.galileo_nequick.present` is set, the ionosphere
- * is corrected and no SBAS grid is given. Elsewhere both codes give the same
- * result.
+ * is corrected and no SBAS grid is given. Where the ionosphere is corrected
+ * without it, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_solve_spp_v3`.
  */
@@ -74511,10 +74598,8 @@ enum SidereonStatus sidereon_solve_spp_v3_with_nequick_g_arithmetic(const struct
  * Solve SPP position from an SP3 source and attach a Doppler velocity solution
  * when the Doppler rows are usable.
  *
- * `inputs->policy` applies to the position when it is stated: with a coarse
- * search, or with a limit that differs from the engine's defaults. A position it
- * refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
- * function leaves them state no policy, and every fix is returned.
+ * `inputs->policy` applies to the position. One it refuses gives
+ * `SIDEREON_STATUS_SOLVE` and no solution.
  *
  * Safety: sp3 must be a live handle; inputs must point to a valid SPP V2 input;
  * doppler_observations points to doppler_count rows or is NULL when count is 0;
@@ -74528,12 +74613,10 @@ enum SidereonStatus sidereon_solve_spp_with_doppler_velocity(const struct Sidere
 
 /**
  * Solve SPP and Doppler velocity with an explicit Earth rotation convention.
- * NULL options select RTKLIB resdop.
+ * NULL options select the derivative of the range.
  *
- * `inputs->policy` applies to the position when it is stated: with a coarse
- * search, or with a limit that differs from the engine's defaults. A position it
- * refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
- * function leaves them state no policy, and every fix is returned.
+ * `inputs->policy` applies to the position. One it refuses gives
+ * `SIDEREON_STATUS_SOLVE` and no solution.
  */
 enum SidereonStatus sidereon_solve_spp_with_doppler_velocity_v2(const struct SidereonSp3 *sp3,
                                                                 const struct SidereonSppInputsV2 *inputs,
@@ -74546,12 +74629,10 @@ enum SidereonStatus sidereon_solve_spp_with_doppler_velocity_v2(const struct Sid
  * Solve SPP and Doppler velocity from an SP3 source using `SidereonSppInputsV3`
  * (exposing Galileo NeQuick-G, SBAS iono grid, QZSS clock model, and
  * troposphere model) and explicit Doppler Earth-rotation options. NULL options
- * select RTKLIB resdop.
+ * select the derivative of the range.
  *
- * `inputs->base.policy` applies to the position when it is stated: with a coarse
- * search, or with a limit that differs from the engine's defaults. A position it
- * refuses gives `SIDEREON_STATUS_SOLVE` and no solution. Inputs as the init
- * function leaves them state no policy, and every fix is returned.
+ * `inputs->base.policy` applies to the position. One it refuses gives
+ * `SIDEREON_STATUS_SOLVE` and no solution.
  */
 enum SidereonStatus sidereon_solve_spp_with_doppler_velocity_v3(const struct SidereonSp3 *sp3,
                                                                 const struct SidereonSppInputsV3 *inputs,
@@ -74566,7 +74647,8 @@ enum SidereonStatus sidereon_solve_spp_with_doppler_velocity_v3(const struct Sid
  * `sidereon_solve_spp_with_doppler_velocity_v3` is exact. An unknown code is
  * refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
  * where `inputs.galileo_nequick.present` is set, the ionosphere is corrected
- * and no SBAS grid is given. Elsewhere both codes give the same result.
+ * and no SBAS grid is given. Where the ionosphere is corrected without it, the
+ * fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_solve_spp_with_doppler_velocity_v3`.
  */
@@ -74582,8 +74664,7 @@ enum SidereonStatus sidereon_solve_spp_with_doppler_velocity_v3_with_nequick_g_a
  * Solve SPP with raw code for satellite placement and the observations in
  * inputs for fitting. Duplicate satellites in `placement->pseudoranges` are
  * refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
- * The reference placement solver uses its built-in solve policy and refuses
- * non-default `inputs.base.policy` settings with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * `inputs.base.policy` applies.
  */
 enum SidereonStatus sidereon_solve_spp_with_placement_pseudoranges(const struct SidereonEphemerisSourceRef *source,
                                                                    const struct SidereonSppInputsV3 *inputs,
@@ -74596,7 +74677,8 @@ enum SidereonStatus sidereon_solve_spp_with_placement_pseudoranges(const struct 
  * `sidereon_solve_spp_with_placement_pseudoranges` is exact. An unknown code
  * is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
  * where `inputs.galileo_nequick.present` is set, the ionosphere is corrected
- * and no SBAS grid is given. Elsewhere both codes give the same result.
+ * and no SBAS grid is given. Where the ionosphere is corrected without it, the
+ * fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_solve_spp_with_placement_pseudoranges`.
  */
@@ -74632,8 +74714,8 @@ enum SidereonStatus sidereon_solve_static_position_broadcast_v2(const struct Sid
  * using `SidereonStaticPositionEpochV3` (supporting per-epoch Galileo
  * NeQuick-G and SBAS ionospheric grids) and optional
  * `SidereonStaticPositionOptionsV2` (NULL selects engine defaults).
- * Per-epoch non-default `epochs[i].inputs.base.policy` settings are refused
- * with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * Settings of the whole solve that epochs state are taken as described at
+ * `SidereonStaticPositionEpochV3`.
  *
  * Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
  * entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -74652,8 +74734,9 @@ enum SidereonStatus sidereon_solve_static_position_broadcast_v3(const struct Sid
  * `sidereon_solve_static_position_broadcast_v3` is exact. An unknown code is
  * refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every
  * epoch. NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
- * corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
- * same result.
+ * corrects the ionosphere and has no SBAS grid. Where the ionosphere is
+ * corrected without it, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
  * entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -74693,8 +74776,8 @@ enum SidereonStatus sidereon_solve_static_position_sp3_v2(const struct SidereonS
  * using `SidereonStaticPositionEpochV3` (supporting per-epoch Galileo
  * NeQuick-G and SBAS ionospheric grids) and optional
  * `SidereonStaticPositionOptionsV2` (NULL selects engine defaults).
- * Per-epoch non-default `epochs[i].inputs.base.policy` settings are refused
- * with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * Settings of the whole solve that epochs state are taken as described at
+ * `SidereonStaticPositionEpochV3`.
  *
  * Safety: `sp3` must be a live handle; `epochs` points to `epoch_count`
  * entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -74713,8 +74796,9 @@ enum SidereonStatus sidereon_solve_static_position_sp3_v3(const struct SidereonS
  * `sidereon_solve_static_position_sp3_v3` is exact. An unknown code is refused
  * with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every epoch.
  * NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
- * corrects the ionosphere and has no SBAS grid. Elsewhere both codes give the
- * same result.
+ * corrects the ionosphere and has no SBAS grid. Where the ionosphere is
+ * corrected without it, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: `sp3` must be a live handle; `epochs` points to `epoch_count`
  * entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -74854,9 +74938,10 @@ enum SidereonStatus sidereon_solve_velocity_broadcast(const struct SidereonBroad
 
 /**
  * Solve one static dual-frequency wide-lane fixed RTK baseline directly from
- * parsed RINEX OBS plus SP3. A satellite with a detected cycle slip is left
- * out; `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options` takes
- * another choice. Release the result with
+ * parsed RINEX OBS plus SP3. An arc is split at a detected cycle slip, and a part
+ * with fewer than 10 epochs is left out;
+ * `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options` takes another
+ * choice. Release the result with
  * sidereon_rtk_wide_lane_fixed_rinex_solution_free.
  *
  * Safety: sp3, base_obs, rover_obs, and config must be live handles/pointers;
@@ -79170,7 +79255,7 @@ enum SidereonStatus sidereon_tca_pc_options_init(struct SidereonTcaPcOptions *ou
 
 /**
  * Fill `*out_options` with the engine defaults for `SidereonTcaPcOptionsV2`
- * (`FosterEqualArea`, both default covariance flags enabled).
+ * (`Alfano2005`, both default covariance flags enabled).
  *
  * Safety: `out_options` must point to writable storage.
  */

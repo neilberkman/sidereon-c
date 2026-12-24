@@ -20,7 +20,8 @@ const OBS: &str = include_str!("../tests/fixtures/obs/ESBC00DNK_R_20201770000_01
 const SP3: &[u8] = include_bytes!("../tests/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3");
 
 // The two arithmetics differ by about 1e-12 m, which the metre-sized terms of a
-// solve mostly round away. With these coefficients they do not.
+// solve mostly round away. With these coefficients and the RTKLIB troposphere
+// they do not.
 const BROADCAST_AI0: f64 = 62.875092;
 const SP3_AI0: f64 = 60.031251;
 const NAV_AI0: &str = "2.0002e+01";
@@ -191,6 +192,7 @@ impl Epoch {
         out.base.base.initial_guess = from.initial_guess;
         out.base.base.ionosphere = true;
         out.base.base.troposphere = true;
+        out.models.troposphere_model = SidereonTroposphereModel::Rtklib as u32;
         out.base.base.klobuchar_alpha = from.klobuchar.alpha;
         out.base.base.klobuchar_beta = from.klobuchar.beta;
         let nequick = from.galileo_nequick.expect("GAL coefficients");
@@ -433,7 +435,7 @@ fn engine_static<S: EphemerisSource>(
         &engine!(arithmetic, source, |eph| core_solve_static(
             eph,
             &epochs,
-            CoreStaticSolveOptions::default()
+            CoreStaticSolveOptions::default().with_troposphere_model(inputs.troposphere_model)
         ))
         .expect("engine static solve"),
     )
@@ -573,7 +575,14 @@ fn direct_calls_take_the_arithmetic() {
 
 /// Every case with the broadcast source, for `epoch`.
 fn with_broadcast_cases(epoch: &Epoch, run: impl FnOnce(Vec<Case<'_>>)) {
-    let handle = broadcast(NAV);
+    let mut handle = broadcast(NAV);
+    // The coefficients are chosen for the records this policy selects.
+    let options = crate::broadcast::SidereonBroadcastOptionsV1 {
+        selection_policy: SidereonBroadcastSelectionPolicy::RtklibNearestReference as u32,
+        ..crate::broadcast::sidereon_broadcast_options_v1_default()
+    };
+    let status = unsafe { sidereon_broadcast_ephemeris_set_options_v1(handle.as_mut(), &options) };
+    assert_eq!(status, SidereonStatus::Ok);
     let source = handle.inner.as_ref();
     let c = epoch.c_inputs();
     let inputs = unsafe { build_spp_solve_inputs_v3("test", &c) }.expect("valid inputs");
@@ -974,20 +983,21 @@ fn rinex_solves_take_the_arithmetic() {
     });
 }
 
-/// Without NeQuick-G in the options a code changes nothing, and an unknown one
-/// is still refused.
+/// Without NeQuick-G in the options the fast code is refused, as an unknown one is.
 #[test]
-fn rinex_solves_with_klobuchar_ignore_the_arithmetic() {
+fn rinex_solves_with_klobuchar_refuse_the_fast_arithmetic() {
     with_rinex_cases(
         NAV_AI0,
         SidereonGalileoIonosphereModel::GpsKlobuchar,
         |cases| {
             for case in &cases {
                 let expected = Ok((case.engine)(None));
-                for code in [None, Some(EXACT), Some(FAST)] {
+                for code in [None, Some(EXACT)] {
                     assert_eq!((case.call)(code), expected, "{}", case.name);
                 }
-                assert_eq!((case.call)(Some(2)), Err(SidereonStatus::InvalidArgument));
+                for code in [Some(FAST), Some(2)] {
+                    assert_eq!((case.call)(code), Err(SidereonStatus::InvalidArgument));
+                }
             }
         },
     );

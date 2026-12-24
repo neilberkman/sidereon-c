@@ -502,6 +502,9 @@ pub struct SidereonTcaPropagatedCovariancePcOptions {
     /// Absolute tolerance.
     pub abs_tol: f64,
     /// Relative tolerance.
+    /// Only Dormand-Prince 5(4) reads it. With Dormand-Prince 8(5,3), which the
+    /// automatic choice runs, another value than the default is refused, and so is
+    /// one of initial_step_s. RK4 reads no field but initial_step_s and max_steps.
     pub rel_tol: f64,
     /// Initial integration step, seconds.
     pub initial_step_s: f64,
@@ -589,9 +592,16 @@ pub unsafe extern "C" fn sidereon_tca_finder_options_init(
     )
 }
 
-/// The engine has no default for the method.
 pub(crate) fn default_pc_method() -> u32 {
-    SidereonPcMethod::FosterEqualArea as u32
+    pc_method_to_c(PcMethod::default()) as u32
+}
+
+fn pc_method_to_c(method: PcMethod) -> SidereonPcMethod {
+    match method {
+        PcMethod::FosterEqualArea => SidereonPcMethod::FosterEqualArea,
+        PcMethod::FosterNumerical => SidereonPcMethod::FosterNumerical,
+        PcMethod::Alfano2005 => SidereonPcMethod::Alfano2005,
+    }
 }
 
 pub(crate) fn default_tca_propagated_covariance_pc_options(
@@ -602,7 +612,7 @@ pub(crate) fn default_tca_propagated_covariance_pc_options(
         method: default_pc_method(),
         primary_covariance0: [[0.0; 6]; 6],
         secondary_covariance0: [[0.0; 6]; 6],
-        force_model: default_low_orbit_force_model(),
+        force_model: crate::decay::default_low_orbit_force_model(),
         integrator: SidereonPropagationIntegrator::Automatic as u32,
         abs_tol: int_defaults.abs_tol,
         rel_tol: int_defaults.rel_tol,
@@ -616,7 +626,7 @@ pub(crate) fn default_tca_propagated_covariance_pc_options(
 }
 
 /// Fill `*out_options` with the engine defaults for `SidereonTcaPcOptionsV2`
-/// (`FosterEqualArea`, both default covariance flags enabled).
+/// (`Alfano2005`, both default covariance flags enabled).
 ///
 /// Safety: `out_options` must point to writable storage.
 #[no_mangle]

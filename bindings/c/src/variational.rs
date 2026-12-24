@@ -61,6 +61,9 @@ pub struct SidereonIntegratorOptions {
     /// Absolute error tolerance.
     pub abs_tol: f64,
     /// Relative error tolerance.
+    /// Only Dormand-Prince 5(4) reads it. With Dormand-Prince 8(5,3), which the
+    /// automatic choice runs, another value than the default is refused, and so is
+    /// one of initial_step_s. RK4 reads no field but initial_step_s and max_steps.
     pub rel_tol: f64,
     /// Initial step in seconds.
     pub initial_step_s: f64,
@@ -123,6 +126,9 @@ pub struct SidereonIntegratorOptionsV2 {
     /// Absolute error tolerance.
     pub abs_tol: f64,
     /// Relative error tolerance.
+    /// Only Dormand-Prince 5(4) reads it. With Dormand-Prince 8(5,3), which the
+    /// automatic choice runs, another value than the default is refused, and so is
+    /// one of initial_step_s. RK4 reads no field but initial_step_s and max_steps.
     pub rel_tol: f64,
     /// Initial step in seconds.
     pub initial_step_s: f64,
