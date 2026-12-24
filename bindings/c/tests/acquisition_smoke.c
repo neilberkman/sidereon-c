@@ -280,6 +280,24 @@ static void common_issue(void) {
     CHECK(asked == 2 && step.kind == SIDEREON_COMMON_ISSUE_STEP_KIND_EXHAUSTED);
     sidereon_common_issue_plan_free(plan);
 
+    /* wum_nrt takes part with its hourly issues: 2000 is its alone, 1200 the newest in common. */
+    const char *const hourly[] = {"wum_nrt", "igs_ult"};
+    const char *const newest[] = {"2000", "1200"};
+    for (size_t count = 1; count <= 2; count++) {
+        OK(sidereon_common_issue_plan_new(hourly, count, 2026, 10, 30, 20, 0, 0,
+                                          SIDEREON_COMMON_ISSUE_REQUIREMENT_ALL, 0, &plan));
+        for (asked = 0; asked < 100; asked++) {
+            OK(sidereon_common_issue_plan_step(plan, &step));
+            if (step.kind != SIDEREON_COMMON_ISSUE_STEP_KIND_PROBE) break;
+            OK(sidereon_common_issue_plan_record(plan, step.center.code, &step.issue,
+                                                 ask(step.center.code, &step.issue)));
+        }
+        CHECK(step.kind == SIDEREON_COMMON_ISSUE_STEP_KIND_SELECTED);
+        CHECK(step.issue.day == 30 && !strcmp(step.issue.issue, newest[count - 1]));
+        CHECK(step.available_count == count);
+        sidereon_common_issue_plan_free(plan);
+    }
+
     const char *const daily[] = {"cod"};
     REFUSED(sidereon_common_issue_plan_new(daily, 1, 2026, 10, 30, 20, 0, 0,
                                            SIDEREON_COMMON_ISSUE_REQUIREMENT_ALL, 0, &plan));

@@ -257,7 +257,7 @@ The data catalog also exposes `sidereon_data_product_solution_class`,
 `sidereon_data_default_sample_for_date`, `sidereon_data_supported_samples`, and
 `sidereon_data_sp3_content_start_convention`. The content-start query returns a
 typed convention plus the signed seconds added to the filename epoch, validates
-ultra-rapid issues strictly, and is the same catalog fact inherited by exact
+the issues of centers with issue times strictly, and is the same catalog fact inherited by exact
 requests built from identities. The supported-samples query uses the standard
 `(NULL, 0)` size query followed by a caller-allocated array of
 `SidereonProductSample` records; its exact count and null-terminated tokens

@@ -1,6 +1,6 @@
 //! Decisions of a product fetch: which address a request or redirect may go
 //! to, how an ordered source list ends, how a center that contributes nothing
-//! is described, and which ultra-rapid issue several centers have in common.
+//! is described, and which issue several centers have in common.
 //!
 //! Nothing here sends a request or reads a file. The caller owns transport,
 //! credentials and cache, and asks `sidereon_core::acquisition` at each step.
@@ -255,7 +255,8 @@ pub enum SidereonCommonIssueStepKind {
     Exhausted = 2,
 }
 
-/// Date and issue time of an ultra-rapid product.
+/// Date and issue time of a product of a center whose catalog entry lists
+/// issues: the ultra-rapid centers and the near-real-time center `wum_nrt`.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonUltraIssue {
@@ -289,8 +290,12 @@ pub struct SidereonCommonIssueStep {
     pub available_count: usize,
 }
 
-/// Search for the newest issue that enough ultra-rapid centers have. Create
-/// with sidereon_common_issue_plan_new and release with
+/// Search for the newest issue that enough centers have. Every center whose
+/// catalog entry lists issues takes part: the ultra-rapid centers `igs_ult`,
+/// `cod_ult`, `esa_ult` and `gfz_ult`, and the near-real-time center `wum_nrt`
+/// with its hourly issues.
+///
+/// Create with sidereon_common_issue_plan_new and release with
 /// sidereon_common_issue_plan_free. sidereon_common_issue_plan_record needs
 /// exclusive access to the handle.
 pub struct SidereonCommonIssuePlan {
