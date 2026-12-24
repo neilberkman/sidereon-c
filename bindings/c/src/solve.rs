@@ -6003,11 +6003,8 @@ unsafe fn trls_options_from_c(
     let Some(options) = options.as_ref() else {
         return Ok(base.into_solve_options());
     };
-    let subproblem = match options.subproblem {
-        0 => TrustRegionSubproblem::SciPy,
-        1 => TrustRegionSubproblem::MinpackLmpar,
-        _ => return Err(extra_invalid_arg(op, "invalid trust-region subproblem")),
-    };
+    let subproblem: TrustRegionSubproblem =
+        crate::trls::trust_region_subproblem_from_c(op, options.subproblem)?;
     let step = match options.diff_step {
         0 => {
             if options.diff_step_scalar != 0.0

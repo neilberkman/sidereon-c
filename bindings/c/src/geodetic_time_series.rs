@@ -452,56 +452,75 @@ pub unsafe extern "C" fn sidereon_geodetic_fit_trajectory(
     options: *const SidereonGeodeticTrajectoryFitOptions,
     out_trajectory: *mut *mut SidereonGeodeticTrajectory,
 ) -> SidereonStatus {
-    engine_error_operation_boundary(
+    fit_trajectory_impl(
         "sidereon_geodetic_fit_trajectory",
-        SidereonStatus::Panic,
-        || {
-            let out = c_try!(require_out(
-                out_trajectory,
-                "sidereon_geodetic_fit_trajectory",
-                "out_trajectory"
-            ));
-            *out = ptr::null_mut();
-            let series = c_try!(require_ref(
-                series,
-                "sidereon_geodetic_fit_trajectory",
-                "series"
-            ));
-            let model = c_try!(require_ref(
-                model,
-                "sidereon_geodetic_fit_trajectory",
-                "model"
-            ));
-            let samples = c_try!(geodetic_samples_from_c(
-                "sidereon_geodetic_fit_trajectory",
-                series,
-            ));
-            let frame = c_try!(position_frame_from_c(
-                "sidereon_geodetic_fit_trajectory",
-                series,
-            ));
-            let core_series = sidereon_core::geodetic_time_series::PositionSeries {
-                frame,
-                samples: &samples,
-            };
-            let model = c_try!(trajectory_model_from_c(
-                "sidereon_geodetic_fit_trajectory",
-                model,
-            ));
-            let options = c_try!(trajectory_fit_options_from_c(
-                "sidereon_geodetic_fit_trajectory",
-                options,
-            ));
-            match sidereon_core::geodetic_time_series::fit_trajectory(&core_series, &model, options)
-            {
-                Ok(inner) => {
-                    write_boxed_handle(out, SidereonGeodeticTrajectory { inner });
-                    SidereonStatus::Ok
-                }
-                Err(err) => map_geodetic_time_series_error("sidereon_geodetic_fit_trajectory", err),
-            }
-        },
+        series,
+        model,
+        options,
+        None,
+        out_trajectory,
     )
+}
+
+/// sidereon_geodetic_fit_trajectory with a choice of the trust-region step, a
+/// SidereonTrustRegionSubproblem code. sidereon_geodetic_fit_trajectory uses
+/// sidereon_trust_region_subproblem_default. An unknown code is refused with
+/// SIDEREON_STATUS_INVALID_ARGUMENT.
+///
+/// Safety: series and model must point to valid structs; options may be NULL
+/// for defaults; out_trajectory must point to handle storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodetic_fit_trajectory_with_subproblem(
+    series: *const SidereonGeodeticPositionSeries,
+    model: *const SidereonGeodeticTrajectoryModel,
+    options: *const SidereonGeodeticTrajectoryFitOptions,
+    subproblem: u32,
+    out_trajectory: *mut *mut SidereonGeodeticTrajectory,
+) -> SidereonStatus {
+    fit_trajectory_impl(
+        "sidereon_geodetic_fit_trajectory_with_subproblem",
+        series,
+        model,
+        options,
+        Some(subproblem),
+        out_trajectory,
+    )
+}
+
+unsafe fn fit_trajectory_impl(
+    fn_name: &'static str,
+    series: *const SidereonGeodeticPositionSeries,
+    model: *const SidereonGeodeticTrajectoryModel,
+    options: *const SidereonGeodeticTrajectoryFitOptions,
+    subproblem: Option<u32>,
+    out_trajectory: *mut *mut SidereonGeodeticTrajectory,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_trajectory, fn_name, "out_trajectory"));
+        *out = ptr::null_mut();
+        let series = c_try!(require_ref(series, fn_name, "series"));
+        let model = c_try!(require_ref(model, fn_name, "model"));
+        let samples = c_try!(geodetic_samples_from_c(fn_name, series,));
+        let frame = c_try!(position_frame_from_c(fn_name, series,));
+        let core_series = sidereon_core::geodetic_time_series::PositionSeries {
+            frame,
+            samples: &samples,
+        };
+        let model = c_try!(trajectory_model_from_c(fn_name, model,));
+        let mut options = c_try!(trajectory_fit_options_from_c(fn_name, options,));
+        if let Some(subproblem) = subproblem {
+            options.subproblem = c_try!(crate::trls::trust_region_subproblem_from_c(
+                fn_name, subproblem,
+            ));
+        }
+        match sidereon_core::geodetic_time_series::fit_trajectory(&core_series, &model, options) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonGeodeticTrajectory { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_geodetic_time_series_error(fn_name, err),
+        }
+    })
 }
 
 /// Copy a trajectory summary.

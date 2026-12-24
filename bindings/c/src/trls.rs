@@ -751,12 +751,44 @@ fn trls_summary(result: &TrfResult) -> SidereonTrlsSummary {
     }
 }
 
+/// Method of the trust-region step.
 #[repr(u32)]
 #[non_exhaustive]
 #[derive(Clone, Copy)]
 pub enum SidereonTrustRegionSubproblem {
+    /// The step of SciPy's least_squares(method="trf").
     SciPy = 0,
+    /// The step of MINPACK's lmpar. Engine default.
     MinpackLmpar = 1,
+}
+
+/// The engine's default trust-region step, for callers that take none from
+/// their own user. No function that takes a step replaces a value by it: 0 is
+/// SIDEREON_TRUST_REGION_SUBPROBLEM_SCI_PY, also in a struct filled with zeros.
+#[no_mangle]
+pub extern "C" fn sidereon_trust_region_subproblem_default() -> SidereonTrustRegionSubproblem {
+    match TrustRegionSubproblem::default() {
+        TrustRegionSubproblem::MinpackLmpar => SidereonTrustRegionSubproblem::MinpackLmpar,
+        _ => SidereonTrustRegionSubproblem::SciPy,
+    }
+}
+
+pub(crate) fn trust_region_subproblem_from_c(
+    fn_name: &str,
+    subproblem: u32,
+) -> Result<TrustRegionSubproblem, SidereonStatus> {
+    match subproblem {
+        value if value == SidereonTrustRegionSubproblem::SciPy as u32 => {
+            Ok(TrustRegionSubproblem::SciPy)
+        }
+        value if value == SidereonTrustRegionSubproblem::MinpackLmpar as u32 => {
+            Ok(TrustRegionSubproblem::MinpackLmpar)
+        }
+        _ => Err(extra_invalid_arg(
+            fn_name,
+            "invalid trust-region subproblem",
+        )),
+    }
 }
 
 #[repr(u32)]
@@ -796,10 +828,7 @@ pub struct SidereonTrlsSolveOptionsV1 {
 #[no_mangle]
 pub extern "C" fn sidereon_trls_solve_options_v1_default() -> SidereonTrlsSolveOptionsV1 {
     SidereonTrlsSolveOptionsV1 {
-        subproblem: match TrustRegionSubproblem::default() {
-            TrustRegionSubproblem::MinpackLmpar => SidereonTrustRegionSubproblem::MinpackLmpar,
-            _ => SidereonTrustRegionSubproblem::SciPy,
-        } as u32,
+        subproblem: sidereon_trust_region_subproblem_default() as u32,
         diff_step: SidereonDiffStep::Default as u32,
         diff_step_scaling: SidereonFiniteDiffScaling::Unscaled as u32,
         diff_step_scalar: 0.0,

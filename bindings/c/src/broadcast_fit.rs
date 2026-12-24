@@ -458,7 +458,8 @@ pub unsafe extern "C" fn sidereon_broadcast_fit_options_for_message(
 /// When the fit returns `SIDEREON_STATUS_SOLVE` with engine error kind
 /// `"did_not_converge"`, `*out_fit` receives the partial fit as it stood; when
 /// the kind is `"not_representable"`, `out_fit->float_solution` receives the
-/// binary64 solution.
+/// binary64 solution. `sidereon_fit_broadcast_ephemeris_with_subproblem` also
+/// takes the method of the trust-region step.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_fit_broadcast_ephemeris(
     source: *const SidereonEphemerisSourceRef,
@@ -467,18 +468,65 @@ pub unsafe extern "C" fn sidereon_fit_broadcast_ephemeris(
     options: *const SidereonBroadcastFitOptions,
     out_fit: *mut SidereonBroadcastFit,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_fit_broadcast_ephemeris";
-    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
-        let out = c_try!(require_out(out_fit, OP, "out_fit"));
+    fit_broadcast_ephemeris_impl(
+        "sidereon_fit_broadcast_ephemeris",
+        source,
+        sat_id,
+        toe,
+        options,
+        None,
+        out_fit,
+    )
+}
+
+/// `sidereon_fit_broadcast_ephemeris` with a choice of the trust-region step, a
+/// `SidereonTrustRegionSubproblem` code. `sidereon_fit_broadcast_ephemeris` uses
+/// `sidereon_trust_region_subproblem_default`. An unknown code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_fit_broadcast_ephemeris_with_subproblem(
+    source: *const SidereonEphemerisSourceRef,
+    sat_id: *const c_char,
+    toe: SidereonGnssWeekTow,
+    options: *const SidereonBroadcastFitOptions,
+    subproblem: u32,
+    out_fit: *mut SidereonBroadcastFit,
+) -> SidereonStatus {
+    fit_broadcast_ephemeris_impl(
+        "sidereon_fit_broadcast_ephemeris_with_subproblem",
+        source,
+        sat_id,
+        toe,
+        options,
+        Some(subproblem),
+        out_fit,
+    )
+}
+
+unsafe fn fit_broadcast_ephemeris_impl(
+    op: &'static str,
+    source: *const SidereonEphemerisSourceRef,
+    sat_id: *const c_char,
+    toe: SidereonGnssWeekTow,
+    options: *const SidereonBroadcastFitOptions,
+    subproblem: Option<u32>,
+    out_fit: *mut SidereonBroadcastFit,
+) -> SidereonStatus {
+    engine_error_operation_boundary(op, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_fit, op, "out_fit"));
         *out = empty_fit();
-        let satellite = c_try!(parse_satellite_token(OP, sat_id));
-        let toe = c_try!(gnss_week_tow_from_c(OP, &toe));
-        let core_opts = if options.is_null() {
+        let satellite = c_try!(parse_satellite_token(op, sat_id));
+        let toe = c_try!(gnss_week_tow_from_c(op, &toe));
+        let mut core_opts = if options.is_null() {
             CoreBroadcastFitOptions::default()
         } else {
-            c_try!(fit_options_from_c(OP, &*options))
+            c_try!(fit_options_from_c(op, &*options))
         };
-        let res = match with_ephemeris_source(OP, source, |eph| {
+        if let Some(subproblem) = subproblem {
+            core_opts.subproblem =
+                c_try!(crate::trls::trust_region_subproblem_from_c(op, subproblem));
+        }
+        let res = match with_ephemeris_source(op, source, |eph| {
             core_fit_broadcast_ephemeris(eph, satellite, toe, &core_opts)
         }) {
             Ok(res) => res,
@@ -499,7 +547,7 @@ pub unsafe extern "C" fn sidereon_fit_broadcast_ephemeris(
                     }
                     _ => {}
                 }
-                map_broadcast_fit_error(OP, &err)
+                map_broadcast_fit_error(op, &err)
             }
         }
     })
