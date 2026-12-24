@@ -891,10 +891,35 @@ pub(crate) fn covariance_propagation_error_value(error: &PropagationError) -> Va
 pub(crate) const CONFLICTING_GRAVITY: &str =
     "zonal and spherical harmonic gravity cannot both be selected";
 
-/// Whether the engine refused the choice of gravity models. That is a mistake
-/// in the options, also where other propagation errors are solve failures.
-pub(crate) fn is_conflicting_gravity(err: &PropagationError) -> bool {
-    matches!(err, PropagationError::InvalidInput(reason) if reason == CONFLICTING_GRAVITY)
+/// The part common to the engine's texts for an integrator field that the running
+/// method does not read.
+const UNREAD_INTEGRATOR_FIELD: &str = " runs and does not read it; ";
+
+/// Whether the engine refused the choice of gravity models or an integrator field
+/// that the running method does not read. That is a mistake in the options, also
+/// where other propagation errors are solve failures.
+pub(crate) fn is_refused_option(err: &PropagationError) -> bool {
+    matches!(err, PropagationError::InvalidInput(reason)
+        if reason == CONFLICTING_GRAVITY || reason.contains(UNREAD_INTEGRATOR_FIELD))
+}
+
+/// `text`, an engine message, with the names of this interface if it refuses an
+/// integrator field.
+pub(crate) fn refused_option_text(text: String) -> String {
+    if !text.contains(UNREAD_INTEGRATOR_FIELD) {
+        return text;
+    }
+    [
+        ("initial_step", "initial_step_s"),
+        ("min_step", "min_step_s"),
+        ("max_step", "max_step_s"),
+        (
+            "IntegrationMethod::DormandPrince54",
+            "SIDEREON_PROPAGATION_INTEGRATOR_DP54",
+        ),
+    ]
+    .into_iter()
+    .fold(text, |text, (engine, here)| text.replace(engine, here))
 }
 
 pub fn map_propagation_error(fn_name: &str, err: PropagationError) -> SidereonStatus {
@@ -903,7 +928,7 @@ pub fn map_propagation_error(fn_name: &str, err: PropagationError) -> SidereonSt
         fn_name,
         covariance_propagation_error_value(&err),
     );
-    set_last_error(format!("{fn_name}: {err}"));
+    set_last_error(refused_option_text(format!("{fn_name}: {err}")));
     match err {
         PropagationError::InvalidInput(_) => SidereonStatus::InvalidArgument,
         PropagationError::Ut1OutsideCoverage(_) => SidereonStatus::Ut1OutsideCoverage,

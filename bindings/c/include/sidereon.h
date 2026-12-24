@@ -71,10 +71,13 @@
  *
  * Options and defaults:
  * Fill an option struct with its _init or _default function, which writes the
- * engine's defaults, and then change fields. A struct filled with zeros is not
- * the default: a zero is a stated value. Zero selects DP54 as an integrator,
- * AFSPC as an SGP4 mode, turns a correction or an output off, and is refused
- * where a positive number is needed.
+ * engine's defaults, and then change fields. A struct filled with zeros does
+ * not have the defaults: zero selects DP54 as an integrator and AFSPC as an SGP4
+ * mode, turns a correction or an output off, and is refused where a positive
+ * number is needed. Zero for pressure, temperature and humidity together means
+ * that no weather is stated, where the function says so. In a field that the
+ * chosen mode does not read, 0 and the default are accepted and another value
+ * is refused.
  *
  * Variable-length outputs:
  * Pass NULL with len 0 to query the required element count via out_required.
@@ -20425,8 +20428,9 @@ typedef struct SidereonOrbitFitOptionsV2 {
      */
     uint32_t estimator;
     /**
-     * Trust-region subproblem solver, as SidereonTrustRegionSolve. A stated value
-     * is refused with the normalized QR estimator, as the solver tolerances are.
+     * Linear solver of the trust-region step, as SidereonTrustRegionSolve. With
+     * the normalized QR estimator, which has none, a value other than 0 and the
+     * default is refused, as the solver tolerances are.
      */
     uint32_t linear_solve;
     /**

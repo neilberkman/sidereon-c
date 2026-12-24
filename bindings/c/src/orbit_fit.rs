@@ -561,8 +561,9 @@ pub struct SidereonOrbitFitOptionsV2 {
     pub base: SidereonOrbitFitOptions,
     /// Estimator selector, as SidereonOrbitFitEstimator.
     pub estimator: u32,
-    /// Trust-region subproblem solver, as SidereonTrustRegionSolve. A stated value
-    /// is refused with the normalized QR estimator, as the solver tolerances are.
+    /// Linear solver of the trust-region step, as SidereonTrustRegionSolve. With
+    /// the normalized QR estimator, which has none, a value other than 0 and the
+    /// default is refused, as the solver tolerances are.
     pub linear_solve: u32,
     /// Whether explicit_method overrides base.integrator's method selection.
     pub has_explicit_method: bool,
@@ -2656,7 +2657,10 @@ pub(crate) unsafe fn orbit_fit_options_v2_from_c(
                     "solver_xtol",
                     is_stated(options.base.solver_xtol, default.solver_options.xtol),
                 ),
-                ("linear_solve", linear_solve != default.linear_solve),
+                (
+                    "linear_solve",
+                    options.linear_solve != 0 && linear_solve != default.linear_solve,
+                ),
             ],
         )?;
     }
@@ -4286,7 +4290,9 @@ fn map_orbit_fit_error(
         orbit_fit_error_value(&err),
     );
     let status = orbit_fit_status(&err);
-    set_last_error(format!("{fn_name}: {err}"));
+    set_last_error(crate::covariance::refused_option_text(format!(
+        "{fn_name}: {err}"
+    )));
     status
 }
 
@@ -4301,7 +4307,7 @@ pub(crate) fn orbit_fit_status(err: &sidereon_core::ephemeris::OrbitFitError) ->
         | sidereon_core::ephemeris::OrbitFitError::InvalidObservation { .. }
         | sidereon_core::ephemeris::OrbitFitError::Frame { .. } => SidereonStatus::InvalidArgument,
         sidereon_core::ephemeris::OrbitFitError::Propagation { source, .. }
-            if crate::covariance::is_conflicting_gravity(source) =>
+            if crate::covariance::is_refused_option(source) =>
         {
             SidereonStatus::InvalidArgument
         }

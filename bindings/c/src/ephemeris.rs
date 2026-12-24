@@ -371,8 +371,10 @@ fn map_state_propagation_error(fn_name: &str, err: PropagationError) -> Sidereon
         fn_name,
         crate::covariance::covariance_propagation_error_value(&err),
     );
-    set_last_error(format!("{fn_name}: {err}"));
-    if crate::covariance::is_conflicting_gravity(&err) {
+    set_last_error(crate::covariance::refused_option_text(format!(
+        "{fn_name}: {err}"
+    )));
+    if crate::covariance::is_refused_option(&err) {
         SidereonStatus::InvalidArgument
     } else {
         SidereonStatus::Solve
