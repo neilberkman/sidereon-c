@@ -340,20 +340,20 @@ echo "== running merged_smoke program =="
 # OMM serializers (KVN/XML/JSON), and CRINEX encode. Uses the GRG SP3 (batch SPP),
 # a single-object OMM, and the ESBC RINEX observation file (CRINEX encode). Built
 # with the same warnings-as-errors.
-echo "== compiling parity_gaps_smoke program =="
-parity_gaps_out="${target_dir}/parity_gaps_smoke"
+echo "== compiling batch_and_encoding_smoke program =="
+batch_and_encoding_out="${target_dir}/batch_and_encoding_smoke"
 cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -I"${binding_root}/include" \
     -I"${here}" \
-    "${here}/parity_gaps_smoke.c" \
+    "${here}/batch_and_encoding_smoke.c" \
     -L"${lib_dir}" \
     -lsidereon \
     -Wl,-rpath,"${lib_dir}" \
     -lm \
-    -o "${parity_gaps_out}"
+    -o "${batch_and_encoding_out}"
 
-echo "== running parity_gaps_smoke program =="
-"${parity_gaps_out}" "${sp3_path}" "${omm_kvn_path}" "${esbc_rnx_path}"
+echo "== running batch_and_encoding_smoke program =="
+"${batch_and_encoding_out}" "${sp3_path}" "${omm_kvn_path}" "${esbc_rnx_path}"
 
 # Core-backed C additions: DGNSS position solve, ANTEX encode, fuller RINEX OBS
 # helpers, SP3 clock-reference offset/align, and source-backed reduced-orbit

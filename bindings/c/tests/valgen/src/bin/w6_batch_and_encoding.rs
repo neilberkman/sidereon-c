@@ -1,4 +1,4 @@
-//! parity_gaps_smoke.c: sidereon-core's GPS LNAV encoding of the IS-GPS-200
+//! batch_and_encoding_smoke.c: sidereon-core's GPS LNAV encoding of the IS-GPS-200
 //! example parameters test_lnav passes, and its decoding of those subframes.
 
 #[path = "../w6_shared.rs"]
@@ -21,8 +21,8 @@ fn def_bits_u8(name: &str, bits: &[u8]) {
 }
 
 fn main() {
-    let guard = "SIDEREON_W6_PARITY_GAPS_PINS_H";
-    valgen::header_start("w6_parity_gaps", guard);
+    let guard = "SIDEREON_W6_BATCH_AND_ENCODING_PINS_H";
+    valgen::header_start("w6_batch_and_encoding", guard);
     // test_lnav's parameters and options.
     let params = LnavParams {
         week_number: Int(290),
