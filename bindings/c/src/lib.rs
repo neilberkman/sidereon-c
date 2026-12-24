@@ -945,6 +945,7 @@ mod ephemeris;
 mod ephemeris_source;
 mod error_metrics;
 mod estimation;
+mod extrapolation;
 mod fde;
 mod force;
 mod force_models;
@@ -2210,7 +2211,10 @@ fn default_robust_config() -> SidereonSppRobustConfig {
 }
 
 fn default_validation_options() -> SidereonSppValidationOptions {
-    let validation = SolutionValidationOptions::default();
+    validation_options_to_c(&SolutionValidationOptions::default())
+}
+
+fn validation_options_to_c(validation: &SolutionValidationOptions) -> SidereonSppValidationOptions {
     SidereonSppValidationOptions {
         max_gdop_enabled: validation.max_gdop.is_some(),
         max_gdop: validation.max_gdop.unwrap_or(0.0),

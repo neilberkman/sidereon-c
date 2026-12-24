@@ -407,6 +407,47 @@ pub unsafe extern "C" fn sidereon_spp_solve_policy_init(
     write_defaults("sidereon_spp_solve_policy_init", out, default_solve_policy)
 }
 
+/// Fill *out with limits that accept every solution with a finite position, finite
+/// residuals and full-rank geometry. In a SidereonSppSolvePolicy with
+/// use_validation_options true they switch the default limits off.
+///
+/// Safety: out must point to writable storage for a SidereonSppValidationOptions.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_spp_validation_options_none(
+    out: *mut SidereonSppValidationOptions,
+) -> SidereonStatus {
+    write_defaults("sidereon_spp_validation_options_none", out, || {
+        validation_options_to_c(&SolutionValidationOptions::none())
+    })
+}
+
+/// Fill *out with the options of a GGA sentence for a caster that asks for the
+/// rover's position: talker "GP", quality 1, 10 satellites, HDOP 1 and 7 decimals of
+/// a minute. The time and the position are NaN and have to be set; the sentence is
+/// refused otherwise.
+///
+/// Safety: out must point to writable storage for a SidereonNmeaGgaOptions.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_nmea_gga_options_init(
+    out: *mut SidereonNmeaGgaOptions,
+) -> SidereonStatus {
+    write_defaults("sidereon_nmea_gga_options_init", out, || {
+        SidereonNmeaGgaOptions {
+            talker: [b'G' as c_char, b'P' as c_char, 0],
+            utc_seconds_of_day: f64::NAN,
+            position: SidereonGeodetic {
+                lat_rad: f64::NAN,
+                lon_rad: f64::NAN,
+                height_m: f64::NAN,
+            },
+            quality: 1,
+            satellites_used: 10,
+            hdop: 1.0,
+            coordinate_decimals: 7,
+        }
+    })
+}
+
 /// Fill *out with the engine's defaults: no observations, corrections off and
 /// the single-frequency code.
 ///
@@ -1098,6 +1139,76 @@ mod tests {
 
             let moving = init(sidereon_moving_baseline_config_init);
             assert!(moving.warm_start);
+        }
+    }
+
+    #[test]
+    fn constants_and_plain_answers_are_those_of_the_engine() {
+        use sidereon_core::acquisition as core;
+        for status in 0..=u16::MAX {
+            assert_eq!(
+                crate::acquisition::sidereon_is_retryable_product_status(status),
+                core::is_retryable_product_status(status)
+            );
+        }
+        unsafe {
+            let mut limits = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_spp_validation_options_none(limits.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                validation_options_from_c(true, &limits.assume_init()),
+                SolutionValidationOptions::none()
+            );
+            let mut undulation = 0.0;
+            assert_eq!(
+                crate::geoid::sidereon_coarse_geoid_undulation(0.7, 0.2, &mut undulation),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                undulation,
+                sidereon_core::geoid::coarse_geoid_undulation(0.7, 0.2)
+            );
+        }
+    }
+
+    #[test]
+    fn a_gga_sentence_needs_the_time_and_the_position() {
+        unsafe {
+            let mut options = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_nmea_gga_options_init(options.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut options: SidereonNmeaGgaOptions = options.assume_init();
+            let write = |options: &SidereonNmeaGgaOptions| {
+                let mut out = [0u8; 128];
+                let (mut written, mut required) = (0, 0);
+                let status = sidereon_nmea_write_gga(
+                    options,
+                    out.as_mut_ptr(),
+                    out.len(),
+                    &mut written,
+                    &mut required,
+                );
+                (
+                    status,
+                    String::from_utf8_lossy(&out[..written]).into_owned(),
+                )
+            };
+            assert_eq!(write(&options).0, SidereonStatus::InvalidArgument);
+            options.position = SidereonGeodetic {
+                lat_rad: 0.8,
+                lon_rad: 0.2,
+                height_m: 100.0,
+            };
+            assert_eq!(write(&options).0, SidereonStatus::InvalidArgument);
+            options.utc_seconds_of_day = 3600.0;
+            let (status, text) = write(&options);
+            assert_eq!(status, SidereonStatus::Ok);
+            assert!(text.starts_with("$GPGGA,010000"), "{text}");
+            assert!(text.contains(",1,10,1"), "{text}");
         }
     }
 }

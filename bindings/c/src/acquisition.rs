@@ -34,6 +34,46 @@ pub const SIDEREON_MAX_PRODUCT_REDIRECTS: u8 = 8;
 
 const _: () = assert!(SIDEREON_MAX_PRODUCT_REDIRECTS == core_acquisition::MAX_PRODUCT_REDIRECTS);
 
+/// Requests for one product address, the first one included, where the caller
+/// states no other number.
+pub const SIDEREON_DEFAULT_PRODUCT_REQUEST_ATTEMPTS: u8 = 3;
+/// Largest number of requests for one product address a caller may state.
+pub const SIDEREON_MAX_PRODUCT_REQUEST_ATTEMPTS: u8 = 32;
+/// Wait before the second request, milliseconds. Doubles before each further one.
+pub const SIDEREON_DEFAULT_PRODUCT_RETRY_WAIT_MS: u64 = 500;
+/// Longest time without a byte before a request is given up, milliseconds.
+pub const SIDEREON_DEFAULT_PRODUCT_STALL_TIMEOUT_MS: u64 = 30_000;
+/// Longest wait for the lock of an exact-cache entry, milliseconds.
+pub const SIDEREON_DEFAULT_EXACT_CACHE_LOCK_TIMEOUT_MS: u64 = 1_800_000;
+
+const _: () = {
+    assert!(
+        SIDEREON_DEFAULT_PRODUCT_REQUEST_ATTEMPTS
+            == core_acquisition::DEFAULT_PRODUCT_REQUEST_ATTEMPTS
+    );
+    assert!(
+        SIDEREON_MAX_PRODUCT_REQUEST_ATTEMPTS == core_acquisition::MAX_PRODUCT_REQUEST_ATTEMPTS
+    );
+    assert!(
+        SIDEREON_DEFAULT_PRODUCT_RETRY_WAIT_MS as u128
+            == core_acquisition::DEFAULT_PRODUCT_RETRY_WAIT.as_millis()
+    );
+    assert!(
+        SIDEREON_DEFAULT_PRODUCT_STALL_TIMEOUT_MS as u128
+            == core_acquisition::DEFAULT_PRODUCT_STALL_TIMEOUT.as_millis()
+    );
+    assert!(
+        SIDEREON_DEFAULT_EXACT_CACHE_LOCK_TIMEOUT_MS as u128
+            == core_acquisition::DEFAULT_EXACT_CACHE_LOCK_TIMEOUT.as_millis()
+    );
+};
+
+/// Whether a request that ended with the HTTP status `status` is worth repeating.
+#[no_mangle]
+pub extern "C" fn sidereon_is_retryable_product_status(status: u16) -> bool {
+    core_acquisition::is_retryable_product_status(status)
+}
+
 /// Which credentials a request to a checked address may carry. Build the
 /// headers of every request anew from this value; nothing is carried over from
 /// the request before a redirect.

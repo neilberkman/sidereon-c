@@ -330,30 +330,72 @@ pub unsafe extern "C" fn sidereon_solve_ppp_float_epoch(
     config: *const SidereonPppFloatConfigV2,
     out_solution: *mut *mut SidereonPppFloatSolution,
 ) -> SidereonStatus {
-    const FN: &str = "sidereon_solve_ppp_float_epoch";
-    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
-        let out = c_try!(require_out(out_solution, FN, "out_solution"));
+    solve_ppp_float_epoch_impl(
+        "sidereon_solve_ppp_float_epoch",
+        sp3,
+        config,
+        ptr::null(),
+        out_solution,
+    )
+}
+
+/// `sidereon_solve_ppp_float_epoch` with precomputed correction tables (tides,
+/// phase wind-up, satellite antenna, code bias). correction_lookup is NULL for none;
+/// the rows of epoch 0 apply.
+///
+/// Safety: as `sidereon_solve_ppp_float_epoch`; correction_lookup must be NULL or a
+/// live handle.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_ppp_float_epoch_v2(
+    sp3: *const SidereonSp3,
+    config: *const SidereonPppFloatConfigV2,
+    correction_lookup: *const SidereonPppCorrectionLookup,
+    out_solution: *mut *mut SidereonPppFloatSolution,
+) -> SidereonStatus {
+    solve_ppp_float_epoch_impl(
+        "sidereon_solve_ppp_float_epoch_v2",
+        sp3,
+        config,
+        correction_lookup,
+        out_solution,
+    )
+}
+
+unsafe fn solve_ppp_float_epoch_impl(
+    fn_name: &str,
+    sp3: *const SidereonSp3,
+    config: *const SidereonPppFloatConfigV2,
+    correction_lookup: *const SidereonPppCorrectionLookup,
+    out_solution: *mut *mut SidereonPppFloatSolution,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_solution, fn_name, "out_solution"));
         *out = ptr::null_mut();
         c_try!(reject_output_overlaps_handle(
-            FN,
+            fn_name,
             out,
             "out_solution",
             sp3,
             "sp3"
         ));
-        let sp3 = c_try!(require_ref(sp3, FN, "sp3"));
-        let config = c_try!(require_ref(config, FN, "config"));
+        let sp3 = c_try!(require_ref(sp3, fn_name, "sp3"));
+        let config = c_try!(require_ref(config, fn_name, "config"));
         if config.legacy.epoch_count != 1 {
             set_last_error(format!(
-                "{FN}: config.legacy.epoch_count must be 1, got {}",
+                "{fn_name}: config.legacy.epoch_count must be 1, got {}",
                 config.legacy.epoch_count
             ));
             return SidereonStatus::InvalidArgument;
         }
-        let mut epochs = c_try!(ppp_epochs_from_c(FN, config.legacy.epochs, 1));
-        let initial_state = c_try!(ppp_float_state_from_c(FN, &config.legacy.initial_state, 1));
-        let mut solve_config = c_try!(ppp_float_config_from_c(FN, &config.legacy));
+        let mut epochs = c_try!(ppp_epochs_from_c(fn_name, config.legacy.epochs, 1));
+        let initial_state = c_try!(ppp_float_state_from_c(
+            fn_name,
+            &config.legacy.initial_state,
+            1
+        ));
+        let mut solve_config = c_try!(ppp_float_config_from_c(fn_name, &config.legacy));
         solve_config.estimate_residual_ionosphere = config.estimate_residual_ionosphere;
+        solve_config.corrections.ppp = correction_tables(correction_lookup);
         let epoch = epochs.pop().expect("one validated PPP epoch");
         let inner = match sidereon_core::precise_positioning::solve_float_epoch(
             &sp3.inner,
@@ -362,7 +404,7 @@ pub unsafe extern "C" fn sidereon_solve_ppp_float_epoch(
             solve_config,
         ) {
             Ok(inner) => inner,
-            Err(error) => return map_ppp_float_core_error(FN, &error),
+            Err(error) => return map_ppp_float_core_error(fn_name, &error),
         };
         write_boxed_handle(out, SidereonPppFloatSolution { inner });
         SidereonStatus::Ok
@@ -1758,16 +1800,21 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_with_source_and_stra
     out_solution: *mut *mut SidereonPppFloatSolution,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_solve_ppp_auto_init_float_with_source_and_strategy";
-    solve_ppp_auto_init_float_impl(
-        FN,
-        source,
-        float_config,
-        false,
-        ptr::null(),
-        options,
-        strategy,
-        out_solution,
-    )
+    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_solution, FN, "out_solution"));
+        *out = ptr::null_mut();
+        let options = c_try!(require_ref(options, FN, "options"));
+        solve_ppp_auto_init_float_impl(
+            FN,
+            source,
+            float_config,
+            false,
+            ptr::null(),
+            ppp_auto_init_options_from_c(options),
+            strategy,
+            out,
+        )
+    })
 }
 
 /// `sidereon_solve_ppp_auto_init_float_with_source_and_strategy` with
@@ -1783,7 +1830,7 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_v2(
     source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
     float_config: *const SidereonPppFloatConfigV2,
     correction_lookup: *const SidereonPppCorrectionLookup,
-    options: *const SidereonPppAutoInitOptions,
+    options: *const SidereonPppAutoInitOptionsV2,
     strategy: u32,
     out_solution: *mut *mut SidereonPppFloatSolution,
 ) -> SidereonStatus {
@@ -1798,7 +1845,7 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_v2(
             &float_config.legacy,
             float_config.estimate_residual_ionosphere,
             correction_lookup,
-            options,
+            c_try!(ppp_auto_init_options_v2_from_c(FN, options)),
             strategy,
             out,
         )
@@ -1812,7 +1859,7 @@ unsafe fn solve_ppp_auto_init_float_impl(
     float_config: *const SidereonPppFloatConfig,
     residual_ionosphere: bool,
     correction_lookup: *const SidereonPppCorrectionLookup,
-    options: *const SidereonPppAutoInitOptions,
+    auto_options: PppAutoInitOptions,
     strategy: u32,
     out_solution: *mut *mut SidereonPppFloatSolution,
 ) -> SidereonStatus {
@@ -1847,7 +1894,6 @@ unsafe fn solve_ppp_auto_init_float_impl(
         let out = c_try!(require_out(out_solution, fn_name, "out_solution"));
         *out = ptr::null_mut();
         let config = c_try!(require_ref(float_config, fn_name, "float_config"));
-        let options = c_try!(require_ref(options, fn_name, "options"));
         let epochs = c_try!(ppp_epochs_from_c(
             fn_name,
             config.epochs,
@@ -1856,7 +1902,6 @@ unsafe fn solve_ppp_auto_init_float_impl(
         let mut solve_config = c_try!(ppp_float_config_from_c(fn_name, config));
         solve_config.estimate_residual_ionosphere = residual_ionosphere;
         solve_config.corrections.ppp = correction_tables(correction_lookup);
-        let auto_options = ppp_auto_init_options_from_c(options);
         let strategy = c_try!(ppp_auto_init_strategy_from_c(fn_name, strategy));
         let outcome = c_try!(crate::ephemeris_source::with_observable_ephemeris_source(
             fn_name,
@@ -1982,17 +2027,22 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_source_and_stra
     out_solution: *mut *mut SidereonPppFixedSolution,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_solve_ppp_auto_init_fixed_with_source_and_strategy";
-    solve_ppp_auto_init_fixed_impl(
-        FN,
-        source,
-        float_config,
-        fixed_config,
-        [false; 2],
-        ptr::null(),
-        options,
-        strategy,
-        out_solution,
-    )
+    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_solution, FN, "out_solution"));
+        *out = ptr::null_mut();
+        let options = c_try!(require_ref(options, FN, "options"));
+        solve_ppp_auto_init_fixed_impl(
+            FN,
+            source,
+            float_config,
+            fixed_config,
+            [false; 2],
+            ptr::null(),
+            ppp_auto_init_options_from_c(options),
+            strategy,
+            out,
+        )
+    })
 }
 
 /// `sidereon_solve_ppp_auto_init_fixed_with_source_and_strategy` with
@@ -2009,7 +2059,7 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_v2(
     float_config: *const SidereonPppFloatConfigV2,
     fixed_config: *const SidereonPppFixedConfigV2,
     correction_lookup: *const SidereonPppCorrectionLookup,
-    options: *const SidereonPppAutoInitOptions,
+    options: *const SidereonPppAutoInitOptionsV2,
     strategy: u32,
     out_solution: *mut *mut SidereonPppFixedSolution,
 ) -> SidereonStatus {
@@ -2029,7 +2079,7 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_v2(
                 fixed_config.estimate_residual_ionosphere,
             ],
             correction_lookup,
-            options,
+            c_try!(ppp_auto_init_options_v2_from_c(FN, options)),
             strategy,
             out,
         )
@@ -2044,7 +2094,7 @@ unsafe fn solve_ppp_auto_init_fixed_impl(
     fixed_config: *const SidereonPppFixedConfig,
     residual_ionosphere: [bool; 2],
     correction_lookup: *const SidereonPppCorrectionLookup,
-    options: *const SidereonPppAutoInitOptions,
+    auto_options: PppAutoInitOptions,
     strategy: u32,
     out_solution: *mut *mut SidereonPppFixedSolution,
 ) -> SidereonStatus {
@@ -2082,7 +2132,6 @@ unsafe fn solve_ppp_auto_init_fixed_impl(
         *out = ptr::null_mut();
         let float_config = c_try!(require_ref(float_config, fn_name, "float_config"));
         let fixed_config = c_try!(require_ref(fixed_config, fn_name, "fixed_config"));
-        let options = c_try!(require_ref(options, fn_name, "options"));
         let epochs = c_try!(ppp_epochs_from_c(
             fn_name,
             float_config.epochs,
@@ -2094,7 +2143,6 @@ unsafe fn solve_ppp_auto_init_fixed_impl(
         let mut fixed_solve_config = c_try!(ppp_fixed_config_from_c(fn_name, fixed_config));
         fixed_solve_config.estimate_residual_ionosphere = residual_ionosphere[1];
         fixed_solve_config.corrections.ppp = correction_tables(correction_lookup);
-        let auto_options = ppp_auto_init_options_from_c(options);
         let strategy = c_try!(ppp_auto_init_strategy_from_c(fn_name, strategy));
         let outcome = c_try!(crate::ephemeris_source::with_observable_ephemeris_source(
             fn_name,
@@ -2264,6 +2312,97 @@ pub unsafe extern "C" fn sidereon_solve_static_rtk_arc_v2(
         let input_result = (|| {
             let config = require_ref(config, FN_NAME, "config")?;
             let core_config = rtk_static_arc_config_from_c(FN_NAME, config)?;
+            let core_epochs = rtk_arc_epochs_v2_from_c(
+                FN_NAME,
+                epochs,
+                epoch_count,
+                core_config.arc.preprocessing.cycle_slip.is_some(),
+            )?;
+            Ok((core_config, core_epochs))
+        })();
+        *out_solution = ptr::null_mut();
+        let (core_config, core_epochs) = c_try!(input_result);
+        match solve_static_rtk_arc(&core_epochs, &core_config) {
+            Ok(inner) => {
+                write_boxed_handle(out_solution, SidereonRtkStaticArcSolution { inner });
+                SidereonStatus::Ok
+            }
+            Err(error) => map_rtk_static_arc_error(FN_NAME, &error),
+        }
+    })
+}
+
+/// Fewest epochs of an ambiguity in an RTK arc where the caller states no other
+/// number.
+pub const SIDEREON_DEFAULT_RTK_MIN_AMBIGUITY_EPOCHS: usize = 2;
+
+const _: () = assert!(
+    SIDEREON_DEFAULT_RTK_MIN_AMBIGUITY_EPOCHS
+        == sidereon_core::rtk_filter::defaults::MIN_AMBIGUITY_EPOCHS
+);
+
+/// `sidereon_solve_rtk_arc_v2` with the fewest epochs an ambiguity may have. The
+/// observations of a shorter part of an arc, as between two cycle slips, are left
+/// out. The functions without this argument take
+/// `SIDEREON_DEFAULT_RTK_MIN_AMBIGUITY_EPOCHS`; 1 keeps every part.
+///
+/// Safety: as `sidereon_solve_rtk_arc_v2`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_rtk_arc_v3(
+    epochs: *const SidereonRtkArcEpochV2,
+    epoch_count: usize,
+    config: *const SidereonRtkArcConfig,
+    min_ambiguity_epochs: usize,
+    out_solution: *mut *mut SidereonRtkArcSolution,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_solve_rtk_arc_v3";
+    engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, FN_NAME, "out_solution"));
+        let input_result = (|| {
+            let config = require_ref(config, FN_NAME, "config")?;
+            let core_config = rtk_arc_config_from_c(FN_NAME, config)?
+                .with_min_ambiguity_epochs(min_ambiguity_epochs);
+            let core_epochs = rtk_arc_epochs_v2_from_c(
+                FN_NAME,
+                epochs,
+                epoch_count,
+                core_config.preprocessing.cycle_slip.is_some(),
+            )?;
+            Ok((core_config, core_epochs))
+        })();
+        *out_solution = ptr::null_mut();
+        let (core_config, core_epochs) = c_try!(input_result);
+        match solve_rtk_arc(&core_epochs, &core_config) {
+            Ok(inner) => {
+                write_boxed_handle(out_solution, SidereonRtkArcSolution { inner });
+                SidereonStatus::Ok
+            }
+            Err(error) => map_rtk_arc_error(FN_NAME, &error),
+        }
+    })
+}
+
+/// `sidereon_solve_static_rtk_arc_v2` with the fewest epochs an ambiguity may
+/// have; see `sidereon_solve_rtk_arc_v3`.
+///
+/// Safety: as `sidereon_solve_static_rtk_arc_v2`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solve_static_rtk_arc_v3(
+    epochs: *const SidereonRtkArcEpochV2,
+    epoch_count: usize,
+    config: *const SidereonRtkStaticArcConfig,
+    min_ambiguity_epochs: usize,
+    out_solution: *mut *mut SidereonRtkStaticArcSolution,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_solve_static_rtk_arc_v3";
+    engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, FN_NAME, "out_solution"));
+        let input_result = (|| {
+            let config = require_ref(config, FN_NAME, "config")?;
+            let mut core_config = rtk_static_arc_config_from_c(FN_NAME, config)?;
+            core_config.arc = core_config
+                .arc
+                .with_min_ambiguity_epochs(min_ambiguity_epochs);
             let core_epochs = rtk_arc_epochs_v2_from_c(
                 FN_NAME,
                 epochs,
@@ -2930,6 +3069,30 @@ fn ppp_auto_init_options_from_c(options: &SidereonPppAutoInitOptions) -> PppAuto
         relative_humidity: options.spp_relative_humidity,
     };
     o
+}
+
+unsafe fn ppp_auto_init_options_v2_from_c(
+    fn_name: &str,
+    options: *const SidereonPppAutoInitOptionsV2,
+) -> Result<PppAutoInitOptions, SidereonStatus> {
+    let Some(options) = options.as_ref() else {
+        return Ok(PppAutoInitOptions::default());
+    };
+    if options.struct_size as usize != std::mem::size_of::<SidereonPppAutoInitOptionsV2>()
+        || options.abi_version != SIDEREON_PPP_AUTO_INIT_OPTIONS_V2_ABI_VERSION
+    {
+        return Err(extra_invalid_arg(
+            fn_name,
+            format!(
+                "unsupported options struct_size {} or abi_version {}",
+                options.struct_size, options.abi_version
+            ),
+        ));
+    }
+    let mut out = ppp_auto_init_options_from_c(&options.base);
+    out.follow_ppp_troposphere = options.follow_ppp_troposphere;
+    out.spp_policy = solve_policy_from_c(fn_name, &options.spp_policy)?;
+    Ok(out)
 }
 
 unsafe fn ppp_write_equal<T: PartialEq>(
@@ -5040,7 +5203,7 @@ mod tests {
 
             // Generate 3 clean synthetic epochs at Esbjerg from the SP3 orbits & clocks so
             // SP3, PreciseInterpolant, PreciseArtifact, and Broadcast all solve cleanly.
-            let rx_ecef = [3_545_677.12, 526_096.24, 5_232_117.85];
+            let rx_ecef = [3_582_105.29, 532_589.73, 5_232_754.81];
             let rx_clock_m = 12.5;
             let sats: Vec<String> = (1u8..=32).map(|p| format!("G{p:02}")).collect();
             let base_t = 646_329_600.0; // 2020-06-25 00:00:00 GPST
@@ -5414,6 +5577,32 @@ mod tests {
                 degraded: SidereonPppCorrectionsDegradeReason::None,
             };
             let reference = SidereonPppAutoInitStrategy::Reference as u32;
+            let mut auto_opts_v2 = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_ppp_auto_init_options_v2_init(auto_opts_v2.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut auto_opts_v2: SidereonPppAutoInitOptionsV2 = auto_opts_v2.assume_init();
+            assert_eq!(
+                ppp_auto_init_options_v2_from_c("test", &auto_opts_v2),
+                Ok(PppAutoInitOptions::default())
+            );
+            auto_opts_v2.follow_ppp_troposphere = false;
+            auto_opts_v2.spp_policy.validation.max_pdop_enabled = true;
+            auto_opts_v2.spp_policy.validation.max_pdop = 7.0;
+            let stated = ppp_auto_init_options_v2_from_c("test", &auto_opts_v2).expect("options");
+            assert!(!stated.follow_ppp_troposphere);
+            assert_eq!(stated.spp_policy.validation.max_pdop, Some(7.0));
+            auto_opts_v2.follow_ppp_troposphere = true;
+            auto_opts_v2.spp_policy = default_solve_policy();
+            auto_opts_v2.base = auto_opts;
+            auto_opts_v2.abi_version += 1;
+            assert_eq!(
+                ppp_auto_init_options_v2_from_c("test", &auto_opts_v2),
+                Err(SidereonStatus::InvalidArgument)
+            );
+            auto_opts_v2.abi_version -= 1;
+            let mut singles = 0;
             for residual in [false, true] {
                 for with_tables in [false, true] {
                     let lookup: *const SidereonPppCorrectionLookup =
@@ -5446,7 +5635,12 @@ mod tests {
                     let mut got = ptr::null_mut();
                     assert_eq!(
                         sidereon_solve_ppp_auto_init_float_v2(
-                            &sp3_ref, &float_v2, lookup, &auto_opts, reference, &mut got,
+                            &sp3_ref,
+                            &float_v2,
+                            lookup,
+                            &auto_opts_v2,
+                            reference,
+                            &mut got,
                         ),
                         SidereonStatus::Ok
                     );
@@ -5458,7 +5652,7 @@ mod tests {
                                 &sp3_ref,
                                 &float_v2,
                                 ptr::null(),
-                                &auto_opts,
+                                &auto_opts_v2,
                                 reference,
                                 &mut plain,
                             ),
@@ -5467,6 +5661,92 @@ mod tests {
                         assert_ne!((&*plain).inner.position_m, want.position_m);
                         sidereon_ppp_float_solution_free(plain);
                     }
+
+                    // One epoch from the state of the arc, with and without RAIM.
+                    let ids: Vec<std::ffi::CString> = want
+                        .ambiguities_m
+                        .keys()
+                        .map(|id| std::ffi::CString::new(id.as_str()).expect("id"))
+                        .collect();
+                    let entries: Vec<SidereonPppFloatMapEntry> = ids
+                        .iter()
+                        .zip(want.ambiguities_m.values())
+                        .map(|(id, value)| SidereonPppFloatMapEntry {
+                            id: id.as_ptr(),
+                            value: *value,
+                        })
+                        .collect();
+                    let mut one = SidereonPppFloatConfigV2 {
+                        legacy: ptr::read(&float_v2.legacy),
+                        estimate_residual_ionosphere: residual,
+                    };
+                    one.legacy.epoch_count = 1;
+                    one.legacy.initial_state.position_m = want.position_m;
+                    one.legacy.initial_state.clocks_m = want.epoch_clocks_m.as_ptr();
+                    one.legacy.initial_state.clock_count = 1;
+                    one.legacy.initial_state.ambiguities_m = entries.as_ptr();
+                    one.legacy.initial_state.ambiguity_count = entries.len();
+                    let state = ppp_float_state_from_c("test", &one.legacy.initial_state, 1)
+                        .expect("state");
+                    let mut raim = std::mem::zeroed();
+                    assert_eq!(
+                        crate::ppp_raim::sidereon_ppp_raim_config_default(&mut raim),
+                        SidereonStatus::Ok
+                    );
+                    let core_raim = sidereon_core::precise_positioning::RaimConfig::default();
+                    let mut single = ptr::null_mut();
+                    let status = sidereon_solve_ppp_float_epoch_v2(sp3, &one, lookup, &mut single);
+                    match sidereon_core::precise_positioning::solve_float_epoch(
+                        &(*sp3).inner,
+                        core_epochs[0].clone(),
+                        state.clone(),
+                        core_float.clone(),
+                    ) {
+                        Ok(want) => assert_eq!((&*single).inner, want),
+                        Err(error) => assert_eq!(status, SidereonStatus::Solve, "{error}"),
+                    }
+                    singles += usize::from(status == SidereonStatus::Ok);
+                    sidereon_ppp_float_solution_free(single);
+                    let mut checked = ptr::null_mut();
+                    let status = crate::ppp_raim::sidereon_ppp_solve_float_epoch_with_raim_v2(
+                        sp3,
+                        &one,
+                        lookup,
+                        raim,
+                        &mut checked,
+                    );
+                    match sidereon_core::precise_positioning::solve_float_epoch_with_raim(
+                        &(*sp3).inner,
+                        core_epochs[0].clone(),
+                        state.clone(),
+                        core_float.clone(),
+                        core_raim,
+                    ) {
+                        Ok(want) => assert_eq!((&*checked).inner, want),
+                        Err(error) => assert_ne!(status, SidereonStatus::Ok, "{error}"),
+                    }
+                    singles += usize::from(status == SidereonStatus::Ok);
+                    crate::ppp_raim::sidereon_ppp_raim_fde_result_free(checked);
+                    let mut checked = ptr::null_mut();
+                    let status = crate::ppp_raim::sidereon_ppp_raim_fde_float_epoch_v2(
+                        sp3,
+                        &one,
+                        lookup,
+                        raim,
+                        &mut checked,
+                    );
+                    match sidereon_core::precise_positioning::raim::fde_float_epoch(
+                        &(*sp3).inner,
+                        core_epochs[0].clone(),
+                        state,
+                        core_float.clone(),
+                        core_raim,
+                    ) {
+                        Ok(want) => assert_eq!((&*checked).inner, want),
+                        Err(error) => assert_ne!(status, SidereonStatus::Ok, "{error}"),
+                    }
+                    singles += usize::from(status == SidereonStatus::Ok);
+                    crate::ppp_raim::sidereon_ppp_raim_fde_result_free(checked);
 
                     let mut got_static = ptr::null_mut();
                     let want_static = sidereon_core::precise_positioning::solve_fixed_from_float(
@@ -5500,7 +5780,13 @@ mod tests {
                     );
                     let mut got = ptr::null_mut();
                     let status = sidereon_solve_ppp_auto_init_fixed_v2(
-                        &sp3_ref, &float_v2, &fixed_v2, lookup, &auto_opts, reference, &mut got,
+                        &sp3_ref,
+                        &float_v2,
+                        &fixed_v2,
+                        lookup,
+                        &auto_opts_v2,
+                        reference,
+                        &mut got,
                     );
                     assert_eq!(
                         status == SidereonStatus::Ok,
@@ -5540,6 +5826,7 @@ mod tests {
                     sidereon_ppp_float_solution_free(got);
                 }
             }
+            assert!(singles > 0);
 
             // Broadcast source dispatch matches core outcome
             let exp_nav_float = solve_ppp_auto_init_float(

@@ -188,7 +188,7 @@ pub struct SidereonPppRaimFdeInfo {
 
 /// Owned PPP RAIM/FDE result.
 pub struct SidereonPppRaimFdeResult {
-    inner: core::RaimFdeResult,
+    pub(crate) inner: core::RaimFdeResult,
 }
 
 fn config_to_core(value: SidereonPppRaimConfig) -> core::RaimConfig {
@@ -985,6 +985,7 @@ unsafe fn fde_impl(
     fn_name: &str,
     sp3: *const SidereonSp3,
     config: *const SidereonPppFloatConfigV2,
+    correction_lookup: *const SidereonPppCorrectionLookup,
     raim_config: SidereonPppRaimConfig,
     out: *mut *mut SidereonPppRaimFdeResult,
     solve_driver: bool,
@@ -1006,6 +1007,7 @@ unsafe fn fde_impl(
         ));
         let mut solve_config = c_try!(ppp_float_config_from_c(fn_name, &config.legacy));
         solve_config.estimate_residual_ionosphere = config.estimate_residual_ionosphere;
+        solve_config.corrections.ppp = crate::solve::correction_tables(correction_lookup);
         let result = if solve_driver {
             core::solve_float_epoch_with_raim(
                 &sp3.inner,
@@ -1045,6 +1047,32 @@ pub unsafe extern "C" fn sidereon_ppp_raim_fde_float_epoch(
         "sidereon_ppp_raim_fde_float_epoch",
         sp3,
         config,
+        ptr::null(),
+        raim_config,
+        out,
+        false,
+    )
+}
+
+/// `sidereon_ppp_raim_fde_float_epoch` with precomputed correction tables (tides, phase
+/// wind-up, satellite antenna, code bias). correction_lookup is NULL for none; the
+/// rows of epoch 0 apply.
+///
+/// Safety: as `sidereon_ppp_raim_fde_float_epoch`; correction_lookup must be NULL or a
+/// live handle.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ppp_raim_fde_float_epoch_v2(
+    sp3: *const SidereonSp3,
+    config: *const SidereonPppFloatConfigV2,
+    correction_lookup: *const SidereonPppCorrectionLookup,
+    raim_config: SidereonPppRaimConfig,
+    out: *mut *mut SidereonPppRaimFdeResult,
+) -> SidereonStatus {
+    fde_impl(
+        "sidereon_ppp_raim_fde_float_epoch_v2",
+        sp3,
+        config,
+        correction_lookup,
         raim_config,
         out,
         false,
@@ -1063,6 +1091,32 @@ pub unsafe extern "C" fn sidereon_ppp_solve_float_epoch_with_raim(
         "sidereon_ppp_solve_float_epoch_with_raim",
         sp3,
         config,
+        ptr::null(),
+        raim_config,
+        out,
+        true,
+    )
+}
+
+/// `sidereon_ppp_solve_float_epoch_with_raim` with precomputed correction tables (tides, phase
+/// wind-up, satellite antenna, code bias). correction_lookup is NULL for none; the
+/// rows of epoch 0 apply.
+///
+/// Safety: as `sidereon_ppp_solve_float_epoch_with_raim`; correction_lookup must be NULL or a
+/// live handle.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ppp_solve_float_epoch_with_raim_v2(
+    sp3: *const SidereonSp3,
+    config: *const SidereonPppFloatConfigV2,
+    correction_lookup: *const SidereonPppCorrectionLookup,
+    raim_config: SidereonPppRaimConfig,
+    out: *mut *mut SidereonPppRaimFdeResult,
+) -> SidereonStatus {
+    fde_impl(
+        "sidereon_ppp_solve_float_epoch_with_raim_v2",
+        sp3,
+        config,
+        correction_lookup,
         raim_config,
         out,
         true,

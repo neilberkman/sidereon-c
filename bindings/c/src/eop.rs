@@ -324,12 +324,44 @@ pub unsafe extern "C" fn sidereon_eop_file_free(file: *mut SidereonEopFile) {
     free_boxed(file);
 }
 
+/// What to do with a day whose length of day or celestial pole offsets are blank.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidereonEopMissingFieldPolicy {
+    /// Keep the day and mark the value as missing. The engine's default. A missing
+    /// length of day comes from the daily UT1-UTC values; a transformation that
+    /// needs missing pole offsets is refused.
+    Keep = 0,
+    /// Leave the day out.
+    SkipRow = 1,
+    /// Take the blank value as zero.
+    Zero = 2,
+}
+
+pub(crate) fn missing_field_policy_from_c(
+    op: &str,
+    name: &str,
+    value: u32,
+) -> Result<MissingFieldPolicy, SidereonStatus> {
+    match value {
+        v if v == SidereonEopMissingFieldPolicy::Keep as u32 => Ok(MissingFieldPolicy::Keep),
+        v if v == SidereonEopMissingFieldPolicy::SkipRow as u32 => Ok(MissingFieldPolicy::SkipRow),
+        v if v == SidereonEopMissingFieldPolicy::Zero as u32 => Ok(MissingFieldPolicy::Zero),
+        _ => Err(eop_invalid(
+            op,
+            format!("{name} must be a SidereonEopMissingFieldPolicy value, got {value}"),
+        )),
+    }
+}
+
 /// Options for projecting parsed EOP rows to time and frame tables. Flags
 /// take 0 or 1. Initialize with sidereon_eop_conversion_options_v1_default.
 /// `prefer_bulletin_b` and `include_predictions` apply only to finals tables;
 /// `use_pole_rates` applies only to C04 tables in `sidereon_eop_to_iers2010_provider`;
 /// `skip_missing_lod` and `skip_missing_celestial_pole` apply only to
-/// `sidereon_eop_to_iers2010_provider`. Changing an inactive flag from its
+/// `sidereon_eop_to_iers2010_provider` and take a SidereonEopMissingFieldPolicy
+/// value: 0, the default, keeps a row with a blank value and marks the value as
+/// missing. Changing an inactive flag from its
 /// default value is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 #[repr(C)]
 #[non_exhaustive]
@@ -359,18 +391,6 @@ fn eop_flag_bool(op: &str, name: &str, value: u8) -> Result<bool, SidereonStatus
         1 => Ok(true),
         _ => Err(eop_invalid(op, format!("invalid {name} flag"))),
     }
-}
-
-fn eop_missing_policy(
-    op: &str,
-    name: &str,
-    value: u8,
-) -> Result<MissingFieldPolicy, SidereonStatus> {
-    Ok(if eop_flag_bool(op, name, value)? {
-        MissingFieldPolicy::SkipRow
-    } else {
-        MissingFieldPolicy::Zero
-    })
 }
 
 fn require_default_inactive_flag(
@@ -407,11 +427,12 @@ unsafe fn finals_iers2010_options(
         defaults.use_pole_rates,
         "finals tables",
     )?;
-    let lod = eop_missing_policy(op, "skip_missing_lod", options.skip_missing_lod)?;
-    let pole = eop_missing_policy(
+    let lod =
+        missing_field_policy_from_c(op, "skip_missing_lod", u32::from(options.skip_missing_lod))?;
+    let pole = missing_field_policy_from_c(
         op,
         "skip_missing_celestial_pole",
-        options.skip_missing_celestial_pole,
+        u32::from(options.skip_missing_celestial_pole),
     )?;
     Ok(FinalsConversionOptions::new()
         .with_prefer_bulletin_b(prefer_bulletin_b)
@@ -443,11 +464,12 @@ unsafe fn c04_iers2010_options(
         "C04 tables",
     )?;
     let use_pole_rates = eop_flag_bool(op, "use_pole_rates", options.use_pole_rates)?;
-    let lod = eop_missing_policy(op, "skip_missing_lod", options.skip_missing_lod)?;
-    let pole = eop_missing_policy(
+    let lod =
+        missing_field_policy_from_c(op, "skip_missing_lod", u32::from(options.skip_missing_lod))?;
+    let pole = missing_field_policy_from_c(
         op,
         "skip_missing_celestial_pole",
-        options.skip_missing_celestial_pole,
+        u32::from(options.skip_missing_celestial_pole),
     )?;
     Ok(C04ConversionOptions::new()
         .with_use_pole_rates(use_pole_rates)
