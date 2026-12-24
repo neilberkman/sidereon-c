@@ -1,5 +1,5 @@
-//! tests/w5_parity_pins.h: sidereon-core's results for the inputs
-//! parity_smoke.c passes (SP3 geometry, observables, broadcast velocity,
+//! tests/w5_geometry_orbits_pins.h: sidereon-core's results for the inputs
+//! geometry_orbits_smoke.c passes (SP3 geometry, observables, broadcast velocity,
 //! reduced orbits, NRLMSISE-00).
 
 #[path = "w5_support/inputs.rs"]
@@ -26,7 +26,7 @@ use sidereon_core::GnssSystem;
 use std::collections::BTreeSet;
 use valgen::{header_end, header_start, read, read_bytes, tests_path};
 
-const GUARD: &str = "SIDEREON_W5_PARITY_PINS_H";
+const GUARD: &str = "SIDEREON_W5_GEOMETRY_ORBITS_PINS_H";
 const RO_SAMPLE_COUNT: usize = 9;
 
 fn observables(p: &Pins, name: &str, o: &PredictedObservables) {
@@ -39,7 +39,7 @@ fn observables(p: &Pins, name: &str, o: &PredictedObservables) {
 }
 
 fn main() {
-    header_start("w5_parity", GUARD);
+    header_start("w5_geometry_orbits", GUARD);
     let p = Pins::new("W5_PREDICT");
 
     let sp3 = Sp3::parse(&read_bytes(&tests_path(

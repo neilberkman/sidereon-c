@@ -331,7 +331,7 @@ fn main() {
         bits(set.truth_terms.thermal_noise_m[0])
     );
     println!();
-    println!("/* round2_parity_smoke.c TLE fit: sidereon_core::astro::sgp4::fit_tle of the");
+    println!("/* data_and_covariance_smoke.c TLE fit: sidereon_core::astro::sgp4::fit_tle of the");
     println!(" * three samples that test builds. */");
     println!(
         "static const uint64_t PIN_FIT_RMS_POSITION_KM_BITS = {};",
@@ -359,7 +359,7 @@ fn main() {
     println!("#define PIN_FIT_LINE1 {:?}", fit.line1);
     println!("#define PIN_FIT_LINE2 {:?}", fit.line2);
     println!();
-    println!("/* round2_parity_smoke.c observation QC of the 120-epoch ESBC file under the");
+    println!("/* data_and_covariance_smoke.c observation QC of the 120-epoch ESBC file under the");
     println!(" * default options. */");
     println!(
         "#define PIN_QC_SATELLITE_SIGNAL_COUNT {}",
@@ -556,7 +556,7 @@ fn system_macro(system: sidereon_core::GnssSystem) -> String {
     format!("{system:?}").to_uppercase()
 }
 
-/// round2_parity_smoke.c test_tle_fit: the ISS TLE propagated at three
+/// data_and_covariance_smoke.c test_tle_fit: the ISS TLE propagated at three
 /// instants, each sample labelled with the split Julian date the test forms
 /// from its civil fields, fitted with the test's configuration.
 fn tle_fit() -> sidereon_core::astro::sgp4::TleFit {
@@ -618,7 +618,7 @@ fn tle_fit() -> sidereon_core::astro::sgp4::TleFit {
     fit_tle(&samples, &config).expect("fit TLE")
 }
 
-/// round2_parity_smoke.c test_qc: observation QC of the 120-epoch ESBC file
+/// data_and_covariance_smoke.c test_qc: observation QC of the 120-epoch ESBC file
 /// under sidereon_observation_qc_options_init's options, the engine defaults.
 fn observation_qc(core: &str) -> sidereon_core::observation_qc::ObservationQcReport {
     let text = read(&format!(
