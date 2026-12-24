@@ -1583,8 +1583,28 @@ To select the 4.2.0 algorithm, use the column-scaled estimator,
 `sidereon_integrator_options_v2_default()`, and `max_iterations = 25`.
 
 Default SPP uses RTKLIB demo5 `estpos` iteration; reduced-orbit fits and SPP
-trust-region stages use SciPy's unbounded trust-region reflective formulation
-with Reference BLAS/LAPACK 3.12.1.
+trust-region stages use an unbounded trust-region reflective solver with
+Reference BLAS/LAPACK 3.12.1. Its default step is that of MINPACK's `lmpar`
+(`SIDEREON_TRUST_REGION_SUBPROBLEM_MINPACK_LMPAR`). SciPy's step, the default
+of 4.7.0, is `SIDEREON_TRUST_REGION_SUBPROBLEM_SCI_PY`: state it in the
+`subproblem` argument of the `_with_subproblem` functions (static positions,
+TLE, broadcast ephemeris, source location and geodetic trajectory fits) or in
+`SidereonTrlsSolveOptionsV1`. The single-epoch solves,
+`sidereon_solve_static_reference_station_rinex` and its `_v2` form, and the
+reduced-orbit fits have no option for it.
+
+## 4.8.0 API
+
+| Area | Entry points and behavior |
+| --- | --- |
+| Defaults | The init functions, and the functions without an option, use the engine's defaults, and 40 more option structs have an init function. The changelog lists each changed default with its former value. `sidereon_spp_validation_options_none` gives limits that accept every solution. |
+| Time conversions | `sidereon_instant_from_*`, `sidereon_instant_to_*`, `sidereon_normalize_*_split` and `sidereon_timescales_from_utc_unix_*` convert between Unix counts, calendar fields, split Julian dates, GNSS weeks and J2000 seconds. |
+| Product downloads and cache | `sidereon_product_request_target`, `sidereon_resolve_product_redirect`, `sidereon_catalog_source_action` and `sidereon_common_issue_plan_*` make the decisions of a fetch for callers with their own transport. `sidereon_exact_cache_flight_*` and `sidereon_exact_cache_prune` open and prune the exact cache. |
+| Positioning | `sidereon_solve_with_fallback_v2` takes the complete inputs for the precise and the broadcast solve. `sidereon_spp_inputs_init_for_sbas` prepares an SBAS solve, and `sidereon_solve_static_reference_station_rinex_v2` takes a policy for its code solves. |
+| PPP | `sidereon_solve_ppp_{float,fixed}_v3`, `sidereon_solve_ppp_float_epoch_v2` and `sidereon_solve_ppp_auto_init_{float,fixed}_v2` take the tables of a `SidereonPppCorrectionLookup`. `SidereonPppAutoInitOptionsV2` sets the policy and troposphere of the code solves that start a PPP solve. |
+| RTK | `sidereon_solve_rtk_arc_v3` and `sidereon_solve_static_rtk_arc_v3` take the least number of epochs of an ambiguity part. `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options` chooses the cycle-slip policy. |
+| Trust-region step | The `_with_subproblem` functions take a `SidereonTrustRegionSubproblem`; `sidereon_trust_region_subproblem_default` gives the engine's default. |
+| Precise orbits and Earth data | `sidereon_*_set_extrapolation` allows predictions outside the records. `sidereon_sp3_continuity_{report,verdict}_json_v2` take a tolerance that follows the orbit, `sidereon_igs_erp_to_iers2010_provider_with_policy` states what a blank field means, and `sidereon_coarse_geoid_undulation*` read the 30-degree geoid grid. |
 
 ## 4.7.0 API
 
