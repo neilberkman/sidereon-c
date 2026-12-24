@@ -221,6 +221,7 @@ pub unsafe extern "C" fn sidereon_sgp4_fit_tle_with_omm_header(
 ///
 /// creation_date and originator are those of sidereon_sgp4_fit_tle_with_omm_header.
 /// Both NULL with length 0 give the fit of sidereon_sgp4_fit_tle, without a header.
+/// On an error *out_fit is NULL.
 ///
 /// Safety: samples and strings point to their given lengths; config is readable
 /// and out_fit points to writable handle storage.

@@ -2,7 +2,8 @@
  * the bits of sidereon 4.7.0. The expected values are the results of the 4.7.0
  * library for the same inputs, with the functions that have no choice of the
  * step: with WITHOUT_STEP defined this program calls those and prints the
- * values. The inputs use only arithmetic that gives the same bits everywhere. */
+ * values. The inputs use only arithmetic that gives the same bits everywhere when
+ * this file is compiled with -ffp-contract=off. */
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -87,8 +88,10 @@ static uint8_t *read_all(const char *path, size_t *out_len) {
 #define STATIC_MAX 16
 
 /* Two epochs of ranges to the satellites above the station, with one outlier,
- * solved with robust weights. */
-static int static_solve(const SidereonSp3 *sp3, uint32_t step, double out[3]) {
+ * solved with robust weights: from the broadcast records, or without them from
+ * the SP3 states. */
+static int static_solve(const SidereonSp3 *sp3, const SidereonBroadcastEphemeris *broadcast,
+                        uint32_t step, double out[3]) {
     const double station[3] = {3582105.0, 532589.0, 5232754.0};
     const double radius = sqrt(station[0] * station[0] + station[1] * station[1] +
                                station[2] * station[2]);
@@ -148,13 +151,27 @@ static int static_solve(const SidereonSp3 *sp3, uint32_t step, double out[3]) {
     SidereonStaticPositionSolution *solution = NULL;
 #ifdef WITHOUT_STEP
     (void)step;
-    CHECK_OK(sidereon_solve_static_position_sp3_v3(sp3, epochs, 2, &options, &error, &solution));
+    if (broadcast != NULL) {
+        CHECK_OK(sidereon_solve_static_position_broadcast_v3(broadcast, epochs, 2, &options,
+                                                             &error, &solution));
+    } else {
+        CHECK_OK(sidereon_solve_static_position_sp3_v3(sp3, epochs, 2, &options, &error,
+                                                       &solution));
+    }
 #else
-    CHECK(refused(sidereon_solve_static_position_sp3_v3_with_subproblem(
-              sp3, epochs, 2, &options, 0, 2, &error, &solution)) &&
-          error == SIDEREON_STATIC_POSITION_ERROR_KIND_INVALID_INPUT && solution == NULL);
-    CHECK_OK(sidereon_solve_static_position_sp3_v3_with_subproblem(sp3, epochs, 2, &options, 0,
-                                                                   step, &error, &solution));
+    if (broadcast != NULL) {
+        CHECK(refused(sidereon_solve_static_position_broadcast_v3_with_subproblem(
+                  broadcast, epochs, 2, &options, 0, 2, &error, &solution)) &&
+              error == SIDEREON_STATIC_POSITION_ERROR_KIND_INVALID_INPUT && solution == NULL);
+        CHECK_OK(sidereon_solve_static_position_broadcast_v3_with_subproblem(
+            broadcast, epochs, 2, &options, 0, step, &error, &solution));
+    } else {
+        CHECK(refused(sidereon_solve_static_position_sp3_v3_with_subproblem(
+                  sp3, epochs, 2, &options, 0, 2, &error, &solution)) &&
+              error == SIDEREON_STATIC_POSITION_ERROR_KIND_INVALID_INPUT && solution == NULL);
+        CHECK_OK(sidereon_solve_static_position_sp3_v3_with_subproblem(
+            sp3, epochs, 2, &options, 0, step, &error, &solution));
+    }
 #endif
     CHECK_OK(sidereon_static_position_solution_position(solution, out, 3));
     sidereon_static_position_solution_free(solution);
@@ -318,25 +335,37 @@ static int trajectory_fit(uint32_t step, double out[4]) {
     return 0;
 }
 
-static int all_fits(const SidereonSp3 *sp3, uint32_t step, double out[19]) {
-    return static_solve(sp3, step, out) || tle_fit(step, out + 3) ||
+static int all_fits(const SidereonSp3 *sp3, const SidereonBroadcastEphemeris *broadcast,
+                    uint32_t step, double out[22]) {
+    return static_solve(sp3, NULL, step, out) || tle_fit(step, out + 3) ||
            broadcast_fit(sp3, step, out + 7) || source_solve(step, out + 11) ||
-           trajectory_fit(step, out + 15);
+           trajectory_fit(step, out + 15) || static_solve(sp3, broadcast, step, out + 19);
 }
 
 int main(int argc, char **argv) {
-    CHECK(argc == 2);
+    CHECK(argc == 3);
     size_t len = 0;
     uint8_t *bytes = read_all(argv[1], &len);
     CHECK(bytes != NULL);
     SidereonSp3 *sp3 = NULL;
     CHECK_OK(sidereon_sp3_load(bytes, len, &sp3));
     free(bytes);
+    bytes = read_all(argv[2], &len);
+    CHECK(bytes != NULL);
+    SidereonBroadcastEphemeris *broadcast = NULL;
+    CHECK_OK(sidereon_broadcast_ephemeris_parse_nav(bytes, len, &broadcast));
+    free(bytes);
+    /* The record selection of 4.7.0. */
+    const SidereonBroadcastOptionsV1 records = {
+        .selection_policy = SIDEREON_BROADCAST_SELECTION_POLICY_RTKLIB_NEAREST_REFERENCE,
+        .beidou_first = SIDEREON_BEIDOU_SPP_SIGNAL_B1I,
+        .beidou_second = SIDEREON_BEIDOU_SPP_SIGNAL_B3I};
+    CHECK_OK(sidereon_broadcast_ephemeris_set_options_v1(broadcast, &records));
 
-    double old_step[19];
+    double old_step[22];
 #ifdef WITHOUT_STEP
-    CHECK(all_fits(sp3, 0, old_step) == 0);
-    for (int i = 0; i < 19; i++) {
+    CHECK(all_fits(sp3, broadcast, 0, old_step) == 0);
+    for (int i = 0; i < 22; i++) {
         uint64_t bits;
         memcpy(&bits, &old_step[i], sizeof(bits));
         printf("0x%016llX, /* %.17g */\n", (unsigned long long)bits, old_step[i]);
@@ -357,23 +386,29 @@ int main(int argc, char **argv) {
     static const uint64_t TRAJECTORY_BITS[4] = {
         0x3F858758931AB9BE, 0xBEE5AAFCB9BD97E6,
         0x3F42AF787ED2CA25, 0x4024000000000000};
-    CHECK(all_fits(sp3, SIDEREON_TRUST_REGION_SUBPROBLEM_SCI_PY, old_step) == 0);
+    static const uint64_t STATIC_BROADCAST_BITS[3] = {
+        0x414B54634620FAE8, 0x4120407395D5001A,
+        0x4153F6328EAE1083};
+    CHECK(all_fits(sp3, broadcast, SIDEREON_TRUST_REGION_SUBPROBLEM_SCI_PY, old_step) == 0);
     CHECK(same_bits("static", old_step, STATIC_BITS, 3) &
           same_bits("TLE", old_step + 3, TLE_BITS, 4) &
           same_bits("broadcast", old_step + 7, BROADCAST_BITS, 4) &
           same_bits("source", old_step + 11, SOURCE_BITS, 4) &
-          same_bits("trajectory", old_step + 15, TRAJECTORY_BITS, 4));
+          same_bits("trajectory", old_step + 15, TRAJECTORY_BITS, 4) &
+          same_bits("static broadcast", old_step + 19, STATIC_BROADCAST_BITS, 3));
 
     /* The default is the other step. */
     CHECK(sidereon_trust_region_subproblem_default() ==
           SIDEREON_TRUST_REGION_SUBPROBLEM_MINPACK_LMPAR);
-    double new_step[19];
-    CHECK(all_fits(sp3, SIDEREON_TRUST_REGION_SUBPROBLEM_MINPACK_LMPAR, new_step) == 0);
+    double new_step[22];
+    CHECK(all_fits(sp3, broadcast, SIDEREON_TRUST_REGION_SUBPROBLEM_MINPACK_LMPAR, new_step) == 0);
     CHECK(memcmp(new_step, old_step, 3 * sizeof(double)) != 0);
     CHECK(memcmp(new_step + 3, old_step + 3, 4 * sizeof(double)) != 0);
     CHECK(memcmp(new_step + 11, old_step + 11, 4 * sizeof(double)) != 0);
     CHECK(memcmp(new_step + 15, old_step + 15, 4 * sizeof(double)) != 0);
+    CHECK(memcmp(new_step + 19, old_step + 19, 3 * sizeof(double)) != 0);
 #endif
+    sidereon_broadcast_ephemeris_free(broadcast);
     sidereon_sp3_free(sp3);
     puts("trust-region step smoke passed");
     return 0;

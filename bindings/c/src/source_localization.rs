@@ -343,7 +343,8 @@ pub unsafe extern "C" fn sidereon_locate_source_with(
 /// sidereon_locate_source_with with a choice of the trust-region step, a
 /// SidereonTrustRegionSubproblem code; it holds for the leave-one-out solves too.
 /// sidereon_locate_source_with uses sidereon_trust_region_subproblem_default. An
-/// unknown code is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
+/// unknown code is refused with SIDEREON_STATUS_INVALID_ARGUMENT. On an error
+/// *out_solution is NULL.
 ///
 /// Safety: sensors and arrival_times_s point to sensor_count entries or NULL
 /// when sensor_count is 0; options is NULL or points to options; out_solution

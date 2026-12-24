@@ -23,13 +23,14 @@ from pathlib import Path
 
 SOURCES = Path(__file__).resolve().parent.parent / "src"
 
-# File, line without surrounding white space: reason.
+# File, line without surrounding white space: reason. A split date built by hand is
+# written with all its fields, up to the closing brace.
 ALLOWED = {
     ("lib.rs", "duration_s: (los_unix_us - aos_unix_us) as f64 / MICROSECONDS_PER_SECOND,"):
         "length of a pass, a difference and not a date",
     ("nmea.rs", "second: f64::from(time.second) + f64::from(time.nanos) * 1.0e-9,"):
         "second field of a sentence, from the engine's two parts of it; no date is built",
-    ("rinex_clock.rs", "JulianDateSplit {"):
+    ("rinex_clock.rs", "JulianDateSplit { jd_whole: epoch.jd_whole, fraction: epoch.jd_fraction, },"):
         "the two fields of a SidereonClockEpoch as they are, into the engine's type",
     ("rinex_clock.rs", "Instant::from_nanos(scale, nanos_from_words(epoch.nanos_high, epoch.nanos_low)),"):
         "the nanosecond count of a SidereonClockEpoch as it is, into the engine's type",
@@ -73,7 +74,7 @@ FORMS = {
     "arithmetic on a split date":
         rf"{SPLIT_PART}\s*(?:as\s+\w+\s*)?[-+*/](?!=?>)|[\w)\]]\s*[-+*/]\s*(?:\w+\.)*{SPLIT_PART}",
     "part of a split date in a method": rf"{SPLIT_PART}\s*\.\s*(?:mul_add|add|sub|mul|div|rem)\w*\(",
-    "split date built by hand": r"(?<!for )\bJulianDateSplit\s*\{",
+    "split date built by hand": r"(?<!for )(?<!-> )\bJulianDateSplit\s*\{[^{}]*(?:\},?)?",
     "instant from or to a count": r"\bInstant::from_nanos\b|\binstant\w*\s*\.\s*repr\b",
     "count of a duration as a number": r"\.as_(?:micros|nanos)\(\)\s*as\b",
     "days of a week": NUMBER.format("7").join((r"\bdays?\b\s*[*/%]\s*", "")),
@@ -389,7 +390,10 @@ def findings(text: str) -> list[tuple[int, str, str]]:
     for form, pattern in FORMS.items():
         for match in re.finditer(pattern, code):
             number = code.count("\n", 0, match.start()) + 1
-            found.setdefault((number, form), lines[number - 1].strip())
+            line = lines[number - 1].strip()
+            if form == "split date built by hand":
+                line = " ".join(match.group().split())
+            found.setdefault((number, form), line)
     for place, form in Reader(code).findings():
         number = code.count("\n", 0, place) + 1
         found.setdefault((number, form), lines[number - 1].strip())
