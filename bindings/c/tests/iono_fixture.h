@@ -1,4 +1,4 @@
-/* sidereon-core revision 566a27b199d6e131231da2f29fd5ce2172150548 */
+/* sidereon-core revision be3d1b7c6354112139644bf5135fc03affb28409 */
 /* RTKLIB demo5 75a2e56275485b21a67bd35bc94bbeb8936e1a74 ionmodel, pntpos and iontec, libm 0.2.16
  * -std=gnu99 -O2 -ffp-contract=off -fno-fast-math -ffunction-sections -fdata-sections -DORACLE_MATH_TAN -include portable-math/math.h */
 #ifndef SIDEREON_IONO_FIXTURE_H

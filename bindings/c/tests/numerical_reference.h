@@ -1,4 +1,4 @@
-/* sidereon-core revision 566a27b199d6e131231da2f29fd5ce2172150548 */
+/* sidereon-core revision be3d1b7c6354112139644bf5135fc03affb28409 */
 #ifndef SIDEREON_NUMERICAL_REFERENCE_H
 #define SIDEREON_NUMERICAL_REFERENCE_H
 

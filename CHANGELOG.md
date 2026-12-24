@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The SP3 continuity checks with the tolerance that follows the orbit, the default (`sidereon_sp3_continuity_report_json`, `sidereon_sp3_continuity_verdict_json`, their other forms, and `verify_continuity` of a merge), choose the built-in orbit limits of a Galileo satellite by the orbit its samples show, not by its number alone. If E14 or E18 is a satellite on a nearly circular orbit, it has the limits of the other Galileo satellites and is judged at 900 s as they are. If the samples show one orbit that is none of the published ones, such as the first one of these two satellites before March 2015, no sample passes: a residual that this orbit cannot leave is reported, and the others are untested with the reason `no_orbit_limits`. A series that shows no single orbit, because it is corrupted, keeps the limits of its number. The eccentric orbit under another Galileo number has its own limits instead of findings on undisturbed samples. Limits the caller states are used as stated.
+- The built-in limits of the eccentric orbits of E14 and E18 go by the date, because their eccentricity grows. The largest eccentricity is 0.17 until the end of 2026, as before, 0.176 until the end of November 2027 and 0.21 from then on. With 0.176 the default tolerance in the middle of a run at 600 s is 0.99 m instead of 0.84 m. With 0.21 both satellites are still judged at 300 s, and no longer at 600 s, where the interpolation error is too large.
+- The error texts for a missing issue are "no issue at or before target" and "no available issue at or before target". They named ultra-rapid issues, although other centers have issues too. The status codes are unchanged.
+
 ### Fixed
 
 - The documentation of `sidereon_common_issue_plan_*`, `SidereonUltraIssue`, `sidereon_data_sp3_content_start_convention` and `sidereon_data_product_identity` named only ultra-rapid centers. Every center whose catalog entry lists issues takes part in a common issue and needs an issue time, the near-real-time center `wum_nrt` with its hourly issues included. Which centers are asked is unchanged.

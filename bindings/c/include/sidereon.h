@@ -37170,8 +37170,10 @@ typedef struct SidereonSp3OrbitResidualTolerance {
      */
     size_t limit_count;
     /**
-     * Whether the built-in limits are used for a satellite without an entry. The
-     * samples of a satellite without any limits are not judged.
+     * Whether the built-in limits are used for a satellite without an entry. Those
+     * of a Galileo satellite go by the orbit its samples show and, for the
+     * eccentric orbits of E14 and E18, by the date. The samples of a satellite
+     * without any limits are not judged.
      */
     bool built_in_limits;
 } SidereonSp3OrbitResidualTolerance;
@@ -75595,8 +75597,10 @@ enum SidereonStatus sidereon_sp3_continuity_options_for_orbit_class(uint32_t orb
  * `residuals_skipped` and `untested`: every sample the residual check could not
  * judge, with `satellite`, `epoch_j2000_s`, `reason` (`"no_prediction"`,
  * `"outside_nodes"`, `"tolerance_above_maximum"` or `"no_orbit_limits"`) and
- * `tolerance_m` (null but for `"tolerance_above_maximum"`). A product with such
- * samples is not attested. Reports rather than refuses.
+ * `tolerance_m` (null but for `"tolerance_above_maximum"`). The reason
+ * `"no_orbit_limits"` means that the satellite has no limits, or that the samples
+ * of Galileo E14 or E18 show one orbit, but none that has published limits. A
+ * product with such samples is not attested. Reports rather than refuses.
  *
  * Uses the standard variable-length byte-output contract; JSON bytes are not
  * null-terminated.
