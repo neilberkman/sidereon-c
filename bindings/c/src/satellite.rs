@@ -881,12 +881,14 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_ground_tracks_values(
     )
 }
 
-/// Find dense passes over a ground station within [start_unix_us, end_unix_us)
+/// Find passes over a ground station within [start_unix_us, end_unix_us)
 /// for every satellite in the constellation, flattened across the fleet: each
 /// SidereonFleetPass carries the fleet-order satellite_index it belongs to.
 /// options may be NULL for defaults. A satellite that fails to scan contributes
 /// no passes. On success writes a newly owned handle to *out_passes. Release it
 /// with sidereon_satellite_constellation_passes_free.
+/// The field `time_tolerance_s` of the options says which dips and short passes a
+/// search can miss.
 /// A satellite whose search takes more than `1e8` sampling steps fails.
 ///
 /// Safety: constellation must be a live handle; station must point to a
@@ -1211,6 +1213,8 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_passes_free(
 /// records its typed error payload for
 /// `sidereon_satellite_constellation_exact_passes_error_payload`. Release the
 /// handle with `sidereon_satellite_constellation_exact_passes_free`.
+/// The field `time_tolerance_s` of the options says which dips and short passes a
+/// search can miss.
 /// A satellite whose search takes more than `1e8` sampling steps fails.
 ///
 /// Safety: `constellation` must be a live handle; `station` must point to a
@@ -1749,6 +1753,210 @@ mod tests {
         unsafe {
             sidereon_satellite_constellation_free(constellation);
             sidereon_tle_free(tle);
+        }
+    }
+
+    /// Two GLONASS satellites over a station on the equator, with a mask of 10
+    /// degrees. COSMOS 2476 passes from 1,936 to 14,312 s and COSMOS 2485 from the
+    /// window start to 11,701 s, and both are above the mask again at the window end.
+    #[test]
+    fn default_search_finds_passes_before_one_open_at_the_window_end() {
+        let start_us: i64 = 1_797_984_000_000_000;
+        let end_us = start_us + 6 * 3_600 * 1_000_000;
+        let station = SidereonGroundStation {
+            latitude_deg: 0.0,
+            longitude_deg: 0.0,
+            altitude_m: 0.0,
+        };
+        let expected_s = [(1_935.8, 14_312.0), (0.0, 11_701.0)];
+        let ok = SidereonStatus::Ok;
+        let empty = SidereonSatellitePass {
+            aos_unix_us: 0,
+            los_unix_us: 0,
+            culmination_unix_us: 0,
+            max_elevation_deg: 0.0,
+            duration_s: 0.0,
+        };
+        let check = |satellite: usize, pass: &SidereonSatellitePass, what: &str| {
+            let (rise_s, set_s) = expected_s[satellite];
+            let seconds = |unix_us: i64| (unix_us - start_us) as f64 / 1.0e6;
+            assert!((seconds(pass.aos_unix_us) - rise_s).abs() < 1.0, "{what}");
+            assert!((seconds(pass.los_unix_us) - set_s).abs() < 1.0, "{what}");
+        };
+        let tles = [
+            (
+                "1 37867U 11064A   26356.28522569 -.00000020  00000+0  00000+0 0  9995",
+                "2 37867  65.3846  66.5322 0025384 235.2461 232.4172  2.13103686117778",
+            ),
+            (
+                "1 39155U 13019A   26357.02145418 -.00000017  00000+0  00000+0 0  9992",
+                "2 39155  65.5335  67.2781 0025780 231.1007 128.7217  2.13102935106303",
+            ),
+        ]
+        .map(|(line1, line2)| {
+            let (line1, line2) = (CString::new(line1).unwrap(), CString::new(line2).unwrap());
+            let mut tle: *mut SidereonTle = ptr::null_mut();
+            let mode = SidereonTleOpsMode::Improved as u32;
+            assert_eq!(
+                unsafe { sidereon_tle_load(line1.as_ptr(), line2.as_ptr(), mode, &mut tle) },
+                ok
+            );
+            tle
+        });
+        unsafe {
+            let mut options = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                crate::tle::sidereon_pass_finder_options_init(options.as_mut_ptr()),
+                ok
+            );
+            let mut options: SidereonPassFinderOptions = options.assume_init();
+            options.elevation_mask_deg = 10.0;
+            let mut exact_options = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                crate::tle::sidereon_exact_pass_options_v1_init(exact_options.as_mut_ptr()),
+                ok
+            );
+            let mut exact_options: crate::tle::SidereonExactPassOptionsV1 =
+                exact_options.assume_init();
+            exact_options.elevation_mask_deg = 10.0;
+            let (mut count, mut written, mut required) = (0, 0, 0);
+
+            for (satellite, &tle) in tles.iter().enumerate() {
+                let mut fine = options;
+                fine.step_seconds = 120.0;
+                fine.time_tolerance_s = 1.0e-3;
+                for (options, what) in [(&options, "default"), (&fine, "fine")] {
+                    let mut list = ptr::null_mut();
+                    assert_eq!(
+                        crate::tle::sidereon_tle_find_passes(
+                            tle, &station, start_us, end_us, options, &mut list
+                        ),
+                        ok
+                    );
+                    let mut rows = [empty; 2];
+                    assert_eq!(
+                        crate::tle::sidereon_pass_list_values(
+                            list,
+                            rows.as_mut_ptr(),
+                            rows.len(),
+                            &mut written,
+                            &mut required
+                        ),
+                        ok
+                    );
+                    assert_eq!(required, 1, "{what}");
+                    check(satellite, &rows[0], what);
+                    crate::tle::sidereon_pass_list_free(list);
+                }
+                for validity in [false, true] {
+                    let mut list = ptr::null_mut();
+                    let status = if validity {
+                        crate::tle::sidereon_tle_find_exact_passes_with_validity(
+                            tle,
+                            &station,
+                            start_us,
+                            end_us,
+                            &exact_options,
+                            &mut list,
+                        )
+                    } else {
+                        crate::tle::sidereon_tle_find_exact_passes(
+                            tle, &station, start_us, end_us, &options, &mut list,
+                        )
+                    };
+                    assert_eq!(status, ok);
+                    let mut rows = [empty; 2];
+                    assert_eq!(
+                        crate::tle::sidereon_exact_pass_list_to_utc_passes(
+                            list,
+                            rows.as_mut_ptr(),
+                            rows.len(),
+                            &mut written,
+                            &mut required
+                        ),
+                        ok
+                    );
+                    assert_eq!(required, 1);
+                    check(satellite, &rows[0], "exact");
+                    crate::tle::sidereon_exact_pass_list_free(list);
+                }
+            }
+
+            let handles = tles.map(|tle| tle as *const SidereonTle);
+            let mut constellation = ptr::null_mut();
+            assert_eq!(
+                sidereon_satellite_constellation_build(handles.as_ptr(), 2, &mut constellation),
+                ok
+            );
+            let mut rows = [SidereonFleetPass {
+                satellite_index: 9,
+                pass: empty,
+            }; 3];
+            let mut fleet = ptr::null_mut();
+            assert_eq!(
+                sidereon_satellite_constellation_passes(
+                    constellation,
+                    &station,
+                    start_us,
+                    end_us,
+                    &options,
+                    &mut fleet
+                ),
+                ok
+            );
+            assert_eq!(
+                sidereon_satellite_constellation_passes_count(fleet, &mut count),
+                ok
+            );
+            assert_eq!(count, 2);
+            assert_eq!(
+                sidereon_satellite_constellation_passes_values(
+                    fleet,
+                    rows.as_mut_ptr(),
+                    rows.len(),
+                    &mut written,
+                    &mut required
+                ),
+                ok
+            );
+            for (satellite, row) in rows[..2].iter().enumerate() {
+                assert_eq!(row.satellite_index, satellite);
+                check(satellite, &row.pass, "fleet");
+            }
+            sidereon_satellite_constellation_passes_free(fleet);
+
+            let mut fleet = ptr::null_mut();
+            assert_eq!(
+                sidereon_satellite_constellation_exact_passes(
+                    constellation,
+                    &station,
+                    start_us,
+                    end_us,
+                    &exact_options,
+                    &mut fleet
+                ),
+                ok
+            );
+            assert_eq!(
+                sidereon_satellite_constellation_exact_passes_to_utc_passes(
+                    fleet,
+                    rows.as_mut_ptr(),
+                    rows.len(),
+                    &mut written,
+                    &mut required
+                ),
+                ok
+            );
+            assert_eq!(required, 2);
+            for (satellite, row) in rows[..2].iter().enumerate() {
+                assert_eq!(row.satellite_index, satellite);
+                check(satellite, &row.pass, "exact fleet");
+            }
+            sidereon_satellite_constellation_exact_passes_free(fleet);
+            sidereon_satellite_constellation_free(constellation);
+            for tle in tles {
+                sidereon_tle_free(tle);
+            }
         }
     }
 
