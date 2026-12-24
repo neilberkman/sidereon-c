@@ -29,6 +29,10 @@ ALLOWED = {
         "length of a pass, a difference and not a date",
     ("nmea.rs", "second: f64::from(time.second) + f64::from(time.nanos) * 1.0e-9,"):
         "second field of a sentence, from the engine's two parts of it; no date is built",
+    ("rinex_clock.rs", "JulianDateSplit {"):
+        "the two fields of a SidereonClockEpoch as they are, into the engine's type",
+    ("rinex_clock.rs", "Instant::from_nanos(scale, nanos_from_words(epoch.nanos_high, epoch.nanos_low)),"):
+        "the nanosecond count of a SidereonClockEpoch as it is, into the engine's type",
     ("time.rs", "let jd_utc_midnight = julian_day_number(year, month, day) as f64 - 0.5;"):
         "exact midnight of a civil date, the argument of the engine's leap second table",
     ("time.rs", "sidereon_core::astro::time::civil::j2000_seconds_from_split(jd_whole, jd_fraction);"):
@@ -53,6 +57,7 @@ ALLOWED = {
 NUMBER = r"(?<![\w.]){}(?:\.0*)?(?:_?[iuf](?:8|16|32|64|128|size))?(?![\w.])"
 MILLION = r"(?:1_?000_?000(?:_?000)?(?:\.0*)?|1(?:\.0*)?e[-+]?0?[69])(?:_?[iuf]\d+)?(?!\w)"
 STEP_NAME = r"(?:\w+::)*(?:NANO|MICRO|MILLI)?(?:SECOND|SEC|S|NANO|NS|MICRO|US)S?_PER_(?:SECOND|DAY|WEEK|S)\b"
+UNIT_NAME = r"(?:\w+::)*(?:DAYS?|WEEKS?|SECONDS?|SECS?|MILLIS|MICROS|NANOS)\b"
 SPLIT_PART = r"\b\w*(?:jd_whole|jd_fraction|tt_fraction|tdb_fraction|ut1_fraction|split\.fraction|jd\.fraction)\b"
 
 FORMS = {
@@ -67,6 +72,13 @@ FORMS = {
     "step between units": rf"[*/%]\s*{STEP_NAME}|\b{STEP_NAME}\s*[*/%]",
     "arithmetic on a split date":
         rf"{SPLIT_PART}\s*(?:as\s+\w+\s*)?[-+*/](?!=?>)|[\w)\]]\s*[-+*/]\s*(?:\w+\.)*{SPLIT_PART}",
+    "part of a split date in a method": rf"{SPLIT_PART}\s*\.\s*(?:mul_add|add|sub|mul|div|rem)\w*\(",
+    "split date built by hand": r"(?<!for )\bJulianDateSplit\s*\{",
+    "instant from or to a count": r"\bInstant::from_nanos\b|\binstant\w*\s*\.\s*repr\b",
+    "count of a duration as a number": r"\.as_(?:micros|nanos)\(\)\s*as\b",
+    "days of a week": NUMBER.format("7").join((r"\bdays?\b\s*[*/%]\s*", "")),
+    "step by a named unit":
+        rf"[*/%]\s*{UNIT_NAME}|\b{UNIT_NAME}\s*[*/%]|(?:div|rem)(?:_euclid)?\(\s*{UNIT_NAME}",
     "day number or seconds helper":
         r"(?<!_)\b(?:julian_day_number|j2000_seconds_from_split)\s*\(",
 }
@@ -150,6 +162,14 @@ PLANTED = [
     "let jd = whole + fraction;",
     "let jd = date.whole + date.fraction;",
     "let days = days + 719_163;",
+    "let us = d.as_micros() as i64;",
+    "let x = e.jd_whole.mul_add(1.0, x);",
+    "let jd = JulianDateSplit { jd_whole: a, fraction: b };",
+    "let t = Instant::from_nanos(s, n);",
+    "let t = match instant.repr { _ => 0 };",
+    "let weeks = days / 7;",
+    "let day = s.div_euclid(DAY);",
+    "let ns = x * NANOS;",
 ]
 
 # What the check must not report.
