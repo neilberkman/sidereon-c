@@ -197,12 +197,36 @@ fn ppp_configurations() {
 #[test]
 fn merge_and_lambert_options() {
     unsafe {
-        let mut merge = init(sidereon_sp3_merge_options_init);
-        assert!(sp3_merge_options_from_c("test", &merge).is_ok());
-        merge.precedence_scope = SidereonSp3MergePrecedenceScope::SatelliteArc as u32;
-        refused(sp3_merge_options_from_c("test", &merge), "precedence_scope");
-        merge.combine = SidereonSp3MergeCombine::Precedence as u32;
-        assert!(sp3_merge_options_from_c("test", &merge).is_ok());
+        let sp3 = load_sp3(include_bytes!(
+            "../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
+        ));
+        let sources = [sp3.cast_const(); 2];
+        let merge = |options: &SidereonSp3MergeOptions| {
+            let (mut product, mut report) = (ptr::null_mut(), ptr::null_mut());
+            let status =
+                sidereon_sp3_merge(sources.as_ptr(), 2, options, &mut product, &mut report);
+            assert_eq!(product.is_null(), status != SidereonStatus::Ok);
+            assert_eq!(report.is_null(), status != SidereonStatus::Ok);
+            sidereon_sp3_free(product);
+            sidereon_sp3_merge_report_free(report);
+            status
+        };
+        let mut options = init(sidereon_sp3_merge_options_init);
+        assert_eq!(merge(&options), SidereonStatus::Ok);
+        options.precedence_scope = SidereonSp3MergePrecedenceScope::SatelliteArc as u32;
+        for combine in [
+            SidereonSp3MergeCombine::Mean,
+            SidereonSp3MergeCombine::Median,
+        ] {
+            options.combine = combine as u32;
+            refused_status(merge(&options), "precedence_scope");
+            // The identity of a merge input contains the scope and takes it.
+            let read = sp3_merge_options_from_c("test", &options).expect("options");
+            assert_eq!(read.precedence_scope, MergePrecedenceScope::SatelliteArc);
+        }
+        options.combine = SidereonSp3MergeCombine::Precedence as u32;
+        assert_eq!(merge(&options), SidereonStatus::Ok);
+        sidereon_sp3_free(sp3);
 
         let (r1, r2) = ([7000.0, 0.0, 0.0], [0.0, 7000.0, 0.0]);
         let v1 = [0.0, 7.5, 0.0];

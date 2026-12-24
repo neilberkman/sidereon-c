@@ -77,7 +77,7 @@
   - the scale of a loss with the linear loss, in least squares, trajectory, TLE and source location fits;
   - `velocity_weight_s` of a TLE fit without `use_velocity`, `reference_sensor` of a source location in another mode than TDOA, and `max_condition_number` with another estimator than the column-scaled one;
   - the solver tolerances and `linear_solve` of an orbit fit with normalized QR;
-  - `precedence_scope` of an SP3 merge that does not combine by precedence. 4.7.0 accepted `SIDEREON_SP3_MERGE_PRECEDENCE_SCOPE_SATELLITE_ARC` there and wrote it into the identity of the merge input, so an identity recorded with that pair cannot be formed again;
+  - `precedence_scope` in `sidereon_sp3_merge` without the precedence combination. `sidereon_sp3_merge_input_identity` still accepts it and writes it into the identity, so an identity recorded by 4.7.0 can be formed again;
   - `has_polar_motion` in `sidereon_observe` for the Sun and the Moon;
   - tide constants without the solid Earth tide;
   - the shadow of the Moon with the conical shadow function, which has none;

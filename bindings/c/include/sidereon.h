@@ -37462,8 +37462,10 @@ typedef struct SidereonSp3MergeOptions {
      */
     uint32_t combine;
     /**
-     * One of SidereonSp3MergePrecedenceScope_*. A scope other than the default is
-     * refused when combine is not SIDEREON_SP3_MERGE_COMBINE_PRECEDENCE.
+     * One of SidereonSp3MergePrecedenceScope_*. Only
+     * SIDEREON_SP3_MERGE_COMBINE_PRECEDENCE reads it: with another combine,
+     * sidereon_sp3_merge refuses a scope other than the default.
+     * sidereon_sp3_merge_input_identity accepts it and writes it into the identity.
      */
     uint32_t precedence_scope;
     /**
