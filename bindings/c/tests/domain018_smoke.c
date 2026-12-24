@@ -1239,7 +1239,7 @@ static void test_tight_joint_gate(void) {
         sidereon_fusion_filter_free(a); sidereon_fusion_filter_free(b);
     }
     SidereonSppInputsV2 input;
-    check(sidereon_spp_inputs_v2_init(&input) == SIDEREON_STATUS_OK, "GDOP refusal inputs");
+    check(sidereon_spp_inputs_v2_init(&input) == SIDEREON_STATUS_OK, "GDOP limit inputs");
     input.policy.use_validation_options = true;
     input.policy.validation.max_gdop_enabled = true;
     input.policy.validation.max_gdop = 5.0;
@@ -1257,13 +1257,13 @@ static void test_tight_joint_gate(void) {
     check(sidereon_solve_spp_batch_serial(sp3, &input, 1, false, &batch_policy, &batch) == SIDEREON_STATUS_INVALID_ARGUMENT && batch == NULL, "batch and row state different limits");
     double base[3] = {6378137.0, 0.0, 0.0};
     SidereonDgnssSolution *dgnss = NULL;
-    check(sidereon_dgnss_position_solve(sp3, base, NULL, 0, NULL, 0, &input, &dgnss) == SIDEREON_STATUS_INVALID_ARGUMENT, "DGNSS GDOP refusal");
+    check(sidereon_dgnss_position_solve(sp3, base, NULL, 0, NULL, 0, &input, &dgnss) == SIDEREON_STATUS_SOLVE && dgnss == NULL, "DGNSS GDOP limit accepted");
     SidereonStaticPositionEpoch static_epoch = {0}; static_epoch.inputs = input;
     SidereonStaticPositionOptions static_options;
     check(sidereon_static_position_options_init(&static_options) == SIDEREON_STATUS_OK, "static options");
     SidereonStaticPositionErrorKind error;
     SidereonStaticPositionSolution *solution = NULL;
-    check(sidereon_solve_static_position_sp3(sp3, &static_epoch, 1, &static_options, &error, &solution) == SIDEREON_STATUS_INVALID_ARGUMENT, "static GDOP refusal");
+    check(sidereon_solve_static_position_sp3(sp3, &static_epoch, 1, &static_options, &error, &solution) == SIDEREON_STATUS_SOLVE && solution == NULL, "static GDOP limit accepted");
     sidereon_sp3_free(sp3);
 }
 

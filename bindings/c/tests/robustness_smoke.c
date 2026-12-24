@@ -317,8 +317,20 @@ static int exercise_fde(SidereonBroadcastEphemeris *broadcast) {
     SidereonSppInputs corrupt_inputs = inputs;
     corrupt_inputs.observations = corrupt_obs;
 
+    /* The expected test statistic is for RTKLIB's troposphere, which reads no
+     * weather. */
+    SidereonSppInputsV3 stated;
+    if (sidereon_spp_inputs_v3_init(&stated) != SIDEREON_STATUS_OK) {
+        return fail("fde: sidereon_spp_inputs_v3_init", 1);
+    }
+    stated.base.base = corrupt_inputs;
+    stated.base.base.pressure_hpa = 0.0;
+    stated.base.base.temperature_k = 0.0;
+    stated.base.base.relative_humidity = 0.0;
+    stated.models.troposphere_model = SIDEREON_TROPOSPHERE_MODEL_RTKLIB;
+
     SidereonFdeSolution *fixed = NULL;
-    if (sidereon_fde_solve_broadcast(broadcast, &corrupt_inputs, &options, &fixed) !=
+    if (sidereon_fde_solve_broadcast_v2(broadcast, &stated, &options, &fixed) !=
         SIDEREON_STATUS_OK) {
         return fail("fde: corrupted solve", 1);
     }
@@ -398,7 +410,7 @@ static int exercise_fde(SidereonBroadcastEphemeris *broadcast) {
     SidereonFdeOptions no_budget = options;
     no_budget.max_exclusions = 0;
     SidereonFdeSolution *unresolved = (SidereonFdeSolution *)(uintptr_t)1;
-    if (sidereon_fde_solve_broadcast(broadcast, &corrupt_inputs, &no_budget, &unresolved) !=
+    if (sidereon_fde_solve_broadcast_v2(broadcast, &stated, &no_budget, &unresolved) !=
             SIDEREON_STATUS_SOLVE ||
         unresolved != NULL) {
         return fail("fde: unresolved fault status", 1);

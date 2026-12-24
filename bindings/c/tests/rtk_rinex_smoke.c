@@ -396,9 +396,21 @@ static void test_wide_lane_rinex_rtk(const SidereonSp3 *sp3, const SidereonRinex
     SidereonRtkRinexWideLaneFixedConfig config;
     set_wtzr_wide_lane_config(&config, base_arp);
 
+    /* The expected values are for a satellite dropped at a cycle slip and
+     * fragments of two epochs. */
+    SidereonRtkRinexWideLaneOptions options;
+    check(sidereon_rtk_rinex_wide_lane_options_init(&options) == SIDEREON_STATUS_OK &&
+              options.has_cycle_slip &&
+              options.cycle_slip.policy == SIDEREON_RTK_CYCLE_SLIP_POLICY_SPLIT_ARC &&
+              options.wide_lane.min_epochs == 10 && options.wide_lane.skip_short_fragments,
+          "wide lane options init");
+    options.cycle_slip.policy = SIDEREON_RTK_CYCLE_SLIP_POLICY_DROP_SATELLITE;
+    options.wide_lane.min_epochs = 2;
+    options.wide_lane.skip_short_fragments = false;
+
     SidereonRtkWideLaneFixedRinexSolution *solution = NULL;
-    check(sidereon_solve_wide_lane_fixed_rinex_rtk_baseline(
-              sp3, base_obs, rover_obs, &config, &solution) == SIDEREON_STATUS_OK &&
+    check(sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options(
+              sp3, base_obs, rover_obs, &config, &options, &solution) == SIDEREON_STATUS_OK &&
               solution != NULL,
           "solve wide lane rinex rtk baseline");
     if (!solution) {
@@ -463,23 +475,32 @@ static void test_wide_lane_rinex_rtk(const SidereonSp3 *sp3, const SidereonRinex
 
     sidereon_rtk_wide_lane_fixed_rinex_solution_free(solution);
 
-    /* NULL and the initialized options are the solve without options. */
-    SidereonRtkRinexWideLaneOptions options;
-    check(sidereon_rtk_rinex_wide_lane_options_init(&options) == SIDEREON_STATUS_OK &&
-              options.has_cycle_slip &&
-              options.cycle_slip.policy == SIDEREON_RTK_CYCLE_SLIP_POLICY_DROP_SATELLITE &&
-              !options.wide_lane.skip_short_fragments,
+    /* NULL and the initialized options are the solve without options: arcs split
+     * at a cycle slip, parts of fewer than 10 epochs left out. */
+    SidereonRtkRinexWideLaneOptions defaults;
+    double default_fixed[3] = {0.0, 0.0, 0.0};
+    check(sidereon_rtk_rinex_wide_lane_options_init(&defaults) == SIDEREON_STATUS_OK,
           "wide lane options init");
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         double baseline[3] = {0.0, 0.0, 0.0};
         solution = NULL;
-        check(sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options(
-                  sp3, base_obs, rover_obs, &config, i == 0 ? NULL : &options, &solution) ==
-                      SIDEREON_STATUS_OK &&
+        SidereonStatus status =
+            i == 0 ? sidereon_solve_wide_lane_fixed_rinex_rtk_baseline(
+                         sp3, base_obs, rover_obs, &config, &solution)
+                   : sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options(
+                         sp3, base_obs, rover_obs, &config, i == 1 ? NULL : &defaults, &solution);
+        check(status == SIDEREON_STATUS_OK &&
                   sidereon_rtk_wide_lane_fixed_rinex_solution_fixed_baseline_ecef(
-                      solution, baseline, 3) == SIDEREON_STATUS_OK &&
-                  memcmp(baseline, fixed_baseline, sizeof(baseline)) == 0,
+                      solution, baseline, 3) == SIDEREON_STATUS_OK,
               "wide lane default options");
+        if (i == 0) {
+            memcpy(default_fixed, baseline, sizeof(baseline));
+            check(memcmp(baseline, fixed_baseline, sizeof(baseline)) != 0 &&
+                      vector_error(baseline, truth) < 0.02,
+                  "wide lane default baseline");
+        }
+        check(memcmp(baseline, default_fixed, sizeof(baseline)) == 0,
+              "wide lane default options baseline");
         sidereon_rtk_wide_lane_fixed_rinex_solution_free(solution);
     }
     /* Split arcs: one of them has a single epoch, fewer than min_epochs. */

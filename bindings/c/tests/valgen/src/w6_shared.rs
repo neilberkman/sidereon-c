@@ -287,6 +287,8 @@ pub fn window_continuity_verdict_json(verdict: WindowContinuityVerdict<'_>) -> s
     serde_json::json!({
         "decision": decision,
         "accepted": verdict.accepted(),
+        // The programs' products have no sample the residual check leaves open.
+        "influencing_untested": [],
         "influencing_defects": verdict
             .influencing_defects
             .into_iter()

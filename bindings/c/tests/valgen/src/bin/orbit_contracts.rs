@@ -18,8 +18,8 @@ use sidereon_core::astro::frames::{
     EarthOrientationProvider, Iers2010EarthOrientationProvider, Iers2010EopSample,
 };
 use sidereon_core::astro::propagator::analytic::{
-    self, BrouwerLyddanePropagator, CircularElements, EcksteinHechlerPropagator, KeplerianElements,
-    MeanConversionOptions, ZonalHarmonics,
+    self, BrouwerLyddanePropagator, CircularElements, EcksteinHechlerPropagator,
+    EcksteinHechlerTerms, KeplerianElements, MeanConversionOptions, ZonalHarmonics,
 };
 use sidereon_core::astro::propagator::{
     estimate_decay, DecayConfig, DragParameters, ForceModelComponents, ForceModelKind,
@@ -69,6 +69,9 @@ fn state(value: CartesianState) -> impl Iterator<Item = f64> {
         .chain(value.velocity_array())
 }
 
+/// The terms orbit_contracts_smoke.c states.
+const EH_TERMS: EcksteinHechlerTerms = EcksteinHechlerTerms::Orekit;
+
 fn analytic() {
     let epoch = 646_315_200.25;
     let initial = CartesianState::new(epoch, [7000.0, 20.0, 30.0], [0.0, 7.5, 1.0]);
@@ -86,7 +89,10 @@ fn analytic() {
             .unwrap(),
         ),
     );
-    let eh_mean = analytic::eckstein_hechler_mean_elements(&initial, &gravity, eh_options).unwrap();
+    let eh_mean = analytic::eckstein_hechler_mean_elements_with_terms(
+        &initial, &gravity, eh_options, EH_TERMS,
+    )
+    .unwrap();
     let bl_mean = analytic::brouwer_lyddane_mean_elements(&initial, &gravity, bl_options).unwrap();
     values(
         "EH_MEAN",
@@ -103,7 +109,12 @@ fn analytic() {
     values(
         "EH_OSCULATING",
         circular(
-            analytic::eckstein_hechler_osculating_elements(&eh_mean.elements, &gravity).unwrap(),
+            analytic::eckstein_hechler_osculating_elements_with_terms(
+                &eh_mean.elements,
+                &gravity,
+                EH_TERMS,
+            )
+            .unwrap(),
         ),
     );
     values(
@@ -113,7 +124,8 @@ fn analytic() {
         ),
     );
 
-    let eh = EcksteinHechlerPropagator::new(&initial, &gravity, eh_options).unwrap();
+    let eh = EcksteinHechlerPropagator::new_with_terms(&initial, &gravity, eh_options, EH_TERMS)
+        .unwrap();
     let bl = BrouwerLyddanePropagator::new(&initial, &gravity, 0.0, bl_options).unwrap();
     values("EH_PROP_MEAN", circular(eh.mean_elements()));
     values("BL_PROP_MEAN", keplerian(bl.mean_elements()));

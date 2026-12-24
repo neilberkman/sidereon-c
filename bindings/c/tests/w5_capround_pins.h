@@ -35,11 +35,12 @@ static const uint64_t W5_MODELS_VISUAL_MAGNITUDE_BITS = UINT64_C(0x4014000000000
 static const uint64_t W5_MODELS_SUB_OBSERVER_LATITUDE_DEG_BITS = UINT64_C(0x0000000000000000);
 static const uint64_t W5_MODELS_SUB_OBSERVER_LONGITUDE_DEG_BITS = UINT64_C(0xc056800000000000);
 
-/* Built-in geoid, a 2x2 text grid, the same grid from samples, and the
- * zero-filled PROJ EGM96 GTX.
+/* Built-in geoid (EGM96, 1 degree) and the coarse one (30 degrees), a 2x2
+ * text grid, the same grid from samples, and the zero-filled PROJ EGM96 GTX.
  */
-static const uint64_t W5_MODELS_GEOID_UNDULATION_M_BITS = UINT64_C(0x404446065b137ae7);
-static const uint64_t W5_MODELS_ORTHOMETRIC_HEIGHT_M_BITS = UINT64_C(0x404db9f9a4ec8519);
+static const uint64_t W5_MODELS_GEOID_UNDULATION_M_BITS = UINT64_C(0x4046919cd0f68795);
+static const uint64_t W5_MODELS_COARSE_GEOID_UNDULATION_M_BITS = UINT64_C(0x404446065b137ae7);
+static const uint64_t W5_MODELS_ORTHOMETRIC_HEIGHT_M_BITS = UINT64_C(0x404b6e632f09786b);
 static const uint64_t W5_MODELS_ELLIPSOIDAL_HEIGHT_M_BITS = UINT64_C(0x4059000000000000);
 static const uint64_t W5_MODELS_TEXT_GRID_MID_DEG_BITS = UINT64_C(0x402e000000000000);
 static const uint64_t W5_MODELS_TEXT_GRID_MID_RAD_BITS = UINT64_C(0x402e000000000000);

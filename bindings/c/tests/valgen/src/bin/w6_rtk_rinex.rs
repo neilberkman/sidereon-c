@@ -149,7 +149,7 @@ fn main() {
     );
     let solution = solve_static_rtk_arc(&arc.epochs, &config).expect("static RINEX RTK");
     comment("Core 4.0.0 uses RTKLIB ecef2pos/satazel arithmetic for elevation-weighted RTK.");
-    comment("Single-frequency static RINEX RTK baseline.");
+    comment("Single-frequency static RINEX RTK baseline. A part of a split arc with one\nepoch is left out (SIDEREON_DEFAULT_RTK_MIN_AMBIGUITY_EPOCHS).");
     def_vec3(
         "W6_RTKR_STATIC_FLOAT_BASELINE_BITS",
         &solution.float_solution.baseline_m,

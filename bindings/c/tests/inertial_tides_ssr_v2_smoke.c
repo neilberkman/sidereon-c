@@ -111,7 +111,7 @@ static void test_spp_model_options_abi(const char *nav_path) {
     check_status(sidereon_spp_model_options_init(&models), SIDEREON_STATUS_OK,
                  "SPP model options defaults");
     check(models.qzss_clock == SIDEREON_QZSS_CLOCK_GPS &&
-              models.troposphere_model == SIDEREON_TROPOSPHERE_MODEL_RTKLIB,
+              models.troposphere_model == SIDEREON_TROPOSPHERE_MODEL_SAASTAMOINEN_NIELL,
           "SPP model defaults match the engine");
     models.qzss_clock = SIDEREON_QZSS_CLOCK_SEPARATE;
     models.troposphere_model = SIDEREON_TROPOSPHERE_MODEL_SAASTAMOINEN_NIELL;

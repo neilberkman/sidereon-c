@@ -821,7 +821,8 @@ static void test_gnss_attitude(void) {
         .mean_latitude_argument_rad = 4.9,
     };
     SidereonEcksteinHechlerPropagator *eh = NULL;
-    assert(sidereon_eckstein_hechler_propagator_from_mean_elements(0.0, circ, gravity, &eh) ==
+    assert(sidereon_eckstein_hechler_propagator_from_mean_elements_with_terms(
+               0.0, circ, gravity, SIDEREON_ECKSTEIN_HECHLER_TERMS_OREKIT, &eh) ==
            SIDEREON_STATUS_OK);
     SidereonOrbitAttitudeTrajectory *traj = NULL;
     assert(sidereon_orbit_attitude_trajectory_from_eckstein_hechler(eh, &traj) ==
@@ -1447,12 +1448,11 @@ static void test_fits_and_reduced_orbit(const char *sp3_path) {
     st.epoch_s = -1.0;
     assert(sidereon_propagate_state_with_dense_output_and_method(
                &cfg, SIDEREON_INTEGRATION_METHOD_DORMAND_PRINCE853, 300.0, NULL, NULL, 0, &st,
-               &dense) == SIDEREON_STATUS_INVALID_ARGUMENT);
-    assert(dense == NULL && st.epoch_s == 0.0);
-    expect_error(SIDEREON_ENGINE_ERROR_FAMILY_PROPAGATION, "propagation",
-                 "sidereon_propagate_state_with_dense_output_and_method", "invalid_input",
-                 "{\"message\":\"Dormand–Prince 8(5,3) does not provide a PropagationResult dense interpolant\","
-                 "\"reason\":\"Dormand–Prince 8(5,3) does not provide a PropagationResult dense interpolant\"}");
+               &dense) == SIDEREON_STATUS_OK);
+    /* Dormand-Prince 8(5,3) has the final state and no dense handle. */
+    assert(dense == NULL && st.epoch_s == 300.0);
+    vec3_exact(st.position_km, REF_DP853_STATE);
+    vec3_exact(st.velocity_km_s, REF_DP853_STATE + 3);
     assert(sidereon_propagate_state_with_dense_output_and_method(
                &cfg, SIDEREON_INTEGRATION_METHOD_DORMAND_PRINCE54, 300.0, NULL, NULL, 0, &st,
                &dense) == SIDEREON_STATUS_OK);
@@ -1919,10 +1919,12 @@ static void test_fits_and_reduced_orbit(const char *sp3_path) {
 static void test_epoch_updates(void) {
     SidereonRelposOptions opts = sidereon_relpos_options_default();
     SidereonRtklibRelpos *filter = NULL;
-    assert(sidereon_rtklib_relpos_new(&opts, &filter) == SIDEREON_STATUS_INVALID_ARGUMENT);
-    assert(filter == NULL);
-    opts.dynamics = false;
-    opts.glonass_ambiguity_mode = SIDEREON_RELPOS_GLONASS_AMBIGUITY_MODE_OFF;
+    /* The default options make a filter. */
+    assert(!opts.dynamics);
+    assert(opts.glonass_ambiguity_mode == SIDEREON_RELPOS_GLONASS_AMBIGUITY_MODE_OFF);
+    assert(sidereon_rtklib_relpos_new(&opts, &filter) == SIDEREON_STATUS_OK);
+    sidereon_rtklib_relpos_free(filter);
+    filter = NULL;
     opts.base_ecef_m[0] = 6378137.0;
     assert(sidereon_rtklib_relpos_new(&opts, &filter) == SIDEREON_STATUS_OK);
     SidereonRelposEpoch epoch = {0};

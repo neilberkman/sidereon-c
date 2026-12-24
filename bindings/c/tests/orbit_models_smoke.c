@@ -406,8 +406,9 @@ static void orbit_values(void) {
     SidereonZonalHarmonics gravity = sidereon_zonal_harmonics_earth();
     SidereonCircularElements circular = {7200.0, 0.001, 0.002, 0.5, 0.25, 0.125};
     SidereonEcksteinHechlerPropagator *eh = NULL;
-    assert(sidereon_eckstein_hechler_propagator_from_mean_elements(
-               epoch, circular, gravity, &eh) == SIDEREON_STATUS_OK);
+    assert(sidereon_eckstein_hechler_propagator_from_mean_elements_with_terms(
+               epoch, circular, gravity, SIDEREON_ECKSTEIN_HECHLER_TERMS_OREKIT, &eh) ==
+           SIDEREON_STATUS_OK);
     SidereonCartesianState output;
     assert(sidereon_eckstein_hechler_propagator_propagate(eh, epoch + 600.0, &output) ==
            SIDEREON_STATUS_OK);

@@ -191,7 +191,7 @@ fn main() {
         .collect();
     let orbit =
         fit_with_model(&samples, TimeScale::Gpst, Model::CircularSecular).expect("reduced fit");
-    p.comment("sidereon_core::orbit on nine GRG samples interpolated as\nexercise_reduced_orbit forms them (GPST, circular secular model).");
+    p.comment("sidereon_core::orbit on nine GRG samples interpolated as\nexercise_reduced_orbit forms them (GPST, circular secular model). The fits\ntake the trust-region step of MINPACK's lmpar.");
     p.int("FIT_N_SAMPLES", orbit.stats.n_samples as i128);
     p.f64("FIT_RMS_M_BITS", orbit.stats.rms_m);
     p.f64("FIT_MAX_M_BITS", orbit.stats.max_m);

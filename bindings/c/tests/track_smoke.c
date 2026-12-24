@@ -337,7 +337,6 @@ static int test_tide_force_options(void) {
     config.force_model = SIDEREON_PROPAGATION_FORCE_MODEL_COMPOSITE;
     config.integrator = SIDEREON_PROPAGATION_INTEGRATOR_RK4;
     config.initial_step_s = 30.0;
-    config.max_step_s = 30.0;
     config.force_components.has_solid_earth_tide = true;
     config.force_components.has_solid_earth_pole_tide = true;
 

@@ -406,52 +406,53 @@ static void test_emission_media_and_positioning_v3(const char *sp3_path, const c
               batch == NULL,
           "batch v3 serial rejects wrong struct_size");
 
-    /* A policy stated in a row applies to the row. Two that differ are refused,
-     * and so is any stated policy where the solve has none. */
-    SidereonSppInputsV3 bad_policy_v3 = v3;
-    bad_policy_v3.base.policy.coarse_search_enabled = true;
+    /* A policy stated in a row applies to the row. Two that differ are refused.
+     * The DGNSS and static solves take the policy too; they fail here because the
+     * inputs have no observations. */
+    SidereonSppInputsV3 policy_v3 = v3;
+    policy_v3.base.policy.coarse_search_enabled = true;
     SidereonSppSolvePolicy other_policy = v3.base.policy;
     other_policy.use_validation_options = true;
     other_policy.validation.max_pdop_enabled = true;
     other_policy.validation.max_pdop = 6.0;
     batch = NULL;
-    CHECK(sidereon_solve_spp_batch_serial_v3(sp3, &bad_policy_v3, 1, false, &v3.base.policy,
+    CHECK(sidereon_solve_spp_batch_serial_v3(sp3, &policy_v3, 1, false, &v3.base.policy,
                                              &batch) == SIDEREON_STATUS_OK &&
               batch != NULL,
           "batch serial v3 takes a per-epoch policy");
     sidereon_spp_batch_free(batch);
     batch = NULL;
-    CHECK(sidereon_solve_spp_batch_parallel_v3(sp3, &bad_policy_v3, 1, false, &v3.base.policy,
+    CHECK(sidereon_solve_spp_batch_parallel_v3(sp3, &policy_v3, 1, false, &v3.base.policy,
                                                &batch) == SIDEREON_STATUS_OK &&
               batch != NULL,
           "batch parallel v3 takes a per-epoch policy");
     sidereon_spp_batch_free(batch);
     batch = NULL;
-    CHECK(sidereon_solve_spp_batch_serial_v3(sp3, &bad_policy_v3, 1, false, &other_policy,
+    CHECK(sidereon_solve_spp_batch_serial_v3(sp3, &policy_v3, 1, false, &other_policy,
                                              &batch) == SIDEREON_STATUS_INVALID_ARGUMENT &&
               batch == NULL,
           "batch serial v3 refuses two policies that differ");
-    CHECK(sidereon_solve_spp_batch_parallel_v3(sp3, &bad_policy_v3, 1, false, &other_policy,
+    CHECK(sidereon_solve_spp_batch_parallel_v3(sp3, &policy_v3, 1, false, &other_policy,
                                                &batch) == SIDEREON_STATUS_INVALID_ARGUMENT &&
               batch == NULL,
           "batch parallel v3 refuses two policies that differ");
     SidereonDgnssSolution *dsol = NULL;
-    CHECK(sidereon_dgnss_position_solve_v3(sp3, rx, NULL, 0, NULL, 0, &bad_policy_v3, &dsol) ==
-              SIDEREON_STATUS_INVALID_ARGUMENT &&
+    CHECK(sidereon_dgnss_position_solve_v3(sp3, rx, NULL, 0, NULL, 0, &policy_v3, &dsol) ==
+              SIDEREON_STATUS_SOLVE &&
               dsol == NULL,
-          "dgnss v3 refuses non-default inputs policy");
-    SidereonStaticPositionEpochV3 bad_sep = sep;
-    bad_sep.inputs.base.policy.use_validation_options = true;
-    bad_sep.inputs.base.policy.validation.max_pdop_enabled = true;
-    bad_sep.inputs.base.policy.validation.max_pdop = 6.0;
-    CHECK(sidereon_solve_static_position_sp3_v3(sp3, &bad_sep, 1, NULL, &serr, &ssol) ==
-              SIDEREON_STATUS_INVALID_ARGUMENT &&
+          "dgnss v3 takes the policy of the inputs");
+    SidereonStaticPositionEpochV3 policy_sep = sep;
+    policy_sep.inputs.base.policy.use_validation_options = true;
+    policy_sep.inputs.base.policy.validation.max_pdop_enabled = true;
+    policy_sep.inputs.base.policy.validation.max_pdop = 6.0;
+    CHECK(sidereon_solve_static_position_sp3_v3(sp3, &policy_sep, 1, NULL, &serr, &ssol) ==
+              SIDEREON_STATUS_SOLVE &&
               ssol == NULL,
-          "static sp3 v3 refuses non-default per-epoch policy");
-    CHECK(sidereon_solve_static_position_broadcast_v3(nav, &bad_sep, 1, NULL, &serr, &ssol) ==
-              SIDEREON_STATUS_INVALID_ARGUMENT &&
+          "static sp3 v3 takes the policy of an epoch");
+    CHECK(sidereon_solve_static_position_broadcast_v3(nav, &policy_sep, 1, NULL, &serr, &ssol) ==
+              SIDEREON_STATUS_SOLVE &&
               ssol == NULL,
-          "static broadcast v3 refuses non-default per-epoch policy");
+          "static broadcast v3 takes the policy of an epoch");
 
     sidereon_rinex_obs_free(obs);
     free(obs_data);

@@ -16,8 +16,8 @@ use sidereon_core::atmosphere::ionosphere::{
     galileo_nequick_g_native, GalileoNequickCoeffs, GalileoNequickEval,
 };
 use sidereon_core::geoid::{
-    ellipsoidal_height_m, geoid_undulation, orthometric_height_m, GeoidGrid,
-    ProjVgridshiftArithmetic, ProjVgridshiftError,
+    coarse_geoid_undulation, ellipsoidal_height_m, geoid_undulation, orthometric_height_m,
+    GeoidGrid, ProjVgridshiftArithmetic, ProjVgridshiftError,
 };
 use sidereon_core::rtcm::{self as core_rtcm, Message, MsmKind, PreviousLock};
 use sidereon_core::rtk_filter::defaults::{
@@ -150,8 +150,12 @@ fn main() {
     p.f64("SUB_OBSERVER_LONGITUDE_DEG_BITS", sub.longitude_deg);
 
     // Geoid.
-    p.comment("Built-in geoid, a 2x2 text grid, the same grid from samples, and the\nzero-filled PROJ EGM96 GTX.");
+    p.comment("Built-in geoid (EGM96, 1 degree) and the coarse one (30 degrees), a 2x2\ntext grid, the same grid from samples, and the zero-filled PROJ EGM96 GTX.");
     p.f64("GEOID_UNDULATION_M_BITS", geoid_undulation(0.7, 0.1));
+    p.f64(
+        "COARSE_GEOID_UNDULATION_M_BITS",
+        coarse_geoid_undulation(0.7, 0.1),
+    );
     let ortho = orthometric_height_m(100.0, 0.7, 0.1);
     p.f64("ORTHOMETRIC_HEIGHT_M_BITS", ortho);
     p.f64(

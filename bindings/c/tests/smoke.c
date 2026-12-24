@@ -7597,10 +7597,32 @@ static int exercise_rinex_spp_surface(const char *nav_path, const char *obs_path
         goto cleanup;
     }
 
+    size_t default_count = 0;
     if (sidereon_solve_spp_from_rinex_obs(broadcast, obs, &options, true, NULL, &solutions) !=
             SIDEREON_STATUS_OK ||
-        solutions == NULL) {
+        solutions == NULL ||
+        sidereon_rinex_spp_solutions_count(solutions, &default_count) != SIDEREON_STATUS_OK ||
+        default_count != SMOKE_B_POSITIONING_RINEX_SOLUTIONS) {
         (void)fail("rinex_spp: sidereon_solve_spp_from_rinex_obs", 1);
+        goto cleanup;
+    }
+    sidereon_rinex_spp_solutions_free(solutions);
+    solutions = NULL;
+
+    /* The expected fix is for RTKLIB's troposphere and choice of the records. */
+    SidereonBroadcastOptionsV1 selection = sidereon_broadcast_options_v1_default();
+    selection.selection_policy = SIDEREON_BROADCAST_SELECTION_POLICY_RTKLIB_NEAREST_REFERENCE;
+    SidereonRinexSppOptionsV3 stated;
+    if (sidereon_broadcast_ephemeris_set_options_v1(broadcast, &selection) != SIDEREON_STATUS_OK ||
+        sidereon_rinex_spp_options_v3_init(&stated) != SIDEREON_STATUS_OK) {
+        (void)fail("rinex_spp: stated options", 1);
+        goto cleanup;
+    }
+    stated.base.models.troposphere_model = SIDEREON_TROPOSPHERE_MODEL_RTKLIB;
+    if (sidereon_solve_spp_from_rinex_obs_v3(broadcast, obs, &stated, true, NULL, &solutions) !=
+            SIDEREON_STATUS_OK ||
+        solutions == NULL) {
+        (void)fail("rinex_spp: sidereon_solve_spp_from_rinex_obs_v3", 1);
         goto cleanup;
     }
 
@@ -7705,6 +7727,35 @@ static int sourced_matches(const SidereonSourcedSolution *sol, const SmokeBSourc
             staleness_meta_matches(&attempted, pin->attempted_kind,
                                    pin->attempted_staleness_s_bits,
                                    pin->attempted_source_epoch_bits));
+}
+
+/* The expected fixes of broadcast_fixture.h are for RTKLIB's troposphere, which
+ * reads no weather. */
+static int with_rtklib_troposphere(const SidereonSppInputs *inputs, SidereonSppInputsV3 *out) {
+    if (sidereon_spp_inputs_v3_init(out) != SIDEREON_STATUS_OK) {
+        return 1;
+    }
+    out->base.base = *inputs;
+    out->base.base.pressure_hpa = 0.0;
+    out->base.base.temperature_k = 0.0;
+    out->base.base.relative_humidity = 0.0;
+    out->models.troposphere_model = SIDEREON_TROPOSPHERE_MODEL_RTKLIB;
+    return 0;
+}
+
+static SidereonFallbackStatus fallback_with_rtklib_troposphere(
+    const SidereonSp3 *const *precise, size_t precise_count,
+    const SidereonBroadcastEphemeris *broadcast, const SidereonSppInputs *inputs,
+    SidereonStalenessPolicy staleness, SidereonSourcedSolution **out) {
+    SidereonSppInputsV3 stated;
+    SidereonFallbackOptions options;
+    if (with_rtklib_troposphere(inputs, &stated) ||
+        sidereon_fallback_options_init(&options) != SIDEREON_STATUS_OK) {
+        return SIDEREON_FALLBACK_STATUS_INVALID_ARGUMENT;
+    }
+    options.staleness = staleness;
+    return sidereon_solve_with_fallback_v2(precise, precise_count, broadcast, &stated, &options,
+                                           out);
 }
 
 /* Broadcast-ephemeris SPP and the precise-with-broadcast fallback through the C
@@ -7829,8 +7880,33 @@ static int exercise_broadcast_fallback_surface(const char *nav_path, const char 
 
     /* Broadcast-only SPP: the supported real-time / offline mode. */
     SidereonSppSolution *broadcast_sol = NULL;
-    if (sidereon_solve_broadcast(broadcast, &inputs, &broadcast_sol) != SIDEREON_STATUS_OK) {
+    SidereonSourcedSolution *default_fallback = NULL;
+    double default_pos[2][3];
+    double default_clk[2];
+    size_t default_used[2];
+    int default_ok =
+        sidereon_solve_broadcast(broadcast, &inputs, &broadcast_sol) == SIDEREON_STATUS_OK &&
+        sidereon_solve_with_fallback(NULL, 0, broadcast, &inputs, policy, &default_fallback) ==
+            SIDEREON_FALLBACK_STATUS_OK &&
+        spp_solution_pos_clock(broadcast_sol, default_pos[0], &default_clk[0],
+                               &default_used[0]) == 0 &&
+        sourced_pos_clock(default_fallback, default_pos[1], &default_clk[1],
+                          &default_used[1]) == 0 &&
+        memcmp(default_pos[0], default_pos[1], sizeof(default_pos[0])) == 0 &&
+        f64_to_bits(default_clk[0]) == f64_to_bits(default_clk[1]) &&
+        default_used[0] == default_used[1];
+    sidereon_spp_solution_free(broadcast_sol);
+    sidereon_sourced_solution_free(default_fallback);
+    broadcast_sol = NULL;
+    if (!default_ok) {
         (void)fail("broadcast: sidereon_solve_broadcast", 1);
+        goto cleanup;
+    }
+    SidereonSppInputsV3 stated;
+    if (with_rtklib_troposphere(&inputs, &stated) ||
+        sidereon_solve_broadcast_with_models(broadcast, &stated.base, &stated.models,
+                                             &broadcast_sol) != SIDEREON_STATUS_OK) {
+        (void)fail("broadcast: sidereon_solve_broadcast_with_models", 1);
         goto cleanup;
     }
     double pos_b[3];
@@ -7922,7 +7998,7 @@ static int exercise_broadcast_fallback_surface(const char *nav_path, const char 
      * sidereon-core's; the C side adds that they differ and agree within the
      * labeled signal-in-space bound. */
     SidereonSourcedSolution *fb_exact = NULL;
-    if (sidereon_solve_with_fallback(precise_set, 1, broadcast, &inputs, policy, &fb_exact) !=
+    if (fallback_with_rtklib_troposphere(precise_set, 1, broadcast, &inputs, policy, &fb_exact) !=
         SIDEREON_FALLBACK_STATUS_OK) {
         sidereon_spp_solution_free(broadcast_sol);
         (void)fail("broadcast: fallback exact solve", 1);
@@ -7952,14 +8028,13 @@ static int exercise_broadcast_fallback_surface(const char *nav_path, const char 
         double pos_v2[3];
         double clk_v2;
         size_t used_v2;
-        if (sidereon_spp_inputs_v3_init(&inputs_v3) != SIDEREON_STATUS_OK ||
+        if (with_rtklib_troposphere(&inputs, &inputs_v3) ||
             sidereon_fallback_options_init(&fb_options) != SIDEREON_STATUS_OK) {
             sidereon_sourced_solution_free(fb_exact);
             sidereon_spp_solution_free(broadcast_sol);
             (void)fail("broadcast: initialize fallback options", 1);
             goto cleanup;
         }
-        inputs_v3.base.base = inputs;
         fb_options.staleness = policy;
         int fb_v2_ok =
             sidereon_solve_with_fallback_v2(precise_set, 1, broadcast, &inputs_v3, &fb_options,
@@ -8011,7 +8086,7 @@ static int exercise_broadcast_fallback_surface(const char *nav_path, const char 
     /* Fallback with no precise product: the provenance is sidereon-core's, and
      * the fix also equals the broadcast-only solve. */
     SidereonSourcedSolution *fb_empty = NULL;
-    if (sidereon_solve_with_fallback(NULL, 0, broadcast, &inputs, policy, &fb_empty) !=
+    if (fallback_with_rtklib_troposphere(NULL, 0, broadcast, &inputs, policy, &fb_empty) !=
         SIDEREON_FALLBACK_STATUS_OK) {
         sidereon_spp_solution_free(broadcast_sol);
         (void)fail("broadcast: fallback empty solve", 1);
@@ -8044,7 +8119,7 @@ static int exercise_broadcast_fallback_surface(const char *nav_path, const char 
      * sidereon-core's. */
     const SidereonSp3 *wrong_set[1] = {wrong};
     SidereonSourcedSolution *fb_wrong = NULL;
-    if (sidereon_solve_with_fallback(wrong_set, 1, broadcast, &inputs, policy, &fb_wrong) !=
+    if (fallback_with_rtklib_troposphere(wrong_set, 1, broadcast, &inputs, policy, &fb_wrong) !=
         SIDEREON_FALLBACK_STATUS_OK) {
         sidereon_spp_solution_free(broadcast_sol);
         (void)fail("broadcast: fallback wrong-epoch solve", 1);
@@ -8112,7 +8187,7 @@ static int exercise_broadcast_fallback_surface(const char *nav_path, const char 
      * sidereon-core's. */
     const SidereonSp3 *prior_set[1] = {prior};
     SidereonSourcedSolution *fb_prior = NULL;
-    if (sidereon_solve_with_fallback(prior_set, 1, broadcast, &inputs, policy, &fb_prior) !=
+    if (fallback_with_rtklib_troposphere(prior_set, 1, broadcast, &inputs, policy, &fb_prior) !=
         SIDEREON_FALLBACK_STATUS_OK) {
         sidereon_spp_solution_free(broadcast_sol);
         (void)fail("broadcast: fallback degraded-precise solve", 1);
@@ -8236,8 +8311,8 @@ static int exercise_broadcast_fallback_surface(const char *nav_path, const char 
     }
     const SidereonSp3 *unusable_prior_set[1] = {unusable_prior};
     SidereonSourcedSolution *fb_degraded_unusable = NULL;
-    if (sidereon_solve_with_fallback(unusable_prior_set, 1, broadcast, &inputs, policy,
-                                    &fb_degraded_unusable) != SIDEREON_FALLBACK_STATUS_OK) {
+    if (fallback_with_rtklib_troposphere(unusable_prior_set, 1, broadcast, &inputs, policy,
+                                         &fb_degraded_unusable) != SIDEREON_FALLBACK_STATUS_OK) {
         sidereon_sp3_free(unusable_prior);
         sidereon_spp_solution_free(broadcast_sol);
         (void)fail("broadcast: degraded-but-unusable fallback solve", 1);

@@ -231,7 +231,6 @@ fn main() {
     let start = sidereon_core::astro::time::civil::j2000_seconds(2026, 6, 1, 0, 0, 0.0);
     let epochs = [start, start + 600.0];
     let mut integrator_options = IntegratorOptions::default();
-    integrator_options.initial_step = 10.0;
     integrator_options.max_step = 60.0;
     integrator_options.dense_output = false;
     let propagator = StatePropagator {
@@ -269,7 +268,6 @@ fn main() {
     fit_options.force_model = ForceModelKind::TwoBody {
         mu_km3_s2: sidereon_core::astro::constants::MU_EARTH,
     };
-    fit_options.integrator_options.initial_step = 10.0;
     fit_options.integrator_options.max_step = 60.0;
     fit_options.integrator_options.dense_output = false;
     fit_options.solver_options.gtol = 1.0e-15;
