@@ -946,8 +946,6 @@ static void test_space_weather(const char *fixtures) {
               SIDEREON_STATUS_OK,
           "decay drag");
     dcfg.abs_tol = 1.0e-8;
-    dcfg.rel_tol = 1.0e-10;
-    dcfg.initial_step_s = 5.0;
     dcfg.min_step_s = 1.0e-6;
     dcfg.max_step_s = 30.0;
     dcfg.max_steps = 200000;

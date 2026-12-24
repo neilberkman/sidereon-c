@@ -6,7 +6,7 @@
 mod shared;
 
 use shared::*;
-use sidereon_core::ephemeris::{BroadcastEphemeris, Sp3};
+use sidereon_core::ephemeris::{BroadcastEphemeris, BroadcastSelectionPolicy, Sp3};
 use sidereon_core::positioning::{
     solve_broadcast, solve_spp_from_rinex_obs, solve_with_fallback, solve_with_policy,
     spp_inputs_from_rinex_obs, BroadcastReason, Corrections, FixSource, KlobucharCoeffs,
@@ -145,16 +145,19 @@ fn sourced(name: &str, s: &SourcedSolution) {
 }
 
 fn rinex_spp() {
-    let nav = BroadcastEphemeris::from_nav(&read(&tests_path(
+    let mut nav = BroadcastEphemeris::from_nav(&read(&tests_path(
         "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx",
     )))
     .expect("NAV fixture");
+    // The program states this selection of the records.
+    nav.set_selection_policy(BroadcastSelectionPolicy::RtklibNearestReference);
     let obs = ObservationFile::parse(&read(&tests_path(
         "fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx",
     )))
     .expect("OBS fixture");
     // src/spp.rs rinex_spp_options_from_c with sidereon_rinex_spp_options_init.
     let mut options = RinexSppOptions::default_for(&obs).expect("RINEX SPP options");
+    options.troposphere_model = TroposphereModel::Rtklib;
     options.corrections = Corrections {
         ionosphere: true,
         troposphere: true,

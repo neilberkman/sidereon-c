@@ -9,7 +9,6 @@ use sidereon_core::astro::attitude::gnss::{
     GnssAttitudeLaw, GnssBlock, OrbitAttitudeTrajectory, OrekitGnssAttitudeProvider, TurnTiming,
 };
 use sidereon_core::astro::bodies::sun_moon::sun_moon_gcrs_at_tdb_seconds;
-use sidereon_core::astro::error::PropagationError;
 use sidereon_core::astro::events::eclipse::{
     orekit_earth_lighting_ratio_m, orekit_earth_moon_lighting_ratio_m,
     orekit_earth_moon_shadow_fraction_m, orekit_moon_lighting_ratio_m, EarthShadowModel,
@@ -27,8 +26,8 @@ use sidereon_core::astro::math::least_squares::{NetlibNumerics, SolveOptions};
 use sidereon_core::astro::propagator::analytic::{
     brouwer_lyddane_mean_elements_with_orekit_terms,
     brouwer_lyddane_osculating_elements_with_orekit_terms, BrouwerLyddanePropagator,
-    CircularElements, EcksteinHechlerPropagator, KeplerianElements, MeanConversionOptions,
-    ZonalHarmonics,
+    CircularElements, EcksteinHechlerPropagator, EcksteinHechlerTerms, KeplerianElements,
+    MeanConversionOptions, ZonalHarmonics,
 };
 use sidereon_core::astro::propagator::{
     propagate_variational, ForceModelKind, IntegrationMethod, IntegratorKind, IntegratorOptions,
@@ -612,7 +611,7 @@ fn chi2_section() {
 
 fn attitude_section() {
     let gravity = ZonalHarmonics::earth();
-    let turn_orbit = EcksteinHechlerPropagator::from_mean_elements(
+    let turn_orbit = EcksteinHechlerPropagator::from_mean_elements_with_terms(
         0.0,
         CircularElements {
             a_km: 26560.0,
@@ -623,6 +622,7 @@ fn attitude_section() {
             mean_latitude_argument_rad: 4.9,
         },
         &gravity,
+        EcksteinHechlerTerms::Orekit,
     )
     .unwrap();
     let traj = OrbitAttitudeTrajectory::from_eckstein_hechler(&turn_orbit);
@@ -1071,7 +1071,8 @@ fn fits_and_reduced_orbit_section() {
 
     let mut dp853_dense_opts = dp853_opts;
     dp853_dense_opts.dense_output = true;
-    let dp853_dense_res = StatePropagator::new(
+    // Dormand-Prince 8(5,3) has the final state and no dense interpolant.
+    let dp853_dense = StatePropagator::new(
         0.0,
         initial.position_array(),
         initial.velocity_array(),
@@ -1079,11 +1080,9 @@ fn fits_and_reduced_orbit_section() {
         IntegratorKind::Dp54,
     )
     .with_options(dp853_dense_opts)
-    .propagate_to(300.0);
-    assert!(matches!(
-        dp853_dense_res,
-        Err(PropagationError::InvalidInput(message)) if message.contains("dense interpolant")
-    ));
+    .propagate_to(300.0)
+    .unwrap();
+    assert!(dp853_dense.dense.is_none());
 
     let mut dp54_dense_opts = IntegratorOptions::default();
     dp54_dense_opts.method = Some(IntegrationMethod::DormandPrince54);

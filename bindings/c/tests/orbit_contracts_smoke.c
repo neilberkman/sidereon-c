@@ -477,11 +477,14 @@ static void analytic_values(void) {
            SIDEREON_STATUS_OK);
     circular_elements(circular, CONTRACT_CIRCULAR);
     SidereonEcksteinHechlerMeanElements eh_mean;
-    assert(sidereon_eckstein_hechler_mean_elements(state, gravity, eh_options, &eh_mean) ==
+    const uint32_t orekit = SIDEREON_ECKSTEIN_HECHLER_TERMS_OREKIT;
+    assert(sidereon_eckstein_hechler_mean_elements_with_terms(state, gravity, eh_options, orekit,
+                                                             &eh_mean) ==
            SIDEREON_STATUS_OK);
     circular_elements(eh_mean.elements, CONTRACT_EH_MEAN);
     exact((double)eh_mean.iterations, CONTRACT_EH_MEAN[6]);
-    assert(sidereon_eckstein_hechler_osculating_elements(eh_mean.elements, gravity, &circular) ==
+    assert(sidereon_eckstein_hechler_osculating_elements_with_terms(eh_mean.elements, gravity,
+                                                                   orekit, &circular) ==
            SIDEREON_STATUS_OK);
     circular_elements(circular, CONTRACT_EH_OSCULATING);
     SidereonBrouwerLyddaneMeanElements bl_mean;
@@ -496,7 +499,16 @@ static void analytic_values(void) {
 
     SidereonEcksteinHechlerPropagator *eh = NULL;
     SidereonBrouwerLyddanePropagator *bl = NULL;
+    /* The default terms are the published ones. */
+    uint32_t terms = 99;
     assert(sidereon_eckstein_hechler_propagator_new(initial, gravity, eh_options, &eh) ==
+           SIDEREON_STATUS_OK);
+    assert(sidereon_eckstein_hechler_propagator_terms(eh, &terms) == SIDEREON_STATUS_OK &&
+           terms == SIDEREON_ECKSTEIN_HECHLER_TERMS_PUBLISHED);
+    sidereon_eckstein_hechler_propagator_free(eh);
+    eh = NULL;
+    assert(sidereon_eckstein_hechler_propagator_new_with_terms(initial, gravity, eh_options, orekit,
+                                                              &eh) ==
            SIDEREON_STATUS_OK);
     assert(sidereon_brouwer_lyddane_propagator_new(initial, gravity, 0.0, bl_options, &bl) ==
            SIDEREON_STATUS_OK);

@@ -178,6 +178,10 @@ static void earth_fixed(const SidereonGnssAttitudeLaw *law, const char *sp3_path
     SidereonBroadcastEphemeris *nav = NULL;
     assert(sidereon_broadcast_ephemeris_parse_nav(bytes, size, &nav) == SIDEREON_STATUS_OK);
     free(bytes);
+    SidereonBroadcastOptionsV1 selection = sidereon_broadcast_options_v1_default();
+    assert(selection.selection_policy == SIDEREON_BROADCAST_SELECTION_POLICY_LATEST_USABLE);
+    selection.selection_policy = SIDEREON_BROADCAST_SELECTION_POLICY_RTKLIB_NEAREST_REFERENCE;
+    assert(sidereon_broadcast_ephemeris_set_options_v1(nav, &selection) == SIDEREON_STATUS_OK);
     assert(sidereon_orbit_attitude_trajectory_from_broadcast(nav, "G03", NULL,
                                                             &trajectory) == SIDEREON_STATUS_OK);
     assert(sidereon_broadcast_orbit_new(nav, origin, (SidereonOrbitSource **)nav) ==
@@ -237,8 +241,9 @@ static SidereonOrbitAttitudeTrajectory *eckstein_hechler(void) {
     SidereonZonalHarmonics gravity = sidereon_zonal_harmonics_earth();
     SidereonCircularElements elements = {7200.0, 0.001, 0.002, 0.5, 0.25, 0.125};
     SidereonEcksteinHechlerPropagator *eh = NULL;
-    assert(sidereon_eckstein_hechler_propagator_from_mean_elements(
-               646315200.25, elements, gravity, &eh) == SIDEREON_STATUS_OK);
+    assert(sidereon_eckstein_hechler_propagator_from_mean_elements_with_terms(
+               646315200.25, elements, gravity, SIDEREON_ECKSTEIN_HECHLER_TERMS_OREKIT, &eh) ==
+           SIDEREON_STATUS_OK);
     SidereonOrbitAttitudeTrajectory *trajectory = NULL;
     assert(sidereon_orbit_attitude_trajectory_from_eckstein_hechler(eh, &trajectory) ==
            SIDEREON_STATUS_OK);

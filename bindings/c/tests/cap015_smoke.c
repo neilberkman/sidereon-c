@@ -450,7 +450,6 @@ static int test_composite_propagation(void) {
     legacy.velocity_km_s[1] = 7.35;
     legacy.velocity_km_s[2] = 1.05;
     legacy.force_model = SIDEREON_PROPAGATION_FORCE_MODEL_TWO_BODY_J2;
-    legacy.initial_step_s = 10.0;
     legacy.max_step_s = 60.0;
     composite = legacy;
     composite.force_model = SIDEREON_PROPAGATION_FORCE_MODEL_COMPOSITE;
@@ -504,7 +503,6 @@ static int build_two_epoch_precise_samples(SidereonPreciseEphemerisSample sample
     cfg.velocity_km_s[1] = 7.35;
     cfg.velocity_km_s[2] = 1.00;
     cfg.force_model = SIDEREON_PROPAGATION_FORCE_MODEL_TWO_BODY;
-    cfg.initial_step_s = 10.0;
     cfg.max_step_s = 60.0;
     SidereonEphemeris *eph = NULL;
     if (require_ok(sidereon_propagate_state(&cfg, epochs, 2, &eph), "orbit truth propagation") !=
@@ -555,7 +553,6 @@ static int test_sparse_orbit_fit(void) {
         return 1;
     }
     options.force_model = SIDEREON_PROPAGATION_FORCE_MODEL_TWO_BODY;
-    options.initial_step_s = 10.0;
     options.max_step_s = 60.0;
     options.solver_gtol = 1.0e-15;
     options.solver_ftol = 1.0e-15;

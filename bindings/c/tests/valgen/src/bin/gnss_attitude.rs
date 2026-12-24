@@ -7,14 +7,14 @@ use sidereon_core::astro::frames::{
     Iers2010EarthOrientationProvider, Iers2010EopSample, TdbEarthOrientationProvider,
 };
 use sidereon_core::astro::propagator::analytic::{
-    BrouwerLyddanePropagator, CircularElements, EcksteinHechlerPropagator, KeplerianElements,
-    ZonalHarmonics,
+    BrouwerLyddanePropagator, CircularElements, EcksteinHechlerPropagator, EcksteinHechlerTerms,
+    KeplerianElements, ZonalHarmonics,
 };
 use sidereon_core::astro::propagator::{
     ForceModelKind, IntegratorKind, IntegratorOptions, StatePropagator,
 };
 use sidereon_core::astro::time::{j2000_seconds, tdb_from_tt_j2000_seconds, Instant, TimeScale};
-use sidereon_core::ephemeris::{BroadcastEphemeris, Sp3};
+use sidereon_core::ephemeris::{BroadcastEphemeris, BroadcastSelectionPolicy, Sp3};
 use sidereon_core::orbit_scoring::{
     BroadcastOrbit, OrbitTrajectory, PredictedSp3, TrajectorySample,
 };
@@ -85,10 +85,12 @@ fn main() {
         .unwrap(),
     )
     .unwrap();
-    let nav = BroadcastEphemeris::from_nav(&read(&tests_path(
+    let mut nav = BroadcastEphemeris::from_nav(&read(&tests_path(
         "fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx",
     )))
     .unwrap();
+    // The program states this selection of the records.
+    nav.set_selection_policy(BroadcastSelectionPolicy::RtklibNearestReference);
     let orientation = TdbEarthOrientationProvider::new();
     let satellite = "G03".parse().unwrap();
     let sp3_gps = sp3.epochs_j2000_seconds()[0] + 1200.0;
@@ -155,7 +157,7 @@ fn main() {
 
     let epoch = 646_315_200.25;
     let gravity = ZonalHarmonics::earth();
-    let eh = EcksteinHechlerPropagator::from_mean_elements(
+    let eh = EcksteinHechlerPropagator::from_mean_elements_with_terms(
         epoch,
         CircularElements {
             a_km: 7200.0,
@@ -166,6 +168,7 @@ fn main() {
             mean_latitude_argument_rad: 0.125,
         },
         &gravity,
+        EcksteinHechlerTerms::Orekit,
     )
     .unwrap();
     evaluate(

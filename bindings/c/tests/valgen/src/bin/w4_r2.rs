@@ -499,8 +499,6 @@ fn tca() {
         .expect("covariance");
     let mut integrator_options = sidereon_core::astro::propagator::IntegratorOptions::default();
     integrator_options.abs_tol = 1.0e-9;
-    integrator_options.rel_tol = 1.0e-9;
-    integrator_options.initial_step = 1.0;
     integrator_options.min_step = 1.0e-3;
     integrator_options.max_step = 60.0;
     integrator_options.max_steps = 100000;

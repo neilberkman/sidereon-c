@@ -120,8 +120,13 @@ static int exercise_trls(void) {
     problem.x0 = x0;
     problem.x0_len = 2;
 
+    /* The expected values are SciPy's, so the step is SciPy's as well. */
+    SidereonTrlsSolveOptionsV1 scipy_step = sidereon_trls_solve_options_v1_default();
+    scipy_step.subproblem = SIDEREON_TRUST_REGION_SUBPROBLEM_SCI_PY;
     SidereonTrlsSolution *sol = NULL;
-    if (sidereon_solve_data_problem(&problem, &sol) != SIDEREON_STATUS_OK || sol == NULL) {
+    if (sidereon_solve_data_problem_with_options(&problem, &scipy_step, &sol) !=
+            SIDEREON_STATUS_OK ||
+        sol == NULL) {
         return fail("trls: solve linear", 1);
     }
 
@@ -206,7 +211,9 @@ static int exercise_trls(void) {
     poly.x0 = poly_x0;
     poly.x0_len = 2;
     SidereonTrlsSolution *poly_sol = NULL;
-    if (sidereon_solve_data_problem(&poly, &poly_sol) != SIDEREON_STATUS_OK || poly_sol == NULL) {
+    if (sidereon_solve_data_problem_with_options(&poly, &scipy_step, &poly_sol) !=
+            SIDEREON_STATUS_OK ||
+        poly_sol == NULL) {
         return fail("trls: solve polynomial", 1);
     }
     double poly_coeffs[2] = {0};
@@ -225,7 +232,8 @@ static int exercise_trls(void) {
 
     /* Leave-one-out (RAIM/FDE) over the linear problem. */
     SidereonTrlsDropOne *report = NULL;
-    if (sidereon_solve_data_problem_drop_one(&problem, &report) != SIDEREON_STATUS_OK ||
+    if (sidereon_solve_data_problem_drop_one_with_options(&problem, &scipy_step, &report) !=
+            SIDEREON_STATUS_OK ||
         report == NULL) {
         return fail("trls: drop-one solve", 1);
     }

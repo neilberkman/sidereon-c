@@ -70,7 +70,7 @@ fn main() {
             .defects
             .len()
     };
-    comment("Continuity defect counts with no speed bound, 1 m residual tolerance.");
+    comment("Continuity defect counts with no speed bound, 1 m residual tolerance.\nA sample beside a gap is judged only where its nodes surround it.");
     def_size("W6_SP3I_DEFAULT_DEFECTS", defects(0.0));
     def_size("W6_SP3I_WIDE_DEFECTS", defects(13.0));
 

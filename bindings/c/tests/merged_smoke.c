@@ -471,6 +471,11 @@ static void test_rtk_arc(void) {
     SidereonRtkStaticArcConfig static_config;
     memset(&static_config, 0, sizeof(static_config));
     static_config.arc = config;
+    /* The priors and residual reports belong to the sequential filter; a static
+     * solve refuses them. */
+    static_config.arc.baseline_prior_sigma_m = 0.0;
+    static_config.arc.ambiguity_prior_sigma_m = 0.0;
+    static_config.arc.update_options.report_residuals = false;
     sidereon_rtk_float_options_init(&static_config.float_options);
     sidereon_rtk_fixed_options_init(&static_config.fixed_options);
     sidereon_rtk_residual_validation_options_init(&static_config.residual_options);

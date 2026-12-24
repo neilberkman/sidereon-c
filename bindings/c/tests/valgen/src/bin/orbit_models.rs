@@ -11,8 +11,8 @@ use sidereon_core::astro::forces::{
 };
 use sidereon_core::astro::frames::{Iers2010EarthOrientationProvider, Iers2010EopSample};
 use sidereon_core::astro::propagator::analytic::{
-    BrouwerLyddanePropagator, CircularElements, EcksteinHechlerPropagator, KeplerianElements,
-    ZonalHarmonics,
+    BrouwerLyddanePropagator, CircularElements, EcksteinHechlerPropagator, EcksteinHechlerTerms,
+    KeplerianElements, ZonalHarmonics,
 };
 use sidereon_core::astro::propagator::PropagationContext;
 use sidereon_core::astro::state::CartesianState;
@@ -98,7 +98,7 @@ fn main() {
     values("ECLIPSE", [eclipse.0].into_iter().chain(eclipse.1));
 
     let gravity = ZonalHarmonics::earth();
-    let eh = EcksteinHechlerPropagator::from_mean_elements(
+    let eh = EcksteinHechlerPropagator::from_mean_elements_with_terms(
         epoch,
         CircularElements {
             a_km: 7200.0,
@@ -109,6 +109,7 @@ fn main() {
             mean_latitude_argument_rad: 0.125,
         },
         &gravity,
+        EcksteinHechlerTerms::Orekit,
     )
     .unwrap();
     let bl = BrouwerLyddanePropagator::from_mean_elements(

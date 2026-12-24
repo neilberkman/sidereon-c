@@ -190,6 +190,9 @@ static void test_geoid(void) {
     check(sidereon_geoid_undulation(0.7, 0.1, &n) == SIDEREON_STATUS_OK &&
               same_bits(n, W5_MODELS_GEOID_UNDULATION_M_BITS),
           "geoid_undulation");
+    check(sidereon_coarse_geoid_undulation(0.7, 0.1, &n) == SIDEREON_STATUS_OK &&
+              same_bits(n, W5_MODELS_COARSE_GEOID_UNDULATION_M_BITS),
+          "coarse_geoid_undulation");
 
     double ortho = 0.0, ellip = 0.0;
     check(sidereon_orthometric_height_m(100.0, 0.7, 0.1, &ortho) == SIDEREON_STATUS_OK &&

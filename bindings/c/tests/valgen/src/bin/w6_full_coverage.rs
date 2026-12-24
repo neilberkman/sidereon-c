@@ -326,7 +326,7 @@ fn main() {
         ),
     )
     .expect("piecewise SP3 fit");
-    comment("Piecewise SP3 fit (G01, 3600 s segments) and its drift to 04:00.");
+    comment("Piecewise SP3 fit (G01, 3600 s segments) and its drift to 04:00, with the step of\nMINPACK's lmpar.");
     def_size("W6_FCOV_PW_SP3_REQUESTED", fit.requested_samples);
     def_size(
         "W6_FCOV_PW_SP3_USED",

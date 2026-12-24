@@ -1246,7 +1246,9 @@ static int exercise_tca(void) {
 
     /* Propagated-covariance conjunction finder. */
     SidereonTcaPropagatedCovariancePcOptions popts;
-    memset(&popts, 0, sizeof(popts));
+    if (sidereon_tca_propagated_covariance_pc_options_init(&popts) != SIDEREON_STATUS_OK) {
+        return fail("tca_propagated_covariance_pc_options_init", 1);
+    }
     popts.hard_body_radius_km = 0.02;
     popts.method = 0;
     for (int i = 0; i < 6; i++) {
@@ -1256,8 +1258,6 @@ static int exercise_tca(void) {
     popts.force_model = 1; /* two-body + J2 */
     popts.integrator = SIDEREON_PROPAGATION_INTEGRATOR_AUTOMATIC;
     popts.abs_tol = 1.0e-9;
-    popts.rel_tol = 1.0e-9;
-    popts.initial_step_s = 1.0;
     popts.min_step_s = 1.0e-3;
     popts.max_step_s = 60.0;
     popts.max_steps = 100000;

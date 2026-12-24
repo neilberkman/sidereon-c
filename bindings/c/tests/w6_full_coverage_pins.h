@@ -87,12 +87,13 @@ static const unsigned int W6_FCOV_SP3_INACTIVE_SYSTEMS[] = { SIDEREON_GNSS_SYSTE
 static const char *const W6_FCOV_SP3_MISSING_IDS[] = { "" };
 #define W6_FCOV_SP3_EXTRA_COUNT ((size_t)27)
 static const char *const W6_FCOV_SP3_EXTRA_IDS[] = { "G01", "G02", "G06", "G07", "G08", "G09", "G10", "G11", "G12", "G14", "G15", "G16", "G17", "G18", "G19", "G20", "G21", "G22", "G24", "G25", "G26", "G27", "G28", "G29", "G30", "G31", "G32" };
-/* Piecewise SP3 fit (G01, 3600 s segments) and its drift to 04:00. */
+/* Piecewise SP3 fit (G01, 3600 s segments) and its drift to 04:00, with the step of
+MINPACK's lmpar. */
 #define W6_FCOV_PW_SP3_REQUESTED ((size_t)13)
 #define W6_FCOV_PW_SP3_USED ((size_t)15)
 #define W6_FCOV_PW_SP3_SEGMENTS ((size_t)3)
 static const uint64_t W6_FCOV_PW_SP3_DRIFT_MAX_BITS = UINT64_C(0x40f076f984edfadd);
-static const uint64_t W6_FCOV_PW_SP3_DRIFT_RMS_BITS = UINT64_C(0x40dc64700f22239b);
+static const uint64_t W6_FCOV_PW_SP3_DRIFT_RMS_BITS = UINT64_C(0x40dc64700f50757c);
 /* Piecewise TLE fit (2018-07-03 19:30-22:30, 600 s, 3600 s segments). */
 #define W6_FCOV_PW_TLE_REQUESTED ((size_t)19)
 #define W6_FCOV_PW_TLE_USED ((size_t)21)
