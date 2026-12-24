@@ -946,6 +946,215 @@ fn c_ppp_matches_engine_bit_for_bit() {
     }
 }
 
+/// The records at `from`, which hold numbers and borrowed pointers only.
+unsafe fn copies<T>(from: *const T, count: usize) -> Vec<T> {
+    (0..count).map(|at| from.add(at).read()).collect()
+}
+
+/// One error has one status in every PPP solve, with and without an initial guess:
+/// without one a point solve of every epoch meets the input first.
+#[test]
+fn refused_inputs_have_one_status() {
+    let (_, fixture) = load_fixture();
+    let sp3_bytes = sp3_bytes(&fixture);
+    let inputs = CInputs::new(&fixture);
+    let float_config = c_float_config(&fixture, &inputs);
+    let fixed_config = c_fixed_config(&fixture, &inputs);
+    unsafe {
+        let mut sp3 = ptr::null_mut();
+        assert_eq!(
+            sidereon_sp3_load(sp3_bytes.as_ptr(), sp3_bytes.len(), &mut sp3),
+            SidereonStatus::Ok
+        );
+        let mut source = MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_ephemeris_source_ref_sp3(sp3, source.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let source = source.assume_init();
+        let mut solution = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_ppp_float(sp3, &float_config, &mut solution),
+            SidereonStatus::Ok
+        );
+
+        let direct = |float: &SidereonPppFloatConfig, fixed: &SidereonPppFixedConfig| {
+            let float_v2 = SidereonPppFloatConfigV2 {
+                legacy: ptr::read(float),
+                estimate_residual_ionosphere: false,
+            };
+            let fixed_v2 = SidereonPppFixedConfigV2 {
+                legacy: ptr::read(fixed),
+                estimate_residual_ionosphere: false,
+            };
+            let none = ptr::null();
+            let mut out = [ptr::null_mut(); 3];
+            let mut out_fixed = [ptr::null_mut(); 3];
+            let statuses = [
+                sidereon_solve_ppp_float(sp3, float, &mut out[0]),
+                sidereon_solve_ppp_float_v2(sp3, &float_v2, &mut out[1]),
+                sidereon_solve_ppp_float_v3(sp3, &float_v2, none, &mut out[2]),
+                sidereon_solve_ppp_fixed(sp3, solution, fixed, &mut out_fixed[0]),
+                sidereon_solve_ppp_fixed_v2(sp3, solution, &fixed_v2, &mut out_fixed[1]),
+                sidereon_solve_ppp_fixed_v3(sp3, solution, &fixed_v2, none, &mut out_fixed[2]),
+            ];
+            for out in out {
+                sidereon_ppp_float_solution_free(out);
+            }
+            for out in out_fixed {
+                sidereon_ppp_fixed_solution_free(out);
+            }
+            statuses
+        };
+        let auto = |float: &SidereonPppFloatConfig, options: &SidereonPppAutoInitOptions| {
+            let float_v2 = SidereonPppFloatConfigV2 {
+                legacy: ptr::read(float),
+                estimate_residual_ionosphere: false,
+            };
+            let fixed = &fixed_config;
+            let fixed_v2 = SidereonPppFixedConfigV2 {
+                legacy: ptr::read(fixed),
+                estimate_residual_ionosphere: false,
+            };
+            let mut options_v2 = c_init(sidereon_ppp_auto_init_options_v2_init);
+            options_v2.base = *options;
+            options_v2.follow_ppp_troposphere = false;
+            let none = ptr::null();
+            let way = SidereonPppAutoInitStrategy::Canonical as u32;
+            let mut a = [ptr::null_mut(); 5];
+            let mut b = [ptr::null_mut(); 5];
+            let statuses = [
+                sidereon_solve_ppp_auto_init_float(sp3, float, options, &mut a[0]),
+                sidereon_solve_ppp_auto_init_float_with_strategy(
+                    sp3, float, options, way, &mut a[1],
+                ),
+                sidereon_solve_ppp_auto_init_float_with_source(&source, float, options, &mut a[2]),
+                sidereon_solve_ppp_auto_init_float_with_source_and_strategy(
+                    &source, float, options, way, &mut a[3],
+                ),
+                sidereon_solve_ppp_auto_init_float_v2(
+                    &source,
+                    &float_v2,
+                    none,
+                    &options_v2,
+                    way,
+                    &mut a[4],
+                ),
+                sidereon_solve_ppp_auto_init_fixed(sp3, float, fixed, options, &mut b[0]),
+                sidereon_solve_ppp_auto_init_fixed_with_strategy(
+                    sp3, float, fixed, options, way, &mut b[1],
+                ),
+                sidereon_solve_ppp_auto_init_fixed_with_source(
+                    &source, float, fixed, options, &mut b[2],
+                ),
+                sidereon_solve_ppp_auto_init_fixed_with_source_and_strategy(
+                    &source, float, fixed, options, way, &mut b[3],
+                ),
+                sidereon_solve_ppp_auto_init_fixed_v2(
+                    &source,
+                    &float_v2,
+                    &fixed_v2,
+                    none,
+                    &options_v2,
+                    way,
+                    &mut b[4],
+                ),
+            ];
+            for out in a {
+                sidereon_ppp_float_solution_free(out);
+            }
+            for out in b {
+                sidereon_ppp_fixed_solution_free(out);
+            }
+            statuses
+        };
+
+        let without_guess = c_init(sidereon_ppp_auto_init_options_init);
+        let mut with_guess = without_guess;
+        with_guess.has_initial_guess = true;
+        with_guess.initial_guess_position_m = float_config.initial_state.position_m;
+        with_guess.initial_guess_clock_m = inputs.clocks[0];
+        let refused = SidereonStatus::InvalidArgument;
+        assert_eq!(
+            direct(&float_config, &fixed_config),
+            [SidereonStatus::Ok; 6]
+        );
+        for options in [&with_guess, &without_guess] {
+            assert_eq!(auto(&float_config, options), [SidereonStatus::Ok; 10]);
+        }
+
+        // Changes of the first epoch or its first observation.
+        for case in ["receive time", "code", "satellite twice"] {
+            let first = &inputs.epochs[0];
+            let mut observations = copies(first.observations, first.observation_count);
+            let mut epochs = copies(inputs.epochs.as_ptr(), inputs.epochs.len());
+            match case {
+                "receive time" => epochs[0].t_rx_j2000_s = f64::NAN,
+                "code" => observations[0].code_m = f64::NAN,
+                _ => observations[1].sat_id = observations[0].sat_id,
+            }
+            epochs[0].observations = observations.as_ptr();
+            let mut float = c_float_config(&fixture, &inputs);
+            float.epochs = epochs.as_ptr();
+            let mut fixed = c_fixed_config(&fixture, &inputs);
+            fixed.epochs = epochs.as_ptr();
+            // The PPP solves take two arcs of one satellite, the point solve does not.
+            let ppp = match case {
+                "satellite twice" => SidereonStatus::Ok,
+                _ => refused,
+            };
+            assert_eq!(direct(&float, &fixed), [ppp; 6], "{case}");
+            assert_eq!(auto(&float, &with_guess), [ppp; 10], "{case}");
+            assert_eq!(auto(&float, &without_guess), [refused; 10], "{case}");
+        }
+
+        let mut float = c_float_config(&fixture, &inputs);
+        let mut fixed = c_fixed_config(&fixture, &inputs);
+        float.options.max_iterations = 0;
+        fixed.options.max_iterations = 0;
+        assert_eq!(direct(&float, &fixed), [refused; 6]);
+        for options in [&with_guess, &without_guess] {
+            assert_eq!(auto(&float, options), [refused; 10]);
+        }
+
+        let mut float = c_float_config(&fixture, &inputs);
+        let mut fixed = c_fixed_config(&fixture, &inputs);
+        float.epochs = ptr::null();
+        float.epoch_count = 0;
+        float.initial_state.clocks_m = ptr::null();
+        float.initial_state.clock_count = 0;
+        fixed.epochs = ptr::null();
+        fixed.epoch_count = 0;
+        assert_eq!(direct(&float, &fixed), [refused; 6]);
+        for options in [&with_guess, &without_guess] {
+            assert_eq!(auto(&float, options), [refused; 10]);
+        }
+
+        // The start alone reads its weather and its guess.
+        let mut cold = without_guess;
+        cold.spp_troposphere = true;
+        cold.spp_pressure_hpa = 1_013.25;
+        cold.spp_temperature_k = -5.0;
+        cold.spp_relative_humidity = 0.5;
+        let mut partly = cold;
+        partly.spp_temperature_k = 0.0;
+        let mut nowhere = without_guess;
+        nowhere.spp_initial_guess[0] = f64::NAN;
+        for options in [&cold, &partly, &nowhere] {
+            assert_eq!(auto(&float_config, options), [refused; 10]);
+        }
+
+        // A solve without enough satellites is no refused input.
+        let mut epochs = copies(inputs.epochs.as_ptr(), inputs.epochs.len());
+        epochs[0].observation_count = 3;
+        let mut float = c_float_config(&fixture, &inputs);
+        float.epochs = epochs.as_ptr();
+        assert_eq!(auto(&float, &without_guess), [SidereonStatus::Solve; 10]);
+        sidereon_ppp_float_solution_free(solution);
+        sidereon_sp3_free(sp3);
+    }
+}
+
 /// The sum of the residual ionosphere states is zero, so the clock does not depend
 /// on the start of the solve. The fixed solves refuse the states by name.
 #[test]

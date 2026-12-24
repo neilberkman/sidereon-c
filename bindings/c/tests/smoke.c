@@ -1898,7 +1898,7 @@ static int exercise_ppp_surface(const char *path) {
     empty_auto_float_config.epoch_count = 0;
     SidereonPppFloatSolution *empty_auto_float = (SidereonPppFloatSolution *)(uintptr_t)1;
     if (sidereon_solve_ppp_auto_init_float(sp3, &empty_auto_float_config, &auto_options,
-                                           &empty_auto_float) != SIDEREON_STATUS_SOLVE ||
+                                           &empty_auto_float) != SIDEREON_STATUS_INVALID_ARGUMENT ||
         empty_auto_float != NULL ||
         ppp_auto_init_detail_matches("sidereon_solve_ppp_auto_init_float", "empty_epochs",
                                      false) != 0) {
@@ -2044,7 +2044,7 @@ static int exercise_ppp_surface(const char *path) {
     SidereonPppFixedSolution *empty_auto_fixed = (SidereonPppFixedSolution *)(uintptr_t)1;
     if (sidereon_solve_ppp_auto_init_fixed(sp3, &empty_auto_float_config, &fixed_config,
                                            &auto_options, &empty_auto_fixed) !=
-            SIDEREON_STATUS_SOLVE ||
+            SIDEREON_STATUS_INVALID_ARGUMENT ||
         empty_auto_fixed != NULL ||
         ppp_auto_init_detail_matches("sidereon_solve_ppp_auto_init_fixed", "empty_epochs",
                                      false) != 0) {
