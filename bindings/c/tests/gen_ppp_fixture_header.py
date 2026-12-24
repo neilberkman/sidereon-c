@@ -9,13 +9,13 @@ The fixture's "expected" block is written by the engine itself. After an
 engine change, run tests/run_generators.sh from the binding root (bindings/c),
 which runs, among the other generators:
 
-    cargo test --lib ppp_fixture_parity::write_ppp_esbc_expected -- --ignored --exact
+    cargo test --lib ppp_fixture_tests::write_ppp_esbc_expected -- --ignored --exact
     python3 tests/gen_ppp_fixture_header.py
 
 The first command solves the fixture's inputs with sidereon-core and rewrites
 only the "expected" block of fixtures/ppp_esbc.json; the second regenerates
 ppp_fixture.h from the whole fixture. The test
-ppp_fixture_parity::c_ppp_matches_engine_bit_for_bit checks that the C entry
+ppp_fixture_tests::c_ppp_matches_engine_bit_for_bit checks that the C entry
 points return the engine's result bit for bit on the same inputs.
 """
 

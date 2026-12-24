@@ -2,7 +2,7 @@
 // ambiguity values ppp_fixture.h does not carry, the VMF1-mapping solve and
 // the engine's refusal of non-ascending VMF samples. The inputs are the
 // committed fixtures/ppp_esbc.json, built into sidereon-core types as
-// src/ppp_fixture_parity.rs builds them (that module checks the C routes
+// src/ppp_fixture_tests.rs builds them (that module checks the C routes
 // return the engine's result bit for bit on these inputs).
 
 #[path = "smoke_a_support/mod.rs"]

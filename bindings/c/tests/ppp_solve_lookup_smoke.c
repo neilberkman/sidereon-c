@@ -406,12 +406,15 @@ int main(int argc, char **argv) {
     struct SidereonPppFixedConfigV2 ionosphere_fixed_v2 = fixed_v2;
     ionosphere_fixed_v2.estimate_residual_ionosphere = true;
     struct SidereonPppFixedSolution *ionosphere_fixed_solution = NULL;
-    assert(sidereon_solve_ppp_fixed_v2(sp3, ionosphere_float_solution, &ionosphere_fixed_v2,
-                                       &ionosphere_fixed_solution) == SIDEREON_STATUS_OK);
-    assert(sidereon_ppp_fixed_solution_residual_ionosphere(ionosphere_fixed_solution, NULL, 0,
-                                                           &output_written,
-                                                           &output_required) == SIDEREON_STATUS_OK);
-    assert(output_required == 12);
+    /* The option and the states of the float solution are each refused. */
+    assert(sidereon_solve_ppp_fixed_v2(sp3, float_solution, &ionosphere_fixed_v2,
+                                       &ionosphere_fixed_solution) ==
+           SIDEREON_STATUS_INVALID_ARGUMENT);
+    assert(ionosphere_fixed_solution == NULL);
+    assert(sidereon_solve_ppp_fixed_v2(sp3, ionosphere_float_solution, &fixed_v2,
+                                       &ionosphere_fixed_solution) ==
+           SIDEREON_STATUS_INVALID_ARGUMENT);
+    assert(ionosphere_fixed_solution == NULL);
 
     struct SidereonPppAmbiguitySearch *search = NULL;
     struct SidereonPppAmbiguitySearch *search2 = NULL;
@@ -549,7 +552,6 @@ int main(int argc, char **argv) {
     sidereon_ppp_corrections_free(built_corrections);
     sidereon_ppp_fixed_solution_free(fixed_solution);
     sidereon_ppp_fixed_solution_free(unequal_fixed_solution);
-    sidereon_ppp_fixed_solution_free(ionosphere_fixed_solution);
     sidereon_ppp_float_solution_free(float_solution);
     sidereon_ppp_float_solution_free(ionosphere_float_solution);
     sidereon_sp3_free(sp3);

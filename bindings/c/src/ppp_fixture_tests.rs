@@ -9,7 +9,7 @@
 //! default; run it from the binding root with
 //!
 //! ```text
-//! cargo test --lib ppp_fixture_parity::write_ppp_esbc_expected -- --ignored --exact
+//! cargo test --lib ppp_fixture_tests::write_ppp_esbc_expected -- --ignored --exact
 //! python3 tests/gen_ppp_fixture_header.py
 //! ```
 //!
@@ -946,6 +946,135 @@ fn c_ppp_matches_engine_bit_for_bit() {
     }
 }
 
+/// The sum of the residual ionosphere states is zero, so the clock does not depend
+/// on the start of the solve. The fixed solves refuse the states by name.
+#[test]
+fn residual_ionosphere_states_do_not_move_the_clock() {
+    let (_, fixture) = load_fixture();
+    let sp3_bytes = sp3_bytes(&fixture);
+    let inputs = CInputs::new(&fixture);
+    let mut float_config = c_init(crate::option_defaults::sidereon_ppp_float_config_v2_init);
+    float_config.legacy.epochs = inputs.epochs.as_ptr();
+    float_config.legacy.epoch_count = inputs.epochs.len();
+    float_config.legacy.tropo.enabled = true;
+    float_config.legacy.tropo.estimate_ztd = true;
+    // The expected position and clock belong to the standard atmosphere at sea level.
+    float_config.legacy.tropo.pressure_hpa = 1_013.25;
+    float_config.legacy.tropo.temperature_k = 288.15;
+    float_config.legacy.tropo.relative_humidity = 0.5;
+    float_config.estimate_residual_ionosphere = true;
+    let mut fixed_config = SidereonPppFixedConfigV2 {
+        legacy: c_fixed_config(&fixture, &inputs),
+        estimate_residual_ionosphere: true,
+    };
+    unsafe {
+        let mut sp3 = ptr::null_mut();
+        assert_eq!(
+            sidereon_sp3_load(sp3_bytes.as_ptr(), sp3_bytes.len(), &mut sp3),
+            SidereonStatus::Ok
+        );
+        let mut source = MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_ephemeris_source_ref_sp3(sp3, source.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let source = source.assume_init();
+        let starts = [
+            None,
+            Some(([3_582_105.0, 532_589.0, 5_232_754.0], 0.0)),
+            Some(([3_582_105.001, 532_589.0, 5_232_754.0], 0.001)),
+            Some(([3_582_205.0, 532_589.0, 5_232_754.0], 100.0)),
+        ];
+        let mut options = c_init(sidereon_ppp_auto_init_options_v2_init);
+        for start in starts {
+            if let Some((position_m, clock_m)) = start {
+                options.base.has_initial_guess = true;
+                options.base.initial_guess_position_m = position_m;
+                options.base.initial_guess_clock_m = clock_m;
+            }
+            let mut solution = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_ppp_auto_init_float_v2(
+                    &source,
+                    &float_config,
+                    ptr::null(),
+                    &options,
+                    SidereonPppAutoInitStrategy::Reference as u32,
+                    &mut solution,
+                ),
+                SidereonStatus::Ok,
+                "{}",
+                c_last_error()
+            );
+            let position = c_position("position", |out, len| {
+                sidereon_ppp_float_solution_position(solution, out, len)
+            });
+            let want = [3_582_101.963_33, 532_588.292_86, 5_232_751.049_35];
+            for (got, want) in position.iter().zip(want) {
+                assert!((got - want).abs() < 1e-3, "{position:?}");
+            }
+            let clock = (&*solution).inner.epoch_clocks_m[0];
+            assert!((clock - 144_175.885_6).abs() < 1e-3, "{start:?}: {clock}");
+            let states: Vec<SidereonPppResidualIonosphere> =
+                c_copy("states", |out, len, written, required| {
+                    sidereon_ppp_float_solution_residual_ionosphere(
+                        solution, out, len, written, required,
+                    )
+                });
+            assert_eq!(states.len(), 12);
+            let sum: f64 = states.iter().map(|state| state.value_m).sum();
+            assert!(sum.abs() < 1e-6, "{sum}");
+
+            let mut fixed = ptr::null_mut();
+            // The option, and the states of the float solution without it.
+            for (estimate, field) in [
+                (true, "estimate_residual_ionosphere"),
+                (false, "residual_ionosphere_m"),
+            ] {
+                fixed_config.estimate_residual_ionosphere = estimate;
+                let status = sidereon_solve_ppp_fixed_v3(
+                    sp3,
+                    solution,
+                    &fixed_config,
+                    ptr::null(),
+                    &mut fixed,
+                );
+                let message = c_last_error();
+                assert_eq!(status, SidereonStatus::InvalidArgument, "{message}");
+                assert!(fixed.is_null());
+                assert!(message.contains(field), "{message}");
+            }
+            sidereon_ppp_float_solution_free(solution);
+        }
+
+        // Either of the two configurations is enough.
+        for (in_float, in_fixed) in [(true, false), (false, true)] {
+            float_config.estimate_residual_ionosphere = in_float;
+            fixed_config.estimate_residual_ionosphere = in_fixed;
+            let mut fixed = ptr::null_mut();
+            assert_eq!(
+                sidereon_solve_ppp_auto_init_fixed_v2(
+                    &source,
+                    &float_config,
+                    &fixed_config,
+                    ptr::null(),
+                    &options,
+                    SidereonPppAutoInitStrategy::Reference as u32,
+                    &mut fixed,
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(fixed.is_null());
+            let message = c_last_error();
+            assert!(
+                message.contains("estimate_residual_ionosphere"),
+                "{message}"
+            );
+        }
+        sidereon_sp3_free(sp3);
+    }
+}
+
 #[test]
 fn c_ppp_fixed_compat_error_mapping_and_live_retention() {
     use crate::engine_error::{
@@ -1134,7 +1263,7 @@ fn engine_ppp_matches_committed_fixture() {
         [values[0].f64(), values[1].f64(), values[2].f64()].map(f64::to_bits)
     };
     let stale = "the engine result differs from tests/fixtures/ppp_esbc.json; regenerate it \
-                 with the commands in src/ppp_fixture_parity.rs";
+                 with the commands in src/ppp_fixture_tests.rs";
     assert_eq!(
         bits3(core.float.position_m),
         expected3("position_m"),

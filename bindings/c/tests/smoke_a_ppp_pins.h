@@ -46,7 +46,7 @@ static const uint64_t SMOKE_A_PPP_FIRST_COVARIANCE = UINT64_C(0x3fb1d49bd8bf3f9c
 static const uint64_t SMOKE_A_PPP_FIRST_INVERSE = UINT64_C(0x40c17c34b5ff314a);
 static const uint64_t SMOKE_A_PPP_EPOCH_POSITION[3] = { UINT64_C(0x414b544e7488a037), UINT64_C(0x412040e0b9cb79ee), UINT64_C(0x4153f620b3013884) };
 #define SMOKE_A_PPP_IONO_COUNT ((size_t)12)
-static const uint64_t SMOKE_A_PPP_FIRST_IONO = UINT64_C(0x40a5a15e72fef856);
+static const uint64_t SMOKE_A_PPP_FIRST_IONO = UINT64_C(0x40050db55d56e815);
 /* The same float solve with the smoke's VMF1 site series. */
 static const uint64_t SMOKE_A_PPP_VMF1_POSITION_BITS[3] = { UINT64_C(0x414b544c283425eb), UINT64_C(0x412040d6d2642795), UINT64_C(0x4153f61c53390a2d) };
 /* VmfSiteSeries::new of the smoke's non-ascending samples. */

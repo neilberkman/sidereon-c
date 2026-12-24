@@ -365,7 +365,10 @@ pub struct SidereonPppFloatConfig {
 pub struct SidereonPppFloatConfigV2 {
     /// Released PPP float configuration.
     pub legacy: SidereonPppFloatConfig,
-    /// Estimate one residual-ionosphere state per ambiguity arc.
+    /// Estimate one residual-ionosphere state per ambiguity arc. The states of
+    /// arcs connected by common epochs sum to zero: a value common to them cannot be told
+    /// from the clocks and stays in them. An arc whose satellite motion does not determine
+    /// the position is refused as singular. Fixed solves refuse the option.
     pub estimate_residual_ionosphere: bool,
 }
 
@@ -413,7 +416,9 @@ pub struct SidereonPppFixedConfig {
 pub struct SidereonPppFixedConfigV2 {
     /// Released PPP fixed configuration.
     pub legacy: SidereonPppFixedConfig,
-    /// Estimate one residual-ionosphere state per ambiguity arc in the re-solve.
+    /// Residual-ionosphere states in the re-solve. The fixed solves refuse true, and a
+    /// float solution that estimated the states, with SIDEREON_STATUS_INVALID_ARGUMENT:
+    /// the states cannot be told from the ambiguities.
     pub estimate_residual_ionosphere: bool,
 }
 
@@ -506,7 +511,8 @@ pub struct SidereonPppFloatResidual {
     pub phase_weight: f64,
 }
 
-/// One estimated residual-ionosphere state keyed by ambiguity arc.
+/// One estimated residual-ionosphere state keyed by ambiguity arc. The states of arcs
+/// connected by common epochs sum to zero.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonPppResidualIonosphere {

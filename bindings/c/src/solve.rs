@@ -1517,7 +1517,7 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float(
                             "sidereon_solve_ppp_auto_init_float",
                             ppp_auto_init_error_value(&err),
                         );
-                        return SidereonStatus::Solve;
+                        return ppp_auto_init_status(&err);
                     }
                 };
             write_boxed_handle(out_solution, SidereonPppFloatSolution { inner });
@@ -1571,7 +1571,7 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_with_strategy(
                     FN,
                     ppp_auto_init_error_value(&error),
                 );
-                return SidereonStatus::Solve;
+                return ppp_auto_init_status(&error);
             }
         }
         SidereonStatus::Ok
@@ -1667,7 +1667,7 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed(
                         "sidereon_solve_ppp_auto_init_fixed",
                         ppp_auto_init_error_value(&err),
                     );
-                    return SidereonStatus::Solve;
+                    return ppp_auto_init_status(&err);
                 }
             };
             write_boxed_handle(out_solution, SidereonPppFixedSolution { inner });
@@ -1729,7 +1729,7 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_strategy(
                     FN,
                     ppp_auto_init_error_value(&error),
                 );
-                return SidereonStatus::Solve;
+                return ppp_auto_init_status(&error);
             }
         }
         SidereonStatus::Ok
@@ -1800,7 +1800,7 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_float_with_source(
                     FN,
                     ppp_auto_init_error_value(&error),
                 );
-                SidereonStatus::Solve
+                ppp_auto_init_status(&error)
             }
         }
     })
@@ -1947,7 +1947,7 @@ unsafe fn solve_ppp_auto_init_float_impl(
                     fn_name,
                     ppp_auto_init_error_value(&error),
                 );
-                SidereonStatus::Solve
+                ppp_auto_init_status(&error)
             }
         }
     })
@@ -2032,7 +2032,7 @@ pub unsafe extern "C" fn sidereon_solve_ppp_auto_init_fixed_with_source(
                     FN,
                     ppp_auto_init_error_value(&error),
                 );
-                SidereonStatus::Solve
+                ppp_auto_init_status(&error)
             }
         }
     })
@@ -2195,7 +2195,7 @@ unsafe fn solve_ppp_auto_init_fixed_impl(
                     fn_name,
                     ppp_auto_init_error_value(&error),
                 );
-                SidereonStatus::Solve
+                ppp_auto_init_status(&error)
             }
         }
     })
@@ -2921,12 +2921,38 @@ fn map_ppp_float_core_error(
         crate::engine_error::facade_error_value(&sidereon::Error::PppFloat(error.clone())),
     );
     set_last_error(format!("{fn_name}: {error}"));
+    ppp_float_status(error)
+}
+
+/// The status of a failed PPP solve: a refused input, UT1 outside its table, or a solve
+/// that did not succeed.
+fn ppp_float_status(error: &sidereon_core::precise_positioning::FloatSolveError) -> SidereonStatus {
     use sidereon_core::precise_positioning::FloatSolveError as Error;
     match error {
         Error::InvalidClockCount { .. }
         | Error::InvalidSolveOption { .. }
         | Error::InvalidInput { .. } => SidereonStatus::InvalidArgument,
         Error::Ut1OutsideCoverage(_) => SidereonStatus::Ut1OutsideCoverage,
+        _ => SidereonStatus::Solve,
+    }
+}
+
+fn ppp_fixed_status(error: &sidereon_core::precise_positioning::FixedSolveError) -> SidereonStatus {
+    match error {
+        sidereon_core::precise_positioning::FixedSolveError::Float(inner) => {
+            ppp_float_status(inner)
+        }
+        _ => SidereonStatus::Solve,
+    }
+}
+
+fn ppp_auto_init_status(
+    error: &sidereon_core::precise_positioning::PppAutoInitError,
+) -> SidereonStatus {
+    use sidereon_core::precise_positioning::PppAutoInitError as Error;
+    match error {
+        Error::Float(inner) => ppp_float_status(inner),
+        Error::Fixed(inner) => ppp_fixed_status(inner),
         _ => SidereonStatus::Solve,
     }
 }
@@ -2941,19 +2967,7 @@ fn map_ppp_fixed_core_error(
         crate::engine_error::facade_error_value(&sidereon::Error::PppFixed(error.clone())),
     );
     set_last_error(format!("{fn_name}: {error}"));
-    match error {
-        sidereon_core::precise_positioning::FixedSolveError::Float(inner) => {
-            use sidereon_core::precise_positioning::FloatSolveError as Error;
-            match inner {
-                Error::InvalidClockCount { .. }
-                | Error::InvalidSolveOption { .. }
-                | Error::InvalidInput { .. } => SidereonStatus::InvalidArgument,
-                Error::Ut1OutsideCoverage(_) => SidereonStatus::Ut1OutsideCoverage,
-                _ => SidereonStatus::Solve,
-            }
-        }
-        _ => SidereonStatus::Solve,
-    }
+    ppp_fixed_status(error)
 }
 
 /// The tables of a lookup, none for NULL.
@@ -5886,7 +5900,7 @@ mod tests {
                         "{:?}",
                         want_static.as_ref().err()
                     );
-                    // The states leave this short arc without a covariance to fix with.
+                    // A fixed solve refuses the states.
                     assert_eq!(want_static.is_ok(), !residual);
                     if let Ok(want) = want_static {
                         assert_eq!((&*got_static).inner, want);
