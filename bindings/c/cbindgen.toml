@@ -1356,4 +1356,6 @@ include = [
     "SidereonCommonIssueRequirement",
     "SidereonCenterIssueOutcome",
     "SidereonCommonIssueStepKind",
+    "SidereonCandidateWalkStepKind",
+    "SidereonTransportFailureKind",
 ]

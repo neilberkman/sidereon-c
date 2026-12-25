@@ -6,6 +6,14 @@
 
 - `report` in the JSON of every SP3 continuity verdict: the whole report of the same check, so that a caller who also wants the counts, `attested` and every sample that was not judged does not run the check again. `sidereon_sp3_continuity_verdict_json` and its other forms give the object of `sidereon_sp3_continuity_report_json`, `sidereon_sp3_merge_report_continuity_verdict_json` that of `sidereon_sp3_merge_report_continuity_json`. `all_defects` and `all_splices` stay. The JSON is longer, so a buffer of a fixed size may no longer hold it.
 - `sidereon_sp3_merge_v2` takes a `SidereonSp3OrbitResidualTolerance` for the continuity check of the merged product. With `sidereon_sp3_merge` this check only had the defaults. `sidereon_sp3_merge_input_identity_v2` takes the same argument.
+- `sidereon_candidate_walk_step`, with `SidereonCandidateAttempt` and `SidereonCandidateWalkStep`, defines a walk over several candidates of a product, such as the issues of an ultra-rapid center, at an ordered list of sources. If one source does not have a candidate and another one fails with its login, a timeout, its connection or an HTTP status 408, 429 or 5xx, the walk goes on to the next candidate and does not ask the failed source again. If no candidate gives a product, the result is the first failure. The rule of `sidereon_catalog_source_action` for one exact product is unchanged.
+- `SidereonAcquisitionFailureKind` names the 22 failures of a product fetch as fetch reports do: `sidereon_acquisition_failure_kind_code`, `sidereon_acquisition_failure_kind_from_code`, `sidereon_acquisition_failure_kind_from_status` for an HTTP status, and `sidereon_acquisition_failure_kind_is_own_host`, which tells a failure of the caller's cache from one of a source. `SidereonTransportFailureKind` has the reasons of a transport failure (`sidereon_transport_failure_kind_code`, `sidereon_transport_failure_kind_from_code`), and `sidereon_acquisition_failure_outcome` gives the `SidereonProductSourceOutcome` of a failure.
+- `SIDEREON_PRODUCT_SOURCE_OUTCOME_LOGIN_FAILED`: HTTP status 401 or 403 of a source that takes credentials, missing or unreadable credentials, or a web page from the login host in the place of the product. `sidereon_catalog_source_action` and `sidereon_summarize_catalog_sources` treat it as `Rejected`.
+- `SidereonCenterAbsenceReason` has 15 more values, one for every failure of a source, and `sidereon_center_absence_reason_from_code` and `sidereon_center_absence_reason_from_failure`. The numbers of the present values are unchanged. A `switch` without a default does not cover the new ones.
+
+### Changed
+
+- `sidereon_center_absence_reason_code` gives `unclassified_failure` for `SIDEREON_CENTER_ABSENCE_REASON_UNCLASSIFIED`, the name of this failure in fetch reports, instead of `unclassified`. `sidereon_center_absence_reason_from_code` reads both.
 
 ### Documentation
 

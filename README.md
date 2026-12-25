@@ -174,11 +174,16 @@ paths, and immutable transaction identifier. Use
 layout.
 
 The decisions of a fetch are available without a transport.
+`SidereonAcquisitionFailureKind` names its failures as fetch reports do;
+`sidereon_acquisition_failure_kind_from_status` reads one from an HTTP status, and
+`sidereon_acquisition_failure_outcome` says how it counts for the next source.
 `sidereon_product_request_target` checks the first address of a request and
 `sidereon_resolve_product_redirect` every redirect; the returned target states
 the URL to request and which credentials that request may carry.
 `sidereon_catalog_source_action` and `sidereon_summarize_catalog_sources` decide
-over an ordered list of sources, and `sidereon_common_issue_plan_*` finds the
+over an ordered list of sources for one exact product,
+`sidereon_candidate_walk_step` over several candidates from the newest to the
+oldest, and `sidereon_common_issue_plan_*` finds the
 newest issue that several centers have. Every center whose catalog entry lists
 issues takes part: the ultra-rapid ones and `wum_nrt` with its hourly issues. For
 the cache, `sidereon_data_product_cache_relpath` gives the path of an entry and

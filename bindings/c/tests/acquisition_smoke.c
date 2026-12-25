@@ -154,12 +154,12 @@ static void addresses(void) {
 
 static void sources_and_centers(void) {
     enum SidereonProductSourceAction action;
-    for (uint32_t outcome = 0; outcome <= SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED; outcome++) {
+    for (uint32_t outcome = 0; outcome <= SIDEREON_PRODUCT_SOURCE_OUTCOME_LOGIN_FAILED; outcome++) {
         OK(sidereon_catalog_source_action(outcome, &action));
         CHECK((action == SIDEREON_PRODUCT_SOURCE_ACTION_STOP) ==
-              (outcome == SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED));
+              (outcome >= SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED));
     }
-    REFUSED(sidereon_catalog_source_action(6, &action));
+    REFUSED(sidereon_catalog_source_action(7, &action));
     CHECK(action == SIDEREON_PRODUCT_SOURCE_ACTION_STOP);
 
     enum {
@@ -167,7 +167,8 @@ static void sources_and_centers(void) {
         RETIRED = SIDEREON_PRODUCT_SOURCE_OUTCOME_RETIRED,
         NOT_CARRIED = SIDEREON_PRODUCT_SOURCE_OUTCOME_NOT_CARRIED,
         UNAVAILABLE = SIDEREON_PRODUCT_SOURCE_OUTCOME_UNAVAILABLE,
-        REJECTED = SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED
+        REJECTED = SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED,
+        LOGIN = SIDEREON_PRODUCT_SOURCE_OUTCOME_LOGIN_FAILED
     };
     const struct {
         uint32_t outcomes[3];
@@ -181,13 +182,14 @@ static void sources_and_centers(void) {
         {{ABSENT, RETIRED}, 2, SIDEREON_PRODUCT_SOURCE_SUMMARY_KIND_FAILED, 1},
         {{RETIRED, UNAVAILABLE}, 2, SIDEREON_PRODUCT_SOURCE_SUMMARY_KIND_FAILED, 1},
         {{UNAVAILABLE, ABSENT, REJECTED}, 3, SIDEREON_PRODUCT_SOURCE_SUMMARY_KIND_FAILED, 2},
+        {{UNAVAILABLE, LOGIN}, 2, SIDEREON_PRODUCT_SOURCE_SUMMARY_KIND_FAILED, 1},
     };
     SidereonProductSourceSummary summary;
     for (size_t i = 0; i < COUNT(lists); i++) {
         OK(sidereon_summarize_catalog_sources(lists[i].outcomes, lists[i].count, &summary));
         CHECK(summary.kind == lists[i].kind && summary.attempt == lists[i].attempt);
     }
-    const uint32_t unknown[] = {ABSENT, 6};
+    const uint32_t unknown[] = {ABSENT, 7};
     REFUSED(sidereon_summarize_catalog_sources(unknown, 2, &summary));
 
     enum SidereonCenterFailurePolicy policy = SIDEREON_CENTER_FAILURE_POLICY_RECORD;
@@ -205,7 +207,22 @@ static void sources_and_centers(void) {
         {SIDEREON_CENTER_ABSENCE_REASON_PRODUCT_NOT_PUBLISHED, "product_not_published", false},
         {SIDEREON_CENTER_ABSENCE_REASON_CHECKSUM_MISMATCH, "checksum_mismatch", true},
         {SIDEREON_CENTER_ABSENCE_REASON_HTTP_STATUS, "http_status", true},
-        {SIDEREON_CENTER_ABSENCE_REASON_UNCLASSIFIED, "unclassified", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_UNCLASSIFIED, "unclassified_failure", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_AUTHENTICATION_REQUIRED, "authentication_required", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_AUTHENTICATION_FAILED, "authentication_failed", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_AUTHORIZATION_DENIED, "authorization_denied", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_RETIRED_ENDPOINT, "retired_endpoint", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_REDIRECT_POLICY_FAILURE, "redirect_policy_failure", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_MALFORMED_URL, "malformed_url", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_TRANSPORT, "transport_failure", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_HTTP_CLIENT, "http_client_failure", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_INVALID_CONTENT_TYPE, "invalid_content_type", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_ERROR_DOCUMENT, "error_document", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_CONTENT_LENGTH_MISMATCH, "content_length_mismatch", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_DOWNLOAD_SIZE_EXCEEDED, "download_size_exceeded", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_DECOMPRESSION, "decompression_failure", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_PRODUCT_VALIDATION, "product_validation_failure", true},
+        {SIDEREON_CENTER_ABSENCE_REASON_UNSUPPORTED_DISTRIBUTION, "unsupported_distribution", true},
     };
     for (size_t i = 0; i < COUNT(reasons); i++) {
         char code[64];
@@ -217,10 +234,269 @@ static void sources_and_centers(void) {
         CHECK(!memcmp(code, reasons[i].code, written));
         OK(sidereon_center_absence_reason_is_failure(reasons[i].reason, &failure));
         CHECK(failure == reasons[i].failure);
+        /* The numbers are part of the interface. */
+        CHECK(reasons[i].reason == i);
+        enum SidereonCenterAbsenceReason read = SIDEREON_CENTER_ABSENCE_REASON_NO_CANDIDATE;
+        bool present = false;
+        OK(sidereon_center_absence_reason_from_code((const uint8_t *)code, written, &read, &present));
+        CHECK(present && read == reasons[i].reason);
     }
     bool failure = true;
-    REFUSED(sidereon_center_absence_reason_is_failure(7, &failure));
+    REFUSED(sidereon_center_absence_reason_is_failure(COUNT(reasons), &failure));
     CHECK(!failure);
+
+    enum SidereonCenterAbsenceReason reason = SIDEREON_CENTER_ABSENCE_REASON_HTTP_STATUS;
+    bool present = false;
+    /* The name of 4.9.0 and earlier. */
+    OK(sidereon_center_absence_reason_from_code((const uint8_t *)"unclassified", 12, &reason, &present));
+    CHECK(present && reason == SIDEREON_CENTER_ABSENCE_REASON_UNCLASSIFIED);
+    OK(sidereon_center_absence_reason_from_code((const uint8_t *)"cache_read_failure", 18, &reason,
+                                                &present));
+    CHECK(!present);
+}
+
+static void failures(void) {
+    const struct {
+        uint32_t kind;
+        const char *code;
+    } kinds[] = {
+        {SIDEREON_ACQUISITION_FAILURE_KIND_AUTHENTICATION_REQUIRED, "authentication_required"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_AUTHENTICATION_FAILED, "authentication_failed"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_AUTHORIZATION_DENIED, "authorization_denied"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_PRODUCT_NOT_PUBLISHED, "product_not_published"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_RETIRED_ENDPOINT, "retired_endpoint"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_REDIRECT_POLICY_FAILURE, "redirect_policy_failure"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_MALFORMED_URL, "malformed_url"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_TRANSPORT, "transport_failure"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_HTTP_CLIENT, "http_client_failure"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_HTTP_STATUS, "http_status"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_INVALID_CONTENT_TYPE, "invalid_content_type"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_ERROR_DOCUMENT, "error_document"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_CONTENT_LENGTH_MISMATCH, "content_length_mismatch"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_DOWNLOAD_SIZE_EXCEEDED, "download_size_exceeded"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_CHECKSUM_MISMATCH, "checksum_mismatch"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_DECOMPRESSION, "decompression_failure"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_PRODUCT_VALIDATION, "product_validation_failure"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_CACHE_READ, "cache_read_failure"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_CACHE_WRITE, "cache_write_failure"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_OFFLINE_CACHE_MISS, "offline_cache_miss"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_UNSUPPORTED_DISTRIBUTION, "unsupported_distribution"},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_UNCLASSIFIED, "unclassified_failure"},
+    };
+    for (size_t i = 0; i < COUNT(kinds); i++) {
+        char code[64];
+        size_t written = 0, required = 0;
+        CHECK_CASE(kinds[i].code, kinds[i].kind == i);
+        OK(sidereon_acquisition_failure_kind_code(kinds[i].kind, (uint8_t *)code, sizeof(code),
+                                                  &written, &required));
+        CHECK_CASE(kinds[i].code, written == required && written == strlen(kinds[i].code) &&
+                                      !memcmp(code, kinds[i].code, written));
+        enum SidereonAcquisitionFailureKind read;
+        bool present = false;
+        OK(sidereon_acquisition_failure_kind_from_code((const uint8_t *)code, written, &read,
+                                                       &present));
+        CHECK_CASE(kinds[i].code, present && read == kinds[i].kind);
+
+        /* A failure of the own cache is no absence; every other one has its name. */
+        bool own_host = false;
+        enum SidereonCenterAbsenceReason reason;
+        OK(sidereon_acquisition_failure_kind_is_own_host(kinds[i].kind, &own_host));
+        CHECK_CASE(kinds[i].code, own_host == !strncmp(kinds[i].code, "cache_", 6));
+        OK(sidereon_center_absence_reason_from_failure(kinds[i].kind, &reason, &present));
+        CHECK_CASE(kinds[i].code, present == !own_host);
+        if (present) {
+            char name[64];
+            OK(sidereon_center_absence_reason_code(reason, (uint8_t *)name, sizeof(name), &written,
+                                                   &required));
+            CHECK_CASE(kinds[i].code,
+                       written == strlen(kinds[i].code) && !memcmp(name, kinds[i].code, written));
+        }
+    }
+
+    /* Unknown names and numbers. */
+    enum SidereonAcquisitionFailureKind kind;
+    enum SidereonCenterAbsenceReason reason;
+    enum SidereonProductSourceOutcome outcome;
+    const uint8_t latin1[] = {0xE4};
+    bool present = true;
+    char text[64];
+    size_t written = 0, required = 0;
+    OK(sidereon_acquisition_failure_kind_from_code((const uint8_t *)"later", 5, &kind, &present));
+    CHECK(!present);
+    OK(sidereon_acquisition_failure_kind_from_code(latin1, sizeof(latin1), &kind, &present));
+    CHECK(!present);
+    OK(sidereon_acquisition_failure_kind_from_code(NULL, 0, &kind, &present));
+    CHECK(!present);
+    REFUSED(sidereon_acquisition_failure_kind_code(COUNT(kinds), (uint8_t *)text, sizeof(text),
+                                                   &written, &required));
+    present = true;
+    REFUSED(sidereon_acquisition_failure_kind_is_own_host(COUNT(kinds), &present));
+    CHECK(!present);
+    present = true;
+    REFUSED(sidereon_center_absence_reason_from_failure(COUNT(kinds), &reason, &present));
+    CHECK(!present);
+
+    const struct {
+        uint16_t status;
+        bool credentials;
+        int kind; /* -1: no failure */
+    } statuses[] = {
+        {200, true, -1},
+        {299, false, -1},
+        {302, false, SIDEREON_ACQUISITION_FAILURE_KIND_REDIRECT_POLICY_FAILURE},
+        {401, false, SIDEREON_ACQUISITION_FAILURE_KIND_AUTHENTICATION_REQUIRED},
+        {401, true, SIDEREON_ACQUISITION_FAILURE_KIND_AUTHENTICATION_FAILED},
+        {403, true, SIDEREON_ACQUISITION_FAILURE_KIND_AUTHORIZATION_DENIED},
+        {404, false, SIDEREON_ACQUISITION_FAILURE_KIND_PRODUCT_NOT_PUBLISHED},
+        {410, false, SIDEREON_ACQUISITION_FAILURE_KIND_RETIRED_ENDPOINT},
+        {503, false, SIDEREON_ACQUISITION_FAILURE_KIND_HTTP_STATUS},
+        {0, false, SIDEREON_ACQUISITION_FAILURE_KIND_TRANSPORT},
+        {600, false, SIDEREON_ACQUISITION_FAILURE_KIND_TRANSPORT},
+    };
+    for (size_t i = 0; i < COUNT(statuses); i++) {
+        OK(sidereon_acquisition_failure_kind_from_status(statuses[i].status,
+                                                         statuses[i].credentials, &kind, &present));
+        CHECK(present == (statuses[i].kind >= 0));
+        CHECK(!present || (int)kind == statuses[i].kind);
+    }
+
+    const struct {
+        uint32_t kind;
+        int64_t number;
+        const char *code;
+    } transports[] = {
+        {SIDEREON_TRANSPORT_FAILURE_KIND_TIMEOUT, 0, "timeout"},
+        {SIDEREON_TRANSPORT_FAILURE_KIND_CONNECTION, 0, "connection"},
+        {SIDEREON_TRANSPORT_FAILURE_KIND_FTP_REFUSED, 0, "ftp_perm"},
+        {SIDEREON_TRANSPORT_FAILURE_KIND_INVALID_STATUS, 999, "http_999"},
+        {SIDEREON_TRANSPORT_FAILURE_KIND_OTHER, 0, "other"},
+    };
+    enum SidereonTransportFailureKind transport;
+    int64_t number = 1;
+    for (size_t i = 0; i < COUNT(transports); i++) {
+        OK(sidereon_transport_failure_kind_code(transports[i].kind, transports[i].number,
+                                                (uint8_t *)text, sizeof(text), &written, &required));
+        CHECK_CASE(transports[i].code, written == strlen(transports[i].code) &&
+                                           !memcmp(text, transports[i].code, written));
+        OK(sidereon_transport_failure_kind_from_code((const uint8_t *)text, written, &transport,
+                                                     &number, &present));
+        CHECK_CASE(transports[i].code, present && transport == transports[i].kind &&
+                                           number == transports[i].number);
+    }
+    OK(sidereon_transport_failure_kind_from_code((const uint8_t *)"http_503", 8, &transport,
+                                                 &number, &present));
+    CHECK(!present && number == 0);
+    REFUSED(sidereon_transport_failure_kind_code(COUNT(transports), 0, (uint8_t *)text,
+                                                 sizeof(text), &written, &required));
+
+    const char *login = "https://urs.earthdata.nasa.gov/oauth/authorize";
+    const struct {
+        uint32_t kind, source, transport;
+        uint16_t status;
+        const char *url;
+        uint32_t outcome;
+    } outcomes[] = {
+        {SIDEREON_ACQUISITION_FAILURE_KIND_AUTHENTICATION_FAILED,
+         SIDEREON_DISTRIBUTION_SOURCE_NASA_CDDIS, 99, 401, "",
+         SIDEREON_PRODUCT_SOURCE_OUTCOME_LOGIN_FAILED},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_AUTHENTICATION_REQUIRED,
+         SIDEREON_DISTRIBUTION_SOURCE_DIRECT, 99, 401, "",
+         SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_INVALID_CONTENT_TYPE,
+         SIDEREON_DISTRIBUTION_SOURCE_NASA_CDDIS, 99, 200, login,
+         SIDEREON_PRODUCT_SOURCE_OUTCOME_LOGIN_FAILED},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_INVALID_CONTENT_TYPE,
+         SIDEREON_DISTRIBUTION_SOURCE_NASA_CDDIS, 99, 200, "https://cddis.nasa.gov/archive/x",
+         SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_HTTP_STATUS, SIDEREON_DISTRIBUTION_SOURCE_DIRECT, 99, 503,
+         "", SIDEREON_PRODUCT_SOURCE_OUTCOME_UNAVAILABLE},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_HTTP_STATUS, SIDEREON_DISTRIBUTION_SOURCE_DIRECT, 99, 400,
+         "", SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_TRANSPORT, SIDEREON_DISTRIBUTION_SOURCE_DIRECT,
+         SIDEREON_TRANSPORT_FAILURE_KIND_TIMEOUT, 0, "",
+         SIDEREON_PRODUCT_SOURCE_OUTCOME_UNAVAILABLE},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_TRANSPORT, SIDEREON_DISTRIBUTION_SOURCE_DIRECT,
+         SIDEREON_TRANSPORT_FAILURE_KIND_FTP_REFUSED, 0, "",
+         SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_RETIRED_ENDPOINT, SIDEREON_DISTRIBUTION_SOURCE_DIRECT, 99,
+         410, "", SIDEREON_PRODUCT_SOURCE_OUTCOME_RETIRED},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_UNSUPPORTED_DISTRIBUTION,
+         SIDEREON_DISTRIBUTION_SOURCE_DIRECT, 99, 0, "",
+         SIDEREON_PRODUCT_SOURCE_OUTCOME_NOT_CARRIED},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_OFFLINE_CACHE_MISS, SIDEREON_DISTRIBUTION_SOURCE_DIRECT,
+         99, 0, "", SIDEREON_PRODUCT_SOURCE_OUTCOME_OFFLINE_MISS},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_PRODUCT_NOT_PUBLISHED,
+         SIDEREON_DISTRIBUTION_SOURCE_DIRECT, 99, 404, "",
+         SIDEREON_PRODUCT_SOURCE_OUTCOME_NOT_PUBLISHED},
+    };
+    for (size_t i = 0; i < COUNT(outcomes); i++) {
+        OK(sidereon_acquisition_failure_outcome(
+            outcomes[i].kind, outcomes[i].source, outcomes[i].status, outcomes[i].transport,
+            (const uint8_t *)outcomes[i].url, strlen(outcomes[i].url), &outcome));
+        CHECK_CASE(kinds[outcomes[i].kind].code, outcome == outcomes[i].outcome);
+    }
+    const uint32_t refused[][3] = {{COUNT(kinds), 0, 0},
+                                   {SIDEREON_ACQUISITION_FAILURE_KIND_TRANSPORT, 0, 99},
+                                   {SIDEREON_ACQUISITION_FAILURE_KIND_TRANSPORT, 99, 0}};
+    for (size_t i = 0; i < COUNT(refused); i++) {
+        outcome = SIDEREON_PRODUCT_SOURCE_OUTCOME_UNAVAILABLE;
+        REFUSED(sidereon_acquisition_failure_outcome(refused[i][0], refused[i][1], 0, refused[i][2],
+                                                     NULL, 0, &outcome));
+        CHECK(outcome == SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED);
+    }
+}
+
+/* Two candidates at two sources: the outcomes in the order the walk asks for
+ * them, and the step after them. */
+static void candidate_walk(void) {
+    enum {
+        ABSENT = SIDEREON_PRODUCT_SOURCE_OUTCOME_NOT_PUBLISHED,
+        UNAVAILABLE = SIDEREON_PRODUCT_SOURCE_OUTCOME_UNAVAILABLE,
+        REJECTED = SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED,
+        LOGIN = SIDEREON_PRODUCT_SOURCE_OUTCOME_LOGIN_FAILED,
+        ASK = SIDEREON_CANDIDATE_WALK_STEP_KIND_ASK,
+        STOPPED = SIDEREON_CANDIDATE_WALK_STEP_KIND_STOPPED,
+        EXHAUSTED = SIDEREON_CANDIDATE_WALK_STEP_KIND_EXHAUSTED
+    };
+    const struct {
+        const char *name;
+        size_t count;
+        SidereonCandidateAttempt attempts[4];
+        uint32_t kind;
+        size_t candidate, source;
+        bool has_attempt;
+        size_t attempt;
+    } walks[] = {
+        {"start", 0, {{0}}, ASK, 0, 0, false, 0},
+        {"second source", 1, {{0, 0, false, ABSENT}}, ASK, 0, 1, false, 0},
+        {"failed login",
+         3,
+         {{0, 0, false, ABSENT}, {0, 1, false, LOGIN}, {1, 0, false, ABSENT}},
+         EXHAUSTED, 0, 0, true, 1},
+        {"older candidate", 2, {{0, 0, false, UNAVAILABLE}, {0, 1, false, ABSENT}}, ASK, 1, 1, false, 0},
+        {"no source answers", 2, {{0, 0, false, UNAVAILABLE}, {0, 1, false, LOGIN}}, STOPPED, 0, 0, true, 0},
+        {"rejected", 2, {{0, 0, false, ABSENT}, {0, 1, false, REJECTED}}, STOPPED, 0, 0, true, 1},
+        {"nothing published",
+         4,
+         {{0, 0, false, ABSENT}, {0, 1, false, ABSENT}, {1, 0, false, ABSENT}, {1, 1, false, ABSENT}},
+         EXHAUSTED, 0, 0, false, 0},
+        /* No step says that the product is there; the outcome is not read. */
+        {"delivered", 1, {{0, 0, true, 99}}, ASK, 1, 0, false, 0},
+        {"last one delivered", 2, {{0, 0, true, 99}, {1, 0, true, 99}}, EXHAUSTED, 0, 0, false, 0},
+    };
+    SidereonCandidateWalkStep step;
+    for (size_t i = 0; i < COUNT(walks); i++) {
+        OK(sidereon_candidate_walk_step(2, 2, walks[i].attempts, walks[i].count, &step));
+        CHECK_CASE(walks[i].name, step.kind == walks[i].kind && step.candidate == walks[i].candidate &&
+                                      step.source == walks[i].source &&
+                                      step.has_attempt == walks[i].has_attempt &&
+                                      step.attempt == walks[i].attempt);
+    }
+    const SidereonCandidateAttempt other_source = {0, 1, false, ABSENT};
+    const SidereonCandidateAttempt unknown = {0, 0, false, 7};
+    REFUSED(sidereon_candidate_walk_step(2, 2, &other_source, 1, &step));
+    REFUSED(sidereon_candidate_walk_step(2, 2, &unknown, 1, &step));
+    REFUSED(sidereon_candidate_walk_step(2, 0, NULL, 0, &step));
 }
 
 /* A stub archive: whether a center has an issue of 2026-10-30. */
@@ -420,6 +696,8 @@ static void identities(void) {
 int main(void) {
     addresses();
     sources_and_centers();
+    failures();
+    candidate_walk();
     common_issue();
     identities();
     puts("acquisition smoke passed");
