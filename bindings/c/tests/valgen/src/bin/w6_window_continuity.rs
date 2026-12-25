@@ -11,7 +11,7 @@ use sidereon_core::data::{
     self as core_data, AnalysisCenter, ProductDate, ProductDateTime, ProductIdentity, ProductType,
 };
 use sidereon_core::ephemeris::{
-    check_continuity, merge, ContinuityOptions, EpochWindow, MergeOptions, OrbitClass, Sp3,
+    assess_continuity, merge, ContinuityOptions, EpochWindow, MergeOptions, OrbitClass, Sp3,
     Sp3InterpolationOptions, SpeedBound, StencilExtent,
 };
 use valgen::{read_bytes, tests_path};
@@ -101,7 +101,7 @@ fn main() {
     let options = ContinuityOptions::new(Some(SpeedBound::OrbitClass(OrbitClass::MeoGnss)), None)
         .expect("valid MEO continuity options")
         .with_interpolation_options(Sp3InterpolationOptions::default());
-    let report = check_continuity(&sp3.precise_ephemeris_samples(), &options)
+    let assessment = assess_continuity(&sp3.precise_ephemeris_samples(), &options)
         .expect("valid MEO continuity options");
     let windows = [
         ("INSIDE_DAY", epochs[24], epochs[72]),
@@ -112,7 +112,7 @@ fn main() {
     for (name, from, through) in windows {
         let window = EpochWindow::new(from, through).expect("window");
         let stencil = StencilExtent::for_sp3(&sp3).expect("stencil extent");
-        let json = window_continuity_verdict_json(report.verdict_for_window(window, stencil));
+        let json = window_continuity_verdict_json(&assessment, window, stencil);
         comment(&format!("Continuity verdict JSON for the {name} window."));
         def_str(
             &format!("W6_WINDOW_VERDICT_{name}_JSON"),
@@ -121,16 +121,15 @@ fn main() {
     }
 
     // sidereon_sp3_merge of the product alone with min_agree and
-    // clock_min_common 1, then its report's verdict over epochs 24..72.
+    // clock_min_common 1, then its report's verdict over epochs 24..72: null, as
+    // no continuity check was asked for.
     let mut merge_options = MergeOptions::default();
     merge_options.min_agree = 1;
     merge_options.clock_min_common = 1;
     let (_merged, merge_report) = merge(&[sp3.clone()], &merge_options).expect("merge");
     let window = EpochWindow::new(epochs[24], epochs[72]).expect("window");
-    let merged_json = merge_report
-        .continuity_verdict_for_window(window)
-        .map(window_continuity_verdict_json)
-        .unwrap_or(serde_json::Value::Null);
+    assert!(merge_report.continuity_verdict_for_window(window).is_none());
+    let merged_json = serde_json::Value::Null;
     comment("The merge report's continuity verdict JSON over epochs 24..72.");
     def_str(
         "W6_WINDOW_MERGE_VERDICT_JSON",

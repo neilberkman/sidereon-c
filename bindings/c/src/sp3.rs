@@ -341,6 +341,12 @@ pub enum SidereonSp3MergeCombine {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SidereonSp3MergePrecedenceScope {
     /// Select the highest-precedence source present in each cell.
+    ///
+    /// A source with a coarser spacing listed before a finer one supplies only the
+    /// cells at its own epochs, and the product alternates between two solutions
+    /// there. The continuity check then reports their difference as hold-out
+    /// residuals. List the finer source first, which needs no setting, or state a
+    /// larger base_m: see SidereonSp3OrbitResidualTolerance.
     Cell = 0,
     /// Keep one source owner for an entire satellite arc.
     SatelliteArc = 1,
@@ -403,6 +409,8 @@ pub struct SidereonSp3MergeOptions {
     /// Continuity checks for the post-condition, read when
     /// verify_continuity_enabled is 1. sidereon_sp3_merge_options_init fills
     /// the MEO GNSS settings (sidereon_sp3_continuity_options_for_orbit_class).
+    /// sidereon_sp3_merge_v2 also takes the constants and orbit limits of the
+    /// tolerance that follows the orbit.
     pub verify_continuity: SidereonSp3ContinuityOptions,
 }
 
@@ -465,6 +473,18 @@ pub struct SidereonSp3OrbitLimits {
 /// The hold-out residual tolerance that follows the interpolation error of each
 /// prediction. Fill with sidereon_sp3_orbit_residual_tolerance_init, then
 /// override fields.
+///
+/// In a product that alternates between a source with a coarser and one with a
+/// finer spacing, base_m also has to cover the difference between the two. As a
+/// rule of thumb for a 900 s and a 300 s source take 1.3 times the largest
+/// difference (position_max_m of the agreement summary of the merge). That is no
+/// guarantee: the first and last eight samples of a run can show up to 1.9 times the
+/// difference, and one that changes quickly can leave more. The price: the smallest
+/// lasting step the check finds in the middle of a run rises, from about 0.38 m with
+/// 0.2 to about 0.78 m with 0.41, for sources that differ by up to 0.32 m. Such a
+/// product can stay unattested, because the check does not judge the stretches that
+/// only the coarser source covers; windows that do not rest on them can still be
+/// accepted.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonSp3OrbitResidualTolerance {
@@ -472,7 +492,7 @@ pub struct SidereonSp3OrbitResidualTolerance {
     pub struct_size: u32,
     /// SIDEREON_SP3_ORBIT_RESIDUAL_TOLERANCE_ABI_VERSION.
     pub abi_version: u32,
-    /// Tolerance on top of the interpolation error, meters.
+    /// Tolerance on top of the interpolation error, meters. Default 0.2.
     pub base_m: f64,
     /// Factor on the bound of the interpolation error.
     pub bound_factor: f64,
@@ -2314,7 +2334,10 @@ pub unsafe extern "C" fn sidereon_sp3_stencil_extent(
 /// (`all_defects`, `all_splices`). `influencing_untested` holds the samples the
 /// residual check could not judge that the window rests on, as `untested` of
 /// `sidereon_sp3_continuity_report_json`; with any of them the decision is
-/// `"refuse"`. Standalone checks always have empty splice arrays. `orbit_class` and `residual_tolerance_m` use the same selectors as
+/// `"refuse"`. `report` is the whole report of the same check, the object
+/// `sidereon_sp3_continuity_report_json` gives for the same options;
+/// `all_defects` repeats its `defects`. Standalone checks always have empty splice
+/// arrays. `orbit_class` and `residual_tolerance_m` use the same selectors as
 /// `sidereon_sp3_check_continuity`.
 ///
 /// A defect object has `kind` (`"duplicate_epoch"`, `"single_sample_series"`,
@@ -2378,7 +2401,10 @@ pub unsafe extern "C" fn sidereon_sp3_continuity_verdict_json(
 /// (`all_defects`, `all_splices`). `influencing_untested` holds the samples the
 /// residual check could not judge that the window rests on, as `untested` of
 /// `sidereon_sp3_continuity_report_json`; with any of them the decision is
-/// `"refuse"`. Standalone checks always have empty splice arrays. `orbit_class` and `residual_tolerance_m` use the same selectors as
+/// `"refuse"`. `report` is the whole report of the same check, the object
+/// `sidereon_sp3_continuity_report_json` gives for the same options;
+/// `all_defects` repeats its `defects`. Standalone checks always have empty splice
+/// arrays. `orbit_class` and `residual_tolerance_m` use the same selectors as
 /// `sidereon_sp3_check_continuity`.
 ///
 /// A defect object has `kind` (`"duplicate_epoch"`, `"single_sample_series"`,
@@ -2675,6 +2701,7 @@ unsafe fn copy_continuity_verdict(
     let value = window_continuity_verdict_json(
         assessment.verdict_for_window(window, stencil),
         assessment.untested_influencing(window, stencil),
+        continuity_report_json(&assessment),
     );
     copy_json_value_to_c(fn_name, &value, out, out_len, out_written, out_required)
 }
@@ -4293,28 +4320,74 @@ pub unsafe extern "C" fn sidereon_sp3_merge_input_identity(
     options: *const SidereonSp3MergeOptions,
     out_identity: *mut *mut SidereonSp3MergeInputIdentity,
 ) -> SidereonStatus {
-    const FN_NAME: &str = "sidereon_sp3_merge_input_identity";
-    sp3_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
-        let out_identity = c_try!(require_out(out_identity, FN_NAME, "out_identity"));
+    sp3_merge_input_identity(
+        "sidereon_sp3_merge_input_identity",
+        contributors,
+        contributor_count,
+        options,
+        ptr::null(),
+        out_identity,
+    )
+}
+
+/// As sidereon_sp3_merge_input_identity, for the options of
+/// sidereon_sp3_merge_v2. A tolerance that function refuses is refused here too.
+/// The continuity check is not part of the identity, because it does not change
+/// the product.
+///
+/// Safety: as sidereon_sp3_merge_input_identity; `verify_orbit_tolerance` must be
+/// NULL or point to an initialized SidereonSp3OrbitResidualTolerance.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sp3_merge_input_identity_v2(
+    contributors: *const SidereonSp3ArtifactIdentity,
+    contributor_count: usize,
+    options: *const SidereonSp3MergeOptions,
+    verify_orbit_tolerance: *const SidereonSp3OrbitResidualTolerance,
+    out_identity: *mut *mut SidereonSp3MergeInputIdentity,
+) -> SidereonStatus {
+    sp3_merge_input_identity(
+        "sidereon_sp3_merge_input_identity_v2",
+        contributors,
+        contributor_count,
+        options,
+        verify_orbit_tolerance,
+        out_identity,
+    )
+}
+
+unsafe fn sp3_merge_input_identity(
+    fn_name: &str,
+    contributors: *const SidereonSp3ArtifactIdentity,
+    contributor_count: usize,
+    options: *const SidereonSp3MergeOptions,
+    verify_orbit_tolerance: *const SidereonSp3OrbitResidualTolerance,
+    out_identity: *mut *mut SidereonSp3MergeInputIdentity,
+) -> SidereonStatus {
+    sp3_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let out_identity = c_try!(require_out(out_identity, fn_name, "out_identity"));
         *out_identity = ptr::null_mut();
         let contributors = c_try!(require_slice(
             contributors,
             contributor_count,
-            FN_NAME,
+            fn_name,
             "contributors"
         ));
         let contributors = c_try!(contributors
             .iter()
             .enumerate()
             .map(|(index, contributor)| {
-                sp3_artifact_identity_from_c(FN_NAME, index, contributor)
+                sp3_artifact_identity_from_c(fn_name, index, contributor)
             })
             .collect::<Result<Vec<_>, SidereonStatus>>());
-        let options = c_try!(sp3_merge_options_from_c(FN_NAME, options));
+        let options = c_try!(sp3_merge_options_with_orbit_tolerance_from_c(
+            fn_name,
+            options,
+            verify_orbit_tolerance
+        ));
         let identity = c_try!(Sp3MergeInputIdentity::new(&contributors, &options).map_err(
             |error| {
                 set_last_error(format!(
-                    "{FN_NAME}: {}",
+                    "{fn_name}: {}",
                     sp3_merge_identity_error_detail(&error)
                 ));
                 SidereonStatus::InvalidArgument
@@ -4487,66 +4560,96 @@ pub unsafe extern "C" fn sidereon_sp3_merge(
     out_sp3: *mut *mut SidereonSp3,
     out_report: *mut *mut SidereonSp3MergeReport,
 ) -> SidereonStatus {
+    sp3_merge(
+        "sidereon_sp3_merge",
+        sources,
+        source_count,
+        options,
+        ptr::null(),
+        out_sp3,
+        out_report,
+    )
+}
+
+/// As sidereon_sp3_merge, with the constants and orbit limits of the tolerance
+/// that follows the orbit for the continuity check of the merged product.
+/// `verify_orbit_tolerance` NULL takes the defaults; otherwise
+/// `options->verify_continuity_enabled` has to be 1 and
+/// `options->verify_continuity.residual_tolerance_enabled` 2.
+///
+/// Safety: as sidereon_sp3_merge; `verify_orbit_tolerance` must be NULL or point
+/// to an initialized SidereonSp3OrbitResidualTolerance.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sp3_merge_v2(
+    sources: *const *const SidereonSp3,
+    source_count: usize,
+    options: *const SidereonSp3MergeOptions,
+    verify_orbit_tolerance: *const SidereonSp3OrbitResidualTolerance,
+    out_sp3: *mut *mut SidereonSp3,
+    out_report: *mut *mut SidereonSp3MergeReport,
+) -> SidereonStatus {
+    sp3_merge(
+        "sidereon_sp3_merge_v2",
+        sources,
+        source_count,
+        options,
+        verify_orbit_tolerance,
+        out_sp3,
+        out_report,
+    )
+}
+
+unsafe fn sp3_merge(
+    fn_name: &str,
+    sources: *const *const SidereonSp3,
+    source_count: usize,
+    options: *const SidereonSp3MergeOptions,
+    verify_orbit_tolerance: *const SidereonSp3OrbitResidualTolerance,
+    out_sp3: *mut *mut SidereonSp3,
+    out_report: *mut *mut SidereonSp3MergeReport,
+) -> SidereonStatus {
     clear_outputs!(
         [out_sp3, out_report],
-        [sources => source_count, options],
+        [sources => source_count, options, verify_orbit_tolerance],
         [crate::pointee_ranges(sources, source_count)]
     );
-    sp3_operation_boundary("sidereon_sp3_merge", SidereonStatus::Panic, || {
+    sp3_operation_boundary(fn_name, SidereonStatus::Panic, || {
         if !out_sp3.is_null() && !out_report.is_null() {
             let outputs = [
                 Some((
-                    c_try!(checked_output_range(
-                        "sidereon_sp3_merge",
-                        out_sp3,
-                        1,
-                        "out_sp3"
-                    )),
+                    c_try!(checked_output_range(fn_name, out_sp3, 1, "out_sp3")),
                     "out_sp3",
                 )),
                 Some((
-                    c_try!(checked_output_range(
-                        "sidereon_sp3_merge",
-                        out_report,
-                        1,
-                        "out_report"
-                    )),
+                    c_try!(checked_output_range(fn_name, out_report, 1, "out_report")),
                     "out_report",
                 )),
             ];
-            c_try!(reject_overlapping_optional_outputs(
-                "sidereon_sp3_merge",
-                &outputs
-            ));
+            c_try!(reject_overlapping_optional_outputs(fn_name, &outputs));
         }
-        let out_sp3 = c_try!(require_out(out_sp3, "sidereon_sp3_merge", "out_sp3"));
+        let out_sp3 = c_try!(require_out(out_sp3, fn_name, "out_sp3"));
         *out_sp3 = ptr::null_mut();
-        let out_report = c_try!(require_out(out_report, "sidereon_sp3_merge", "out_report"));
+        let out_report = c_try!(require_out(out_report, fn_name, "out_report"));
         *out_report = ptr::null_mut();
         c_try!(validate_element_count::<Sp3>(
-            "sidereon_sp3_merge",
+            fn_name,
             "source_count",
             source_count
         ));
-        let source_handles = c_try!(require_slice(
-            sources,
-            source_count,
-            "sidereon_sp3_merge",
-            "sources"
-        ));
+        let source_handles = c_try!(require_slice(sources, source_count, fn_name, "sources"));
         let mut core_sources = Vec::with_capacity(source_handles.len());
         for (idx, source) in source_handles.iter().copied().enumerate() {
-            let source = c_try!(require_ref(
-                source,
-                "sidereon_sp3_merge",
-                &format!("sources[{idx}]")
-            ));
+            let source = c_try!(require_ref(source, fn_name, &format!("sources[{idx}]")));
             core_sources.push(source.inner.clone());
         }
-        let options = c_try!(sp3_merge_options_from_c("sidereon_sp3_merge", options));
+        let options = c_try!(sp3_merge_options_with_orbit_tolerance_from_c(
+            fn_name,
+            options,
+            verify_orbit_tolerance
+        ));
         if options.combine != MergeCombine::Precedence {
             c_try!(reject_unused(
-                "sidereon_sp3_merge",
+                fn_name,
                 "combine SIDEREON_SP3_MERGE_COMBINE_PRECEDENCE",
                 &[(
                     "precedence_scope",
@@ -4556,7 +4659,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge(
         }
         let (inner, report) = c_try!(guard_core(
             || merge(&core_sources, &options),
-            |err| map_sp3_argument_error("sidereon_sp3_merge", err),
+            |err| map_sp3_argument_error(fn_name, err),
         ));
         let sp3_handle = Box::new(SidereonSp3 { inner });
         let epoch_agreement = report.per_epoch_agreement();
@@ -4575,7 +4678,8 @@ pub unsafe extern "C" fn sidereon_sp3_merge(
 ///
 /// The result is the same JSON object returned by
 /// `sidereon_sp3_continuity_verdict_json`, or JSON `null` when continuity
-/// verification was not requested for the merge. The report carries the
+/// verification was not requested for the merge. Its `report` is the object
+/// `sidereon_sp3_merge_report_continuity_json` gives, with `violations`. The report carries the
 /// merged product's interpolation nodes: a violation influences the window when
 /// the nodes the window's interpolations select include its held-out, repeated
 /// or pair-end record, or straddle a handover between two of its records
@@ -4614,6 +4718,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_continuity_verdict_json(
                 window_continuity_verdict_json(
                     continuity.verdict_for_window(window),
                     continuity.untested_influencing(window),
+                    merge_continuity_report_json(continuity),
                 )
             })
             .unwrap_or(serde_json::Value::Null);
@@ -5944,6 +6049,29 @@ unsafe fn orbit_residual_tolerance_from_c(
     Ok(out)
 }
 
+unsafe fn sp3_merge_options_with_orbit_tolerance_from_c(
+    fn_name: &str,
+    options: *const SidereonSp3MergeOptions,
+    verify_orbit_tolerance: *const SidereonSp3OrbitResidualTolerance,
+) -> Result<MergeOptions, SidereonStatus> {
+    let mut options = sp3_merge_options_from_c(fn_name, options)?;
+    if let Some(tolerance) = verify_orbit_tolerance.as_ref() {
+        let checks = options
+            .verify_continuity
+            .take_if(|checks| checks.orbit_residual_tolerance.is_some())
+            .ok_or_else(|| {
+                extra_invalid_arg(
+                    fn_name,
+                    "verify_orbit_tolerance is read only with verify_continuity_enabled 1 and \
+                     verify_continuity.residual_tolerance_enabled 2",
+                )
+            })?;
+        let tolerance = orbit_residual_tolerance_from_c(fn_name, tolerance)?;
+        options.verify_continuity = Some(checks.with_orbit_residual_tolerance(tolerance));
+    }
+    Ok(options)
+}
+
 unsafe fn continuity_options_with_orbit_tolerance_from_c(
     fn_name: &str,
     options: *const SidereonSp3ContinuityOptions,
@@ -6235,6 +6363,7 @@ pub(crate) fn merge_continuity_report_json(
 pub(crate) fn window_continuity_verdict_json(
     verdict: WindowContinuityVerdict<'_>,
     influencing_untested: Vec<&UntestedContinuitySample>,
+    report: serde_json::Value,
 ) -> serde_json::Value {
     let decision = match verdict.decision {
         WindowContinuityDecision::Accept => "accept",
@@ -6264,6 +6393,7 @@ pub(crate) fn window_continuity_verdict_json(
             .into_iter()
             .map(merge_continuity_violation_json)
             .collect::<Vec<_>>(),
+        "report": report,
     })
 }
 
@@ -7648,6 +7778,7 @@ mod window_continuity_c_tests {
         window_continuity_verdict_json(
             assessment.verdict_for_window(window, stencil),
             assessment.untested_influencing(window, stencil),
+            continuity_report_json(&assessment),
         )
     }
 
@@ -7792,7 +7923,14 @@ mod window_continuity_c_tests {
             .continuity_verdict_for_window(
                 EpochWindow::new(seam - 600.0, seam + 600.0).expect("window"),
             )
-            .map(|verdict| window_continuity_verdict_json(verdict, Vec::new()))
+            .map(|verdict| {
+                let continuity = report.inner.continuity.as_ref().expect("continuity");
+                window_continuity_verdict_json(
+                    verdict,
+                    Vec::new(),
+                    merge_continuity_report_json(continuity),
+                )
+            })
             .expect("core verdict");
         assert_eq!(verdict, expected);
         // The splice the report carries crosses the window, so it influences.
@@ -8111,10 +8249,10 @@ mod sp3_interpolation_c_tests {
 
     #[test]
     fn test_continuity_with_gap_threshold_factor() {
-        let core_report = |factor: f64| {
+        let core_assessment = |factor: f64| {
             let options = continuity_options_from_c("test", -1, 1.0, factor).expect("options");
             let core_sp3 = sidereon::load_sp3(GAPPED_SP3_BYTES).expect("core SP3");
-            check_continuity(&core_sp3.precise_ephemeris_samples(), &options)
+            assess_continuity(&core_sp3.precise_ephemeris_samples(), &options)
                 .expect("valid continuity options")
         };
         let mut sp3: *mut SidereonSp3 = ptr::null_mut();
@@ -8159,13 +8297,13 @@ mod sp3_interpolation_c_tests {
             SidereonStatus::Ok
         );
         let default_defects = defects;
-        let core_default = core_report(0.0);
+        let core_default = core_assessment(0.0);
         assert_eq!(
             (defects, checked, skipped),
             (
-                core_default.defects.len(),
-                core_default.residuals_checked,
-                core_default.residuals_skipped
+                core_default.report.defects.len(),
+                core_default.report.residuals_checked,
+                core_default.report.residuals_skipped
             )
         );
 
@@ -8183,13 +8321,13 @@ mod sp3_interpolation_c_tests {
             },
             SidereonStatus::Ok
         );
-        let core_wide = core_report(13.0);
+        let core_wide = core_assessment(13.0);
         assert_eq!(
             (defects, checked, skipped),
             (
-                core_wide.defects.len(),
-                core_wide.residuals_checked,
-                core_wide.residuals_skipped
+                core_wide.report.defects.len(),
+                core_wide.report.residuals_checked,
+                core_wide.report.residuals_skipped
             )
         );
         // A wider gap threshold bridges the hole, so fewer defects remain.
@@ -8237,7 +8375,8 @@ mod sp3_interpolation_c_tests {
         let stencil = StencilExtent::for_sp3(unsafe { &(*sp3).inner }).expect("stencil");
         let expected = serde_json::to_vec(&window_continuity_verdict_json(
             core_wide.verdict_for_window(window, stencil),
-            Vec::new(),
+            core_wide.untested_influencing(window, stencil),
+            continuity_report_json(&core_wide),
         ))
         .expect("core verdict JSON");
         assert_eq!(required, expected.len());
@@ -9743,7 +9882,46 @@ mod sp3_typed_error_abi_tests {
         );
         assert!(!identity.is_null());
         no_typed_error();
+        let stable_id = unsafe { (*identity).inner.stable_id.clone() };
         unsafe { sidereon_sp3_merge_input_identity_free(identity) };
+
+        // The tolerance of the continuity check is not part of the identity, but
+        // one the merge refuses has none.
+        let mut tolerance = MaybeUninit::uninit();
+        assert_eq!(
+            unsafe { sidereon_sp3_orbit_residual_tolerance_init(tolerance.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let mut tolerance: SidereonSp3OrbitResidualTolerance = unsafe { tolerance.assume_init() };
+        tolerance.base_m = 0.5;
+        assert_eq!(
+            unsafe {
+                sidereon_sp3_merge_input_identity_v2(
+                    &artifact,
+                    1,
+                    &options,
+                    &tolerance,
+                    &mut identity,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(unsafe { &(*identity).inner.stable_id }, &stable_id);
+        unsafe { sidereon_sp3_merge_input_identity_free(identity) };
+        tolerance.base_m = -0.5;
+        assert_eq!(
+            unsafe {
+                sidereon_sp3_merge_input_identity_v2(
+                    &artifact,
+                    1,
+                    &options,
+                    &tolerance,
+                    &mut identity,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(identity.is_null());
 
         let requested_tick = i128::MAX - 1;
         let declared_tick = Some(i128::MAX);

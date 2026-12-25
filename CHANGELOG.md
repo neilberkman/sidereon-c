@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- `report` in the JSON of every SP3 continuity verdict: the whole report of the same check, so that a caller who also wants the counts, `attested` and every sample that was not judged does not run the check again. `sidereon_sp3_continuity_verdict_json` and its other forms give the object of `sidereon_sp3_continuity_report_json`, `sidereon_sp3_merge_report_continuity_verdict_json` that of `sidereon_sp3_merge_report_continuity_json`. `all_defects` and `all_splices` stay. The JSON is longer, so a buffer of a fixed size may no longer hold it.
+- `sidereon_sp3_merge_v2` takes a `SidereonSp3OrbitResidualTolerance` for the continuity check of the merged product. With `sidereon_sp3_merge` this check only had the defaults. `sidereon_sp3_merge_input_identity_v2` takes the same argument.
+
+### Documentation
+
+- `SIDEREON_SP3_MERGE_PRECEDENCE_SCOPE_CELL` and `SidereonSp3OrbitResidualTolerance` describe products that alternate between a source with a coarser and one with a finer spacing: which order needs no setting, and which `base_m` serves for the other, with its price.
+
 ## [4.9.0] - 2026-12-24
 
 ### Changed

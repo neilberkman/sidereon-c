@@ -233,7 +233,7 @@ including NaN, return `SIDEREON_STATUS_INVALID_ARGUMENT`.
 
 - **SP3 loading**: `sidereon_sp3_load_with_gap_threshold_factor` and `sidereon_sp3_load_exact_with_gap_threshold_factor` configure the loaded product's interpolation policy. The standard `sidereon_sp3_load` and `sidereon_sp3_load_exact` delegate using the core default.
 - **Product policy queries**: `sidereon_sp3_gap_threshold_factor` writes the product's effective factor to a caller-supplied `double *`.
-- **Continuity checks**: `sidereon_sp3_check_continuity_with_gap_threshold_factor` and `sidereon_sp3_continuity_verdict_json_with_gap_threshold_factor` append the optional factor to configure `ContinuityOptions.interpolation` for hold-out residual replay.
+- **Continuity checks**: `sidereon_sp3_check_continuity_with_gap_threshold_factor` and `sidereon_sp3_continuity_verdict_json_with_gap_threshold_factor` append the optional factor to configure `ContinuityOptions.interpolation` for hold-out residual replay. The JSON of a verdict holds the whole report of the same check under `report`. `sidereon_sp3_merge_v2` takes the tolerance that follows the orbit for the check of the merged product.
 - **Precise ephemeris samples & interpolants**: `sidereon_precise_ephemeris_samples_from_samples_with_gap_threshold_factor`, `sidereon_precise_ephemeris_samples_gap_threshold_factor`, `sidereon_precise_ephemeris_interpolant_from_samples_with_gap_threshold_factor`, and `sidereon_precise_ephemeris_interpolant_gap_threshold_factor` apply and report the same policy on canonical sample-backed handles.
 - **Precise-interpolant store artifacts**: `sidereon_precise_interpolant_artifact_gap_threshold_factor` reads the factor recorded in an artifact's header.
 

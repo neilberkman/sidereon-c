@@ -6371,6 +6371,12 @@ typedef enum SidereonRtkStochasticModel {
 typedef enum SidereonSp3MergePrecedenceScope {
     /**
      * Select the highest-precedence source present in each cell.
+     *
+     * A source with a coarser spacing listed before a finer one supplies only the
+     * cells at its own epochs, and the product alternates between two solutions
+     * there. The continuity check then reports their difference as hold-out
+     * residuals. List the finer source first, which needs no setting, or state a
+     * larger base_m: see SidereonSp3OrbitResidualTolerance.
      */
     SIDEREON_SP3_MERGE_PRECEDENCE_SCOPE_CELL = 0,
     /**
@@ -37139,6 +37145,18 @@ typedef struct SidereonSp3OrbitLimits {
  * The hold-out residual tolerance that follows the interpolation error of each
  * prediction. Fill with sidereon_sp3_orbit_residual_tolerance_init, then
  * override fields.
+ *
+ * In a product that alternates between a source with a coarser and one with a
+ * finer spacing, base_m also has to cover the difference between the two. As a
+ * rule of thumb for a 900 s and a 300 s source take 1.3 times the largest
+ * difference (position_max_m of the agreement summary of the merge). That is no
+ * guarantee: the first and last eight samples of a run can show up to 1.9 times the
+ * difference, and one that changes quickly can leave more. The price: the smallest
+ * lasting step the check finds in the middle of a run rises, from about 0.38 m with
+ * 0.2 to about 0.78 m with 0.41, for sources that differ by up to 0.32 m. Such a
+ * product can stay unattested, because the check does not judge the stretches that
+ * only the coarser source covers; windows that do not rest on them can still be
+ * accepted.
  */
 typedef struct SidereonSp3OrbitResidualTolerance {
     /**
@@ -37150,7 +37168,7 @@ typedef struct SidereonSp3OrbitResidualTolerance {
      */
     uint32_t abi_version;
     /**
-     * Tolerance on top of the interpolation error, meters.
+     * Tolerance on top of the interpolation error, meters. Default 0.2.
      */
     double base_m;
     /**
@@ -37555,6 +37573,8 @@ typedef struct SidereonSp3MergeOptions {
      * Continuity checks for the post-condition, read when
      * verify_continuity_enabled is 1. sidereon_sp3_merge_options_init fills
      * the MEO GNSS settings (sidereon_sp3_continuity_options_for_orbit_class).
+     * sidereon_sp3_merge_v2 also takes the constants and orbit limits of the
+     * tolerance that follows the orbit.
      */
     struct SidereonSp3ContinuityOptions verify_continuity;
 } SidereonSp3MergeOptions;
@@ -75643,7 +75663,10 @@ enum SidereonStatus sidereon_sp3_continuity_report_json_v2(const struct Sidereon
  * (`all_defects`, `all_splices`). `influencing_untested` holds the samples the
  * residual check could not judge that the window rests on, as `untested` of
  * `sidereon_sp3_continuity_report_json`; with any of them the decision is
- * `"refuse"`. Standalone checks always have empty splice arrays. `orbit_class` and `residual_tolerance_m` use the same selectors as
+ * `"refuse"`. `report` is the whole report of the same check, the object
+ * `sidereon_sp3_continuity_report_json` gives for the same options;
+ * `all_defects` repeats its `defects`. Standalone checks always have empty splice
+ * arrays. `orbit_class` and `residual_tolerance_m` use the same selectors as
  * `sidereon_sp3_check_continuity`.
  *
  * A defect object has `kind` (`"duplicate_epoch"`, `"single_sample_series"`,
@@ -75711,7 +75734,10 @@ enum SidereonStatus sidereon_sp3_continuity_verdict_json_v2(const struct Sidereo
  * (`all_defects`, `all_splices`). `influencing_untested` holds the samples the
  * residual check could not judge that the window rests on, as `untested` of
  * `sidereon_sp3_continuity_report_json`; with any of them the decision is
- * `"refuse"`. Standalone checks always have empty splice arrays. `orbit_class` and `residual_tolerance_m` use the same selectors as
+ * `"refuse"`. `report` is the whole report of the same check, the object
+ * `sidereon_sp3_continuity_report_json` gives for the same options;
+ * `all_defects` repeats its `defects`. Standalone checks always have empty splice
+ * arrays. `orbit_class` and `residual_tolerance_m` use the same selectors as
  * `sidereon_sp3_check_continuity`.
  *
  * A defect object has `kind` (`"duplicate_epoch"`, `"single_sample_series"`,
@@ -76329,6 +76355,21 @@ enum SidereonStatus sidereon_sp3_merge_input_identity_stable_id(const struct Sid
                                                                 size_t *out_written,
                                                                 size_t *out_required);
 
+/**
+ * As sidereon_sp3_merge_input_identity, for the options of
+ * sidereon_sp3_merge_v2. A tolerance that function refuses is refused here too.
+ * The continuity check is not part of the identity, because it does not change
+ * the product.
+ *
+ * Safety: as sidereon_sp3_merge_input_identity; `verify_orbit_tolerance` must be
+ * NULL or point to an initialized SidereonSp3OrbitResidualTolerance.
+ */
+enum SidereonStatus sidereon_sp3_merge_input_identity_v2(const struct SidereonSp3ArtifactIdentity *contributors,
+                                                         size_t contributor_count,
+                                                         const struct SidereonSp3MergeOptions *options,
+                                                         const struct SidereonSp3OrbitResidualTolerance *verify_orbit_tolerance,
+                                                         struct SidereonSp3MergeInputIdentity **out_identity);
+
 enum SidereonStatus sidereon_sp3_merge_options_init(struct SidereonSp3MergeOptions *out_options);
 
 /**
@@ -76423,7 +76464,8 @@ enum SidereonStatus sidereon_sp3_merge_report_continuity_selected_nodes(const st
  *
  * The result is the same JSON object returned by
  * `sidereon_sp3_continuity_verdict_json`, or JSON `null` when continuity
- * verification was not requested for the merge. The report carries the
+ * verification was not requested for the merge. Its `report` is the object
+ * `sidereon_sp3_merge_report_continuity_json` gives, with `violations`. The report carries the
  * merged product's interpolation nodes: a violation influences the window when
  * the nodes the window's interpolations select include its held-out, repeated
  * or pair-end record, or straddle a handover between two of its records
@@ -76697,6 +76739,23 @@ enum SidereonStatus sidereon_sp3_merge_report_provenance_transitions(const struc
                                                                      size_t len,
                                                                      size_t *out_written,
                                                                      size_t *out_required);
+
+/**
+ * As sidereon_sp3_merge, with the constants and orbit limits of the tolerance
+ * that follows the orbit for the continuity check of the merged product.
+ * `verify_orbit_tolerance` NULL takes the defaults; otherwise
+ * `options->verify_continuity_enabled` has to be 1 and
+ * `options->verify_continuity.residual_tolerance_enabled` 2.
+ *
+ * Safety: as sidereon_sp3_merge; `verify_orbit_tolerance` must be NULL or point
+ * to an initialized SidereonSp3OrbitResidualTolerance.
+ */
+enum SidereonStatus sidereon_sp3_merge_v2(const struct SidereonSp3 *const *sources,
+                                          size_t source_count,
+                                          const struct SidereonSp3MergeOptions *options,
+                                          const struct SidereonSp3OrbitResidualTolerance *verify_orbit_tolerance,
+                                          struct SidereonSp3 **out_sp3,
+                                          struct SidereonSp3MergeReport **out_report);
 
 /**
  * Evaluate an SP3 precise product at a J2000 second for one satellite via the

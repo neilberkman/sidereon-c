@@ -124,7 +124,8 @@ pub fn c_literal(path: &str, marker: &str) -> String {
 }
 
 use sidereon_core::ephemeris::{
-    ContinuityDefect, MergeContinuityViolation, WindowContinuityDecision, WindowContinuityVerdict,
+    ContinuityAssessment, ContinuityDefect, EpochWindow, MergeContinuityViolation, StencilExtent,
+    UntestedContinuitySample, UntestedSampleReason, WindowContinuityDecision,
 };
 
 /// bindings/c/src/sp3.rs continuity_defect_json.
@@ -278,8 +279,55 @@ pub fn merge_continuity_violation_json(violation: &MergeContinuityViolation) -> 
     })
 }
 
-/// bindings/c/src/sp3.rs window_continuity_verdict_json.
-pub fn window_continuity_verdict_json(verdict: WindowContinuityVerdict<'_>) -> serde_json::Value {
+fn untested_samples_json<'a>(
+    samples: impl IntoIterator<Item = &'a UntestedContinuitySample>,
+) -> Vec<serde_json::Value> {
+    samples
+        .into_iter()
+        .map(|sample| {
+            let (reason, tolerance_m) = match sample.reason {
+                UntestedSampleReason::NoPrediction => ("no_prediction", None),
+                UntestedSampleReason::OutsideNodes => ("outside_nodes", None),
+                UntestedSampleReason::ToleranceAboveMaximum { tolerance_m } => {
+                    ("tolerance_above_maximum", Some(tolerance_m))
+                }
+                UntestedSampleReason::NoOrbitLimits => ("no_orbit_limits", None),
+                _ => ("unknown", None),
+            };
+            serde_json::json!({
+                "satellite": sample.sat.to_string(),
+                "epoch_j2000_s": sample.epoch_j2000_s,
+                "reason": reason,
+                "tolerance_m": tolerance_m,
+            })
+        })
+        .collect()
+}
+
+/// bindings/c/src/sp3.rs continuity_report_json.
+fn continuity_report_json(assessment: &ContinuityAssessment) -> serde_json::Value {
+    let report = &assessment.report;
+    serde_json::json!({
+        "untested": untested_samples_json(&assessment.untested),
+        "attested": report.attested(),
+        "defects": report
+            .defects
+            .iter()
+            .map(continuity_defect_json)
+            .collect::<Vec<_>>(),
+        "pairs_checked": report.pairs_checked,
+        "residuals_checked": report.residuals_checked,
+        "residuals_skipped": report.residuals_skipped,
+    })
+}
+
+/// bindings/c/src/sp3.rs window_continuity_verdict_json for a product's own check.
+pub fn window_continuity_verdict_json(
+    assessment: &ContinuityAssessment,
+    window: EpochWindow,
+    stencil: StencilExtent,
+) -> serde_json::Value {
+    let verdict = assessment.verdict_for_window(window, stencil);
     let decision = match verdict.decision {
         WindowContinuityDecision::Accept => "accept",
         WindowContinuityDecision::Refuse => "refuse",
@@ -287,8 +335,8 @@ pub fn window_continuity_verdict_json(verdict: WindowContinuityVerdict<'_>) -> s
     serde_json::json!({
         "decision": decision,
         "accepted": verdict.accepted(),
-        // The programs' products have no sample the residual check leaves open.
-        "influencing_untested": [],
+        "influencing_untested":
+            untested_samples_json(assessment.untested_influencing(window, stencil)),
         "influencing_defects": verdict
             .influencing_defects
             .into_iter()
@@ -309,6 +357,7 @@ pub fn window_continuity_verdict_json(verdict: WindowContinuityVerdict<'_>) -> s
             .into_iter()
             .map(merge_continuity_violation_json)
             .collect::<Vec<_>>(),
+        "report": continuity_report_json(assessment),
     })
 }
 
