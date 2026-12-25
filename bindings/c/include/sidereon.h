@@ -37149,14 +37149,18 @@ typedef struct SidereonSp3OrbitLimits {
  * In a product that alternates between a source with a coarser and one with a
  * finer spacing, base_m also has to cover the difference between the two. As a
  * rule of thumb for a 900 s and a 300 s source take 1.3 times the largest
- * difference (position_max_m of the agreement summary of the merge). That is no
- * guarantee: the first and last eight samples of a run can show up to 1.9 times the
- * difference, and one that changes quickly can leave more. The price: the smallest
- * lasting step the check finds in the middle of a run rises, from about 0.38 m with
- * 0.2 to about 0.78 m with 0.41, for sources that differ by up to 0.32 m. Such a
- * product can stay unattested, because the check does not judge the stretches that
- * only the coarser source covers; windows that do not rest on them can still be
- * accepted.
+ * difference. position_max_m of the agreement summary of the merge gives it only
+ * among the cells whose sources agree within the position tolerance of the merge,
+ * 0.5 m by default; sources can differ by more in the cells listed as position
+ * outliers. The factor is no guarantee: the first and last nine samples of a run
+ * can show up to about twice the difference, and one that changes quickly can
+ * leave more. base_m has to stay at or below maximum_m, 1 m by default, so for
+ * differences above about 0.77 m state both, or change the order. The price: the
+ * smallest lasting step the check finds in the middle of a run rises, from about
+ * 0.38 m with 0.2 to about 0.78 m with 0.41, for sources that differ by up to 0.32
+ * m. Such a product can stay unattested, because the check does not judge the
+ * stretches that only the coarser source covers; windows that do not rest on them
+ * can still be accepted.
  */
 typedef struct SidereonSp3OrbitResidualTolerance {
     /**
@@ -37176,7 +37180,7 @@ typedef struct SidereonSp3OrbitResidualTolerance {
      */
     double bound_factor;
     /**
-     * Largest tolerance a sample passes with, meters; at least base_m.
+     * Largest tolerance a sample passes with, meters; at least base_m. Default 1.
      */
     double maximum_m;
     /**
