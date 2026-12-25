@@ -10,10 +10,11 @@ use std::ptr;
 
 use serde_json::json;
 use sidereon_core::acquisition::{
-    self as core_acquisition, CenterAbsenceReason, CenterFailurePolicy, CenterIssueOutcome,
+    self as core_acquisition, AcquisitionFailure, AcquisitionFailureKind, CandidateAttempt,
+    CandidateWalkStep, CenterAbsenceReason, CenterFailurePolicy, CenterIssueOutcome,
     CommonIssueError, CommonIssuePlan, CommonIssueRequirement, CommonIssueStep,
     ProductCredentialScope, ProductRequestRefusal, ProductRequestTarget, ProductSourceAction,
-    ProductSourceOutcome, ProductSourceSummary,
+    ProductSourceOutcome, ProductSourceSummary, TransportFailureKind,
 };
 use sidereon_core::data::{AnalysisCenter, ProductDate, ProductDateTime, UltraIssue};
 
@@ -152,8 +153,16 @@ pub enum SidereonProductSourceOutcome {
     /// status 408, 429 or 5xx.
     Unavailable = 4,
     /// The attempt must not be covered up by another source: wrong checksum or
-    /// content, failed login, refused redirect, or failed cache write.
+    /// content, refused redirect, a cache that cannot be read or written, an HTTP
+    /// status that no other outcome names, or any other failure that is not one of
+    /// the archive's availability.
     Rejected = 5,
+    /// The login at the source failed: HTTP status 401 or 403 of a source that
+    /// takes credentials, missing or unreadable credentials, or a web page from
+    /// the login host in the place of the product. It stops the list as
+    /// `Rejected` does, but not a walk over candidates; see
+    /// sidereon_candidate_walk_step.
+    LoginFailed = 6,
 }
 
 /// What a catalog fetch does after a source gave no product.
@@ -188,9 +197,134 @@ pub struct SidereonProductSourceSummary {
     pub attempt: usize,
 }
 
+/// Why the attempt at one source gave no product.
+/// sidereon_acquisition_failure_kind_code gives the name that fetch reports use.
+/// The reason of an absent center has the same name.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidereonAcquisitionFailureKind {
+    /// HTTP status 401 and no credentials were stated, or the stated ones have no
+    /// entry for the login host.
+    AuthenticationRequired = 0,
+    /// HTTP status 401 although credentials were stated, or the stated ones could
+    /// not be read.
+    AuthenticationFailed = 1,
+    /// HTTP status 403.
+    AuthorizationDenied = 2,
+    /// The source does not have the product (yet): HTTP status 404 or FTP 550.
+    ProductNotPublished = 3,
+    /// The source has withdrawn the product or its location: HTTP status 410.
+    RetiredEndpoint = 4,
+    /// A redirect was refused.
+    RedirectPolicyFailure = 5,
+    /// The address cannot be requested.
+    MalformedUrl = 6,
+    /// No usable answer, see SidereonTransportFailureKind.
+    Transport = 7,
+    /// The HTTP client of the caller failed or gave no valid answer.
+    HttpClient = 8,
+    /// Any other HTTP status from 100 to 599.
+    HttpStatus = 9,
+    /// The content type is that of a web page and not of a product.
+    InvalidContentType = 10,
+    /// The body is an error page and not a product.
+    ErrorDocument = 11,
+    /// The body does not have the length that the header states.
+    ContentLengthMismatch = 12,
+    /// The archive or the product is larger than the limit of the caller.
+    DownloadSizeExceeded = 13,
+    /// The bytes do not have the expected checksum.
+    ChecksumMismatch = 14,
+    /// The archive cannot be decompressed.
+    Decompression = 15,
+    /// The content is not the requested product.
+    ProductValidation = 16,
+    /// An entry of the cache or a local file cannot be read.
+    CacheRead = 17,
+    /// An entry of the cache cannot be locked or written.
+    CacheWrite = 18,
+    /// The cache does not hold the product and network access was not allowed.
+    OfflineCacheMiss = 19,
+    /// The catalog has no location for the product at this source.
+    UnsupportedDistribution = 20,
+    /// Any other failure. A report states its detail as text.
+    Unclassified = 21,
+}
+
+/// Why a request got no usable answer.
+/// sidereon_transport_failure_kind_code gives the `detail` of a
+/// `transport_failure` in fetch reports.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidereonTransportFailureKind {
+    /// No data within the time limit.
+    Timeout = 0,
+    /// The connection could not be made or ended early, or an FTP server gave a
+    /// reply below 500 that is no success.
+    Connection = 1,
+    /// An FTP server refused for good, with a reply from 500 other than the 550
+    /// for a missing file.
+    FtpRefused = 2,
+    /// The answer had a number that is no HTTP status from 100 to 599.
+    InvalidStatus = 3,
+    /// Any other failure of the transport.
+    Other = 4,
+}
+
+/// One attempt of a walk over candidates.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct SidereonCandidateAttempt {
+    /// Zero-based position of the candidate, newest first.
+    pub candidate: usize,
+    /// Zero-based position of the source in the list of the caller.
+    pub source: usize,
+    /// Whether the source gave the product. `outcome` is not read then.
+    pub delivered: bool,
+    /// How the attempt ended without the product, one of
+    /// SidereonProductSourceOutcome_*.
+    pub outcome: u32,
+}
+
+/// Kind of a SidereonCandidateWalkStep.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidereonCandidateWalkStepKind {
+    /// Ask `source` for `candidate`.
+    Ask = 0,
+    /// The walk ends with the attempt named by `attempt`, which is the result: the
+    /// one that ends every walk, else the first failure, else the first attempt for
+    /// a candidate that no source carries.
+    Stopped = 1,
+    /// There is no further candidate. In a walk without a delivery no product was
+    /// found: with `has_attempt` the result is the failure of the attempt
+    /// named by `attempt`, the first one; without it no source failed and the
+    /// product is absent.
+    Exhausted = 2,
+}
+
+/// What a walk over candidates does next. Numbers are zero where the kind has no
+/// such value.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct SidereonCandidateWalkStep {
+    /// One of SidereonCandidateWalkStepKind_*.
+    pub kind: u32,
+    /// Zero-based position of the candidate to ask for.
+    pub candidate: usize,
+    /// Zero-based position of the source to ask.
+    pub source: usize,
+    /// Whether `attempt` names an attempt.
+    pub has_attempt: bool,
+    /// Zero-based position of the attempt that is the result.
+    pub attempt: usize,
+}
+
 /// What a fetch over several centers does when one center fails. A center
 /// whose product is not there never stops the fetch; see
-/// sidereon_center_absence_reason_is_failure.
+/// sidereon_center_absence_reason_is_failure. A failure of the caller's own cache
+/// is not one of a center and ends the fetch with either value; see
+/// sidereon_acquisition_failure_kind_is_own_host.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SidereonCenterFailurePolicy {
@@ -214,10 +348,40 @@ pub enum SidereonCenterAbsenceReason {
     ProductNotPublished = 3,
     /// The bytes do not have the expected checksum.
     ChecksumMismatch = 4,
-    /// The archive answered with an HTTP error status.
+    /// The archive answered with an HTTP error status that no other reason names.
     HttpStatus = 5,
     /// Any other failure. A report states its detail as text.
     Unclassified = 6,
+    /// The archive asked for a login and no credentials were stated.
+    AuthenticationRequired = 7,
+    /// The login was refused, or its credentials could not be read.
+    AuthenticationFailed = 8,
+    /// The archive answered with HTTP status 403.
+    AuthorizationDenied = 9,
+    /// The archive has withdrawn the product or its location.
+    RetiredEndpoint = 10,
+    /// A redirect of the archive was refused.
+    RedirectPolicyFailure = 11,
+    /// The address of the product cannot be requested.
+    MalformedUrl = 12,
+    /// No usable answer: timeout, failed connection or a refusal of an FTP server.
+    Transport = 13,
+    /// The HTTP client of the caller failed or gave no valid answer.
+    HttpClient = 14,
+    /// The content type is that of a web page and not of a product.
+    InvalidContentType = 15,
+    /// The body is an error page and not a product.
+    ErrorDocument = 16,
+    /// The body does not have the length that the header states.
+    ContentLengthMismatch = 17,
+    /// The archive or the product is larger than the limit of the caller.
+    DownloadSizeExceeded = 18,
+    /// The archive cannot be decompressed.
+    Decompression = 19,
+    /// The content is not the requested product.
+    ProductValidation = 20,
+    /// The catalog has no location for the product at the listed sources.
+    UnsupportedDistribution = 21,
 }
 
 /// How many of the centers must have an issue for it to be selected.
@@ -231,6 +395,8 @@ pub enum SidereonCommonIssueRequirement {
 }
 
 /// Result of asking one center for one issue.
+/// With sidereon_candidate_walk_step over the sources of the center, `Exhausted` is
+/// `Absent`, also if a source failed, and `Stopped` is `Failed`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SidereonCenterIssueOutcome {
@@ -573,14 +739,17 @@ fn source_outcome_from_c(
         v if v == C::NotCarried as u32 => ProductSourceOutcome::NotCarried,
         v if v == C::Unavailable as u32 => ProductSourceOutcome::Unavailable,
         v if v == C::Rejected as u32 => ProductSourceOutcome::Rejected,
+        v if v == C::LoginFailed as u32 => ProductSourceOutcome::LoginFailed,
         other => return Err(invalid_discriminant(op, label, other)),
     })
 }
 
 /// Decide whether a catalog fetch asks its next source.
 ///
-/// `outcome` is one of SidereonProductSourceOutcome_*. Only `Rejected` stops
-/// the list. A refused call leaves `Stop` in the output. Delegates to
+/// `outcome` is one of SidereonProductSourceOutcome_*. Only `Rejected` and
+/// `LoginFailed` stop the list. This is the rule for one exact product;
+/// sidereon_candidate_walk_step has the one for a walk over several candidates.
+/// A refused call leaves `Stop` in the output. Delegates to
 /// `sidereon_core::acquisition::catalog_source_action`.
 ///
 /// Safety: `out_action` must point to writable storage.
@@ -606,8 +775,8 @@ pub unsafe extern "C" fn sidereon_catalog_source_action(
 /// Summarize the attempts of a catalog fetch that ended without a product.
 ///
 /// `outcomes` holds one SidereonProductSourceOutcome_* value per attempt, in
-/// order. The first rejected attempt decides, else the first unavailable one,
-/// else the first retired one. Without any of these the product is absent if a
+/// order. The first attempt that stops the list decides, else the first
+/// unavailable one, else the first retired one. Without any of these the product is absent if a
 /// source that carries it was asked, else the first attempt is the failure. An
 /// empty list gives the kind `None`. Delegates to
 /// `sidereon_core::acquisition::summarize_catalog_sources`.
@@ -647,6 +816,411 @@ pub unsafe extern "C" fn sidereon_summarize_catalog_sources(
     })
 }
 
+// --- failures ------------------------------------------------------------------
+
+/// Write an optional value. Without one the output keeps its cleared value.
+unsafe fn write_present<T: Copy>(
+    op: &str,
+    out: *mut T,
+    out_name: &str,
+    out_present: *mut bool,
+    value: impl FnOnce() -> Result<Option<T>, SidereonStatus>,
+) -> SidereonStatus {
+    engine_error_operation_boundary(op, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, op, out_name));
+        let out_present = c_try!(require_out(out_present, op, "out_present"));
+        *out_present = false;
+        if let Some(value) = c_try!(value()) {
+            *out = value;
+            *out_present = true;
+        }
+        SidereonStatus::Ok
+    })
+}
+
+fn failure_kind_from_c(op: &str, value: u32) -> Result<AcquisitionFailureKind, SidereonStatus> {
+    use SidereonAcquisitionFailureKind as C;
+    Ok(match value {
+        v if v == C::AuthenticationRequired as u32 => {
+            AcquisitionFailureKind::AuthenticationRequired
+        }
+        v if v == C::AuthenticationFailed as u32 => AcquisitionFailureKind::AuthenticationFailed,
+        v if v == C::AuthorizationDenied as u32 => AcquisitionFailureKind::AuthorizationDenied,
+        v if v == C::ProductNotPublished as u32 => AcquisitionFailureKind::ProductNotPublished,
+        v if v == C::RetiredEndpoint as u32 => AcquisitionFailureKind::RetiredEndpoint,
+        v if v == C::RedirectPolicyFailure as u32 => AcquisitionFailureKind::RedirectPolicyFailure,
+        v if v == C::MalformedUrl as u32 => AcquisitionFailureKind::MalformedUrl,
+        v if v == C::Transport as u32 => AcquisitionFailureKind::Transport,
+        v if v == C::HttpClient as u32 => AcquisitionFailureKind::HttpClient,
+        v if v == C::HttpStatus as u32 => AcquisitionFailureKind::HttpStatus,
+        v if v == C::InvalidContentType as u32 => AcquisitionFailureKind::InvalidContentType,
+        v if v == C::ErrorDocument as u32 => AcquisitionFailureKind::ErrorDocument,
+        v if v == C::ContentLengthMismatch as u32 => AcquisitionFailureKind::ContentLengthMismatch,
+        v if v == C::DownloadSizeExceeded as u32 => AcquisitionFailureKind::DownloadSizeExceeded,
+        v if v == C::ChecksumMismatch as u32 => AcquisitionFailureKind::ChecksumMismatch,
+        v if v == C::Decompression as u32 => AcquisitionFailureKind::Decompression,
+        v if v == C::ProductValidation as u32 => AcquisitionFailureKind::ProductValidation,
+        v if v == C::CacheRead as u32 => AcquisitionFailureKind::CacheRead,
+        v if v == C::CacheWrite as u32 => AcquisitionFailureKind::CacheWrite,
+        v if v == C::OfflineCacheMiss as u32 => AcquisitionFailureKind::OfflineCacheMiss,
+        v if v == C::UnsupportedDistribution as u32 => {
+            AcquisitionFailureKind::UnsupportedDistribution
+        }
+        v if v == C::Unclassified as u32 => AcquisitionFailureKind::Unclassified,
+        other => return Err(invalid_discriminant(op, "kind", other)),
+    })
+}
+
+fn failure_kind_to_c(kind: AcquisitionFailureKind) -> SidereonAcquisitionFailureKind {
+    use SidereonAcquisitionFailureKind as C;
+    match kind {
+        AcquisitionFailureKind::AuthenticationRequired => C::AuthenticationRequired,
+        AcquisitionFailureKind::AuthenticationFailed => C::AuthenticationFailed,
+        AcquisitionFailureKind::AuthorizationDenied => C::AuthorizationDenied,
+        AcquisitionFailureKind::ProductNotPublished => C::ProductNotPublished,
+        AcquisitionFailureKind::RetiredEndpoint => C::RetiredEndpoint,
+        AcquisitionFailureKind::RedirectPolicyFailure => C::RedirectPolicyFailure,
+        AcquisitionFailureKind::MalformedUrl => C::MalformedUrl,
+        AcquisitionFailureKind::Transport => C::Transport,
+        AcquisitionFailureKind::HttpClient => C::HttpClient,
+        AcquisitionFailureKind::HttpStatus => C::HttpStatus,
+        AcquisitionFailureKind::InvalidContentType => C::InvalidContentType,
+        AcquisitionFailureKind::ErrorDocument => C::ErrorDocument,
+        AcquisitionFailureKind::ContentLengthMismatch => C::ContentLengthMismatch,
+        AcquisitionFailureKind::DownloadSizeExceeded => C::DownloadSizeExceeded,
+        AcquisitionFailureKind::ChecksumMismatch => C::ChecksumMismatch,
+        AcquisitionFailureKind::Decompression => C::Decompression,
+        AcquisitionFailureKind::ProductValidation => C::ProductValidation,
+        AcquisitionFailureKind::CacheRead => C::CacheRead,
+        AcquisitionFailureKind::CacheWrite => C::CacheWrite,
+        AcquisitionFailureKind::OfflineCacheMiss => C::OfflineCacheMiss,
+        AcquisitionFailureKind::UnsupportedDistribution => C::UnsupportedDistribution,
+        _ => C::Unclassified,
+    }
+}
+
+fn transport_kind_from_c(
+    op: &str,
+    label: &str,
+    value: u32,
+    number: i64,
+) -> Result<TransportFailureKind, SidereonStatus> {
+    use SidereonTransportFailureKind as C;
+    Ok(match value {
+        v if v == C::Timeout as u32 => TransportFailureKind::Timeout,
+        v if v == C::Connection as u32 => TransportFailureKind::Connection,
+        v if v == C::FtpRefused as u32 => TransportFailureKind::FtpRefused,
+        v if v == C::InvalidStatus as u32 => TransportFailureKind::InvalidStatus(number),
+        v if v == C::Other as u32 => TransportFailureKind::Other,
+        other => return Err(invalid_discriminant(op, label, other)),
+    })
+}
+
+/// Copy the stable name of a failure, as fetch reports state it.
+///
+/// `kind` is one of SidereonAcquisitionFailureKind_*. Uses the standard
+/// variable-length byte-output contract; the text is not null-terminated.
+/// Delegates to `sidereon_core::acquisition::AcquisitionFailureKind::code`.
+///
+/// Safety: `out` must point to `out_len` writable bytes, or be NULL when
+/// `out_len` is zero; both count pointers must point to writable size_t values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_acquisition_failure_kind_code(
+    kind: u32,
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_acquisition_failure_kind_code";
+    clear_outputs!([out_written, out_required; out => out_len], []);
+    copy_text(OP, out, out_len, out_written, out_required, || {
+        Ok(failure_kind_from_c(OP, kind)?.code().to_string())
+    })
+}
+
+/// Read a failure from its name. A text that is no name is not an error:
+/// `out_present` is then false.
+///
+/// Safety: `code` must point to `code_len` readable bytes, or may be NULL when
+/// `code_len` is zero; `out_kind` and `out_present` must point to writable
+/// storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_acquisition_failure_kind_from_code(
+    code: *const u8,
+    code_len: usize,
+    out_kind: *mut SidereonAcquisitionFailureKind,
+    out_present: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_acquisition_failure_kind_from_code";
+    clear_outputs!([out_kind, out_present], [code => code_len]);
+    write_present(OP, out_kind, "out_kind", out_present, || {
+        let code = require_slice(code, code_len, OP, "code")?;
+        Ok(std::str::from_utf8(code)
+            .ok()
+            .and_then(AcquisitionFailureKind::from_code)
+            .map(failure_kind_to_c))
+    })
+}
+
+/// The failure that a final HTTP status is. `out_present` is false for 200 to
+/// 299.
+///
+/// `credentials_stated` says whether the caller stated credentials. A status from
+/// 300 to 399 is final only if its redirect was refused. A number outside 100 to
+/// 599 is no HTTP status; the failure is then `Transport` with
+/// SIDEREON_TRANSPORT_FAILURE_KIND_INVALID_STATUS. Delegates to
+/// `sidereon_core::acquisition::AcquisitionFailureKind::from_status`.
+///
+/// Safety: `out_kind` and `out_present` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_acquisition_failure_kind_from_status(
+    status: u16,
+    credentials_stated: bool,
+    out_kind: *mut SidereonAcquisitionFailureKind,
+    out_present: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_acquisition_failure_kind_from_status";
+    clear_outputs!([out_kind, out_present], []);
+    write_present(OP, out_kind, "out_kind", out_present, || {
+        Ok(AcquisitionFailureKind::from_status(status, credentials_stated).map(failure_kind_to_c))
+    })
+}
+
+/// Whether the cause of a failure is on the caller's own host: the cache cannot
+/// be read, locked or written.
+///
+/// Such a failure ends the whole fetch, also with
+/// SIDEREON_CENTER_FAILURE_POLICY_RECORD. It says nothing about a center.
+///
+/// Safety: `out_is_own_host` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_acquisition_failure_kind_is_own_host(
+    kind: u32,
+    out_is_own_host: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_acquisition_failure_kind_is_own_host";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_is_own_host, OP, "out_is_own_host"));
+        *out = false;
+        *out = c_try!(failure_kind_from_c(OP, kind)).is_own_host();
+        SidereonStatus::Ok
+    })
+}
+
+/// How an attempt that failed counts for the next source and the next candidate.
+///
+/// `kind` is one of SidereonAcquisitionFailureKind_* and `source`, the source that
+/// was asked, one of SidereonDistributionSource_*. `status` is the HTTP status of
+/// the last answer, or zero. `transport` is one of SidereonTransportFailureKind_*
+/// and read for `Transport` only. `url` is the address that gave the last answer,
+/// or empty.
+///
+/// The outcome is `LoginFailed` for every failure of the login of the NASA CDDIS
+/// source, the only one that takes credentials: HTTP status 401 or 403, missing
+/// or unreadable credentials, and a web page from the login host in the place of
+/// the product. The status 401 or 403 of any other source is `Rejected`. A refused
+/// call leaves `Rejected` in the output. Delegates to
+/// `sidereon_core::acquisition::AcquisitionFailure::outcome`.
+///
+/// Safety: `url` must point to `url_len` readable bytes, or may be NULL when
+/// `url_len` is zero; `out_outcome` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_acquisition_failure_outcome(
+    kind: u32,
+    source: u32,
+    status: u16,
+    transport: u32,
+    url: *const u8,
+    url_len: usize,
+    out_outcome: *mut SidereonProductSourceOutcome,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_acquisition_failure_outcome";
+    clear_outputs!([out_outcome], [url => url_len]);
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        use SidereonProductSourceOutcome as C;
+        let out = c_try!(require_out(out_outcome, OP, "out_outcome"));
+        *out = C::Rejected;
+        let kind = c_try!(failure_kind_from_c(OP, kind));
+        let source = c_try!(source_from_c(OP, "source", source));
+        let url = c_try!(address_text(OP, "url", url, url_len));
+        let transport = match kind {
+            AcquisitionFailureKind::Transport => {
+                Some(c_try!(transport_kind_from_c(OP, "transport", transport, 0)))
+            }
+            _ => None,
+        };
+        let failure = AcquisitionFailure::new(kind, source)
+            .with_status((status != 0).then_some(status))
+            .with_transport(transport)
+            .with_url((!url.is_empty()).then_some(&*url));
+        *out = match failure.outcome() {
+            ProductSourceOutcome::NotPublished => C::NotPublished,
+            ProductSourceOutcome::OfflineMiss => C::OfflineMiss,
+            ProductSourceOutcome::Retired => C::Retired,
+            ProductSourceOutcome::NotCarried => C::NotCarried,
+            ProductSourceOutcome::Unavailable => C::Unavailable,
+            ProductSourceOutcome::LoginFailed => C::LoginFailed,
+            // An outcome of a later engine version ends the fetch as well.
+            _ => C::Rejected,
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy the stable name of a transport failure: `timeout`, `connection`,
+/// `ftp_perm`, `http_<number>` or `other`.
+///
+/// `kind` is one of SidereonTransportFailureKind_*. `number` is read for
+/// `InvalidStatus` only. Uses the standard variable-length byte-output contract;
+/// the text is not null-terminated.
+///
+/// Safety: as for sidereon_acquisition_failure_kind_code.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_transport_failure_kind_code(
+    kind: u32,
+    number: i64,
+    out: *mut u8,
+    out_len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_transport_failure_kind_code";
+    clear_outputs!([out_written, out_required; out => out_len], []);
+    copy_text(OP, out, out_len, out_written, out_required, || {
+        Ok(transport_kind_from_c(OP, "kind", kind, number)?.code())
+    })
+}
+
+/// Read a transport failure from its name. `out_number` is the number of
+/// `http_<number>`, else zero; an HTTP status from 100 to 599 is none. A text that
+/// is no name is not an error: `out_present` is then false.
+///
+/// Safety: `code` must point to `code_len` readable bytes, or may be NULL when
+/// `code_len` is zero; the outputs must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_transport_failure_kind_from_code(
+    code: *const u8,
+    code_len: usize,
+    out_kind: *mut SidereonTransportFailureKind,
+    out_number: *mut i64,
+    out_present: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_transport_failure_kind_from_code";
+    clear_outputs!([out_kind, out_number, out_present], [code => code_len]);
+    write_present(OP, out_kind, "out_kind", out_present, || {
+        use SidereonTransportFailureKind as C;
+        let out_number = require_out(out_number, OP, "out_number")?;
+        let code = require_slice(code, code_len, OP, "code")?;
+        let kind = std::str::from_utf8(code)
+            .ok()
+            .and_then(TransportFailureKind::from_code);
+        Ok(kind.map(|kind| match kind {
+            TransportFailureKind::Timeout => C::Timeout,
+            TransportFailureKind::Connection => C::Connection,
+            TransportFailureKind::FtpRefused => C::FtpRefused,
+            TransportFailureKind::InvalidStatus(number) => {
+                *out_number = number;
+                C::InvalidStatus
+            }
+            _ => C::Other,
+        }))
+    })
+}
+
+/// The next step of a walk over candidates, such as the issues of an ultra-rapid
+/// center from the newest to the oldest.
+///
+/// The caller repeats two actions: get the step, and for `Ask` ask that source and
+/// add the outcome to `attempts`. A walk ends with the first product: the caller
+/// has it, stops by itself and does not call this function again, because no step
+/// says that the product is there. Without a product it ends with another step.
+///
+/// The rule:
+///
+/// - The sources are asked for a candidate in their order. If an archive answers
+///   that it does not have the candidate and no source gives it, the walk goes on
+///   to the next candidate, also if another source failed. An older product is
+///   then returned, and the failure stands in the attempts of the report.
+/// - A source that failed with its login or was unavailable (timeout, no
+///   connection, HTTP status 408, 429 or 5xx) is not asked again in the walk of
+///   this center. The walk of another center asks it again. No entry says so for
+///   the later candidates. For them the source counts as failed.
+/// - If no archive answers that it does not have the candidate, the walk ends.
+///   This includes the failure of an only source and a candidate that no source
+///   carries. Without network access the walk goes on if the cache lacks the
+///   candidate and no source failed.
+/// - Every other failure except HTTP status 410 ends the walk at once and is its
+///   result: wrong checksum or content, a refused redirect, a final refusal of an
+///   FTP server, any other HTTP status, or a cache that cannot be read or written.
+/// - Otherwise, if no candidate gives a product, the result is the first failure.
+///   The product is absent only if no source failed.
+///
+/// A fetch of one exact product does not walk, see sidereon_catalog_source_action.
+///
+/// Only the search for a common issue calls this function again after a product.
+/// There a SidereonCommonIssuePlan names one issue after the other, and
+/// `candidate_count` grows with each. The attempts of the earlier issues of the
+/// center stay in the list, and an issue that a source gave ends with an attempt
+/// whose `delivered` is true. With such an attempt `Exhausted` says nothing about
+/// a missing product, only that the plan has to name the next issue.
+///
+/// An empty list of sources, an attempt that the walk did not ask for and an
+/// unknown outcome are refused with SIDEREON_STATUS_INVALID_ARGUMENT. Delegates to
+/// `sidereon_core::acquisition::candidate_walk_step`.
+///
+/// Safety: `attempts` must point to `attempt_count` readable values, or may be
+/// NULL when the count is zero; `out_step` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_candidate_walk_step(
+    candidate_count: usize,
+    source_count: usize,
+    attempts: *const SidereonCandidateAttempt,
+    attempt_count: usize,
+    out_step: *mut SidereonCandidateWalkStep,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_candidate_walk_step";
+    clear_outputs!([out_step], [attempts => attempt_count]);
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        use SidereonCandidateWalkStepKind as Kind;
+        let attempts = c_try!(require_slice(attempts, attempt_count, OP, "attempts"))
+            .iter()
+            .map(|attempt| {
+                Ok(if attempt.delivered {
+                    CandidateAttempt::delivered(attempt.candidate, attempt.source)
+                } else {
+                    CandidateAttempt::failed(
+                        attempt.candidate,
+                        attempt.source,
+                        source_outcome_from_c(OP, "attempts", attempt.outcome)?,
+                    )
+                })
+            })
+            .collect::<Result<Vec<_>, _>>();
+        let attempts = c_try!(attempts);
+        let out = c_try!(require_out(out_step, OP, "out_step"));
+        let step =
+            |kind: Kind, candidate, source, attempt: Option<usize>| SidereonCandidateWalkStep {
+                kind: kind as u32,
+                candidate,
+                source,
+                has_attempt: attempt.is_some(),
+                attempt: attempt.unwrap_or_default(),
+            };
+        *out = match core_acquisition::candidate_walk_step(candidate_count, source_count, &attempts)
+        {
+            Ok(CandidateWalkStep::Ask { candidate, source }) => {
+                step(Kind::Ask, candidate, source, None)
+            }
+            Ok(CandidateWalkStep::Stopped { attempt }) => step(Kind::Stopped, 0, 0, Some(attempt)),
+            Ok(CandidateWalkStep::Exhausted { failure }) => step(Kind::Exhausted, 0, 0, failure),
+            Ok(other) => return extra_invalid_arg(OP, format!("unsupported step {other:?}")),
+            Err(error) => return extra_invalid_arg(OP, error),
+        };
+        SidereonStatus::Ok
+    })
+}
+
 // --- centers -------------------------------------------------------------------
 
 /// The policy a fetch over several centers uses when the caller states none.
@@ -677,11 +1251,55 @@ fn absence_reason_from_c(op: &str, value: u32) -> Result<CenterAbsenceReason, Si
         v if v == C::ChecksumMismatch as u32 => CenterAbsenceReason::ChecksumMismatch,
         v if v == C::HttpStatus as u32 => CenterAbsenceReason::HttpStatus,
         v if v == C::Unclassified as u32 => CenterAbsenceReason::Unclassified,
+        v if v == C::AuthenticationRequired as u32 => CenterAbsenceReason::AuthenticationRequired,
+        v if v == C::AuthenticationFailed as u32 => CenterAbsenceReason::AuthenticationFailed,
+        v if v == C::AuthorizationDenied as u32 => CenterAbsenceReason::AuthorizationDenied,
+        v if v == C::RetiredEndpoint as u32 => CenterAbsenceReason::RetiredEndpoint,
+        v if v == C::RedirectPolicyFailure as u32 => CenterAbsenceReason::RedirectPolicyFailure,
+        v if v == C::MalformedUrl as u32 => CenterAbsenceReason::MalformedUrl,
+        v if v == C::Transport as u32 => CenterAbsenceReason::Transport,
+        v if v == C::HttpClient as u32 => CenterAbsenceReason::HttpClient,
+        v if v == C::InvalidContentType as u32 => CenterAbsenceReason::InvalidContentType,
+        v if v == C::ErrorDocument as u32 => CenterAbsenceReason::ErrorDocument,
+        v if v == C::ContentLengthMismatch as u32 => CenterAbsenceReason::ContentLengthMismatch,
+        v if v == C::DownloadSizeExceeded as u32 => CenterAbsenceReason::DownloadSizeExceeded,
+        v if v == C::Decompression as u32 => CenterAbsenceReason::Decompression,
+        v if v == C::ProductValidation as u32 => CenterAbsenceReason::ProductValidation,
+        v if v == C::UnsupportedDistribution as u32 => CenterAbsenceReason::UnsupportedDistribution,
         other => return Err(invalid_discriminant(op, "reason", other)),
     })
 }
 
-/// Copy the stable code of a reason, as fetch reports state it.
+fn absence_reason_to_c(reason: CenterAbsenceReason) -> SidereonCenterAbsenceReason {
+    use SidereonCenterAbsenceReason as C;
+    match reason {
+        CenterAbsenceReason::NoCandidate => C::NoCandidate,
+        CenterAbsenceReason::CatalogUnavailable => C::CatalogUnavailable,
+        CenterAbsenceReason::OfflineCacheMiss => C::OfflineCacheMiss,
+        CenterAbsenceReason::ProductNotPublished => C::ProductNotPublished,
+        CenterAbsenceReason::ChecksumMismatch => C::ChecksumMismatch,
+        CenterAbsenceReason::HttpStatus => C::HttpStatus,
+        CenterAbsenceReason::AuthenticationRequired => C::AuthenticationRequired,
+        CenterAbsenceReason::AuthenticationFailed => C::AuthenticationFailed,
+        CenterAbsenceReason::AuthorizationDenied => C::AuthorizationDenied,
+        CenterAbsenceReason::RetiredEndpoint => C::RetiredEndpoint,
+        CenterAbsenceReason::RedirectPolicyFailure => C::RedirectPolicyFailure,
+        CenterAbsenceReason::MalformedUrl => C::MalformedUrl,
+        CenterAbsenceReason::Transport => C::Transport,
+        CenterAbsenceReason::HttpClient => C::HttpClient,
+        CenterAbsenceReason::InvalidContentType => C::InvalidContentType,
+        CenterAbsenceReason::ErrorDocument => C::ErrorDocument,
+        CenterAbsenceReason::ContentLengthMismatch => C::ContentLengthMismatch,
+        CenterAbsenceReason::DownloadSizeExceeded => C::DownloadSizeExceeded,
+        CenterAbsenceReason::Decompression => C::Decompression,
+        CenterAbsenceReason::ProductValidation => C::ProductValidation,
+        CenterAbsenceReason::UnsupportedDistribution => C::UnsupportedDistribution,
+        _ => C::Unclassified,
+    }
+}
+
+/// Copy the stable code of a reason, as fetch reports state it. A reason that is
+/// also a SidereonAcquisitionFailureKind has the code of that kind.
 ///
 /// `reason` is one of SidereonCenterAbsenceReason_*. Uses the standard
 /// variable-length byte-output contract; the text is not null-terminated.
@@ -718,6 +1336,55 @@ pub unsafe extern "C" fn sidereon_center_absence_reason_is_failure(
         *out = false;
         *out = c_try!(absence_reason_from_c(OP, reason)).is_failure();
         SidereonStatus::Ok
+    })
+}
+
+/// Read a reason from its code. `unclassified`, the code of `Unclassified` up to
+/// version 4.9.0, is read too. A text that is no code is not an error:
+/// `out_present` is then false.
+///
+/// Safety: `code` must point to `code_len` readable bytes, or may be NULL when
+/// `code_len` is zero; `out_reason` and `out_present` must point to writable
+/// storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_center_absence_reason_from_code(
+    code: *const u8,
+    code_len: usize,
+    out_reason: *mut SidereonCenterAbsenceReason,
+    out_present: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_center_absence_reason_from_code";
+    clear_outputs!([out_reason, out_present], [code => code_len]);
+    write_present(OP, out_reason, "out_reason", out_present, || {
+        let code = require_slice(code, code_len, OP, "code")?;
+        Ok(std::str::from_utf8(code)
+            .ok()
+            .and_then(CenterAbsenceReason::from_code)
+            .map(absence_reason_to_c))
+    })
+}
+
+/// The reason for a center whose product could not be fetched.
+///
+/// `kind` is one of SidereonAcquisitionFailureKind_*. `out_present` is false for a
+/// failure of the caller's own host
+/// (sidereon_acquisition_failure_kind_is_own_host), which is never recorded as the
+/// absence of a center.
+///
+/// Safety: `out_reason` and `out_present` must point to writable storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_center_absence_reason_from_failure(
+    kind: u32,
+    out_reason: *mut SidereonCenterAbsenceReason,
+    out_present: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_center_absence_reason_from_failure";
+    clear_outputs!([out_reason, out_present], []);
+    write_present(OP, out_reason, "out_reason", out_present, || {
+        Ok(
+            CenterAbsenceReason::from_failure(failure_kind_from_c(OP, kind)?)
+                .map(absence_reason_to_c),
+        )
     })
 }
 

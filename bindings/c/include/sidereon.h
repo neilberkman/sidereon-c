@@ -801,6 +801,146 @@ typedef enum SidereonStatus {
     SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE = 8,
 } SidereonStatus;
 
+/**
+ * Why the attempt at one source gave no product.
+ * sidereon_acquisition_failure_kind_code gives the name that fetch reports use.
+ * The reason of an absent center has the same name.
+ */
+typedef enum SidereonAcquisitionFailureKind {
+    /**
+     * HTTP status 401 and no credentials were stated, or the stated ones have no
+     * entry for the login host.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_AUTHENTICATION_REQUIRED = 0,
+    /**
+     * HTTP status 401 although credentials were stated, or the stated ones could
+     * not be read.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_AUTHENTICATION_FAILED = 1,
+    /**
+     * HTTP status 403.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_AUTHORIZATION_DENIED = 2,
+    /**
+     * The source does not have the product (yet): HTTP status 404 or FTP 550.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_PRODUCT_NOT_PUBLISHED = 3,
+    /**
+     * The source has withdrawn the product or its location: HTTP status 410.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_RETIRED_ENDPOINT = 4,
+    /**
+     * A redirect was refused.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_REDIRECT_POLICY_FAILURE = 5,
+    /**
+     * The address cannot be requested.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_MALFORMED_URL = 6,
+    /**
+     * No usable answer, see SidereonTransportFailureKind.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_TRANSPORT = 7,
+    /**
+     * The HTTP client of the caller failed or gave no valid answer.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_HTTP_CLIENT = 8,
+    /**
+     * Any other HTTP status from 100 to 599.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_HTTP_STATUS = 9,
+    /**
+     * The content type is that of a web page and not of a product.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_INVALID_CONTENT_TYPE = 10,
+    /**
+     * The body is an error page and not a product.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_ERROR_DOCUMENT = 11,
+    /**
+     * The body does not have the length that the header states.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_CONTENT_LENGTH_MISMATCH = 12,
+    /**
+     * The archive or the product is larger than the limit of the caller.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_DOWNLOAD_SIZE_EXCEEDED = 13,
+    /**
+     * The bytes do not have the expected checksum.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_CHECKSUM_MISMATCH = 14,
+    /**
+     * The archive cannot be decompressed.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_DECOMPRESSION = 15,
+    /**
+     * The content is not the requested product.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_PRODUCT_VALIDATION = 16,
+    /**
+     * An entry of the cache or a local file cannot be read.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_CACHE_READ = 17,
+    /**
+     * An entry of the cache cannot be locked or written.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_CACHE_WRITE = 18,
+    /**
+     * The cache does not hold the product and network access was not allowed.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_OFFLINE_CACHE_MISS = 19,
+    /**
+     * The catalog has no location for the product at this source.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_UNSUPPORTED_DISTRIBUTION = 20,
+    /**
+     * Any other failure. A report states its detail as text.
+     */
+    SIDEREON_ACQUISITION_FAILURE_KIND_UNCLASSIFIED = 21,
+} SidereonAcquisitionFailureKind;
+
+/**
+ * How the attempt at one source of a catalog fetch ended without a product.
+ */
+typedef enum SidereonProductSourceOutcome {
+    /**
+     * The source does not have the product (yet).
+     */
+    SIDEREON_PRODUCT_SOURCE_OUTCOME_NOT_PUBLISHED = 0,
+    /**
+     * The cache does not hold the product and network access was not allowed.
+     */
+    SIDEREON_PRODUCT_SOURCE_OUTCOME_OFFLINE_MISS = 1,
+    /**
+     * The source has withdrawn the product or its location for good.
+     */
+    SIDEREON_PRODUCT_SOURCE_OUTCOME_RETIRED = 2,
+    /**
+     * The catalog has no location for the product at this source.
+     */
+    SIDEREON_PRODUCT_SOURCE_OUTCOME_NOT_CARRIED = 3,
+    /**
+     * The source could not be used now: timeout, connection failure, or HTTP
+     * status 408, 429 or 5xx.
+     */
+    SIDEREON_PRODUCT_SOURCE_OUTCOME_UNAVAILABLE = 4,
+    /**
+     * The attempt must not be covered up by another source: wrong checksum or
+     * content, refused redirect, a cache that cannot be read or written, an HTTP
+     * status that no other outcome names, or any other failure that is not one of
+     * the archive's availability.
+     */
+    SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED = 5,
+    /**
+     * The login at the source failed: HTTP status 401 or 403 of a source that
+     * takes credentials, missing or unreadable credentials, or a web page from
+     * the login host in the place of the product. It stops the list as
+     * `Rejected` does, but not a walk over candidates; see
+     * sidereon_candidate_walk_step.
+     */
+    SIDEREON_PRODUCT_SOURCE_OUTCOME_LOGIN_FAILED = 6,
+} SidereonProductSourceOutcome;
+
 typedef enum SidereonAlmanacEclipseKind {
     SIDEREON_ALMANAC_ECLIPSE_KIND_LUNAR_PENUMBRAL = 0,
     SIDEREON_ALMANAC_ECLIPSE_KIND_LUNAR_PARTIAL = 1,
@@ -1182,9 +1322,105 @@ typedef enum SidereonProductSourceAction {
 } SidereonProductSourceAction;
 
 /**
+ * Why one center contributes nothing to a combined product.
+ */
+typedef enum SidereonCenterAbsenceReason {
+    /**
+     * The catalog names no candidate for the center and date.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_NO_CANDIDATE = 0,
+    /**
+     * The center has no cataloged naming convention for the date.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_CATALOG_UNAVAILABLE = 1,
+    /**
+     * The cache does not hold the product and network access was not allowed.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_OFFLINE_CACHE_MISS = 2,
+    /**
+     * The archive does not have the product.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_PRODUCT_NOT_PUBLISHED = 3,
+    /**
+     * The bytes do not have the expected checksum.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_CHECKSUM_MISMATCH = 4,
+    /**
+     * The archive answered with an HTTP error status that no other reason names.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_HTTP_STATUS = 5,
+    /**
+     * Any other failure. A report states its detail as text.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_UNCLASSIFIED = 6,
+    /**
+     * The archive asked for a login and no credentials were stated.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_AUTHENTICATION_REQUIRED = 7,
+    /**
+     * The login was refused, or its credentials could not be read.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_AUTHENTICATION_FAILED = 8,
+    /**
+     * The archive answered with HTTP status 403.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_AUTHORIZATION_DENIED = 9,
+    /**
+     * The archive has withdrawn the product or its location.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_RETIRED_ENDPOINT = 10,
+    /**
+     * A redirect of the archive was refused.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_REDIRECT_POLICY_FAILURE = 11,
+    /**
+     * The address of the product cannot be requested.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_MALFORMED_URL = 12,
+    /**
+     * No usable answer: timeout, failed connection or a refusal of an FTP server.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_TRANSPORT = 13,
+    /**
+     * The HTTP client of the caller failed or gave no valid answer.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_HTTP_CLIENT = 14,
+    /**
+     * The content type is that of a web page and not of a product.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_INVALID_CONTENT_TYPE = 15,
+    /**
+     * The body is an error page and not a product.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_ERROR_DOCUMENT = 16,
+    /**
+     * The body does not have the length that the header states.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_CONTENT_LENGTH_MISMATCH = 17,
+    /**
+     * The archive or the product is larger than the limit of the caller.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_DOWNLOAD_SIZE_EXCEEDED = 18,
+    /**
+     * The archive cannot be decompressed.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_DECOMPRESSION = 19,
+    /**
+     * The content is not the requested product.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_PRODUCT_VALIDATION = 20,
+    /**
+     * The catalog has no location for the product at the listed sources.
+     */
+    SIDEREON_CENTER_ABSENCE_REASON_UNSUPPORTED_DISTRIBUTION = 21,
+} SidereonCenterAbsenceReason;
+
+/**
  * What a fetch over several centers does when one center fails. A center
  * whose product is not there never stops the fetch; see
- * sidereon_center_absence_reason_is_failure.
+ * sidereon_center_absence_reason_is_failure. A failure of the caller's own cache
+ * is not one of a center and ends the fetch with either value; see
+ * sidereon_acquisition_failure_kind_is_own_host.
  */
 typedef enum SidereonCenterFailurePolicy {
     /**
@@ -5108,6 +5344,36 @@ typedef enum SidereonTleOpsMode {
      */
     SIDEREON_TLE_OPS_MODE_IMPROVED = 1,
 } SidereonTleOpsMode;
+
+/**
+ * Why a request got no usable answer.
+ * sidereon_transport_failure_kind_code gives the `detail` of a
+ * `transport_failure` in fetch reports.
+ */
+typedef enum SidereonTransportFailureKind {
+    /**
+     * No data within the time limit.
+     */
+    SIDEREON_TRANSPORT_FAILURE_KIND_TIMEOUT = 0,
+    /**
+     * The connection could not be made or ended early, or an FTP server gave a
+     * reply below 500 that is no success.
+     */
+    SIDEREON_TRANSPORT_FAILURE_KIND_CONNECTION = 1,
+    /**
+     * An FTP server refused for good, with a reply from 500 other than the 550
+     * for a missing file.
+     */
+    SIDEREON_TRANSPORT_FAILURE_KIND_FTP_REFUSED = 2,
+    /**
+     * The answer had a number that is no HTTP status from 100 to 599.
+     */
+    SIDEREON_TRANSPORT_FAILURE_KIND_INVALID_STATUS = 3,
+    /**
+     * Any other failure of the transport.
+     */
+    SIDEREON_TRANSPORT_FAILURE_KIND_OTHER = 4,
+} SidereonTransportFailureKind;
 
 /**
  * Dense subproblem solver used by trust-region least squares.
@@ -10383,38 +10649,6 @@ typedef enum SidereonSp3ResidualToleranceKind {
 } SidereonSp3ResidualToleranceKind;
 
 /**
- * How the attempt at one source of a catalog fetch ended without a product.
- */
-typedef enum SidereonProductSourceOutcome {
-    /**
-     * The source does not have the product (yet).
-     */
-    SIDEREON_PRODUCT_SOURCE_OUTCOME_NOT_PUBLISHED = 0,
-    /**
-     * The cache does not hold the product and network access was not allowed.
-     */
-    SIDEREON_PRODUCT_SOURCE_OUTCOME_OFFLINE_MISS = 1,
-    /**
-     * The source has withdrawn the product or its location for good.
-     */
-    SIDEREON_PRODUCT_SOURCE_OUTCOME_RETIRED = 2,
-    /**
-     * The catalog has no location for the product at this source.
-     */
-    SIDEREON_PRODUCT_SOURCE_OUTCOME_NOT_CARRIED = 3,
-    /**
-     * The source could not be used now: timeout, connection failure, or HTTP
-     * status 408, 429 or 5xx.
-     */
-    SIDEREON_PRODUCT_SOURCE_OUTCOME_UNAVAILABLE = 4,
-    /**
-     * The attempt must not be covered up by another source: wrong checksum or
-     * content, failed login, refused redirect, or failed cache write.
-     */
-    SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED = 5,
-} SidereonProductSourceOutcome;
-
-/**
  * Kind of a SidereonProductSourceSummary.
  */
 typedef enum SidereonProductSourceSummaryKind {
@@ -10433,40 +10667,6 @@ typedef enum SidereonProductSourceSummaryKind {
 } SidereonProductSourceSummaryKind;
 
 /**
- * Why one center contributes nothing to a combined product.
- */
-typedef enum SidereonCenterAbsenceReason {
-    /**
-     * The catalog names no candidate for the center and date.
-     */
-    SIDEREON_CENTER_ABSENCE_REASON_NO_CANDIDATE = 0,
-    /**
-     * The center has no cataloged naming convention for the date.
-     */
-    SIDEREON_CENTER_ABSENCE_REASON_CATALOG_UNAVAILABLE = 1,
-    /**
-     * The cache does not hold the product and network access was not allowed.
-     */
-    SIDEREON_CENTER_ABSENCE_REASON_OFFLINE_CACHE_MISS = 2,
-    /**
-     * The archive does not have the product.
-     */
-    SIDEREON_CENTER_ABSENCE_REASON_PRODUCT_NOT_PUBLISHED = 3,
-    /**
-     * The bytes do not have the expected checksum.
-     */
-    SIDEREON_CENTER_ABSENCE_REASON_CHECKSUM_MISMATCH = 4,
-    /**
-     * The archive answered with an HTTP error status.
-     */
-    SIDEREON_CENTER_ABSENCE_REASON_HTTP_STATUS = 5,
-    /**
-     * Any other failure. A report states its detail as text.
-     */
-    SIDEREON_CENTER_ABSENCE_REASON_UNCLASSIFIED = 6,
-} SidereonCenterAbsenceReason;
-
-/**
  * How many of the centers must have an issue for it to be selected.
  */
 typedef enum SidereonCommonIssueRequirement {
@@ -10482,6 +10682,8 @@ typedef enum SidereonCommonIssueRequirement {
 
 /**
  * Result of asking one center for one issue.
+ * With sidereon_candidate_walk_step over the sources of the center, `Exhausted` is
+ * `Absent`, also if a source failed, and `Stopped` is `Failed`.
  */
 typedef enum SidereonCenterIssueOutcome {
     /**
@@ -10516,6 +10718,29 @@ typedef enum SidereonCommonIssueStepKind {
      */
     SIDEREON_COMMON_ISSUE_STEP_KIND_EXHAUSTED = 2,
 } SidereonCommonIssueStepKind;
+
+/**
+ * Kind of a SidereonCandidateWalkStep.
+ */
+typedef enum SidereonCandidateWalkStepKind {
+    /**
+     * Ask `source` for `candidate`.
+     */
+    SIDEREON_CANDIDATE_WALK_STEP_KIND_ASK = 0,
+    /**
+     * The walk ends with the attempt named by `attempt`, which is the result: the
+     * one that ends every walk, else the first failure, else the first attempt for
+     * a candidate that no source carries.
+     */
+    SIDEREON_CANDIDATE_WALK_STEP_KIND_STOPPED = 1,
+    /**
+     * There is no further candidate. In a walk without a delivery no product was
+     * found: with `has_attempt` the result is the failure of the attempt
+     * named by `attempt`, the first one; without it no source failed and the
+     * product is absent.
+     */
+    SIDEREON_CANDIDATE_WALK_STEP_KIND_EXHAUSTED = 2,
+} SidereonCandidateWalkStepKind;
 
 /**
  * Combined Allan-family estimator curves. Opaque to C. Create with
@@ -16210,6 +16435,56 @@ typedef struct SidereonRtkRinexArcOptions {
      */
     bool include_prediction_time;
 } SidereonRtkRinexArcOptions;
+
+/**
+ * One attempt of a walk over candidates.
+ */
+typedef struct SidereonCandidateAttempt {
+    /**
+     * Zero-based position of the candidate, newest first.
+     */
+    size_t candidate;
+    /**
+     * Zero-based position of the source in the list of the caller.
+     */
+    size_t source;
+    /**
+     * Whether the source gave the product. `outcome` is not read then.
+     */
+    bool delivered;
+    /**
+     * How the attempt ended without the product, one of
+     * SidereonProductSourceOutcome_*.
+     */
+    uint32_t outcome;
+} SidereonCandidateAttempt;
+
+/**
+ * What a walk over candidates does next. Numbers are zero where the kind has no
+ * such value.
+ */
+typedef struct SidereonCandidateWalkStep {
+    /**
+     * One of SidereonCandidateWalkStepKind_*.
+     */
+    uint32_t kind;
+    /**
+     * Zero-based position of the candidate to ask for.
+     */
+    size_t candidate;
+    /**
+     * Zero-based position of the source to ask.
+     */
+    size_t source;
+    /**
+     * Whether `attempt` names an attempt.
+     */
+    bool has_attempt;
+    /**
+     * Zero-based position of the attempt that is the result.
+     */
+    size_t attempt;
+} SidereonCandidateWalkStep;
 
 /**
  * Versioned decode options for CCSDS CDS binary time codes.
@@ -40916,6 +41191,91 @@ enum SidereonStatus sidereon_acceleration_partials_position_only(const double *w
 struct SidereonAccelerationPartials sidereon_acceleration_partials_zeros(void);
 
 /**
+ * Copy the stable name of a failure, as fetch reports state it.
+ *
+ * `kind` is one of SidereonAcquisitionFailureKind_*. Uses the standard
+ * variable-length byte-output contract; the text is not null-terminated.
+ * Delegates to `sidereon_core::acquisition::AcquisitionFailureKind::code`.
+ *
+ * Safety: `out` must point to `out_len` writable bytes, or be NULL when
+ * `out_len` is zero; both count pointers must point to writable size_t values.
+ */
+enum SidereonStatus sidereon_acquisition_failure_kind_code(uint32_t kind,
+                                                           uint8_t *out,
+                                                           size_t out_len,
+                                                           size_t *out_written,
+                                                           size_t *out_required);
+
+/**
+ * Read a failure from its name. A text that is no name is not an error:
+ * `out_present` is then false.
+ *
+ * Safety: `code` must point to `code_len` readable bytes, or may be NULL when
+ * `code_len` is zero; `out_kind` and `out_present` must point to writable
+ * storage.
+ */
+enum SidereonStatus sidereon_acquisition_failure_kind_from_code(const uint8_t *code,
+                                                                size_t code_len,
+                                                                enum SidereonAcquisitionFailureKind *out_kind,
+                                                                bool *out_present);
+
+/**
+ * The failure that a final HTTP status is. `out_present` is false for 200 to
+ * 299.
+ *
+ * `credentials_stated` says whether the caller stated credentials. A status from
+ * 300 to 399 is final only if its redirect was refused. A number outside 100 to
+ * 599 is no HTTP status; the failure is then `Transport` with
+ * SIDEREON_TRANSPORT_FAILURE_KIND_INVALID_STATUS. Delegates to
+ * `sidereon_core::acquisition::AcquisitionFailureKind::from_status`.
+ *
+ * Safety: `out_kind` and `out_present` must point to writable storage.
+ */
+enum SidereonStatus sidereon_acquisition_failure_kind_from_status(uint16_t status,
+                                                                  bool credentials_stated,
+                                                                  enum SidereonAcquisitionFailureKind *out_kind,
+                                                                  bool *out_present);
+
+/**
+ * Whether the cause of a failure is on the caller's own host: the cache cannot
+ * be read, locked or written.
+ *
+ * Such a failure ends the whole fetch, also with
+ * SIDEREON_CENTER_FAILURE_POLICY_RECORD. It says nothing about a center.
+ *
+ * Safety: `out_is_own_host` must point to writable storage.
+ */
+enum SidereonStatus sidereon_acquisition_failure_kind_is_own_host(uint32_t kind,
+                                                                  bool *out_is_own_host);
+
+/**
+ * How an attempt that failed counts for the next source and the next candidate.
+ *
+ * `kind` is one of SidereonAcquisitionFailureKind_* and `source`, the source that
+ * was asked, one of SidereonDistributionSource_*. `status` is the HTTP status of
+ * the last answer, or zero. `transport` is one of SidereonTransportFailureKind_*
+ * and read for `Transport` only. `url` is the address that gave the last answer,
+ * or empty.
+ *
+ * The outcome is `LoginFailed` for every failure of the login of the NASA CDDIS
+ * source, the only one that takes credentials: HTTP status 401 or 403, missing
+ * or unreadable credentials, and a web page from the login host in the place of
+ * the product. The status 401 or 403 of any other source is `Rejected`. A refused
+ * call leaves `Rejected` in the output. Delegates to
+ * `sidereon_core::acquisition::AcquisitionFailure::outcome`.
+ *
+ * Safety: `url` must point to `url_len` readable bytes, or may be NULL when
+ * `url_len` is zero; `out_outcome` must point to writable storage.
+ */
+enum SidereonStatus sidereon_acquisition_failure_outcome(uint32_t kind,
+                                                         uint32_t source,
+                                                         uint16_t status,
+                                                         uint32_t transport,
+                                                         const uint8_t *url,
+                                                         size_t url_len,
+                                                         enum SidereonProductSourceOutcome *out_outcome);
+
+/**
  * Fill *out with the engine's defaults: the default sample rate and Doppler
  * search.
  *
@@ -43850,6 +44210,57 @@ enum SidereonStatus sidereon_build_rinex_rtk_arc(const struct SidereonSp3 *sp3,
                                                  struct SidereonRtkRinexArc **out_arc);
 
 /**
+ * The next step of a walk over candidates, such as the issues of an ultra-rapid
+ * center from the newest to the oldest.
+ *
+ * The caller repeats two actions: get the step, and for `Ask` ask that source and
+ * add the outcome to `attempts`. A walk ends with the first product: the caller
+ * has it, stops by itself and does not call this function again, because no step
+ * says that the product is there. Without a product it ends with another step.
+ *
+ * The rule:
+ *
+ * - The sources are asked for a candidate in their order. If an archive answers
+ *   that it does not have the candidate and no source gives it, the walk goes on
+ *   to the next candidate, also if another source failed. An older product is
+ *   then returned, and the failure stands in the attempts of the report.
+ * - A source that failed with its login or was unavailable (timeout, no
+ *   connection, HTTP status 408, 429 or 5xx) is not asked again in the walk of
+ *   this center. The walk of another center asks it again. No entry says so for
+ *   the later candidates. For them the source counts as failed.
+ * - If no archive answers that it does not have the candidate, the walk ends.
+ *   This includes the failure of an only source and a candidate that no source
+ *   carries. Without network access the walk goes on if the cache lacks the
+ *   candidate and no source failed.
+ * - Every other failure except HTTP status 410 ends the walk at once and is its
+ *   result: wrong checksum or content, a refused redirect, a final refusal of an
+ *   FTP server, any other HTTP status, or a cache that cannot be read or written.
+ * - Otherwise, if no candidate gives a product, the result is the first failure.
+ *   The product is absent only if no source failed.
+ *
+ * A fetch of one exact product does not walk, see sidereon_catalog_source_action.
+ *
+ * Only the search for a common issue calls this function again after a product.
+ * There a SidereonCommonIssuePlan names one issue after the other, and
+ * `candidate_count` grows with each. The attempts of the earlier issues of the
+ * center stay in the list, and an issue that a source gave ends with an attempt
+ * whose `delivered` is true. With such an attempt `Exhausted` says nothing about
+ * a missing product, only that the plan has to name the next issue.
+ *
+ * An empty list of sources, an attempt that the walk did not ask for and an
+ * unknown outcome are refused with SIDEREON_STATUS_INVALID_ARGUMENT. Delegates to
+ * `sidereon_core::acquisition::candidate_walk_step`.
+ *
+ * Safety: `attempts` must point to `attempt_count` readable values, or may be
+ * NULL when the count is zero; `out_step` must point to writable storage.
+ */
+enum SidereonStatus sidereon_candidate_walk_step(size_t candidate_count,
+                                                 size_t source_count,
+                                                 const struct SidereonCandidateAttempt *attempts,
+                                                 size_t attempt_count,
+                                                 struct SidereonCandidateWalkStep *out_step);
+
+/**
  * Copy the core carrier-band label into out.
  */
 enum SidereonStatus sidereon_carrier_band_label(uint32_t band,
@@ -43936,8 +44347,10 @@ enum SidereonStatus sidereon_carrier_wide_lane_wavelength(double f1_hz, double f
 /**
  * Decide whether a catalog fetch asks its next source.
  *
- * `outcome` is one of SidereonProductSourceOutcome_*. Only `Rejected` stops
- * the list. A refused call leaves `Stop` in the output. Delegates to
+ * `outcome` is one of SidereonProductSourceOutcome_*. Only `Rejected` and
+ * `LoginFailed` stop the list. This is the rule for one exact product;
+ * sidereon_candidate_walk_step has the one for a walk over several candidates.
+ * A refused call leaves `Stop` in the output. Delegates to
  * `sidereon_core::acquisition::catalog_source_action`.
  *
  * Safety: `out_action` must point to writable storage.
@@ -44434,7 +44847,8 @@ enum SidereonStatus sidereon_celestrak_tle_record_equal(const struct SidereonCel
                                                         bool *out);
 
 /**
- * Copy the stable code of a reason, as fetch reports state it.
+ * Copy the stable code of a reason, as fetch reports state it. A reason that is
+ * also a SidereonAcquisitionFailureKind has the code of that kind.
  *
  * `reason` is one of SidereonCenterAbsenceReason_*. Uses the standard
  * variable-length byte-output contract; the text is not null-terminated.
@@ -44447,6 +44861,34 @@ enum SidereonStatus sidereon_center_absence_reason_code(uint32_t reason,
                                                         size_t out_len,
                                                         size_t *out_written,
                                                         size_t *out_required);
+
+/**
+ * Read a reason from its code. `unclassified`, the code of `Unclassified` up to
+ * version 4.9.0, is read too. A text that is no code is not an error:
+ * `out_present` is then false.
+ *
+ * Safety: `code` must point to `code_len` readable bytes, or may be NULL when
+ * `code_len` is zero; `out_reason` and `out_present` must point to writable
+ * storage.
+ */
+enum SidereonStatus sidereon_center_absence_reason_from_code(const uint8_t *code,
+                                                             size_t code_len,
+                                                             enum SidereonCenterAbsenceReason *out_reason,
+                                                             bool *out_present);
+
+/**
+ * The reason for a center whose product could not be fetched.
+ *
+ * `kind` is one of SidereonAcquisitionFailureKind_*. `out_present` is false for a
+ * failure of the caller's own host
+ * (sidereon_acquisition_failure_kind_is_own_host), which is never recorded as the
+ * absence of a center.
+ *
+ * Safety: `out_reason` and `out_present` must point to writable storage.
+ */
+enum SidereonStatus sidereon_center_absence_reason_from_failure(uint32_t kind,
+                                                                enum SidereonCenterAbsenceReason *out_reason,
+                                                                bool *out_present);
 
 /**
  * Whether a center with this reason failed, as opposed to not having the
@@ -79288,8 +79730,8 @@ enum SidereonStatus sidereon_sub_solar_point(const double *sun_ecef,
  * Summarize the attempts of a catalog fetch that ended without a product.
  *
  * `outcomes` holds one SidereonProductSourceOutcome_* value per attempt, in
- * order. The first rejected attempt decides, else the first unavailable one,
- * else the first retired one. Without any of these the product is absent if a
+ * order. The first attempt that stops the list decides, else the first
+ * unavailable one, else the first retired one. Without any of these the product is absent if a
  * source that carries it was asked, else the first attempt is the failure. An
  * empty list gives the kind `None`. Delegates to
  * `sidereon_core::acquisition::summarize_catalog_sources`.
@@ -82005,6 +82447,37 @@ void sidereon_track_rts_history_free(struct SidereonTrackRtsHistory *history);
 enum SidereonStatus sidereon_trajectory_sample_equal(struct SidereonTrajectorySample left,
                                                      struct SidereonTrajectorySample right,
                                                      bool *out);
+
+/**
+ * Copy the stable name of a transport failure: `timeout`, `connection`,
+ * `ftp_perm`, `http_<number>` or `other`.
+ *
+ * `kind` is one of SidereonTransportFailureKind_*. `number` is read for
+ * `InvalidStatus` only. Uses the standard variable-length byte-output contract;
+ * the text is not null-terminated.
+ *
+ * Safety: as for sidereon_acquisition_failure_kind_code.
+ */
+enum SidereonStatus sidereon_transport_failure_kind_code(uint32_t kind,
+                                                         int64_t number,
+                                                         uint8_t *out,
+                                                         size_t out_len,
+                                                         size_t *out_written,
+                                                         size_t *out_required);
+
+/**
+ * Read a transport failure from its name. `out_number` is the number of
+ * `http_<number>`, else zero; an HTTP status from 100 to 599 is none. A text that
+ * is no name is not an error: `out_present` is then false.
+ *
+ * Safety: `code` must point to `code_len` readable bytes, or may be NULL when
+ * `code_len` is zero; the outputs must point to writable storage.
+ */
+enum SidereonStatus sidereon_transport_failure_kind_from_code(const uint8_t *code,
+                                                              size_t code_len,
+                                                              enum SidereonTransportFailureKind *out_kind,
+                                                              int64_t *out_number,
+                                                              bool *out_present);
 
 /**
  * Copy the base (all-rows) solve summary into *out_summary.
