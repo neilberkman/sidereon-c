@@ -20,5 +20,5 @@ publish = false
 [workspace]
 
 [dependencies]
-sidereon-core = { git = "https://github.com/neilberkman/sidereon", rev = "be3d1b7c6354112139644bf5135fc03affb28409" }
+sidereon-core = "=4.9.0"
 serde_json = "1"
