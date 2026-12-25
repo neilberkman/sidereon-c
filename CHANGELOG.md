@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [4.11.0] - 2026-12-25
+
+### Changed
+
+- Depend on the published `sidereon` and `sidereon-core` 4.11.0 releases and `trust-region-least-squares` 0.15.0.
+- The scenario determinism fingerprint from `sidereon_scenario_simulation_summary` and the JSON bytes from `sidereon_scenario_simulation_json` include the engine version. Both change with 4.11.0 even for identical scenario inputs.
+
 ## [4.10.0] - 2026-12-25
 
 ### Added

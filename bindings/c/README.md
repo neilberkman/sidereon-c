@@ -1,6 +1,6 @@
 # sidereon (C)
 
-Version 4.10.0 uses the published `sidereon` and `sidereon-core` 4.10.0 releases.
+Version 4.11.0 uses the published `sidereon` and `sidereon-core` 4.11.0 releases.
 
 A C-ABI binding over the Sidereon GNSS positioning engine. It is a thin interface
 in the C idiom: opaque handles, integer status codes, and caller-allocated output
@@ -1467,7 +1467,7 @@ reference point, for one) rounds each operation separately, as Rust does.
 
 ## Reference data
 
-Generated reference values use the published Sidereon engine 4.10.0.
+Generated reference values use the published Sidereon engine 4.11.0.
 The smoke checks pin Klobuchar and IONEX delays to RTKLIB demo5, a default
 J2 propagation arc to Orekit 13.1.10 and Hipparchus 4.0.3, and Doppler
 range rates and shifts to Skyfield 1.54. SciPy supplies trust-region
