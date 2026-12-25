@@ -154,12 +154,12 @@ static void addresses(void) {
 
 static void sources_and_centers(void) {
     enum SidereonProductSourceAction action;
-    for (uint32_t outcome = 0; outcome <= SIDEREON_PRODUCT_SOURCE_OUTCOME_LOGIN_FAILED; outcome++) {
+    for (uint32_t outcome = 0; outcome <= SIDEREON_PRODUCT_SOURCE_OUTCOME_CACHE_FAILED; outcome++) {
         OK(sidereon_catalog_source_action(outcome, &action));
         CHECK((action == SIDEREON_PRODUCT_SOURCE_ACTION_STOP) ==
               (outcome >= SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED));
     }
-    REFUSED(sidereon_catalog_source_action(7, &action));
+    REFUSED(sidereon_catalog_source_action(8, &action));
     CHECK(action == SIDEREON_PRODUCT_SOURCE_ACTION_STOP);
 
     enum {
@@ -189,7 +189,7 @@ static void sources_and_centers(void) {
         OK(sidereon_summarize_catalog_sources(lists[i].outcomes, lists[i].count, &summary));
         CHECK(summary.kind == lists[i].kind && summary.attempt == lists[i].attempt);
     }
-    const uint32_t unknown[] = {ABSENT, 7};
+    const uint32_t unknown[] = {ABSENT, 8};
     REFUSED(sidereon_summarize_catalog_sources(unknown, 2, &summary));
 
     enum SidereonCenterFailurePolicy policy = SIDEREON_CENTER_FAILURE_POLICY_RECORD;
@@ -428,6 +428,10 @@ static void failures(void) {
         {SIDEREON_ACQUISITION_FAILURE_KIND_PRODUCT_NOT_PUBLISHED,
          SIDEREON_DISTRIBUTION_SOURCE_DIRECT, 99, 404, "",
          SIDEREON_PRODUCT_SOURCE_OUTCOME_NOT_PUBLISHED},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_CACHE_READ, SIDEREON_DISTRIBUTION_SOURCE_DIRECT, 99, 0,
+         "", SIDEREON_PRODUCT_SOURCE_OUTCOME_CACHE_FAILED},
+        {SIDEREON_ACQUISITION_FAILURE_KIND_CACHE_WRITE, SIDEREON_DISTRIBUTION_SOURCE_NASA_CDDIS, 99,
+         0, "", SIDEREON_PRODUCT_SOURCE_OUTCOME_CACHE_FAILED},
     };
     for (size_t i = 0; i < COUNT(outcomes); i++) {
         OK(sidereon_acquisition_failure_outcome(
@@ -454,6 +458,8 @@ static void candidate_walk(void) {
         UNAVAILABLE = SIDEREON_PRODUCT_SOURCE_OUTCOME_UNAVAILABLE,
         REJECTED = SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED,
         LOGIN = SIDEREON_PRODUCT_SOURCE_OUTCOME_LOGIN_FAILED,
+        OFFLINE = SIDEREON_PRODUCT_SOURCE_OUTCOME_OFFLINE_MISS,
+        CACHE = SIDEREON_PRODUCT_SOURCE_OUTCOME_CACHE_FAILED,
         ASK = SIDEREON_CANDIDATE_WALK_STEP_KIND_ASK,
         STOPPED = SIDEREON_CANDIDATE_WALK_STEP_KIND_STOPPED,
         EXHAUSTED = SIDEREON_CANDIDATE_WALK_STEP_KIND_EXHAUSTED
@@ -475,7 +481,21 @@ static void candidate_walk(void) {
          EXHAUSTED, 0, 0, true, 1},
         {"older candidate", 2, {{0, 0, false, UNAVAILABLE}, {0, 1, false, ABSENT}}, ASK, 1, 1, false, 0},
         {"no source answers", 2, {{0, 0, false, UNAVAILABLE}, {0, 1, false, LOGIN}}, STOPPED, 0, 0, true, 0},
-        {"rejected", 2, {{0, 0, false, ABSENT}, {0, 1, false, REJECTED}}, STOPPED, 0, 0, true, 1},
+        /* A rejected attempt goes on to the older candidate only after a source
+         * that does not have the newer one, and both sources are asked there. */
+        {"rejected", 2, {{0, 0, false, ABSENT}, {0, 1, false, REJECTED}}, ASK, 1, 0, false, 0},
+        {"rejected, second source again",
+         3,
+         {{0, 0, false, ABSENT}, {0, 1, false, REJECTED}, {1, 0, false, ABSENT}},
+         ASK, 1, 1, false, 0},
+        {"rejected twice",
+         4,
+         {{0, 0, false, ABSENT}, {0, 1, false, REJECTED}, {1, 0, false, ABSENT}, {1, 1, false, REJECTED}},
+         EXHAUSTED, 0, 0, true, 1},
+        {"rejected offline", 2, {{0, 0, false, OFFLINE}, {0, 1, false, REJECTED}}, ASK, 1, 0, false, 0},
+        {"rejected first", 1, {{0, 0, false, REJECTED}}, STOPPED, 0, 0, true, 0},
+        {"rejected after a failure", 2, {{0, 0, false, UNAVAILABLE}, {0, 1, false, REJECTED}}, STOPPED, 0, 0, true, 1},
+        {"own cache", 2, {{0, 0, false, ABSENT}, {0, 1, false, CACHE}}, STOPPED, 0, 0, true, 1},
         {"nothing published",
          4,
          {{0, 0, false, ABSENT}, {0, 1, false, ABSENT}, {1, 0, false, ABSENT}, {1, 1, false, ABSENT}},
@@ -493,7 +513,7 @@ static void candidate_walk(void) {
                                       step.attempt == walks[i].attempt);
     }
     const SidereonCandidateAttempt other_source = {0, 1, false, ABSENT};
-    const SidereonCandidateAttempt unknown = {0, 0, false, 7};
+    const SidereonCandidateAttempt unknown = {0, 0, false, 8};
     REFUSED(sidereon_candidate_walk_step(2, 2, &other_source, 1, &step));
     REFUSED(sidereon_candidate_walk_step(2, 2, &unknown, 1, &step));
     REFUSED(sidereon_candidate_walk_step(2, 0, NULL, 0, &step));
