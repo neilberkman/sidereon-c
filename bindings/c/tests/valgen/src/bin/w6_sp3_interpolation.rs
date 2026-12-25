@@ -7,9 +7,9 @@ mod shared;
 
 use shared::*;
 use sidereon_core::ephemeris::{
-    check_continuity, ContinuityOptions, EpochWindow, MmapPreciseEphemerisInterpolant,
-    PreciseEphemerisInterpolant, PreciseEphemerisSamples, Sp3, Sp3InterpolationOptions,
-    StencilExtent,
+    assess_continuity, check_continuity, ContinuityOptions, EpochWindow,
+    MmapPreciseEphemerisInterpolant, PreciseEphemerisInterpolant, PreciseEphemerisSamples, Sp3,
+    Sp3InterpolationOptions, StencilExtent,
 };
 use sidereon_core::observables::{ObservableEphemerisSource, ObservableStateElementStatus};
 use sidereon_core::GnssSatelliteId;
@@ -77,12 +77,12 @@ fn main() {
     let verdict_options = ContinuityOptions::new(None, Some(1.0))
         .expect("valid continuity options")
         .with_interpolation_options(options(13.0).expect("options"));
-    let report = check_continuity(&sp3.precise_ephemeris_samples(), &verdict_options)
+    let assessment = assess_continuity(&sp3.precise_ephemeris_samples(), &verdict_options)
         .expect("valid continuity options");
     let window = EpochWindow::new(HOLE_MIDPOINT_J2000_S - 100.0, HOLE_MIDPOINT_J2000_S + 100.0)
         .expect("window");
     let stencil = StencilExtent::for_sp3(&sp3).expect("stencil");
-    let verdict = window_continuity_verdict_json(report.verdict_for_window(window, stencil));
+    let verdict = window_continuity_verdict_json(&assessment, window, stencil);
     comment("Continuity verdict JSON with factor 13 over the hole midpoint +/- 100 s.");
     def_str(
         "W6_SP3I_WIDE_VERDICT_JSON",

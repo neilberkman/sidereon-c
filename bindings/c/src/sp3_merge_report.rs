@@ -2662,8 +2662,12 @@ mod tests {
                 crate::sp3::window_continuity_verdict_json(
                     core_assessment.verdict_for_window(window, stencil),
                     core_assessment.untested_influencing(window, stencil),
+                    crate::sp3::continuity_report_json(&core_assessment),
                 )
             );
+            // The report of the verdict is that of the separate check.
+            assert_eq!(verdict["report"], json);
+            assert_eq!(verdict["all_defects"], json["defects"]);
         }
         // Every adjacent pair moves faster than 1 m/s.
         let explicit_report = sidereon_core::ephemeris::check_continuity(
@@ -2749,6 +2753,129 @@ mod tests {
         fixed.residual_tolerance_enabled = SidereonSp3ResidualToleranceKind::Fixed as u8;
         fixed.residual_tolerance_m = 1.0;
         assert_eq!(refused(&fixed, &tolerance), SidereonStatus::InvalidArgument);
+    }
+
+    #[test]
+    fn the_merge_check_takes_the_orbit_tolerance_and_its_verdict_the_report() {
+        // Every third epoch comes from a source displaced by 0.3 m, which leaves
+        // residuals of up to 1.9 times that at the ends of the run.
+        let coarse: Vec<usize> = (0..72).step_by(3).collect();
+        let fine: Vec<usize> = (0..72).collect();
+        let sources = [
+            SidereonSp3 {
+                inner: product(&coarse, 0.3, |_, _| Record::Full),
+            },
+            SidereonSp3 {
+                inner: product(&fine, 0.0, |_, _| Record::Full),
+            },
+        ];
+        let pointers = [&sources[0] as *const SidereonSp3, &sources[1]];
+        let mut options = coverage_precedence(SidereonSp3MergePrecedenceScope::Cell);
+        options.target_epoch_interval_s_enabled = 0;
+        options.verify_continuity_enabled = 1;
+        let mut tolerance = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            unsafe { sidereon_sp3_orbit_residual_tolerance_init(tolerance.as_mut_ptr()) },
+            SidereonStatus::Ok
+        );
+        let mut tolerance: SidereonSp3OrbitResidualTolerance = unsafe { tolerance.assume_init() };
+        let run = |options: &SidereonSp3MergeOptions,
+                   tolerance: *const SidereonSp3OrbitResidualTolerance| {
+            let (mut sp3, mut report) = (ptr::null_mut(), ptr::null_mut());
+            let status = unsafe {
+                crate::sp3::sidereon_sp3_merge_v2(
+                    pointers.as_ptr(),
+                    2,
+                    options,
+                    tolerance,
+                    &mut sp3,
+                    &mut report,
+                )
+            };
+            if status != SidereonStatus::Ok {
+                assert!(sp3.is_null() && report.is_null());
+                return Err(status);
+            }
+            Ok(unsafe { (Box::from_raw(sp3), Box::from_raw(report)) })
+        };
+        let json = |bytes: Vec<u8>| -> serde_json::Value {
+            serde_json::from_slice(&bytes).expect("continuity JSON")
+        };
+        let mut defects = Vec::new();
+        for (base_m, pointer) in [(0.2, false), (0.2, true), (0.62, true)] {
+            tolerance.base_m = base_m;
+            let pointer = if pointer {
+                &raw const tolerance
+            } else {
+                ptr::null()
+            };
+            let (sp3, report) = run(&options, pointer).expect("merge");
+            let checked = json(unsafe {
+                rows(|out, len, w, r| {
+                    crate::sp3::sidereon_sp3_merge_report_continuity_json(&*report, out, len, w, r)
+                })
+            });
+            // The check inside the merge is the check of the product it wrote.
+            let alone = json(unsafe {
+                rows(|out, len, w, r| {
+                    sidereon_sp3_continuity_report_json_v2(
+                        &*sp3,
+                        &options.verify_continuity,
+                        pointer,
+                        out,
+                        len,
+                        w,
+                        r,
+                    )
+                })
+            });
+            for (field, value) in alone.as_object().expect("report") {
+                assert_eq!(&checked[field], value, "{field}");
+            }
+            let epochs = sp3.inner.epochs_j2000_seconds();
+            let verdict = json(unsafe {
+                rows(|out, len, w, r| {
+                    crate::sp3::sidereon_sp3_merge_report_continuity_verdict_json(
+                        &*report, epochs[20], epochs[40], out, len, w, r,
+                    )
+                })
+            });
+            assert_eq!(verdict["report"], checked);
+            assert_eq!(verdict["all_defects"], checked["defects"]);
+            let product_verdict = json(unsafe {
+                rows(|out, len, w, r| {
+                    crate::sp3::sidereon_sp3_continuity_verdict_json_v2(
+                        &*sp3,
+                        &options.verify_continuity,
+                        pointer,
+                        epochs[20],
+                        epochs[40],
+                        out,
+                        len,
+                        w,
+                        r,
+                    )
+                })
+            });
+            assert_eq!(product_verdict["report"], alone);
+            defects.push(checked["defects"].as_array().expect("defects").len());
+        }
+        assert!(defects[0] > 0, "{defects:?}");
+        assert_eq!(defects[1], defects[0]);
+        assert_eq!(defects[2], 0);
+
+        options.verify_continuity.residual_tolerance_enabled =
+            SidereonSp3ResidualToleranceKind::Off as u8;
+        assert!(matches!(
+            run(&options, &tolerance),
+            Err(SidereonStatus::InvalidArgument)
+        ));
+        options.verify_continuity_enabled = 0;
+        assert!(matches!(
+            run(&options, &tolerance),
+            Err(SidereonStatus::InvalidArgument)
+        ));
+        assert!(run(&options, ptr::null()).is_ok());
     }
 
     // --- continuity options -----------------------------------------------------
