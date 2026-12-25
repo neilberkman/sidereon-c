@@ -926,9 +926,9 @@ typedef enum SidereonProductSourceOutcome {
     SIDEREON_PRODUCT_SOURCE_OUTCOME_UNAVAILABLE = 4,
     /**
      * The attempt must not be covered up by another source: wrong checksum or
-     * content, refused redirect, a cache that cannot be read or written, an HTTP
-     * status that no other outcome names, or any other failure that is not one of
-     * the archive's availability.
+     * content, refused redirect, an HTTP status that no other outcome names, or any
+     * other failure that is not one of the archive's availability. It stops the
+     * list, but not every walk over candidates; see sidereon_candidate_walk_step.
      */
     SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED = 5,
     /**
@@ -939,6 +939,11 @@ typedef enum SidereonProductSourceOutcome {
      * sidereon_candidate_walk_step.
      */
     SIDEREON_PRODUCT_SOURCE_OUTCOME_LOGIN_FAILED = 6,
+    /**
+     * The caller's own cache cannot be read, locked or written. It says nothing
+     * about the source, stops the list and ends every walk.
+     */
+    SIDEREON_PRODUCT_SOURCE_OUTCOME_CACHE_FAILED = 7,
 } SidereonProductSourceOutcome;
 
 typedef enum SidereonAlmanacEclipseKind {
@@ -10728,9 +10733,9 @@ typedef enum SidereonCandidateWalkStepKind {
      */
     SIDEREON_CANDIDATE_WALK_STEP_KIND_ASK = 0,
     /**
-     * The walk ends with the attempt named by `attempt`, which is the result: the
-     * one that ends every walk, else the first failure, else the first attempt for
-     * a candidate that no source carries.
+     * The walk ends with the attempt named by `attempt`, which is the result: a
+     * rejected one or a failure of the cache that ends it at once, else the first
+     * failure, else the first attempt for a candidate that no source carries.
      */
     SIDEREON_CANDIDATE_WALK_STEP_KIND_STOPPED = 1,
     /**
@@ -41260,8 +41265,9 @@ enum SidereonStatus sidereon_acquisition_failure_kind_is_own_host(uint32_t kind,
  * The outcome is `LoginFailed` for every failure of the login of the NASA CDDIS
  * source, the only one that takes credentials: HTTP status 401 or 403, missing
  * or unreadable credentials, and a web page from the login host in the place of
- * the product. The status 401 or 403 of any other source is `Rejected`. A refused
- * call leaves `Rejected` in the output. Delegates to
+ * the product. The status 401 or 403 of any other source is `Rejected`.
+ * `CacheRead` and `CacheWrite` are `CacheFailed`. A refused call leaves
+ * `Rejected` in the output. Delegates to
  * `sidereon_core::acquisition::AcquisitionFailure::outcome`.
  *
  * Safety: `url` must point to `url_len` readable bytes, or may be NULL when
@@ -44232,9 +44238,15 @@ enum SidereonStatus sidereon_build_rinex_rtk_arc(const struct SidereonSp3 *sp3,
  *   This includes the failure of an only source and a candidate that no source
  *   carries. Without network access the walk goes on if the cache lacks the
  *   candidate and no source failed.
- * - Every other failure except HTTP status 410 ends the walk at once and is its
- *   result: wrong checksum or content, a refused redirect, a final refusal of an
- *   FTP server, any other HTTP status, or a cache that cannot be read or written.
+ * - A rejected attempt is a wrong checksum or content, a refused redirect, a final
+ *   refusal of an FTP server, or any other HTTP status except 410. No further
+ *   source is asked for that candidate. If an earlier source answered that it does
+ *   not have the candidate, the walk goes on to the next one and asks this source
+ *   again there. Without network access it also does if the cache lacks the
+ *   candidate for an earlier source and none before failed. Otherwise the walk ends
+ *   at once, with this failure as its result.
+ * - A cache that cannot be read or written always ends the walk at once and is its
+ *   result.
  * - Otherwise, if no candidate gives a product, the result is the first failure.
  *   The product is absent only if no source failed.
  *
@@ -44347,9 +44359,10 @@ enum SidereonStatus sidereon_carrier_wide_lane_wavelength(double f1_hz, double f
 /**
  * Decide whether a catalog fetch asks its next source.
  *
- * `outcome` is one of SidereonProductSourceOutcome_*. Only `Rejected` and
- * `LoginFailed` stop the list. This is the rule for one exact product;
- * sidereon_candidate_walk_step has the one for a walk over several candidates.
+ * `outcome` is one of SidereonProductSourceOutcome_*. Only `Rejected`,
+ * `LoginFailed` and `CacheFailed` stop the list. This is the rule for one exact
+ * product; sidereon_candidate_walk_step has the one for a walk over several
+ * candidates, in which `LoginFailed` and `Rejected` do not always end the walk.
  * A refused call leaves `Stop` in the output. Delegates to
  * `sidereon_core::acquisition::catalog_source_action`.
  *

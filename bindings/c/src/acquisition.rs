@@ -153,9 +153,9 @@ pub enum SidereonProductSourceOutcome {
     /// status 408, 429 or 5xx.
     Unavailable = 4,
     /// The attempt must not be covered up by another source: wrong checksum or
-    /// content, refused redirect, a cache that cannot be read or written, an HTTP
-    /// status that no other outcome names, or any other failure that is not one of
-    /// the archive's availability.
+    /// content, refused redirect, an HTTP status that no other outcome names, or any
+    /// other failure that is not one of the archive's availability. It stops the
+    /// list, but not every walk over candidates; see sidereon_candidate_walk_step.
     Rejected = 5,
     /// The login at the source failed: HTTP status 401 or 403 of a source that
     /// takes credentials, missing or unreadable credentials, or a web page from
@@ -163,6 +163,9 @@ pub enum SidereonProductSourceOutcome {
     /// `Rejected` does, but not a walk over candidates; see
     /// sidereon_candidate_walk_step.
     LoginFailed = 6,
+    /// The caller's own cache cannot be read, locked or written. It says nothing
+    /// about the source, stops the list and ends every walk.
+    CacheFailed = 7,
 }
 
 /// What a catalog fetch does after a source gave no product.
@@ -292,9 +295,9 @@ pub struct SidereonCandidateAttempt {
 pub enum SidereonCandidateWalkStepKind {
     /// Ask `source` for `candidate`.
     Ask = 0,
-    /// The walk ends with the attempt named by `attempt`, which is the result: the
-    /// one that ends every walk, else the first failure, else the first attempt for
-    /// a candidate that no source carries.
+    /// The walk ends with the attempt named by `attempt`, which is the result: a
+    /// rejected one or a failure of the cache that ends it at once, else the first
+    /// failure, else the first attempt for a candidate that no source carries.
     Stopped = 1,
     /// There is no further candidate. In a walk without a delivery no product was
     /// found: with `has_attempt` the result is the failure of the attempt
@@ -740,15 +743,17 @@ fn source_outcome_from_c(
         v if v == C::Unavailable as u32 => ProductSourceOutcome::Unavailable,
         v if v == C::Rejected as u32 => ProductSourceOutcome::Rejected,
         v if v == C::LoginFailed as u32 => ProductSourceOutcome::LoginFailed,
+        v if v == C::CacheFailed as u32 => ProductSourceOutcome::CacheFailed,
         other => return Err(invalid_discriminant(op, label, other)),
     })
 }
 
 /// Decide whether a catalog fetch asks its next source.
 ///
-/// `outcome` is one of SidereonProductSourceOutcome_*. Only `Rejected` and
-/// `LoginFailed` stop the list. This is the rule for one exact product;
-/// sidereon_candidate_walk_step has the one for a walk over several candidates.
+/// `outcome` is one of SidereonProductSourceOutcome_*. Only `Rejected`,
+/// `LoginFailed` and `CacheFailed` stop the list. This is the rule for one exact
+/// product; sidereon_candidate_walk_step has the one for a walk over several
+/// candidates, in which `LoginFailed` and `Rejected` do not always end the walk.
 /// A refused call leaves `Stop` in the output. Delegates to
 /// `sidereon_core::acquisition::catalog_source_action`.
 ///
@@ -1019,8 +1024,9 @@ pub unsafe extern "C" fn sidereon_acquisition_failure_kind_is_own_host(
 /// The outcome is `LoginFailed` for every failure of the login of the NASA CDDIS
 /// source, the only one that takes credentials: HTTP status 401 or 403, missing
 /// or unreadable credentials, and a web page from the login host in the place of
-/// the product. The status 401 or 403 of any other source is `Rejected`. A refused
-/// call leaves `Rejected` in the output. Delegates to
+/// the product. The status 401 or 403 of any other source is `Rejected`.
+/// `CacheRead` and `CacheWrite` are `CacheFailed`. A refused call leaves
+/// `Rejected` in the output. Delegates to
 /// `sidereon_core::acquisition::AcquisitionFailure::outcome`.
 ///
 /// Safety: `url` must point to `url_len` readable bytes, or may be NULL when
@@ -1061,8 +1067,9 @@ pub unsafe extern "C" fn sidereon_acquisition_failure_outcome(
             ProductSourceOutcome::NotCarried => C::NotCarried,
             ProductSourceOutcome::Unavailable => C::Unavailable,
             ProductSourceOutcome::LoginFailed => C::LoginFailed,
-            // An outcome of a later engine version ends the fetch as well.
-            _ => C::Rejected,
+            ProductSourceOutcome::Rejected => C::Rejected,
+            ProductSourceOutcome::CacheFailed => C::CacheFailed,
+            other => return extra_invalid_arg(OP, format!("unsupported outcome {other:?}")),
         };
         SidereonStatus::Ok
     })
@@ -1150,9 +1157,15 @@ pub unsafe extern "C" fn sidereon_transport_failure_kind_from_code(
 ///   This includes the failure of an only source and a candidate that no source
 ///   carries. Without network access the walk goes on if the cache lacks the
 ///   candidate and no source failed.
-/// - Every other failure except HTTP status 410 ends the walk at once and is its
-///   result: wrong checksum or content, a refused redirect, a final refusal of an
-///   FTP server, any other HTTP status, or a cache that cannot be read or written.
+/// - A rejected attempt is a wrong checksum or content, a refused redirect, a final
+///   refusal of an FTP server, or any other HTTP status except 410. No further
+///   source is asked for that candidate. If an earlier source answered that it does
+///   not have the candidate, the walk goes on to the next one and asks this source
+///   again there. Without network access it also does if the cache lacks the
+///   candidate for an earlier source and none before failed. Otherwise the walk ends
+///   at once, with this failure as its result.
+/// - A cache that cannot be read or written always ends the walk at once and is its
+///   result.
 /// - Otherwise, if no candidate gives a product, the result is the first failure.
 ///   The product is absent only if no source failed.
 ///
