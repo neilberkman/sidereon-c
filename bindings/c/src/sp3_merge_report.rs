@@ -2758,7 +2758,7 @@ mod tests {
     #[test]
     fn the_merge_check_takes_the_orbit_tolerance_and_its_verdict_the_report() {
         // Every third epoch comes from a source displaced by 0.3 m, which leaves
-        // residuals of up to 1.9 times that at the ends of the run.
+        // residuals of up to about twice that at the ends of the run.
         let coarse: Vec<usize> = (0..72).step_by(3).collect();
         let fine: Vec<usize> = (0..72).collect();
         let sources = [
