@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.10.0] - 2026-12-25
+
 ### Added
 
 - `report` in the JSON of every SP3 continuity verdict: the whole report of the same check, so that a caller who also wants the counts, `attested` and every sample that was not judged does not run the check again. `sidereon_sp3_continuity_verdict_json` and its other forms give the object of `sidereon_sp3_continuity_report_json`, `sidereon_sp3_merge_report_continuity_verdict_json` that of `sidereon_sp3_merge_report_continuity_json`. `all_defects` and `all_splices` stay. The JSON is longer, so a buffer of a fixed size may no longer hold it.
@@ -13,6 +15,8 @@
 
 ### Changed
 
+- Depend on the published `sidereon` and `sidereon-core` 4.10.0 releases and `trust-region-least-squares` 0.15.0.
+- The scenario determinism fingerprint from `sidereon_scenario_simulation_summary` and the JSON bytes from `sidereon_scenario_simulation_json` include the engine version. Both change with 4.10.0 even for identical scenario inputs.
 - `sidereon_center_absence_reason_code` gives `unclassified_failure` for `SIDEREON_CENTER_ABSENCE_REASON_UNCLASSIFIED`, the name of this failure in fetch reports, instead of `unclassified`. `sidereon_center_absence_reason_from_code` reads both.
 
 ### Documentation
