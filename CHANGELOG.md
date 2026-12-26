@@ -2,12 +2,16 @@
 
 ## [Unreleased]
 
+## [4.12.0] - 2026-12-25
+
 ### Added
 
 - `SIDEREON_PRODUCT_SOURCE_OUTCOME_CACHE_FAILED`: the caller's own cache cannot be read, locked or written. It stops the source list in `sidereon_catalog_source_action` and ends every walk, as before. A `switch` without a default does not cover it.
 
 ### Changed
 
+- Depend on the published `sidereon` and `sidereon-core` 4.12.0 releases and `trust-region-least-squares` 0.15.0.
+- The scenario determinism fingerprint from `sidereon_scenario_simulation_summary` and the JSON bytes from `sidereon_scenario_simulation_json` include the engine version. Both change with 4.12.0 even for identical scenario inputs.
 - `sidereon_acquisition_failure_outcome` gives `SIDEREON_PRODUCT_SOURCE_OUTCOME_CACHE_FAILED` for `SIDEREON_ACQUISITION_FAILURE_KIND_CACHE_READ` and `SIDEREON_ACQUISITION_FAILURE_KIND_CACHE_WRITE`, which were `SIDEREON_PRODUCT_SOURCE_OUTCOME_REJECTED`.
 - `sidereon_candidate_walk_step`: a rejected attempt (wrong checksum or content, refused redirect, final refusal of an FTP server, any other HTTP status) no longer ends the walk if an earlier source answered that it does not have the candidate. The walk goes on to the next candidate and asks both sources there. The same holds without network access if the cache lacks the candidate for an earlier source and none before failed. Without a product the first failure is the result. The walk ended there before, so a second source could cost a center the older products of the first one. A rejection at the first source, or without such an answer before it, still ends the walk. The rule of `sidereon_catalog_source_action` for one exact product is unchanged.
 
