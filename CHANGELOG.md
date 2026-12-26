@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [4.13.0] - 2026-12-26
+
+### Changed
+
+- Depend on the published `sidereon` and `sidereon-core` 4.13.0 releases and `trust-region-least-squares` 0.15.0.
+- The scenario determinism fingerprint from `sidereon_scenario_simulation_summary` and the JSON bytes from `sidereon_scenario_simulation_json` include the engine version. Both change with 4.13.0 even for identical scenario inputs.
+
 ### Fixed
 
 - `sidereon_sgp4_tle_fit_omm` and `sidereon_sgp4_tle_fit_result_payload`: the epoch of a message made from fitted elements states a whole second if the split Julian date of the elements is the one nearest to that second. With a split from midnight it was up to 8 ps beside the second for one whole second in eight, and for half of those in the second before. The epoch is now the shortest decimal that stands for the split Julian date, or the nearest femtosecond where that takes more than 15 digits. SGP4 with a message read back from its text can change. Where the epoch has whole microseconds, the message gets the epoch split that python-sgp4 makes of it, less than a microsecond from the fitted one, and B\* as stated. With more digits it is read as a TLE, with B\* rounded to five digits.
