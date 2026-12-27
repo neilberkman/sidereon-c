@@ -791,6 +791,39 @@ mod tests {
     }
 
     #[test]
+    fn fitted_tle_epoch_is_the_same_for_every_split() {
+        for shift in [0.0, 0.25, 0.5, -0.25, 0.75, 1.0] {
+            let mut samples = existing_fit_samples();
+            for sample in &mut samples {
+                sample.jd_whole += shift;
+                sample.jd_fraction -= shift;
+            }
+            unsafe {
+                let config = valid_config(None);
+                let mut fit = ptr::null_mut();
+                assert_eq!(
+                    sidereon_sgp4_fit_tle(samples.as_ptr(), samples.len(), &config, &mut fit),
+                    SidereonStatus::Ok,
+                    "{shift}"
+                );
+                let mut lines = std::mem::MaybeUninit::<SidereonTleLines>::uninit();
+                assert_eq!(
+                    sidereon_sgp4_tle_fit_lines(fit, lines.as_mut_ptr()),
+                    SidereonStatus::Ok
+                );
+                sidereon_sgp4_tle_fit_free(fit);
+                let line1 = lines.assume_init().line1;
+                let line1 = std::ffi::CStr::from_ptr(line1.bytes.as_ptr());
+                assert_eq!(
+                    &line1.to_str().unwrap()[18..32],
+                    &ISS_LINE1[18..32],
+                    "{shift}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn fitted_omm_keeps_supplied_header() {
         unsafe {
             let samples = existing_fit_samples();
