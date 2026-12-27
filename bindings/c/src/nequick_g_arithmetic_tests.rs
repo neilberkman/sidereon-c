@@ -670,9 +670,7 @@ fn with_broadcast_cases(epoch: &Epoch, run: impl FnOnce(Vec<Case<'_>>)) {
 
 /// Every case with the SP3 source, for `epoch`.
 fn with_sp3_cases(epoch: &Epoch, run: impl FnOnce(Vec<Case<'_>>)) {
-    let handle = SidereonSp3 {
-        inner: Sp3::parse(SP3).expect("SP3 fixture"),
-    };
+    let handle = SidereonSp3::new(Sp3::parse(SP3).expect("SP3 fixture"));
     let source = &handle.inner;
     let c = epoch.c_inputs();
     let inputs = unsafe { build_spp_solve_inputs_v3("test", &c) }.expect("valid inputs");

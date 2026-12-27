@@ -199,12 +199,7 @@ pub unsafe extern "C" fn sidereon_select_sp3_over_range(
             match select_sp3_over_range(&set, start_epoch_j2000_s, end_epoch_j2000_s, policy) {
                 Ok(selection) => {
                     *out_metadata = staleness_metadata_to_c(selection.metadata());
-                    write_boxed_handle(
-                        out_selection,
-                        SidereonSp3 {
-                            inner: selection.sp3().clone(),
-                        },
-                    );
+                    write_boxed_handle(out_selection, SidereonSp3::new(selection.sp3().clone()));
                     SidereonSelectionStatus::Ok
                 }
                 Err(err) => map_selection_error("sidereon_select_sp3_over_range", &err),

@@ -1543,9 +1543,7 @@ mod tests {
     ) {
         let handles: Vec<SidereonSp3> = sources
             .iter()
-            .map(|inner| SidereonSp3 {
-                inner: inner.clone(),
-            })
+            .map(|inner| SidereonSp3::new(inner.clone()))
             .collect();
         let pointers: Vec<*const SidereonSp3> = handles.iter().map(|h| h as *const _).collect();
         let mut merged = ptr::null_mut();
@@ -2455,9 +2453,7 @@ mod tests {
             merge_both(&[coverage_source(0, 12, 0.0)], &options);
         assert_eq!(merged.inner.epochs, core_merged.epochs);
         options.target_epoch_interval_s = 1.0e-9;
-        let source = SidereonSp3 {
-            inner: coverage_source(0, 12, 0.0),
-        };
+        let source = SidereonSp3::new(coverage_source(0, 12, 0.0));
         let pointers = [&source as *const SidereonSp3];
         let mut out_sp3 = ptr::null_mut();
         let mut out_report = ptr::null_mut();
@@ -2524,18 +2520,16 @@ mod tests {
     #[test]
     fn coverage_of_a_product_reports_spans_and_gaps_per_channel() {
         let indices = [0, 1, 2, 3, 4, 6, 7, 8];
-        let sp3 = SidereonSp3 {
-            inner: product(&indices, 0.0, |prn, index| match (prn, index) {
-                (1, _) => Record::Full,
-                (2, 2 | 3) => Record::Absent,
-                (2, _) => Record::Full,
-                (3, 7 | 8) => Record::NoClock,
-                (3, _) => Record::Full,
-                (4, 0 | 1) => Record::ClockOnly,
-                (4, _) => Record::Full,
-                (_, _) => Record::Absent,
-            }),
-        };
+        let sp3 = SidereonSp3::new(product(&indices, 0.0, |prn, index| match (prn, index) {
+            (1, _) => Record::Full,
+            (2, 2 | 3) => Record::Absent,
+            (2, _) => Record::Full,
+            (3, 7 | 8) => Record::NoClock,
+            (3, _) => Record::Full,
+            (4, 0 | 1) => Record::ClockOnly,
+            (4, _) => Record::Full,
+            (_, _) => Record::Absent,
+        }));
         assert_coverage_matches_core(&sp3);
         let coverage = coverage_of(&sp3);
         let mut grid = unsafe { std::mem::zeroed::<SidereonSp3EpochGrid>() };
@@ -2590,9 +2584,7 @@ mod tests {
 
     #[test]
     fn coverage_reports_epochs_out_of_order() {
-        let sp3 = SidereonSp3 {
-            inner: product(&[0, 2, 1, 3], 0.0, |_, _| Record::Full),
-        };
+        let sp3 = SidereonSp3::new(product(&[0, 2, 1, 3], 0.0, |_, _| Record::Full));
         assert_coverage_matches_core(&sp3);
         let coverage = coverage_of(&sp3);
         let out_of_order: Vec<usize> = unsafe {
@@ -2762,12 +2754,8 @@ mod tests {
         let coarse: Vec<usize> = (0..72).step_by(3).collect();
         let fine: Vec<usize> = (0..72).collect();
         let sources = [
-            SidereonSp3 {
-                inner: product(&coarse, 0.3, |_, _| Record::Full),
-            },
-            SidereonSp3 {
-                inner: product(&fine, 0.0, |_, _| Record::Full),
-            },
+            SidereonSp3::new(product(&coarse, 0.3, |_, _| Record::Full)),
+            SidereonSp3::new(product(&fine, 0.0, |_, _| Record::Full)),
         ];
         let pointers = [&sources[0] as *const SidereonSp3, &sources[1]];
         let mut options = coverage_precedence(SidereonSp3MergePrecedenceScope::Cell);

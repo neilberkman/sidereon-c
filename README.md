@@ -990,6 +990,7 @@ position and velocity evaluation.
   (`sidereon_sp3_orbit_events`, `SidereonGapFitOptionsV2`,
   `SidereonSp3OrbitEventOptionsV2`, `sidereon_gap_fit_options_v2_default`,
   `sidereon_sp3_orbit_event_options_v2_default`, `sidereon_sp3_orbit_events_v2`,
+  `sidereon_sp3_orbit_events_v3`,
   `sidereon_sp3_clock_events`,
   `sidereon_clock_series_jumps`, `sidereon_broadcast_events`,
   `sidereon_satellite_event_report_*`, `sidereon_satellite_timeline_*`,

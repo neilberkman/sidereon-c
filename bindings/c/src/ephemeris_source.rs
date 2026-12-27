@@ -827,7 +827,7 @@ mod tests {
         let sat: GnssSatelliteId = "G01".parse().expect("G01");
 
         // 1. SP3 with clock.
-        let sp3_handle = SidereonSp3 { inner: sp3.clone() };
+        let sp3_handle = SidereonSp3::new(sp3.clone());
         let expected_sp3 =
             EphemerisSource::try_position_optional_clock_selected_at_j2000_s(&sp3, sat, t, t)
                 .expect("core sp3");

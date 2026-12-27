@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- `SIDEREON_DEFAULT_PRODUCT_TOTAL_TIMEOUT_MS` (15 minutes): the time after which the download of one address should be given up, with all its attempts, redirects and waits, even if data still arrives.
+- `sidereon_sp3_orbit_events_v3`: `sidereon_sp3_orbit_events_v2` with the constants and orbit limits of the tolerance that follows the orbit, a `SidereonSp3OrbitResidualTolerance`.
+- `SIDEREON_UNTESTED_REASON_TOLERANCE_ABOVE_MAXIMUM` and `SIDEREON_UNTESTED_REASON_NO_ORBIT_LIMITS`: spans in which `sidereon_sp3_orbit_events` could not judge the hold-out residual.
+
+### Changed
+
+- `sidereon_sp3_orbit_events` and `sidereon_sp3_orbit_events_v2` judge the hold-out residual by the tolerance that follows the orbit of the satellite, as the continuity checks do, no longer by a flat 1 m. `has_hold_out_tolerance_m` of `SidereonSp3OrbitEventOptions` and `SidereonSp3OrbitEventOptionsV2` is a `uint8_t` at the same place: 0 skips the check and 1 takes the flat `hold_out_tolerance_m`, as before, and 2, the new default, takes the orbit tolerance. To state a flat tolerance, set both fields: with 2 a value other than 0 or NaN in `hold_out_tolerance_m` is refused. For the nearly circular GNSS orbits the tolerance is lower than 1 m, so smaller discontinuities are found, and an event can begin and end a few samples farther out.
+- A `SidereonSp3` keeps the last continuity assessment. The second call of the usual pair, one for the length and one for the bytes, no longer runs the check again, and neither does any other call with the same options: `sidereon_sp3_check_continuity`, `sidereon_sp3_continuity_report_json`, `sidereon_sp3_continuity_verdict_json` and their `_with_gap_threshold_factor`, `_with_options` and `_v2` forms.
+
+### Fixed
+
+- `sidereon_sp3_orbit_events`: in products with a spacing of 900 s, the Galileo satellites E14 and E18 had maneuvers that never took place. Their orbits have an eccentricity of 0.16, and the interpolation alone leaves up to 20 m there. These spans are now listed as untested.
+
 ## [4.13.1] - 2026-12-27
 
 ### Changed

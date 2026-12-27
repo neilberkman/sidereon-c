@@ -1,9 +1,11 @@
 use super::*;
+use std::sync::{Arc, Mutex, PoisonError};
+
 use sidereon_core::data::{ArchiveCompression, DistributionSource, ProductDate};
 use sidereon_core::ephemeris::{
-    assess_continuity, check_continuity, parse_exact_sp3 as core_parse_exact_sp3,
-    validate_exact_sp3 as core_validate_exact_sp3, ContinuityDefect, ContinuityOptionRejection,
-    ContinuityOptions, ContinuityOptionsError, EpochWindow,
+    assess_continuity, parse_exact_sp3 as core_parse_exact_sp3,
+    validate_exact_sp3 as core_validate_exact_sp3, ContinuityAssessment, ContinuityDefect,
+    ContinuityOptionRejection, ContinuityOptions, ContinuityOptionsError, EpochWindow,
     ExactSp3Coverage as CoreExactSp3Coverage, ExactSp3Request as CoreExactSp3Request,
     ExactSp3ValidationError, MergeContinuityViolation, MergeToleranceError, MergeToleranceField,
     OrbitClass, OrbitLimits, OrbitResidualTolerance, Sp3AccuracyRoundingPolicy,
@@ -190,6 +192,46 @@ thread_local! {
 /// release with sidereon_sp3_free.
 pub struct SidereonSp3 {
     pub(crate) inner: Sp3,
+    /// The last continuity assessment with its options. A JSON report is copied
+    /// in two calls, the first for its length: the second takes it from here.
+    continuity: Mutex<Option<(ContinuityOptions, Arc<ContinuityAssessment>)>>,
+}
+
+impl SidereonSp3 {
+    pub(crate) fn new(inner: Sp3) -> Self {
+        Self {
+            inner,
+            continuity: Mutex::new(None),
+        }
+    }
+
+    /// Replace the product, and forget what was assessed for the old one.
+    pub(crate) fn replace(&mut self, inner: Sp3) {
+        *self = Self::new(inner);
+    }
+
+    /// The continuity assessment of the product under `options`. The check runs
+    /// again only if the options differ from those of the last call.
+    fn assess_continuity(
+        &self,
+        options: &ContinuityOptions,
+    ) -> Result<Arc<ContinuityAssessment>, ContinuityOptionsError> {
+        let last = || {
+            self.continuity
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        if let Some((_, assessment)) = last().as_ref().filter(|(stated, _)| stated == options) {
+            return Ok(Arc::clone(assessment));
+        }
+        // Not under the lock: other threads may use the product meanwhile.
+        let assessment = Arc::new(assess_continuity(
+            &self.inner.precise_ephemeris_samples(),
+            options,
+        )?);
+        *last() = Some((options.clone(), Arc::clone(&assessment)));
+        Ok(assessment)
+    }
 }
 
 /// Validated, source-independent requirements for one exact SP3 product.
@@ -2075,7 +2117,7 @@ pub unsafe extern "C" fn sidereon_sp3_load_exact_with_gap_threshold_factor(
         let (inner, coverage) = c_try!(core_parse_exact_sp3(bytes, &request.inner)
             .map_err(|error| map_exact_sp3_error(FN_NAME, error)));
         let inner = inner.with_interpolation_options(options);
-        write_boxed_handle(out_sp3, SidereonSp3 { inner });
+        write_boxed_handle(out_sp3, SidereonSp3::new(inner));
         *out_coverage = exact_sp3_coverage_to_c(coverage);
         SidereonStatus::Ok
     })
@@ -2146,7 +2188,7 @@ pub unsafe extern "C" fn sidereon_sp3_load_with_gap_threshold_factor(
             sidereon::load_sp3(bytes)
         }))
         .with_interpolation_options(options);
-        write_boxed_handle(out_sp3, SidereonSp3 { inner });
+        write_boxed_handle(out_sp3, SidereonSp3::new(inner));
         SidereonStatus::Ok
     })
 }
@@ -2287,10 +2329,10 @@ pub unsafe extern "C" fn sidereon_sp3_check_continuity_with_gap_threshold_factor
             residual_tolerance_m,
             gap_threshold_factor,
         ));
-        let report = c_try!(
-            check_continuity(&sp3.inner.precise_ephemeris_samples(), &options)
-                .map_err(|error| map_continuity_options_error(FN_NAME, error))
-        );
+        let assessment = c_try!(sp3
+            .assess_continuity(&options)
+            .map_err(|error| map_continuity_options_error(FN_NAME, error)));
+        let report = &assessment.report;
 
         *out_defects = report.defects.len();
         *out_residuals_checked = report.residuals_checked;
@@ -2507,11 +2549,9 @@ pub unsafe extern "C" fn sidereon_sp3_continuity_report_json(
         let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
         let options = c_try!(require_ref(options, FN_NAME, "options"));
         let options = c_try!(continuity_options_struct_from_c(FN_NAME, options));
-        let assessment = c_try!(assess_continuity(
-            &sp3.inner.precise_ephemeris_samples(),
-            &options
-        )
-        .map_err(|error| map_continuity_options_error(FN_NAME, error)));
+        let assessment = c_try!(sp3
+            .assess_continuity(&options)
+            .map_err(|error| map_continuity_options_error(FN_NAME, error)));
         c_try!(copy_json_value_to_c(
             FN_NAME,
             &continuity_report_json(&assessment),
@@ -2594,11 +2634,9 @@ pub unsafe extern "C" fn sidereon_sp3_continuity_report_json_v2(
             options,
             orbit_tolerance
         ));
-        let assessment = c_try!(assess_continuity(
-            &sp3.inner.precise_ephemeris_samples(),
-            &options
-        )
-        .map_err(|error| map_continuity_options_error(FN_NAME, error)));
+        let assessment = c_try!(sp3
+            .assess_continuity(&options)
+            .map_err(|error| map_continuity_options_error(FN_NAME, error)));
         c_try!(copy_json_value_to_c(
             FN_NAME,
             &continuity_report_json(&assessment),
@@ -2700,7 +2738,8 @@ unsafe fn copy_continuity_verdict(
         .map_err(|error| map_sp3_argument_error(fn_name, error))?;
     let stencil = StencilExtent::for_sp3(&sp3.inner)
         .map_err(|error| map_sp3_argument_error(fn_name, error))?;
-    let assessment = assess_continuity(&sp3.inner.precise_ephemeris_samples(), options)
+    let assessment = sp3
+        .assess_continuity(options)
         .map_err(|error| map_continuity_options_error(fn_name, error))?;
     let value = window_continuity_verdict_json(
         assessment.verdict_for_window(window, stencil),
@@ -4254,7 +4293,7 @@ pub unsafe extern "C" fn sidereon_sp3_align_clock_reference(
                 "other"
             ));
             let inner = align_clock_reference(&reference.inner, &other.inner, min_common);
-            write_boxed_handle(out_sp3, SidereonSp3 { inner });
+            write_boxed_handle(out_sp3, SidereonSp3::new(inner));
             SidereonStatus::Ok
         },
     )
@@ -4665,7 +4704,7 @@ unsafe fn sp3_merge(
             || merge(&core_sources, &options),
             |err| map_sp3_argument_error(fn_name, err),
         ));
-        let sp3_handle = Box::new(SidereonSp3 { inner });
+        let sp3_handle = Box::new(SidereonSp3::new(inner));
         let epoch_agreement = report.per_epoch_agreement();
         let report_handle = Box::new(SidereonSp3MergeReport {
             inner: report,
@@ -6005,7 +6044,7 @@ pub(crate) fn continuity_options_struct_from_c(
         .map(|options| options.with_interpolation_options(interpolation))
 }
 
-unsafe fn orbit_residual_tolerance_from_c(
+pub(crate) unsafe fn orbit_residual_tolerance_from_c(
     fn_name: &str,
     tolerance: &SidereonSp3OrbitResidualTolerance,
 ) -> Result<OrbitResidualTolerance, SidereonStatus> {
@@ -7718,7 +7757,7 @@ mod window_continuity_c_tests {
         let inner = Sp3::parse(changed.as_bytes()).expect("parse seam-injected fixture");
         let epochs = inner.epochs_j2000_seconds();
         let seam = epochs[144];
-        (SidereonSp3 { inner }, epochs, seam)
+        (SidereonSp3::new(inner), epochs, seam)
     }
 
     fn verdict_json(
@@ -8773,9 +8812,35 @@ EOF
 ";
 
     fn load(text: &str) -> SidereonSp3 {
-        SidereonSp3 {
-            inner: Sp3::parse(text.as_bytes()).expect("parse SP3 test product"),
-        }
+        SidereonSp3::new(Sp3::parse(text.as_bytes()).expect("parse SP3 test product"))
+    }
+
+    #[test]
+    fn a_continuity_assessment_is_kept_for_the_same_options_only() {
+        let mut sp3 = load(SP3C_FILE);
+        let options = ContinuityOptions::for_orbit_class(OrbitClass::MeoGnss);
+        let first = sp3.assess_continuity(&options).expect("assessment");
+        let again = sp3.assess_continuity(&options).expect("assessment");
+        assert!(Arc::ptr_eq(&first, &again));
+
+        let mut others = options.clone();
+        others.residual_tolerance_m = Some(0.25);
+        let other = sp3.assess_continuity(&others).expect("assessment");
+        assert!(!Arc::ptr_eq(&first, &other));
+
+        // Refused options leave the last assessment in place.
+        let mut refused = options;
+        refused.residual_tolerance_m = Some(-1.0);
+        assert!(sp3.assess_continuity(&refused).is_err());
+        let kept = sp3.assess_continuity(&others).expect("assessment");
+        assert!(Arc::ptr_eq(&other, &kept));
+
+        // A replaced product is assessed again.
+        let product = sp3.inner.clone();
+        sp3.replace(product);
+        let renewed = sp3.assess_continuity(&others).expect("assessment");
+        assert!(!Arc::ptr_eq(&kept, &renewed));
+        assert_eq!(kept, renewed);
     }
 
     #[test]
@@ -9980,12 +10045,12 @@ mod sp3_typed_error_abi_tests {
             assert!(payload["error"]["declared_tick"].is_null());
         }
 
-        let sp3 = Box::into_raw(Box::new(SidereonSp3 {
-            inner: Sp3::parse(include_bytes!(
+        let sp3 = Box::into_raw(Box::new(SidereonSp3::new(
+            Sp3::parse(include_bytes!(
                 "../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
             ))
             .expect("fixture SP3"),
-        }));
+        )));
         let mut continuity = MaybeUninit::<SidereonSp3ContinuityOptions>::uninit();
         assert_eq!(
             unsafe {

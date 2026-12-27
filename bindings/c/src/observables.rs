@@ -1799,7 +1799,7 @@ mod tests {
         )
         .expect("core emission batch");
 
-        let sp3_handle = Box::into_raw(Box::new(SidereonSp3 { inner: sp3 }));
+        let sp3_handle = Box::into_raw(Box::new(SidereonSp3::new(sp3)));
         let sat_tokens = satellites
             .iter()
             .map(|sat| CString::new(sat.to_string()).expect("sat token"))
@@ -2118,9 +2118,7 @@ mod tests {
 
         let g99 = CString::new("G99").expect("G99 token");
         let mut error_out = MaybeUninit::<SidereonPredictedObservables>::uninit();
-        let fresh_sp3 = Box::into_raw(Box::new(SidereonSp3 {
-            inner: fixture_sp3(),
-        }));
+        let fresh_sp3 = Box::into_raw(Box::new(SidereonSp3::new(fixture_sp3())));
 
         let mut sample_written = 0usize;
         let mut sample_required = 0usize;
@@ -2278,7 +2276,7 @@ mod tests {
         let expected_state = sp3
             .observable_state_at_j2000_s(g01, epoch)
             .expect("fixture contains G01 at the selected epoch");
-        let sp3_handle = Box::into_raw(Box::new(SidereonSp3 { inner: sp3 }));
+        let sp3_handle = Box::into_raw(Box::new(SidereonSp3::new(sp3)));
         let tokens = [
             CString::new(g01.to_string()).unwrap(),
             CString::new(g99.to_string()).unwrap(),
@@ -2534,7 +2532,7 @@ mod tests {
     #[test]
     fn sp3_and_ephemeris_source_batch_predictions_match_engine_bitwise() {
         let sp3 = fixture_sp3();
-        let sp3_handle = SidereonSp3 { inner: sp3.clone() };
+        let sp3_handle = SidereonSp3::new(sp3.clone());
         let interp = SidereonPreciseEphemerisInterpolant {
             inner: PreciseEphemerisInterpolant::from_sp3(&sp3),
         };
@@ -2977,7 +2975,7 @@ mod tests {
         let sp3 = Sp3::parse(sp3_bytes)
             .unwrap()
             .with_interpolation_options(Sp3InterpolationOptions::default());
-        let sp3_handle = SidereonSp3 { inner: sp3 };
+        let sp3_handle = SidereonSp3::new(sp3);
 
         let ionex_bytes = include_bytes!("../tests/fixtures/ionex/synthetic_2map_7x7.20i");
         let ionex = Ionex::parse(ionex_bytes).unwrap();

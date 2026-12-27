@@ -5937,7 +5937,7 @@ mod tests {
             .map(|sat| CString::new(sat.to_string()).expect("sat token"))
             .collect::<Vec<_>>();
         let (observations, c_doppler, c_inputs) = c_inputs(&inputs, &doppler_observations, &tokens);
-        let sp3_handle = SidereonSp3 { inner: sp3 };
+        let sp3_handle = SidereonSp3::new(sp3);
         let mut solution = ptr::null_mut();
         let status = unsafe {
             sidereon_solve_spp_with_doppler_velocity(
@@ -6114,7 +6114,7 @@ mod tests {
             .collect::<Vec<_>>();
         let (_observations, c_doppler, c_inputs) =
             c_inputs(&inputs, &doppler_observations, &tokens);
-        let sp3_handle = SidereonSp3 { inner: sp3 };
+        let sp3_handle = SidereonSp3::new(sp3);
         let mut solution = ptr::null_mut();
         assert_eq!(
             unsafe {
@@ -6437,7 +6437,7 @@ mod tests {
         )
         .expect_err("real broadcast producer has no usable observations");
 
-        let sp3_handle = SidereonSp3 { inner: sp3 };
+        let sp3_handle = SidereonSp3::new(sp3);
         let mut failed = ptr::null_mut();
         assert_eq!(
             unsafe {
@@ -6725,7 +6725,7 @@ mod tests {
             coarse_search_seeds: 0,
         };
 
-        let sp3_handle = SidereonSp3 { inner: sp3 };
+        let sp3_handle = SidereonSp3::new(sp3);
         let inputs_v2 = [c_inputs0, c_inputs1];
 
         unsafe fn run_batch_checks(
@@ -9802,7 +9802,7 @@ fn spp_and_broadcast_doppler_velocity_v2_match_engine() {
         v2.base.relative_humidity = sample.met.relative_humidity;
         v2.base.with_geodetic = true;
 
-        let sp3_handle = SidereonSp3 { inner: sp3 };
+        let sp3_handle = SidereonSp3::new(sp3);
         let mut nav_handle = ptr::null_mut();
         assert_eq!(
             crate::broadcast::sidereon_broadcast_ephemeris_parse_nav(
@@ -9993,7 +9993,7 @@ fn doppler_velocity_solves_apply_a_stated_policy() {
         v2.base.relative_humidity = sample.met.relative_humidity;
         v2.base.with_geodetic = true;
 
-        let sp3_handle = SidereonSp3 { inner: sp3 };
+        let sp3_handle = SidereonSp3::new(sp3);
         let mut nav_handle = ptr::null_mut();
         assert_eq!(
             crate::broadcast::sidereon_broadcast_ephemeris_parse_nav(
@@ -10271,7 +10271,7 @@ fn doppler_velocity_v3_and_exact_epoch_v3_match_engine_with_models() {
     let sp3 = Sp3::parse(sp3_bytes)
         .unwrap()
         .with_interpolation_options(Sp3InterpolationOptions::default());
-    let sp3_handle = SidereonSp3 { inner: sp3 };
+    let sp3_handle = SidereonSp3::new(sp3);
     let nav_text = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
     let broadcast = BroadcastEphemeris::from_nav(nav_text).unwrap();
 
@@ -10959,7 +10959,7 @@ fn spp_batch_v3_serial_galileo_nequick_sbas_iono_validation_and_defaults() {
     let sp3 = Sp3::parse(sp3_bytes)
         .unwrap()
         .with_interpolation_options(Sp3InterpolationOptions::default());
-    let sp3_handle = SidereonSp3 { inner: sp3 };
+    let sp3_handle = SidereonSp3::new(sp3);
 
     // Mid-day epoch covered by GRG0MGXFIN 2020-06-24 (J2000 seconds).
     let t_rx = 646_272_000.0 + 43_200.0;
@@ -11832,9 +11832,7 @@ fn fallback_v2_applies_models_policy_and_broadcast_inputs() {
         let core_other = build_spp_solve_inputs_v3("test", &other).unwrap();
 
         let set = [sp3];
-        let handle = SidereonSp3 {
-            inner: set[0].clone(),
-        };
+        let handle = SidereonSp3::new(set[0].clone());
         let products = [&handle as *const SidereonSp3];
         let mut nav = ptr::null_mut();
         assert_eq!(

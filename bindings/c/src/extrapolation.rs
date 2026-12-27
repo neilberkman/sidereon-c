@@ -29,7 +29,8 @@ pub unsafe extern "C" fn sidereon_sp3_set_extrapolation(
             .inner
             .interpolation_options()
             .with_extrapolate(extrapolate);
-        sp3.inner = sp3.inner.clone().with_interpolation_options(options);
+        let product = sp3.inner.clone().with_interpolation_options(options);
+        sp3.replace(product);
         SidereonStatus::Ok
     })
 }

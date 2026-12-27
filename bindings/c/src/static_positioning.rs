@@ -2659,11 +2659,11 @@ mod tests {
     fn static_position_v3_exposes_galileo_nequick_and_models_matching_engine_bitwise() {
         let sp3_bytes =
             include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
-        let sp3 = SidereonSp3 {
-            inner: Sp3::parse(sp3_bytes)
+        let sp3 = SidereonSp3::new(
+            Sp3::parse(sp3_bytes)
                 .unwrap()
                 .with_interpolation_options(Sp3InterpolationOptions::default()),
-        };
+        );
         let nav_bytes = include_bytes!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
         let mut broadcast_handle = ptr::null_mut();
         assert_eq!(

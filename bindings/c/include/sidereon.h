@@ -241,6 +241,12 @@
 #define SIDEREON_DEFAULT_PRODUCT_STALL_TIMEOUT_MS 30000
 
 /**
+ * Longest time for the download of one address, with all its attempts, redirects
+ * and waits, milliseconds.
+ */
+#define SIDEREON_DEFAULT_PRODUCT_TOTAL_TIMEOUT_MS 900000
+
+/**
  * Fewest epochs of an ambiguity in an RTK arc where the caller states no other
  * number.
  */
@@ -10083,6 +10089,17 @@ typedef enum SidereonUntestedReason {
      * Span lies at an end of a position run without centered hold-out stencils.
      */
     SIDEREON_UNTESTED_REASON_RUN_END = 6,
+    /**
+     * The interpolation error of the orbit at this spacing is too large for the
+     * hold-out check: the tolerance is above `maximum_m` of
+     * `SidereonSp3OrbitResidualTolerance`. A residual above the tolerance is
+     * still an event.
+     */
+    SIDEREON_UNTESTED_REASON_TOLERANCE_ABOVE_MAXIMUM = 7,
+    /**
+     * The hold-out check has no orbit limits for the satellite.
+     */
+    SIDEREON_UNTESTED_REASON_NO_ORBIT_LIMITS = 8,
 } SidereonUntestedReason;
 
 /**
@@ -38555,11 +38572,19 @@ typedef struct SidereonSp3OrbitEventOptions {
      */
     double product_disagreement_bound_m;
     /**
-     * Whether hold-out interpolation residual checking is enabled.
+     * The check of the hold-out interpolation residual, a
+     * `SidereonSp3ResidualToleranceKind` value: 0 skips it, 1 judges every sample
+     * by `hold_out_tolerance_m`, 2, the default, by the tolerance that follows the
+     * orbit of the satellite.
      */
-    bool has_hold_out_tolerance_m;
+    uint8_t has_hold_out_tolerance_m;
     /**
-     * Hold-out interpolation residual tolerance, metres.
+     * Flat hold-out interpolation residual tolerance, metres. Read when
+     * `has_hold_out_tolerance_m` is 1; with 2 it has to be 0 or NaN.
+     *
+     * A flat tolerance does not know the interpolation error, which grows with the
+     * spacing and the eccentricity. At 900 s it is up to 20 m for Galileo E14 and
+     * E18: a tolerance below that reports events they did not have.
      */
     double hold_out_tolerance_m;
     /**
@@ -38599,11 +38624,19 @@ typedef struct SidereonSp3OrbitEventOptionsV2 {
      */
     double product_disagreement_bound_m;
     /**
-     * Whether hold-out interpolation residual checking is enabled.
+     * The check of the hold-out interpolation residual, a
+     * `SidereonSp3ResidualToleranceKind` value: 0 skips it, 1 judges every sample
+     * by `hold_out_tolerance_m`, 2, the default, by the tolerance that follows the
+     * orbit of the satellite.
      */
-    bool has_hold_out_tolerance_m;
+    uint8_t has_hold_out_tolerance_m;
     /**
-     * Hold-out interpolation residual tolerance, metres.
+     * Flat hold-out interpolation residual tolerance, metres. Read when
+     * `has_hold_out_tolerance_m` is 1; with 2 it has to be 0 or NaN.
+     *
+     * A flat tolerance does not know the interpolation error, which grows with the
+     * spacing and the eccentricity. At 900 s it is up to 20 m for Galileo E14 and
+     * E18: a tolerance below that reports events they did not have.
      */
     double hold_out_tolerance_m;
     /**
@@ -77394,6 +77427,20 @@ enum SidereonStatus sidereon_sp3_orbit_events(const struct SidereonSp3 *const *p
 enum SidereonStatus sidereon_sp3_orbit_events_v2(const struct SidereonSp3 *const *products,
                                                  size_t product_count,
                                                  const struct SidereonSp3OrbitEventOptionsV2 *options,
+                                                 struct SidereonSatelliteEventReport **out_report);
+
+/**
+ * `sidereon_sp3_orbit_events_v2` with the constants and orbit limits of the
+ * tolerance that follows the orbit. `orbit_tolerance` NULL takes the defaults;
+ * otherwise `options->has_hold_out_tolerance_m` has to be 2, as in the defaults.
+ *
+ * Safety: as `sidereon_sp3_orbit_events_v2`; `orbit_tolerance` must be NULL or
+ * point to an initialized `SidereonSp3OrbitResidualTolerance`.
+ */
+enum SidereonStatus sidereon_sp3_orbit_events_v3(const struct SidereonSp3 *const *products,
+                                                 size_t product_count,
+                                                 const struct SidereonSp3OrbitEventOptionsV2 *options,
+                                                 const struct SidereonSp3OrbitResidualTolerance *orbit_tolerance,
                                                  struct SidereonSatelliteEventReport **out_report);
 
 /**

@@ -1284,7 +1284,7 @@ mod tests {
         let expected = sp3
             .precise_interpolant_store_bytes()
             .expect("core artifact bytes");
-        let sp3_handle = SidereonSp3 { inner: sp3 };
+        let sp3_handle = SidereonSp3::new(sp3);
         let mut error = SidereonPreciseInterpolantArtifactErrorKind::None;
         let mut written = 0usize;
         let mut required = 0usize;
