@@ -1263,7 +1263,7 @@ mod tests {
                 sat_clock_drift_s_s: obs.sat_clock_drift_s_s,
             })
             .collect::<Vec<_>>();
-        let sp3_handle = SidereonSp3 { inner: sp3 };
+        let sp3_handle = SidereonSp3::new(sp3);
         let options = SidereonVelocityOptions {
             observable: SidereonVelocityObservable::Doppler as u32,
             light_time: true,
@@ -1321,7 +1321,7 @@ mod tests {
 
         clear_engine_error();
         let sp3 = fixture_sp3();
-        let sp3_handle = SidereonSp3 { inner: sp3 };
+        let sp3_handle = SidereonSp3::new(sp3);
         let options = SidereonVelocityOptions {
             observable: SidereonVelocityObservable::Doppler as u32,
             light_time: true,

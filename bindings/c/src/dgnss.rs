@@ -1108,9 +1108,7 @@ mod tests {
         let sp3_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
         let sp3_bytes = std::fs::read(sp3_path).expect("read SP3 fixture");
-        let sp3 = SidereonSp3 {
-            inner: Sp3::parse(&sp3_bytes).expect("parse SP3"),
-        };
+        let sp3 = SidereonSp3::new(Sp3::parse(&sp3_bytes).expect("parse SP3"));
 
         let base_pos = [3_977_619.2, 699_426.7, 4_912_524.1];
         let t_rx = 646_272_000.0;
@@ -1291,11 +1289,11 @@ mod tests {
     fn dgnss_position_solve_v3_matches_engine_with_models_and_robust() {
         let sp3_bytes =
             include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
-        let sp3 = SidereonSp3 {
-            inner: Sp3::parse(sp3_bytes)
+        let sp3 = SidereonSp3::new(
+            Sp3::parse(sp3_bytes)
                 .unwrap()
                 .with_interpolation_options(Sp3InterpolationOptions::default()),
-        };
+        );
 
         let base_pos = [3_582_105.0_f64, 532_590.0, 5_232_754.0];
         let rover_pos = [

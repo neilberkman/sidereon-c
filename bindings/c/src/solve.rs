@@ -6485,7 +6485,7 @@ fn spp_batch_v3_serial_and_parallel_match_engine_with_models_and_defaults() {
     let sp3 = Sp3::parse(sp3_bytes)
         .unwrap()
         .with_interpolation_options(Sp3InterpolationOptions::default());
-    let sp3_handle = SidereonSp3 { inner: sp3 };
+    let sp3_handle = SidereonSp3::new(sp3);
 
     let rx_true = [3_582_105.0_f64, 532_590.0, 5_232_754.0];
     let t_rx = 646_272_000.0 + 3600.0;

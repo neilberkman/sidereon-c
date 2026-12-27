@@ -44,6 +44,9 @@ pub const SIDEREON_MAX_PRODUCT_REQUEST_ATTEMPTS: u8 = 32;
 pub const SIDEREON_DEFAULT_PRODUCT_RETRY_WAIT_MS: u64 = 500;
 /// Longest time without a byte before a request is given up, milliseconds.
 pub const SIDEREON_DEFAULT_PRODUCT_STALL_TIMEOUT_MS: u64 = 30_000;
+/// Longest time for the download of one address, with all its attempts, redirects
+/// and waits, milliseconds.
+pub const SIDEREON_DEFAULT_PRODUCT_TOTAL_TIMEOUT_MS: u64 = 900_000;
 /// Longest wait for the lock of an exact-cache entry, milliseconds.
 pub const SIDEREON_DEFAULT_EXACT_CACHE_LOCK_TIMEOUT_MS: u64 = 1_800_000;
 
@@ -62,6 +65,10 @@ const _: () = {
     assert!(
         SIDEREON_DEFAULT_PRODUCT_STALL_TIMEOUT_MS as u128
             == core_acquisition::DEFAULT_PRODUCT_STALL_TIMEOUT.as_millis()
+    );
+    assert!(
+        SIDEREON_DEFAULT_PRODUCT_TOTAL_TIMEOUT_MS as u128
+            == core_acquisition::DEFAULT_PRODUCT_TOTAL_TIMEOUT.as_millis()
     );
     assert!(
         SIDEREON_DEFAULT_EXACT_CACHE_LOCK_TIMEOUT_MS as u128

@@ -12,6 +12,10 @@ use crate::orbit_fit::{
     orbit_fit_options_v2_from_c, orbit_fit_options_v2_from_core, orbit_fit_options_v3_from_c,
     orbit_fit_options_v3_from_core, SidereonOrbitFitOptionsV2, SidereonOrbitFitOptionsV3,
 };
+use crate::sp3::{
+    orbit_residual_tolerance_from_c, SidereonSp3OrbitResidualTolerance,
+    SidereonSp3ResidualToleranceKind,
+};
 use sidereon::satellite_events::{
     broadcast_events as core_broadcast_events, clock_series_jumps as core_clock_series_jumps,
     post_event_broadcast_seed as core_post_event_broadcast_seed,
@@ -113,6 +117,13 @@ pub enum SidereonUntestedReason {
     IsolatedDataSet = 5,
     /// Span lies at an end of a position run without centered hold-out stencils.
     RunEnd = 6,
+    /// The interpolation error of the orbit at this spacing is too large for the
+    /// hold-out check: the tolerance is above `maximum_m` of
+    /// `SidereonSp3OrbitResidualTolerance`. A residual above the tolerance is
+    /// still an event.
+    ToleranceAboveMaximum = 7,
+    /// The hold-out check has no orbit limits for the satellite.
+    NoOrbitLimits = 8,
 }
 
 /// What an event-free arc is requested for (`FitTarget`).
@@ -261,9 +272,17 @@ pub struct SidereonSp3OrbitEventOptions {
     pub has_product_disagreement_bound_m: bool,
     /// Bound on the separation of two products at a shared epoch, metres.
     pub product_disagreement_bound_m: f64,
-    /// Whether hold-out interpolation residual checking is enabled.
-    pub has_hold_out_tolerance_m: bool,
-    /// Hold-out interpolation residual tolerance, metres.
+    /// The check of the hold-out interpolation residual, a
+    /// `SidereonSp3ResidualToleranceKind` value: 0 skips it, 1 judges every sample
+    /// by `hold_out_tolerance_m`, 2, the default, by the tolerance that follows the
+    /// orbit of the satellite.
+    pub has_hold_out_tolerance_m: u8,
+    /// Flat hold-out interpolation residual tolerance, metres. Read when
+    /// `has_hold_out_tolerance_m` is 1; with 2 it has to be 0 or NaN.
+    ///
+    /// A flat tolerance does not know the interpolation error, which grows with the
+    /// spacing and the eccentricity. At 900 s it is up to 20 m for Galileo E14 and
+    /// E18: a tolerance below that reports events they did not have.
     pub hold_out_tolerance_m: f64,
     /// Whether the arc-fit test across data gaps is enabled.
     pub enable_gap_fit: bool,
@@ -287,9 +306,17 @@ pub struct SidereonSp3OrbitEventOptionsV2 {
     pub has_product_disagreement_bound_m: bool,
     /// Bound on the separation of two products at a shared epoch, metres.
     pub product_disagreement_bound_m: f64,
-    /// Whether hold-out interpolation residual checking is enabled.
-    pub has_hold_out_tolerance_m: bool,
-    /// Hold-out interpolation residual tolerance, metres.
+    /// The check of the hold-out interpolation residual, a
+    /// `SidereonSp3ResidualToleranceKind` value: 0 skips it, 1 judges every sample
+    /// by `hold_out_tolerance_m`, 2, the default, by the tolerance that follows the
+    /// orbit of the satellite.
+    pub has_hold_out_tolerance_m: u8,
+    /// Flat hold-out interpolation residual tolerance, metres. Read when
+    /// `has_hold_out_tolerance_m` is 1; with 2 it has to be 0 or NaN.
+    ///
+    /// A flat tolerance does not know the interpolation error, which grows with the
+    /// spacing and the eccentricity. At 900 s it is up to 20 m for Galileo E14 and
+    /// E18: a tolerance below that reports events they did not have.
     pub hold_out_tolerance_m: f64,
     /// Whether the arc-fit test across data gaps is enabled.
     pub enable_gap_fit: bool,
@@ -622,6 +649,10 @@ fn untested_reason_to_c(reason: CoreUntestedReason) -> u32 {
         }
         CoreUntestedReason::IsolatedDataSet => SidereonUntestedReason::IsolatedDataSet as u32,
         CoreUntestedReason::RunEnd => SidereonUntestedReason::RunEnd as u32,
+        CoreUntestedReason::ToleranceAboveMaximum => {
+            SidereonUntestedReason::ToleranceAboveMaximum as u32
+        }
+        CoreUntestedReason::NoOrbitLimits => SidereonUntestedReason::NoOrbitLimits as u32,
         _ => SidereonUntestedReason::TooFewSamples as u32,
     }
 }
@@ -1022,6 +1053,45 @@ unsafe fn gap_fit_options_v2_from_c(
     Ok(core)
 }
 
+fn set_hold_out_tolerance(
+    fn_name: &str,
+    core: &mut CoreSp3OrbitEventOptions,
+    kind: u8,
+    tolerance_m: f64,
+) -> Result<(), SidereonStatus> {
+    let kind = u32::from(kind);
+    core.hold_out_tolerance_m = None;
+    if kind == SidereonSp3ResidualToleranceKind::Off as u32 {
+        core.orbit_residual_tolerance = None;
+    } else if kind == SidereonSp3ResidualToleranceKind::Fixed as u32 {
+        core.hold_out_tolerance_m = Some(tolerance_m);
+        core.orbit_residual_tolerance = None;
+    } else if kind != SidereonSp3ResidualToleranceKind::Orbit as u32 {
+        set_last_error(format!(
+            "{fn_name}: has_hold_out_tolerance_m must be 0, 1 or 2, got {kind}"
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    } else if !tolerance_m.is_nan() && tolerance_m != 0.0 {
+        set_last_error(format!(
+            "{fn_name}: hold_out_tolerance_m is not read with has_hold_out_tolerance_m 2; set \
+             has_hold_out_tolerance_m to 1 to judge every sample by it"
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    Ok(())
+}
+
+fn hold_out_tolerance_kind(core: &CoreSp3OrbitEventOptions) -> u8 {
+    let kind = if core.hold_out_tolerance_m.is_some() {
+        SidereonSp3ResidualToleranceKind::Fixed
+    } else if core.orbit_residual_tolerance.is_some() {
+        SidereonSp3ResidualToleranceKind::Orbit
+    } else {
+        SidereonSp3ResidualToleranceKind::Off
+    };
+    kind as u8
+}
+
 unsafe fn sp3_orbit_event_options_from_c(
     fn_name: &str,
     opts: *const SidereonSp3OrbitEventOptions,
@@ -1041,9 +1111,12 @@ unsafe fn sp3_orbit_event_options_from_c(
     core.product_disagreement_bound_m = opts
         .has_product_disagreement_bound_m
         .then_some(opts.product_disagreement_bound_m);
-    core.hold_out_tolerance_m = opts
-        .has_hold_out_tolerance_m
-        .then_some(opts.hold_out_tolerance_m);
+    set_hold_out_tolerance(
+        fn_name,
+        &mut core,
+        opts.has_hold_out_tolerance_m,
+        opts.hold_out_tolerance_m,
+    )?;
     core.gap_fit = if opts.enable_gap_fit {
         Some(gap_fit_options_from_c(fn_name, &opts.gap_fit)?)
     } else {
@@ -1078,9 +1151,12 @@ unsafe fn sp3_orbit_event_options_v2_from_c(
     core.product_disagreement_bound_m = opts
         .has_product_disagreement_bound_m
         .then_some(opts.product_disagreement_bound_m);
-    core.hold_out_tolerance_m = opts
-        .has_hold_out_tolerance_m
-        .then_some(opts.hold_out_tolerance_m);
+    set_hold_out_tolerance(
+        fn_name,
+        &mut core,
+        opts.has_hold_out_tolerance_m,
+        opts.hold_out_tolerance_m,
+    )?;
     core.gap_fit = if opts.enable_gap_fit {
         Some(gap_fit_options_v2_from_c(fn_name, &opts.gap_fit)?)
     } else {
@@ -1213,7 +1289,7 @@ pub extern "C" fn sidereon_sp3_orbit_event_options_default() -> SidereonSp3Orbit
         satellites: sidereon_satellite_selection_default(),
         has_product_disagreement_bound_m: d.product_disagreement_bound_m.is_some(),
         product_disagreement_bound_m: d.product_disagreement_bound_m.unwrap_or(0.0),
-        has_hold_out_tolerance_m: d.hold_out_tolerance_m.is_some(),
+        has_hold_out_tolerance_m: hold_out_tolerance_kind(&d),
         hold_out_tolerance_m: d.hold_out_tolerance_m.unwrap_or(0.0),
         enable_gap_fit: d.gap_fit.is_some(),
         gap_fit: sidereon_gap_fit_options_default(),
@@ -1232,7 +1308,7 @@ pub extern "C" fn sidereon_sp3_orbit_event_options_v2_default() -> SidereonSp3Or
         satellites: sidereon_satellite_selection_default(),
         has_product_disagreement_bound_m: d.product_disagreement_bound_m.is_some(),
         product_disagreement_bound_m: d.product_disagreement_bound_m.unwrap_or(0.0),
-        has_hold_out_tolerance_m: d.hold_out_tolerance_m.is_some(),
+        has_hold_out_tolerance_m: hold_out_tolerance_kind(&d),
         hold_out_tolerance_m: d.hold_out_tolerance_m.unwrap_or(0.0),
         enable_gap_fit: d.gap_fit.is_some(),
         gap_fit: sidereon_gap_fit_options_v2_default(),
@@ -1407,21 +1483,77 @@ pub unsafe extern "C" fn sidereon_sp3_orbit_events_v2(
     options: *const SidereonSp3OrbitEventOptionsV2,
     out_report: *mut *mut SidereonSatelliteEventReport,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_sp3_orbit_events_v2";
-    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
-        let out_report = c_try!(require_out(out_report, OP, "out_report"));
+    sp3_orbit_events_with_tolerance(
+        "sidereon_sp3_orbit_events_v2",
+        products,
+        product_count,
+        options,
+        ptr::null(),
+        out_report,
+    )
+}
+
+/// `sidereon_sp3_orbit_events_v2` with the constants and orbit limits of the
+/// tolerance that follows the orbit. `orbit_tolerance` NULL takes the defaults;
+/// otherwise `options->has_hold_out_tolerance_m` has to be 2, as in the defaults.
+///
+/// Safety: as `sidereon_sp3_orbit_events_v2`; `orbit_tolerance` must be NULL or
+/// point to an initialized `SidereonSp3OrbitResidualTolerance`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sp3_orbit_events_v3(
+    products: *const *const SidereonSp3,
+    product_count: usize,
+    options: *const SidereonSp3OrbitEventOptionsV2,
+    orbit_tolerance: *const SidereonSp3OrbitResidualTolerance,
+    out_report: *mut *mut SidereonSatelliteEventReport,
+) -> SidereonStatus {
+    sp3_orbit_events_with_tolerance(
+        "sidereon_sp3_orbit_events_v3",
+        products,
+        product_count,
+        options,
+        orbit_tolerance,
+        out_report,
+    )
+}
+
+unsafe fn sp3_orbit_events_with_tolerance(
+    fn_name: &'static str,
+    products: *const *const SidereonSp3,
+    product_count: usize,
+    options: *const SidereonSp3OrbitEventOptionsV2,
+    orbit_tolerance: *const SidereonSp3OrbitResidualTolerance,
+    out_report: *mut *mut SidereonSatelliteEventReport,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let out_report = c_try!(require_out(out_report, fn_name, "out_report"));
         c_try!(reject_sp3_orbit_events_v2_output_overlaps(
-            OP,
+            fn_name,
             products,
             product_count,
             options,
             out_report,
         ));
+        c_try!(reject_orbit_tolerance_output_overlaps(
+            fn_name,
+            orbit_tolerance,
+            out_report,
+        ));
         let result = (|| -> Result<CoreSatelliteEventReport, SidereonStatus> {
-            let core_products = read_sp3_products(OP, products, product_count)?;
-            let core_opts = sp3_orbit_event_options_v2_from_c(OP, options)?;
+            let core_products = read_sp3_products(fn_name, products, product_count)?;
+            let mut core_opts = sp3_orbit_event_options_v2_from_c(fn_name, options)?;
+            if let Some(tolerance) = orbit_tolerance.as_ref() {
+                if core_opts.orbit_residual_tolerance.is_none() {
+                    set_last_error(format!(
+                        "{fn_name}: orbit_tolerance is read only with has_hold_out_tolerance_m 2"
+                    ));
+                    return Err(SidereonStatus::InvalidArgument);
+                }
+                core_opts.orbit_residual_tolerance =
+                    Some(orbit_residual_tolerance_from_c(fn_name, tolerance)?);
+            }
             core_sp3_orbit_events(&core_products, &core_opts)
-                .map_err(|err| map_satellite_event_error(OP, &err))
+                .map_err(|err| map_satellite_event_error(fn_name, &err))
         })();
         match result {
             Ok(inner) => {
@@ -1434,6 +1566,43 @@ pub unsafe extern "C" fn sidereon_sp3_orbit_events_v2(
             }
         }
     })
+}
+
+unsafe fn reject_orbit_tolerance_output_overlaps(
+    fn_name: &str,
+    orbit_tolerance: *const SidereonSp3OrbitResidualTolerance,
+    out_report: *mut *mut SidereonSatelliteEventReport,
+) -> Result<(), SidereonStatus> {
+    let Some(tolerance) = orbit_tolerance.as_ref() else {
+        return Ok(());
+    };
+    reject_output_overlaps_handle(
+        fn_name,
+        out_report,
+        "out_report",
+        orbit_tolerance,
+        "orbit_tolerance",
+    )?;
+    if tolerance.struct_size as usize != std::mem::size_of::<SidereonSp3OrbitResidualTolerance>()
+        || tolerance.limits.is_null()
+        || tolerance.limit_count == 0
+    {
+        return Ok(());
+    }
+    let out_range = checked_output_range(fn_name, out_report, 1, "out_report")?;
+    let limits_range = checked_output_range(
+        fn_name,
+        tolerance.limits.cast_mut(),
+        tolerance.limit_count,
+        "orbit_tolerance.limits",
+    )?;
+    reject_overlapping_outputs(
+        fn_name,
+        out_range,
+        limits_range,
+        "out_report",
+        "orbit_tolerance.limits",
+    )
 }
 
 /// Detect clock events and phase jumps over a series of SP3 products
@@ -3523,6 +3692,93 @@ mod tests {
         handles
     }
 
+    #[test]
+    fn the_hold_out_check_has_the_three_kinds_and_its_own_orbit_tolerance() {
+        let handles = load_g03_g04_g05_sp3_handles();
+        let products = handles.map(|handle| handle.cast_const());
+        let defaults = CoreSp3OrbitEventOptions::default();
+        unsafe {
+            let core_products = read_sp3_products("test", products.as_ptr(), 3).expect("handles");
+            let run = |options: &SidereonSp3OrbitEventOptionsV2,
+                       tolerance: *const SidereonSp3OrbitResidualTolerance| {
+                let mut report = ptr::null_mut();
+                let status = sidereon_sp3_orbit_events_v3(
+                    products.as_ptr(),
+                    3,
+                    options,
+                    tolerance,
+                    &mut report,
+                );
+                if status != SidereonStatus::Ok {
+                    assert!(report.is_null());
+                    return Err(status);
+                }
+                let text = format!("{:?}", (*report).inner);
+                sidereon_satellite_event_report_free(report);
+                Ok(text)
+            };
+            let expected = |change: &dyn Fn(&mut CoreSp3OrbitEventOptions)| {
+                let mut options = defaults.clone();
+                change(&mut options);
+                let report = core_sp3_orbit_events(&core_products, &options).expect("engine");
+                Ok(format!("{report:?}"))
+            };
+
+            let mut options = sidereon_sp3_orbit_event_options_v2_default();
+            assert_eq!(options.has_hold_out_tolerance_m, 2);
+            assert_eq!(run(&options, ptr::null()), expected(&|_| {}));
+
+            // The smallest tolerance for every sample, and no limits for any satellite.
+            let mut tolerance = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                crate::sp3::sidereon_sp3_orbit_residual_tolerance_init(tolerance.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut tolerance = tolerance.assume_init();
+            tolerance.built_in_limits = false;
+            let without_limits = run(&options, &tolerance);
+            assert!(without_limits.as_ref().unwrap().contains("NoOrbitLimits"));
+            assert_eq!(
+                without_limits,
+                expected(&|core| {
+                    if let Some(orbit) = &mut core.orbit_residual_tolerance {
+                        orbit.built_in_limits = false;
+                    }
+                })
+            );
+
+            // A flat value is stated together with its kind.
+            options.hold_out_tolerance_m = 0.5;
+            let refused = Err(SidereonStatus::InvalidArgument);
+            assert_eq!(run(&options, ptr::null()), refused);
+            options.has_hold_out_tolerance_m = 1;
+            assert_eq!(
+                run(&options, ptr::null()),
+                expected(&|core| core.hold_out_tolerance_m = Some(0.5))
+            );
+            assert_eq!(run(&options, &tolerance), refused);
+
+            options.has_hold_out_tolerance_m = 0;
+            assert_eq!(
+                run(&options, ptr::null()),
+                expected(&|core| core.orbit_residual_tolerance = None)
+            );
+            assert_eq!(run(&options, &tolerance), refused);
+            options.has_hold_out_tolerance_m = 3;
+            assert_eq!(run(&options, ptr::null()), refused);
+            for handle in handles {
+                sidereon_sp3_free(handle);
+            }
+        }
+        for (reason, code) in [
+            (CoreUntestedReason::RunEnd, 6),
+            (CoreUntestedReason::ToleranceAboveMaximum, 7),
+            (CoreUntestedReason::NoOrbitLimits, 8),
+        ] {
+            assert_eq!(untested_reason_to_c(reason), code);
+        }
+    }
+
     /// Call V1 and V2 with the same gap fit and expect the engine's refusal of
     /// `sp3_orbit_events` from both. Returns the payload's `cause`.
     unsafe fn assert_gap_fit_refused(
@@ -3858,7 +4114,7 @@ mod tests {
         );
         assert_eq!(
             v2_opts.has_hold_out_tolerance_m,
-            core_opts.hold_out_tolerance_m.is_some()
+            SidereonSp3ResidualToleranceKind::Orbit as u8
         );
         assert_eq!(
             v2_opts.hold_out_tolerance_m.to_bits(),

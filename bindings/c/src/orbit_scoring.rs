@@ -1935,12 +1935,7 @@ pub unsafe extern "C" fn sidereon_predicted_sp3_product(
         let Source::Predicted { value: product, .. } = &source.inner.0 else {
             return extra_invalid_arg(OP, "source is not a predicted SP3");
         };
-        write_boxed_handle(
-            out,
-            SidereonSp3 {
-                inner: product.product().clone(),
-            },
-        );
+        write_boxed_handle(out, SidereonSp3::new(product.product().clone()));
         SidereonStatus::Ok
     })
 }

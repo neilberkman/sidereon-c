@@ -398,6 +398,16 @@ int main(int argc, char **argv) {
     CHECK(orb_v1_ev_count == orb_v2_ev_count);
     sidereon_satellite_event_report_free(orb_v2_rep);
 
+    SidereonSp3OrbitResidualTolerance orb_tolerance;
+    CHECK_OK(sidereon_sp3_orbit_residual_tolerance_init(&orb_tolerance));
+    CHECK(orb_ev_v2_opts.has_hold_out_tolerance_m == SIDEREON_SP3_RESIDUAL_TOLERANCE_KIND_ORBIT);
+    SidereonSatelliteEventReport *orb_v3_rep = NULL;
+    size_t orb_v3_ev_count = 0;
+    CHECK_OK(sidereon_sp3_orbit_events_v3(g03_sp3s, 3, &orb_ev_v2_opts, &orb_tolerance, &orb_v3_rep));
+    CHECK_OK(sidereon_satellite_event_report_event_count(orb_v3_rep, &orb_v3_ev_count));
+    CHECK(orb_v3_ev_count == orb_v2_ev_count);
+    sidereon_satellite_event_report_free(orb_v3_rep);
+
     SidereonClockJumpOptions clk_ev_opts = sidereon_clock_jump_options_default();
     SidereonSatelliteEventReport *clk_rep = NULL;
     CHECK_OK(sidereon_sp3_clock_events(g03_sp3s, 3, &clk_ev_opts, &clk_rep));
