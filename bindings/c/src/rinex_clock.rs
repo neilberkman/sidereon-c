@@ -4503,3 +4503,71 @@ mod rinex_clock_c_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod split_epoch_tests {
+    use super::*;
+
+    fn utc(jd_whole: f64, jd_fraction: f64) -> SidereonClockEpoch {
+        SidereonClockEpoch {
+            scale: SidereonTimeScale::Utc as u32,
+            representation: SidereonRinexClockInstantRepresentation::JulianDate as u32,
+            jd_whole,
+            jd_fraction,
+            nanos_high: 0,
+            nanos_low: 0,
+        }
+    }
+
+    #[test]
+    fn bias_beside_a_leap_second_is_the_same_for_every_split() {
+        let satellite = SidereonSatelliteToken {
+            bytes: fixed_c_chars("G01"),
+        };
+        // Noon before and after the second inserted at the end of 2016.
+        let points = [(2_457_753.5, 0.0), (2_457_754.5, 86_401.0)].map(|(day, bias_s)| {
+            SidereonClockSatellitePoint {
+                satellite,
+                point: SidereonClockPoint {
+                    epoch: utc(day, 0.5),
+                    bias_s,
+                    additional_value_count: 0,
+                    additional_values: [f64::NAN; SIDEREON_CLOCK_MAX_ADDITIONAL_VALUES],
+                },
+            }
+        });
+        unsafe {
+            let mut clock = ptr::null_mut();
+            assert_eq!(
+                sidereon_rinex_clock_from_points(
+                    SidereonTimeScale::Utc as u32,
+                    points.as_ptr(),
+                    points.len(),
+                    &mut clock,
+                    ptr::null_mut(),
+                ),
+                SidereonStatus::Ok
+            );
+            for (whole, fraction) in [
+                (2_457_753.5, 0.75),
+                (2_457_754.25, 0.0),
+                (2_457_754.5, -0.25),
+            ] {
+                let (mut bias, mut available) = (f64::NAN, false);
+                assert_eq!(
+                    sidereon_rinex_clock_bias_at_epoch(
+                        clock,
+                        satellite.bytes.as_ptr(),
+                        &utc(whole, fraction),
+                        &mut bias,
+                        &mut available,
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert!(available);
+                assert_eq!(bias, 21_600.0, "({whole}, {fraction})");
+            }
+            sidereon_rinex_clock_free(clock);
+        }
+    }
+}

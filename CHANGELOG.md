@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `sidereon_sgp4_fit_tle`, `sidereon_sgp4_fit_tle_with_omm_header` and `sidereon_sgp4_fit_tle_with_subproblem` accept a fraction of any sign and size in `jd_fraction` of a sample and in `epoch_jd_fraction`. They refused a fraction outside `[0, 1)`.
+
+### Fixed
+
+- `sidereon_sgp4_fit_tle`, `sidereon_sgp4_fit_tle_with_omm_header` and `sidereon_sgp4_fit_tle_with_subproblem`: the epoch in the fitted TLE could be up to 12 hours off without an error. It was wrong when the whole part of the split Julian date of the fit epoch was neither a midnight (`.5`) nor a noon (`.0`): 6 hours early with `2461208.25`, 6 hours late with `2461208.75`, close to 12 hours just beside a midnight. The fit epoch is the time of a sample or `epoch_jd_whole` and `epoch_jd_fraction` of the config. The OMM and the other elements were right, so SGP4 with that TLE gave positions for the wrong time. An affected fit shows it: `tle_rms_position_km` of the statistics was thousands of kilometers for a low orbit. The epoch is now right for every split.
+- `sidereon_rinex_clock_bias_at_epoch` and `sidereon_rinex_clock_from_points`: in UTC, a midnight after a leap second with a negative fraction, such as `(2457754.5, -0.25)`, was taken 1 s late, and rows in the right order could be refused. At the steps before 1972 the error was the size of the step. The time is now the same for every split.
+- `sidereon_rinex_clock_to_text_result`: with epochs at the nearest microsecond allowed, a UTC time in the last second before a step shorter than that second, in the years before 1972, is written as `23:59:59.x`. It was written as the midnight after it.
+- `sidereon_tca_teme_to_gcrs_position_covariance` and the conjunction functions take a time less than a rounding error before a midnight, such as `(2461209.0, 0.49999999999999994)`, as that midnight. They refused it as out of range.
+
 ## [4.13.0] - 2026-12-26
 
 ### Changed
