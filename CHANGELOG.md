@@ -2,8 +2,12 @@
 
 ## [Unreleased]
 
+## [4.13.1] - 2026-12-27
+
 ### Changed
 
+- Depend on the published `sidereon` and `sidereon-core` 4.13.1 releases and `trust-region-least-squares` 0.15.0.
+- The scenario determinism fingerprint from `sidereon_scenario_simulation_summary` and the JSON bytes from `sidereon_scenario_simulation_json` include the engine version. Both change with 4.13.1 even for identical scenario inputs.
 - `sidereon_sgp4_fit_tle`, `sidereon_sgp4_fit_tle_with_omm_header` and `sidereon_sgp4_fit_tle_with_subproblem` accept a fraction of any sign and size in `jd_fraction` of a sample and in `epoch_jd_fraction`. They refused a fraction outside `[0, 1)`.
 
 ### Fixed
