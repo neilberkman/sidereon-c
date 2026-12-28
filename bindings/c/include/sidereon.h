@@ -11319,6 +11319,546 @@ typedef uint32_t SidereonCoverageVisibility;
 #endif // __cplusplus
 
 /**
+ * The epoch that a value with a slope refers to.
+ */
+enum SidereonBiasSlopeReferenceKind
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * The middle between `start` and `end`.
+     */
+    SIDEREON_BIAS_SLOPE_REFERENCE_KIND_MIDPOINT = 0,
+    /**
+     * The start; the product states no end.
+     */
+    SIDEREON_BIAS_SLOPE_REFERENCE_KIND_START = 1,
+    /**
+     * The end; the product states no start.
+     */
+    SIDEREON_BIAS_SLOPE_REFERENCE_KIND_END = 2,
+    /**
+     * The product states neither, so a slope has no reference epoch.
+     */
+    SIDEREON_BIAS_SLOPE_REFERENCE_KIND_UNDEFINED = 3,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonBiasSlopeReferenceKind SidereonBiasSlopeReferenceKind;
+#else
+typedef uint32_t SidereonBiasSlopeReferenceKind;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * Texts of the header of a bias product.
+ */
+enum SidereonBiasHeaderText
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * Format version of the Bias-SINEX header line.
+     */
+    SIDEREON_BIAS_HEADER_TEXT_VERSION = 0,
+    /**
+     * Agency that made the file.
+     */
+    SIDEREON_BIAS_HEADER_TEXT_FILE_AGENCY = 1,
+    /**
+     * Creation time as the header line writes it.
+     */
+    SIDEREON_BIAS_HEADER_TEXT_CREATION_TIME = 2,
+    /**
+     * Agency that provides the data.
+     */
+    SIDEREON_BIAS_HEADER_TEXT_DATA_AGENCY = 3,
+    /**
+     * Start of the solution as the header line writes it.
+     */
+    SIDEREON_BIAS_HEADER_TEXT_START = 4,
+    /**
+     * End of the solution as the header line writes it.
+     */
+    SIDEREON_BIAS_HEADER_TEXT_END = 5,
+    /**
+     * Bias mode, "A" or "R".
+     */
+    SIDEREON_BIAS_HEADER_TEXT_MODE = 6,
+    /**
+     * Number of estimates as the header line writes it.
+     */
+    SIDEREON_BIAS_HEADER_TEXT_ESTIMATE_COUNT = 7,
+    /**
+     * Value of the first TIME_SYSTEM row of the description.
+     */
+    SIDEREON_BIAS_HEADER_TEXT_TIME_SYSTEM = 8,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonBiasHeaderText SidereonBiasHeaderText;
+#else
+typedef uint32_t SidereonBiasHeaderText;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * Block of a header row.
+ */
+enum SidereonBiasHeaderBlock
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * FILE/REFERENCE.
+     */
+    SIDEREON_BIAS_HEADER_BLOCK_FILE_REFERENCE = 0,
+    /**
+     * BIAS/DESCRIPTION.
+     */
+    SIDEREON_BIAS_HEADER_BLOCK_DESCRIPTION = 1,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonBiasHeaderBlock SidereonBiasHeaderBlock;
+#else
+typedef uint32_t SidereonBiasHeaderBlock;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * What a source line is to the reader.
+ */
+enum SidereonBiasLineRole
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * The %=BIA line.
+     */
+    SIDEREON_BIAS_LINE_ROLE_HEADER = 0,
+    /**
+     * The %=ENDBIA line.
+     */
+    SIDEREON_BIAS_LINE_ROLE_FOOTER = 1,
+    /**
+     * A comment.
+     */
+    SIDEREON_BIAS_LINE_ROLE_COMMENT = 2,
+    /**
+     * Only blanks.
+     */
+    SIDEREON_BIAS_LINE_ROLE_BLANK = 3,
+    /**
+     * Start of a block.
+     */
+    SIDEREON_BIAS_LINE_ROLE_BLOCK_START = 4,
+    /**
+     * End of a block.
+     */
+    SIDEREON_BIAS_LINE_ROLE_BLOCK_END = 5,
+    /**
+     * A FILE/REFERENCE row; `index` is its row.
+     */
+    SIDEREON_BIAS_LINE_ROLE_FILE_REFERENCE = 6,
+    /**
+     * A BIAS/DESCRIPTION row; `index` is its row.
+     */
+    SIDEREON_BIAS_LINE_ROLE_DESCRIPTION = 7,
+    /**
+     * A record; `index` is its record.
+     */
+    SIDEREON_BIAS_LINE_ROLE_RECORD = 8,
+    /**
+     * A data row that was not read as a record; `index` counts the skipped lines
+     * (sidereon_bias_set_skipped_line).
+     */
+    SIDEREON_BIAS_LINE_ROLE_SKIPPED = 9,
+    /**
+     * A row of a block that is kept without being read.
+     */
+    SIDEREON_BIAS_LINE_ROLE_BLOCK_BODY = 10,
+    /**
+     * A line outside every block or after the footer.
+     */
+    SIDEREON_BIAS_LINE_ROLE_OUTSIDE = 11,
+    /**
+     * A title, heading or prose line of a CODE DCB file.
+     */
+    SIDEREON_BIAS_LINE_ROLE_TEXT = 12,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonBiasLineRole SidereonBiasLineRole;
+#else
+typedef uint32_t SidereonBiasLineRole;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * How a source line ended.
+ */
+enum SidereonBiasLineTerminator
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * A line feed.
+     */
+    SIDEREON_BIAS_LINE_TERMINATOR_LF = 0,
+    /**
+     * A carriage return and a line feed.
+     */
+    SIDEREON_BIAS_LINE_TERMINATOR_CR_LF = 1,
+    /**
+     * The end of the input.
+     */
+    SIDEREON_BIAS_LINE_TERMINATOR_NONE = 2,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonBiasLineTerminator SidereonBiasLineTerminator;
+#else
+typedef uint32_t SidereonBiasLineTerminator;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * Why a reader left out a record.
+ */
+enum SidereonRecordSkipReason
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * The satellite has no representation.
+     */
+    SIDEREON_RECORD_SKIP_REASON_UNREPRESENTABLE_SATELLITE = 0,
+    /**
+     * The record type is not read; the detail names it.
+     */
+    SIDEREON_RECORD_SKIP_REASON_UNSUPPORTED_RECORD_TYPE = 1,
+    /**
+     * A field does not read; the detail names the field and the problem.
+     */
+    SIDEREON_RECORD_SKIP_REASON_MALFORMED_FIELD = 2,
+    /**
+     * The epoch has no representation.
+     */
+    SIDEREON_RECORD_SKIP_REASON_OUT_OF_RANGE_EPOCH = 3,
+    /**
+     * The record ends before its last field.
+     */
+    SIDEREON_RECORD_SKIP_REASON_TRUNCATED = 4,
+    /**
+     * The unit is not read; the detail names it.
+     */
+    SIDEREON_RECORD_SKIP_REASON_UNSUPPORTED_UNIT = 5,
+    /**
+     * The block is not read; the detail names it.
+     */
+    SIDEREON_RECORD_SKIP_REASON_UNKNOWN_BLOCK = 6,
+    /**
+     * The parts of the record disagree; the detail names how.
+     */
+    SIDEREON_RECORD_SKIP_REASON_INCONSISTENT_RECORD = 7,
+    /**
+     * The reader stated no reason for the line.
+     */
+    SIDEREON_RECORD_SKIP_REASON_NOT_STATED = 999,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonRecordSkipReason SidereonRecordSkipReason;
+#else
+typedef uint32_t SidereonRecordSkipReason;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * How an SBAS reader or writer treats a departure from the format.
+ */
+enum SidereonSbasPolicy
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * Refuse the first departure.
+     */
+    SIDEREON_SBAS_POLICY_STRICT = 0,
+    /**
+     * Read or write through it and record it.
+     */
+    SIDEREON_SBAS_POLICY_LENIENT = 1,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonSbasPolicy SidereonSbasPolicy;
+#else
+typedef uint32_t SidereonSbasPolicy;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * Kind of a departure from the SBAS format.
+ */
+enum SidereonSbasDepartureKind
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * The first eight bits are no SBAS preamble; `preamble` has them.
+     */
+    SIDEREON_SBAS_DEPARTURE_KIND_UNRECOGNIZED_PREAMBLE = 0,
+    /**
+     * The type that a log states differs from the type in the message;
+     * `declared_message_type` and `carried_message_type` have both.
+     */
+    SIDEREON_SBAS_DEPARTURE_KIND_DECLARED_MESSAGE_TYPE = 1,
+    /**
+     * A departure this interface has no name for.
+     */
+    SIDEREON_SBAS_DEPARTURE_KIND_UNKNOWN = 999,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonSbasDepartureKind SidereonSbasDepartureKind;
+#else
+typedef uint32_t SidereonSbasDepartureKind;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * Why a line of an SBAS log holds no record.
+ */
+enum SidereonSbasSkippedLineKind
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * Only blanks.
+     */
+    SIDEREON_SBAS_SKIPPED_LINE_KIND_BLANK = 0,
+    /**
+     * A comment.
+     */
+    SIDEREON_SBAS_SKIPPED_LINE_KIND_COMMENT = 1,
+    /**
+     * Text such as a heading.
+     */
+    SIDEREON_SBAS_SKIPPED_LINE_KIND_NON_RECORD = 2,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonSbasSkippedLineKind SidereonSbasSkippedLineKind;
+#else
+typedef uint32_t SidereonSbasSkippedLineKind;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * Why a record line of an SBAS log was not read.
+ */
+enum SidereonSbasLineRefusalKind
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * The week has ten bits and SidereonSbasLogOptions::reference_week is not stated;
+     * `week` has them.
+     */
+    SIDEREON_SBAS_LINE_REFUSAL_KIND_AMBIGUOUS_WEEK = 0,
+    /**
+     * The checksum is not that of the line; `written_checksum` and `computed_checksum`
+     * have both.
+     */
+    SIDEREON_SBAS_LINE_REFUSAL_KIND_CHECKSUM_MISMATCH = 1,
+    /**
+     * A reason this interface has no name for.
+     */
+    SIDEREON_SBAS_LINE_REFUSAL_KIND_UNKNOWN = 999,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonSbasLineRefusalKind SidereonSbasLineRefusalKind;
+#else
+typedef uint32_t SidereonSbasLineRefusalKind;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * Why a grid point cannot be used.
+ */
+enum SidereonSbasIgpUnavailableReason
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * The delay is 511: do not use.
+     */
+    SIDEREON_SBAS_IGP_UNAVAILABLE_REASON_DO_NOT_USE = 0,
+    /**
+     * The GIVE indicator is 15: not monitored.
+     */
+    SIDEREON_SBAS_IGP_UNAVAILABLE_REASON_NOT_MONITORED = 1,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonSbasIgpUnavailableReason SidereonSbasIgpUnavailableReason;
+#else
+typedef uint32_t SidereonSbasIgpUnavailableReason;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * Attitude of the satellites for corrections that refer to the centre of mass.
+ */
+enum SidereonSsrSatelliteAttitude
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * None. A satellite whose orbit correction refers to the centre of mass has no state.
+     */
+    SIDEREON_SSR_SATELLITE_ATTITUDE_UNAVAILABLE = 0,
+    /**
+     * The nominal attitude: one axis to the Earth, the solar panels turned to the Sun. It
+     * does not cover turns at noon, midnight or in the shadow.
+     */
+    SIDEREON_SSR_SATELLITE_ATTITUDE_NOMINAL_SUN_FIXED = 1,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonSsrSatelliteAttitude SidereonSsrSatelliteAttitude;
+#else
+typedef uint32_t SidereonSsrSatelliteAttitude;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * Why a bias has its status.
+ */
+enum SidereonSsrBiasReason
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * It is valid.
+     */
+    SIDEREON_SSR_BIAS_REASON_AVAILABLE = 0,
+    /**
+     * No record.
+     */
+    SIDEREON_SSR_BIAS_REASON_NO_RECORD = 1,
+    /**
+     * Sent as unavailable.
+     */
+    SIDEREON_SSR_BIAS_REASON_TRANSMITTED_UNAVAILABLE = 2,
+    /**
+     * The phase is there in cycles, but its carrier frequency is not known.
+     */
+    SIDEREON_SSR_BIAS_REASON_CONVERSION_UNAVAILABLE = 3,
+    /**
+     * The time is before `reason_ref_epoch_j2000_s`.
+     */
+    SIDEREON_SSR_BIAS_REASON_EPOCH_BEFORE_REFERENCE = 4,
+    /**
+     * The time is after `reason_expiry_epoch_j2000_s`.
+     */
+    SIDEREON_SSR_BIAS_REASON_EPOCH_EXPIRED = 5,
+    /**
+     * The satellite is excluded from `reason_ref_epoch_j2000_s` for
+     * `reason_validity_interval_s`.
+     */
+    SIDEREON_SSR_BIAS_REASON_EXCLUDED_BY_DO_NOT_USE = 6,
+    /**
+     * The phase does not continue; `discontinuity` says how.
+     */
+    SIDEREON_SSR_BIAS_REASON_PHASE_DISCONTINUITY = 7,
+    /**
+     * The signal index names no physical signal.
+     */
+    SIDEREON_SSR_BIAS_REASON_UNKNOWN_SIGNAL = 8,
+    /**
+     * A reason this interface has no name for.
+     */
+    SIDEREON_SSR_BIAS_REASON_UNKNOWN = 999,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonSsrBiasReason SidereonSsrBiasReason;
+#else
+typedef uint32_t SidereonSsrBiasReason;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * How a phase bias relates to the arc before it.
+ */
+enum SidereonSsrDiscontinuity
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * A new arc without one before it.
+     */
+    SIDEREON_SSR_DISCONTINUITY_INITIAL_TOKEN_ESTABLISHED = 0,
+    /**
+     * The arc of the token goes on.
+     */
+    SIDEREON_SSR_DISCONTINUITY_CONTINUOUS = 1,
+    /**
+     * The discontinuity indicator of Galileo HAS changed.
+     */
+    SIDEREON_SSR_DISCONTINUITY_HAS_PDI_CHANGED = 2,
+    /**
+     * The discontinuity counter of the RTCM or IGS message changed.
+     */
+    SIDEREON_SSR_DISCONTINUITY_RTCM_COUNTER_CHANGED = 3,
+    /**
+     * The provider or the solution changed.
+     */
+    SIDEREON_SSR_DISCONTINUITY_SOLUTION_CHANGED = 4,
+    /**
+     * The token is from an earlier arc.
+     */
+    SIDEREON_SSR_DISCONTINUITY_STALE_TOKEN = 5,
+    /**
+     * The token is from a later time.
+     */
+    SIDEREON_SSR_DISCONTINUITY_FUTURE_TOKEN = 6,
+    /**
+     * The token is for another satellite, signal or provider.
+     */
+    SIDEREON_SSR_DISCONTINUITY_MISMATCHED_TOKEN = 7,
+    /**
+     * A relation this interface has no name for.
+     */
+    SIDEREON_SSR_DISCONTINUITY_UNKNOWN = 999,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonSsrDiscontinuity SidereonSsrDiscontinuity;
+#else
+typedef uint32_t SidereonSsrDiscontinuity;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
  * Combined Allan-family estimator curves. Opaque to C. Create with
  * sidereon_clock_compute_allan_deviations and release with
  * sidereon_clock_allan_deviation_curves_free.
@@ -12319,6 +12859,12 @@ typedef struct SidereonRtcmLockTimeTracker SidereonRtcmLockTimeTracker;
  * sidereon_rtcm_decode_messages; release with sidereon_rtcm_messages_free.
  */
 typedef struct SidereonRtcmMessages SidereonRtcmMessages;
+
+/**
+ * Decodes an RTCM 3 stream that arrives in pieces and keeps the start of an unfinished
+ * frame for the next piece. Release it with sidereon_rtcm_stream_assembler_free.
+ */
+typedef struct SidereonRtcmStreamAssembler SidereonRtcmStreamAssembler;
 
 /**
  * Diagnostics from forgiving RTCM stream decoding. Opaque to C. Create with
@@ -14112,11 +14658,86 @@ typedef struct SidereonBeidouCnavFields {
     uint16_t iodc;
 } SidereonBeidouCnavFields;
 
+/**
+ * The observables that the satellite clocks of a bias product refer to, for one system.
+ */
+typedef struct SidereonBiasClockReference {
+    /**
+     * SidereonGnssSystem value.
+     */
+    uint32_t system;
+    /**
+     * First observable code, such as "C1W"; empty where the product leaves it blank.
+     */
+    char obs1[BIAS_OBS_C_BYTES];
+    /**
+     * Second observable code; empty where the product leaves it blank.
+     */
+    char obs2[BIAS_OBS_C_BYTES];
+} SidereonBiasClockReference;
+
 typedef struct SidereonBiasEpoch {
     int32_t year;
     uint16_t day_of_year;
     uint32_t second_of_day;
 } SidereonBiasEpoch;
+
+/**
+ * The code bias of an ionosphere-free pair against the clock reference pair. Fill it
+ * with zeros, then set the fields.
+ */
+typedef struct SidereonBiasCodeModelQuery {
+    /**
+     * Satellite token, such as "G05".
+     */
+    const char *sat_id;
+    /**
+     * First observable of the pair used, such as "C1C".
+     */
+    const char *obs1;
+    /**
+     * Second observable of the pair used.
+     */
+    const char *obs2;
+    /**
+     * Carrier frequency of `obs1` in hertz.
+     */
+    double f1_hz;
+    /**
+     * Carrier frequency of `obs2` in hertz.
+     */
+    double f2_hz;
+    /**
+     * First observable of the clock reference
+     * (sidereon_bias_set_clock_reference).
+     */
+    const char *reference_obs1;
+    /**
+     * Second observable of the clock reference.
+     */
+    const char *reference_obs2;
+    /**
+     * Whether `glonass_channel` is read. A channel for a satellite of another system is
+     * refused.
+     */
+    bool has_glonass_channel;
+    /**
+     * Frequency channel of a GLONASS satellite.
+     */
+    int8_t glonass_channel;
+    /**
+     * Epoch of the bias.
+     */
+    struct SidereonBiasEpoch epoch;
+    /**
+     * Whether `time_scale` is read. Without it `epoch` is on the scale of the product.
+     */
+    bool has_time_scale;
+    /**
+     * Time scale of `epoch` as SidereonTimeScale.
+     */
+    uint32_t time_scale;
+} SidereonBiasCodeModelQuery;
 
 /**
  * Result of one bias lookup. The fields that do not belong to `status` are
@@ -14179,6 +14800,149 @@ typedef struct SidereonBiasLookup {
 } SidereonBiasLookup;
 
 /**
+ * CODE DCB metadata of a bias set.
+ */
+typedef struct SidereonBiasDcbMeta {
+    /**
+     * First code of the pair, such as "P1".
+     */
+    char obs1[BIAS_OBS_C_BYTES];
+    /**
+     * Second code of the pair.
+     */
+    char obs2[BIAS_OBS_C_BYTES];
+    /**
+     * Calendar year of the product.
+     */
+    int32_t year;
+    /**
+     * Month of the product, 1 to 12.
+     */
+    uint8_t month;
+    /**
+     * SidereonTimeScale value.
+     */
+    uint32_t time_scale;
+    /**
+     * Whether `receiver_system` is stated.
+     */
+    bool has_receiver_system;
+    /**
+     * SidereonGnssSystem value of the receiver rows that name no system.
+     */
+    uint32_t receiver_system;
+} SidereonBiasDcbMeta;
+
+/**
+ * The header of a bias product. sidereon_bias_set_header_text copies the texts and
+ * sidereon_bias_set_header_row reads the rows.
+ */
+typedef struct SidereonBiasHeaderInfo {
+    /**
+     * Whether the set has a Bias-SINEX header line, read or given by
+     * sidereon_bias_set_set_sinex_header.
+     */
+    bool has_sinex_header;
+    /**
+     * Bit (1 << part) for each SidereonBiasHeaderText that is stated.
+     */
+    uint32_t stated_texts;
+    /**
+     * Whether the creation time of the header line is an epoch.
+     */
+    bool has_creation_epoch;
+    /**
+     * Creation time of the header line.
+     */
+    struct SidereonBiasEpoch creation_epoch;
+    /**
+     * Whether the header line states its number of estimates as a number.
+     */
+    bool has_estimate_count;
+    /**
+     * Number of estimates that the header line states.
+     */
+    uint64_t estimate_count;
+    /**
+     * Number of FILE/REFERENCE rows.
+     */
+    size_t file_reference_count;
+    /**
+     * Number of BIAS/DESCRIPTION rows.
+     */
+    size_t description_count;
+    /**
+     * Whether the set has CODE DCB metadata (sidereon_bias_set_dcb_meta).
+     */
+    bool has_dcb_meta;
+} SidereonBiasHeaderInfo;
+
+/**
+ * One FILE/REFERENCE or BIAS/DESCRIPTION row.
+ */
+typedef struct SidereonBiasHeaderRow {
+    /**
+     * Bytes of the keyword.
+     */
+    size_t keyword_len;
+    /**
+     * Bytes of the value.
+     */
+    size_t value_len;
+    /**
+     * Line of the file, from 1.
+     */
+    size_t line;
+} SidereonBiasHeaderRow;
+
+/**
+ * Number of source lines by what the reader made of them. The counts below `lines` add
+ * up to it.
+ */
+typedef struct SidereonBiasLineCounts {
+    /**
+     * All lines.
+     */
+    size_t lines;
+    /**
+     * Header and footer lines.
+     */
+    size_t header_footer;
+    /**
+     * Comments.
+     */
+    size_t comments;
+    /**
+     * Blank lines.
+     */
+    size_t blank;
+    /**
+     * Starts and ends of blocks.
+     */
+    size_t block_delimiters;
+    /**
+     * FILE/REFERENCE and BIAS/DESCRIPTION rows.
+     */
+    size_t info_rows;
+    /**
+     * Records.
+     */
+    size_t records;
+    /**
+     * Data rows that were not read as records.
+     */
+    size_t skipped;
+    /**
+     * Rows of blocks that are kept without being read.
+     */
+    size_t block_body;
+    /**
+     * Lines outside every block and prose lines.
+     */
+    size_t other;
+} SidereonBiasLineCounts;
+
+/**
  * One bias notice, with every number the engine's notice carries. Its text
  * parts are copied with sidereon_bias_set_notice_text.
  */
@@ -14226,6 +14990,38 @@ typedef struct SidereonBiasNotice {
     char unknown_variant[SIDEREON_UNKNOWN_VARIANT_C_BYTES];
 } SidereonBiasNotice;
 
+/**
+ * A receiver bias. Fill it with zeros, then set the fields.
+ */
+typedef struct SidereonReceiverBiasQuery {
+    /**
+     * Station as the product names it. A bare four-character code also finds the longer
+     * names that carry it, and the reverse.
+     */
+    const char *station;
+    /**
+     * SidereonGnssSystem value of the signals.
+     */
+    uint32_t system;
+    /**
+     * Satellite token for a bias of this satellite and receiver together, NULL for the
+     * bias of the receiver alone. Its system has to be `system`.
+     */
+    const char *sat_id;
+    /**
+     * Epoch of the bias.
+     */
+    struct SidereonBiasEpoch epoch;
+    /**
+     * Whether `time_scale` is read. Without it `epoch` is on the scale of the product.
+     */
+    bool has_time_scale;
+    /**
+     * Time scale of `epoch` as SidereonTimeScale.
+     */
+    uint32_t time_scale;
+} SidereonReceiverBiasQuery;
+
 typedef struct SidereonBiasRecord {
     enum SidereonBiasKind kind;
     enum SidereonBiasTargetKind target_kind;
@@ -14271,6 +15067,155 @@ typedef struct SidereonBiasRecord {
      */
     size_t line;
 } SidereonBiasRecord;
+
+/**
+ * The reference epoch of a bias value and its slope. An epoch that `kind` does not name
+ * is zero.
+ */
+typedef struct SidereonBiasSlopeReference {
+    /**
+     * SidereonBiasSlopeReferenceKind value.
+     */
+    uint32_t kind;
+    /**
+     * Start of the interval, for MIDPOINT and START.
+     */
+    struct SidereonBiasEpoch start;
+    /**
+     * End of the interval, for MIDPOINT and END.
+     */
+    struct SidereonBiasEpoch end;
+} SidereonBiasSlopeReference;
+
+/**
+ * How a CODE DCB file is read. Initialize with
+ * `sidereon_code_dcb_options_init`, then state the pair, the year and the month.
+ * A structure filled with zeros reads the file in UTC, not in GPS time.
+ */
+typedef struct SidereonCodeDcbOptions {
+    /**
+     * First code of the pair the file holds, such as "P1".
+     */
+    const char *obs1;
+    /**
+     * Second code of the pair, such as "C1".
+     */
+    const char *obs2;
+    /**
+     * Calendar year of the product.
+     */
+    int32_t year;
+    /**
+     * Month of the product, 1 to 12.
+     */
+    uint8_t month;
+    /**
+     * Time scale of the product as `SidereonTimeScale`. The monthly files of CODE
+     * are in GPS time, `SIDEREON_TIME_SCALE_GPST`. Zero is
+     * `SIDEREON_TIME_SCALE_UTC`, and a lookup with a stated scale then refuses
+     * GPS time.
+     */
+    uint32_t time_scale;
+    /**
+     * Whether `receiver_system` is read.
+     */
+    bool has_receiver_system;
+    /**
+     * System of the receiver rows that name none, as `SidereonGnssSystem`.
+     */
+    uint32_t receiver_system;
+} SidereonCodeDcbOptions;
+
+/**
+ * Header line for a bias set that was not read from Bias-SINEX. Fill it with zeros, then
+ * set the fields.
+ */
+typedef struct SidereonBiasSinexHeader {
+    /**
+     * Agency that makes the file, three characters.
+     */
+    const char *file_agency;
+    /**
+     * Creation time.
+     */
+    struct SidereonBiasEpoch creation_epoch;
+    /**
+     * Agency that provides the data, three characters.
+     */
+    const char *data_agency;
+    /**
+     * Whether `start` is read. Without it the start is written as undefined.
+     */
+    bool has_start;
+    /**
+     * Start of the solution.
+     */
+    struct SidereonBiasEpoch start;
+    /**
+     * Whether `end` is read. Without it the end is written as undefined.
+     */
+    bool has_end;
+    /**
+     * End of the solution.
+     */
+    struct SidereonBiasEpoch end;
+} SidereonBiasSinexHeader;
+
+/**
+ * A data line that was not read as a record.
+ */
+typedef struct SidereonBiasSkippedLine {
+    /**
+     * Index of the line for sidereon_bias_set_source_line_bytes.
+     */
+    size_t source_line;
+    /**
+     * Line of the file, from 1.
+     */
+    size_t number;
+    /**
+     * SidereonRecordSkipReason value.
+     */
+    uint32_t reason;
+    /**
+     * Bytes of the detail that sidereon_bias_set_skipped_line_detail copies.
+     */
+    size_t detail_len;
+} SidereonBiasSkippedLine;
+
+/**
+ * One line of the input. sidereon_bias_set_source_line_bytes copies its bytes.
+ */
+typedef struct SidereonBiasSourceLine {
+    /**
+     * Line of the file, from 1.
+     */
+    size_t number;
+    /**
+     * SidereonBiasLineRole value.
+     */
+    uint32_t role;
+    /**
+     * Whether `index` is stated.
+     */
+    bool has_index;
+    /**
+     * Row, record or skipped line, by `role`.
+     */
+    size_t index;
+    /**
+     * SidereonBiasLineTerminator value.
+     */
+    uint32_t terminator;
+    /**
+     * Whether the line is UTF-8 text.
+     */
+    bool is_utf8;
+    /**
+     * Bytes of the line without its terminator.
+     */
+    size_t byte_len;
+} SidereonBiasSourceLine;
 
 /**
  * Parsed metadata from the first DAF/PCK file record.
@@ -18325,45 +19270,6 @@ typedef struct SidereonGeoidPoint {
 } SidereonGeoidPoint;
 
 /**
- * How a CODE DCB file is read. Initialize with
- * `sidereon_code_dcb_options_init`, then state the pair, the year and the month.
- * A structure filled with zeros reads the file in UTC, not in GPS time.
- */
-typedef struct SidereonCodeDcbOptions {
-    /**
-     * First code of the pair the file holds, such as "P1".
-     */
-    const char *obs1;
-    /**
-     * Second code of the pair, such as "C1".
-     */
-    const char *obs2;
-    /**
-     * Calendar year of the product.
-     */
-    int32_t year;
-    /**
-     * Month of the product, 1 to 12.
-     */
-    uint8_t month;
-    /**
-     * Time scale of the product as `SidereonTimeScale`. The monthly files of CODE
-     * are in GPS time, `SIDEREON_TIME_SCALE_GPST`. Zero is
-     * `SIDEREON_TIME_SCALE_UTC`, and a lookup with a stated scale then refuses
-     * GPS time.
-     */
-    uint32_t time_scale;
-    /**
-     * Whether `receiver_system` is read.
-     */
-    bool has_receiver_system;
-    /**
-     * System of the receiver rows that name none, as `SidereonGnssSystem`.
-     */
-    uint32_t receiver_system;
-} SidereonCodeDcbOptions;
-
-/**
  * Classical (Keplerian) orbital elements, mirroring
  * sidereon_core::astro::elements::ClassicalElements. Angles are radians;
  * undefined auxiliary angles are reported as NaN. `orbit_type` is a
@@ -20900,6 +21806,42 @@ typedef struct SidereonEphemerisSourceFunctions {
 } SidereonEphemerisSourceFunctions;
 
 /**
+ * More options of an SSR-corrected source, for SidereonEphemerisSourceRefV2::ssr_options.
+ * All zeros state none.
+ */
+typedef struct SidereonSsrSourceOptions {
+    /**
+     * Providers whose corrections in a regional reference frame are used, besides the one
+     * that the reference itself names. NULL for none; an empty list is refused.
+     */
+    const uint16_t *regional_providers;
+    /**
+     * Number of `regional_providers`.
+     */
+    size_t regional_provider_count;
+    /**
+     * Satellite antennas, to go from the centre of mass to the phase centre, or NULL.
+     * They go together with `satellite_attitude`; one without the other is refused.
+     */
+    const struct SidereonAntex *satellite_antennas;
+    /**
+     * SidereonSsrSatelliteAttitude value.
+     */
+    uint32_t satellite_attitude;
+    /**
+     * Whether the direction of the Sun for the attitude may use the long-term UT1 at an
+     * instant outside the UT1 table. Without it such an instant is refused.
+     */
+    bool ut1_permissive;
+    /**
+     * Where a call writes that it used the long-term UT1, as a SidereonDegradeReason
+     * value of its first use, or NULL. A call that did not leaves it as it is, so set it to
+     * SIDEREON_DEGRADE_REASON_NONE first.
+     */
+    uint32_t *ut1_departure;
+} SidereonSsrSourceOptions;
+
+/**
  * Second generation of `SidereonEphemerisSourceRef`. The address of `base` can be
  * given to every function that takes a `const SidereonEphemerisSourceRef *`:
  * `base.abi_version` says that the fields after it are there.
@@ -20917,6 +21859,11 @@ typedef struct SidereonEphemerisSourceRefV2 {
      * Functions of the caller when `base.kind == Functions`; otherwise NULL.
      */
     const struct SidereonEphemerisSourceFunctions *functions;
+    /**
+     * More options when `base.kind == SsrCorrected`, or NULL for none. Another kind is
+     * refused with them.
+     */
+    const struct SidereonSsrSourceOptions *ssr_options;
 } SidereonEphemerisSourceRefV2;
 
 /**
@@ -36023,6 +36970,33 @@ typedef struct SidereonRtcmPreviousLock {
 } SidereonRtcmPreviousLock;
 
 /**
+ * Biases of the four signals of a 1230 message in metres. A signal that the message does
+ * not carry, or marks as invalid, is not stated.
+ */
+typedef struct SidereonRtcmGlonassCodePhaseBiasesM {
+    bool has_l1_ca_m;
+    /**
+     * Bias of L1 C/A.
+     */
+    double l1_ca_m;
+    bool has_l1_p_m;
+    /**
+     * Bias of L1 P.
+     */
+    double l1_p_m;
+    bool has_l2_ca_m;
+    /**
+     * Bias of L2 C/A.
+     */
+    double l2_ca_m;
+    bool has_l2_p_m;
+    /**
+     * Bias of L2 P.
+     */
+    double l2_p_m;
+} SidereonRtcmGlonassCodePhaseBiasesM;
+
+/**
  * Class and stable variant discriminant for a thread-local typed error.
  * `kind` uses [`SidereonSbasEncodeErrorKind`] when `class` is `SbasEncode`.
  */
@@ -36148,6 +37122,37 @@ typedef struct SidereonRtcmTextMessage {
     size_t code_unit_count;
     size_t trailing_bit_count;
 } SidereonRtcmTextMessage;
+
+/**
+ * Ionosphere of one VTEC message along a line of sight.
+ */
+typedef struct SidereonRtcmSsrVtecEvaluation {
+    /**
+     * Number of layers.
+     */
+    size_t layer_count;
+    /**
+     * Slant TEC of all layers, TECU.
+     */
+    double stec_tecu;
+    /**
+     * Delay of a pseudorange at the frequency stated, metres.
+     */
+    double pseudorange_delay_m;
+    /**
+     * Advance of a carrier phase at the frequency stated, metres; negative or -0.0.
+     */
+    double phase_range_advance_m;
+} SidereonRtcmSsrVtecEvaluation;
+
+typedef struct SidereonSsrVtecLayerEvaluation {
+    double pierce_latitude_rad;
+    double pierce_longitude_rad;
+    double sun_fixed_longitude_rad;
+    double vtec_tecu;
+    double mapping_factor;
+    double stec_tecu;
+} SidereonSsrVtecLayerEvaluation;
 
 /**
  * One CRC-valid frame skipped by sidereon_rtcm_decode_stream.
@@ -38327,6 +39332,33 @@ typedef struct SidereonAirborneModel {
 } SidereonAirborneModel;
 
 /**
+ * A departure that was read or written through. Values that do not belong to `kind` are
+ * zero.
+ */
+typedef struct SidereonSbasDeparture {
+    /**
+     * SidereonSbasDepartureKind value.
+     */
+    uint32_t kind;
+    /**
+     * Line of the log, from 1; zero for a single block.
+     */
+    size_t line;
+    /**
+     * First eight bits of the message.
+     */
+    uint8_t preamble;
+    /**
+     * Message type that the log states.
+     */
+    uint8_t declared_message_type;
+    /**
+     * Message type in the message.
+     */
+    uint8_t carried_message_type;
+} SidereonSbasDeparture;
+
+/**
  * Decoded SBAS fast-correction message payload.
  */
 typedef struct SidereonSbasRawFastCorrections {
@@ -38682,83 +39714,6 @@ typedef struct SidereonDegradationParams {
     bool rss_udre;
 } SidereonDegradationParams;
 
-typedef struct SidereonSbasIgp {
-    double lat_deg;
-    double lon_deg;
-    double vertical_delay_m;
-    bool has_give_variance_m2;
-    double give_variance_m2;
-} SidereonSbasIgp;
-
-/**
- * SBAS ionospheric grid point with its reference epoch (`SbasIgp`).
- */
-typedef struct SidereonSbasIgpV2 {
-    /**
-     * Grid latitude, longitude, vertical delay, and optional GIVE variance.
-     */
-    struct SidereonSbasIgp base;
-    /**
-     * Reference epoch of this IGP, seconds since J2000.
-     */
-    double t0_j2000_s;
-} SidereonSbasIgpV2;
-
-/**
- * Fixed SBAS protection-level multipliers.
- */
-typedef struct SidereonSbasKMultipliers {
-    /**
-     * Horizontal multiplier applied to the horizontal semi-major axis.
-     */
-    double k_h;
-    /**
-     * Vertical multiplier applied to the vertical one-sigma standard deviation.
-     */
-    double k_v;
-} SidereonSbasKMultipliers;
-
-/**
- * One timestamped SBAS text-log block. The payload bytes are owned by the
- * parent `SidereonSbasLogBlocks` handle and copied with its bytes accessor.
- */
-typedef struct SidereonSbasLogBlock {
-    /**
-     * SBAS satellite token.
-     */
-    struct SidereonSatelliteToken sat_id;
-    /**
-     * GPST week and time of week of the logged block.
-     */
-    struct SidereonGnssWeekTow epoch;
-    /**
-     * Wire form of the payload.
-     */
-    enum SidereonSbasWireForm form;
-    /**
-     * Number of payload bytes available through the bytes accessor.
-     */
-    size_t byte_count;
-    /**
-     * Whether the log line stated a message type (the EMS message-type field,
-     * the fourth RTKLIB header field, or the NovAtel OEM4 message ID).
-     */
-    bool has_declared_message_type;
-    /**
-     * The message type the log line stated, when present. The type the bytes
-     * carry can differ from it.
-     */
-    uint8_t declared_message_type;
-    /**
-     * Whether the payload carries a message type.
-     */
-    bool has_message_type;
-    /**
-     * The message type the payload bytes carry, when present.
-     */
-    uint8_t message_type;
-} SidereonSbasLogBlock;
-
 /**
  * One satellite row in an SBAS protection geometry snapshot.
  */
@@ -38833,6 +39788,163 @@ typedef struct SidereonSbasSisError {
     double sigma_tropo_m;
 } SidereonSbasSisError;
 
+typedef struct SidereonSbasGeoState {
+    double position_ecef_m[3];
+    double velocity_ecef_m_s[3];
+    double acceleration_ecef_m_s2[3];
+    double clock_offset_s;
+    double clock_drift_s_s;
+    double t0_j2000_s;
+} SidereonSbasGeoState;
+
+typedef struct SidereonSbasIgp {
+    double lat_deg;
+    double lon_deg;
+    double vertical_delay_m;
+    bool has_give_variance_m2;
+    double give_variance_m2;
+} SidereonSbasIgp;
+
+/**
+ * SBAS ionospheric grid point with its reference epoch (`SbasIgp`).
+ */
+typedef struct SidereonSbasIgpV2 {
+    /**
+     * Grid latitude, longitude, vertical delay, and optional GIVE variance.
+     */
+    struct SidereonSbasIgp base;
+    /**
+     * Reference epoch of this IGP, seconds since J2000.
+     */
+    double t0_j2000_s;
+} SidereonSbasIgpV2;
+
+/**
+ * A grid point that its latest message makes unusable.
+ */
+typedef struct SidereonSbasUnavailableIgp {
+    /**
+     * Latitude in degrees.
+     */
+    double lat_deg;
+    /**
+     * Longitude in degrees.
+     */
+    double lon_deg;
+    /**
+     * Vertical delay as sent, nine bits.
+     */
+    uint16_t vertical_delay;
+    /**
+     * GIVE indicator as sent.
+     */
+    uint8_t givei;
+    /**
+     * SidereonSbasIgpUnavailableReason value.
+     */
+    uint32_t reason;
+} SidereonSbasUnavailableIgp;
+
+/**
+ * Fixed SBAS protection-level multipliers.
+ */
+typedef struct SidereonSbasKMultipliers {
+    /**
+     * Horizontal multiplier applied to the horizontal semi-major axis.
+     */
+    double k_h;
+    /**
+     * Vertical multiplier applied to the vertical one-sigma standard deviation.
+     */
+    double k_v;
+} SidereonSbasKMultipliers;
+
+/**
+ * One timestamped SBAS text-log block. The payload bytes are owned by the
+ * parent `SidereonSbasLogBlocks` handle and copied with its bytes accessor.
+ */
+typedef struct SidereonSbasLogBlock {
+    /**
+     * SBAS satellite token.
+     */
+    struct SidereonSatelliteToken sat_id;
+    /**
+     * GPST week and time of week of the logged block.
+     */
+    struct SidereonGnssWeekTow epoch;
+    /**
+     * Wire form of the payload.
+     */
+    enum SidereonSbasWireForm form;
+    /**
+     * Number of payload bytes available through the bytes accessor.
+     */
+    size_t byte_count;
+    /**
+     * Whether the log line stated a message type (the EMS message-type field,
+     * the fourth RTKLIB header field, or the NovAtel OEM4 message ID).
+     */
+    bool has_declared_message_type;
+    /**
+     * The message type the log line stated, when present. The type the bytes
+     * carry can differ from it.
+     */
+    uint8_t declared_message_type;
+    /**
+     * Whether the payload carries a message type.
+     */
+    bool has_message_type;
+    /**
+     * The message type the payload bytes carry, when present.
+     */
+    uint8_t message_type;
+} SidereonSbasLogBlock;
+
+/**
+ * A record line of an SBAS log that was not read. Values that do not belong to `kind` are
+ * zero.
+ */
+typedef struct SidereonSbasRefusedLine {
+    /**
+     * Line of the log, from 1.
+     */
+    size_t line;
+    /**
+     * SidereonSbasLineRefusalKind value.
+     */
+    uint32_t kind;
+    /**
+     * Week as written.
+     */
+    uint32_t week;
+    /**
+     * Whether the checksum of the line reads as a number.
+     */
+    bool has_written_checksum;
+    /**
+     * Checksum as written.
+     */
+    uint32_t written_checksum;
+    /**
+     * Checksum of the text of the line.
+     */
+    uint32_t computed_checksum;
+} SidereonSbasRefusedLine;
+
+/**
+ * A line of an SBAS log that holds no record.
+ */
+typedef struct SidereonSbasSkippedLine {
+    /**
+     * Line of the log, from 1.
+     */
+    size_t line;
+    /**
+     * SidereonSbasSkippedLineKind value.
+     */
+    uint32_t kind;
+} SidereonSbasSkippedLine;
+
 /**
  * Index-aligned SBAS error model for protection-level geometry rows.
  */
@@ -38881,6 +39993,25 @@ typedef struct SidereonSbasProtection {
     double d_en_m2;
 } SidereonSbasProtection;
 
+/**
+ * How an SBAS log is read. All zeros: the strict policy and no reference week.
+ */
+typedef struct SidereonSbasLogOptions {
+    /**
+     * SidereonSbasPolicy value.
+     */
+    uint32_t policy;
+    /**
+     * Whether `reference_week` is read.
+     */
+    bool has_reference_week;
+    /**
+     * A whole GPS week near the time of the log. It gives the whole week of a NovAtel
+     * OEM3 $FRMA line, which writes ten bits of it.
+     */
+    uint32_t reference_week;
+} SidereonSbasLogOptions;
+
 typedef struct SidereonSbasFastCorrection {
     double prc_m;
     double rrc_m_s;
@@ -38888,15 +40019,6 @@ typedef struct SidereonSbasFastCorrection {
     double t_of_j2000_s;
     uint8_t iodf;
 } SidereonSbasFastCorrection;
-
-typedef struct SidereonSbasGeoState {
-    double position_ecef_m[3];
-    double velocity_ecef_m_s[3];
-    double acceleration_ecef_m_s2[3];
-    double clock_offset_s;
-    double clock_drift_s_s;
-    double t0_j2000_s;
-} SidereonSbasGeoState;
 
 typedef struct SidereonSbasLongTermCorrection {
     uint8_t iode;
@@ -38906,6 +40028,28 @@ typedef struct SidereonSbasLongTermCorrection {
     double delta_af1_s_s;
     double t0_j2000_s;
 } SidereonSbasLongTermCorrection;
+
+/**
+ * Options of a correction store. All zeros give the store of sidereon_sbas_store_new.
+ */
+typedef struct SidereonSbasStoreOptions {
+    /**
+     * Whether a satellite is corrected with its fast or its long-term correction alone
+     * where the other is missing. Without it such a satellite has no SBAS state.
+     */
+    bool allow_partial;
+    /**
+     * Whether `max_staleness_s` is read. Without it a corrected state takes fast
+     * corrections for 30 s and long-term corrections for 1800 s; ionospheric grids, the
+     * navigation of geostationary satellites and the fast corrections of
+     * sidereon_sbas_error_model_from_store hold for 360 s.
+     */
+    bool has_max_staleness;
+    /**
+     * Greatest age of every correction in seconds.
+     */
+    double max_staleness_s;
+} SidereonSbasStoreOptions;
 
 /**
  * Corrections a source GEO addressed to one active PRN-mask bit that names no
@@ -42214,6 +43358,27 @@ typedef struct SidereonSsrCorrectedStateResult {
     double first_applied_epoch_j2000_s;
 } SidereonSsrCorrectedStateResult;
 
+/**
+ * What the token of a phase arc states.
+ */
+typedef struct SidereonSsrPhaseContinuityTokenInfo {
+    struct SidereonSatelliteToken satellite;
+    struct SidereonSsrSignalKey signal;
+    struct SidereonSsrSolutionId solution;
+    /**
+     * Start of the arc, seconds since J2000.
+     */
+    double arc_start_j2000_s;
+    /**
+     * Discontinuity indicator or counter as sent.
+     */
+    uint8_t raw_indicator;
+    /**
+     * Number that tells arcs with the same start apart.
+     */
+    uint32_t generation;
+} SidereonSsrPhaseContinuityTokenInfo;
+
 typedef struct SidereonSsrClockCorrection {
     /**
      * Source tag: 0 is RTCM SSR, 1 is Galileo HAS, and 2 is IGS SSR.
@@ -42268,15 +43433,6 @@ typedef struct SidereonSsrVtecQueryResult {
     double phase_range_advance_m;
 } SidereonSsrVtecQueryResult;
 
-typedef struct SidereonSsrVtecLayerEvaluation {
-    double pierce_latitude_rad;
-    double pierce_longitude_rad;
-    double sun_fixed_longitude_rad;
-    double vtec_tecu;
-    double mapping_factor;
-    double stec_tecu;
-} SidereonSsrVtecLayerEvaluation;
-
 typedef struct SidereonSsrOrbitCorrection {
     /**
      * Source tag: 0 is RTCM SSR, 1 is Galileo HAS, and 2 is IGS SSR.
@@ -42329,6 +43485,119 @@ typedef struct SidereonSsrOrbitMetadata {
      */
     double transmitted_epoch_j2000_s;
 } SidereonSsrOrbitMetadata;
+
+/**
+ * A code or phase bias at one time. A value whose `has_` flag is false, or that `reason`
+ * or `discontinuity` does not name, is zero.
+ */
+typedef struct SidereonSsrBiasQueryResult {
+    /**
+     * SidereonSsrBiasStatus value.
+     */
+    uint32_t status;
+    /**
+     * Whether `bias_m` is stated. Only `status` says whether to use it.
+     */
+    bool has_bias_m;
+    /**
+     * Bias in metres.
+     */
+    double bias_m;
+    /**
+     * Whether `bias_cycles` is stated, for a phase bias that is sent in cycles.
+     */
+    bool has_bias_cycles;
+    /**
+     * Phase bias in cycles.
+     */
+    double bias_cycles;
+    /**
+     * Signal of the query: the physical signal where its index names one.
+     */
+    struct SidereonSsrSignalKey signal;
+    /**
+     * Whether `source_signal` is stated.
+     */
+    bool has_source_signal;
+    /**
+     * Source and index of the record found.
+     */
+    struct SidereonSsrSignalKey source_signal;
+    /**
+     * Whether `solution` is stated.
+     */
+    bool has_solution;
+    struct SidereonSsrSolutionId solution;
+    /**
+     * Whether `iod_ssr` is stated.
+     */
+    bool has_iod_ssr;
+    uint8_t iod_ssr;
+    /**
+     * Whether `ref_epoch_j2000_s` is stated. The age of the bias is the time of the query
+     * less this epoch.
+     */
+    bool has_ref_epoch;
+    /**
+     * Reference epoch, seconds since J2000.
+     */
+    double ref_epoch_j2000_s;
+    /**
+     * Whether `lifetime_s` is stated.
+     */
+    bool has_lifetime;
+    /**
+     * Whether `lifetime_s` limits the use, as the validity interval of Galileo HAS does.
+     * The update interval of RTCM and IGS SSR does not.
+     */
+    bool lifetime_is_validity;
+    /**
+     * Validity or update interval in seconds.
+     */
+    double lifetime_s;
+    /**
+     * SidereonSsrBiasReason value.
+     */
+    uint32_t reason;
+    double reason_ref_epoch_j2000_s;
+    double reason_expiry_epoch_j2000_s;
+    double reason_validity_interval_s;
+    /**
+     * Whether `discontinuity_indicator` is stated, for a phase bias.
+     */
+    bool has_discontinuity_indicator;
+    /**
+     * Whether the indicator is that of Galileo HAS, 0 to 3, and not the counter of RTCM
+     * and IGS SSR, 0 to 15.
+     */
+    bool discontinuity_indicator_is_has;
+    uint8_t discontinuity_indicator;
+    /**
+     * Whether `discontinuity` is stated, for a phase bias.
+     */
+    bool has_discontinuity;
+    /**
+     * SidereonSsrDiscontinuity value.
+     */
+    uint32_t discontinuity;
+    /**
+     * Indicator or counter before the change, for HAS_PDI_CHANGED and
+     * RTCM_COUNTER_CHANGED.
+     */
+    uint8_t previous_indicator;
+    /**
+     * Indicator or counter after the change.
+     */
+    uint8_t current_indicator;
+    /**
+     * Solution before the change, for SOLUTION_CHANGED.
+     */
+    struct SidereonSsrSolutionId previous_solution;
+    /**
+     * Solution after the change.
+     */
+    struct SidereonSsrSolutionId current_solution;
+} SidereonSsrBiasQueryResult;
 
 /**
  * One solved epoch-local receiver clock.
@@ -45308,6 +46577,53 @@ enum SidereonStatus sidereon_beta_angle_from_state_deg(const double *r_km,
                                                        double *out);
 
 /**
+ * Coefficients of the ionosphere-free combination of two carriers: `alpha` for the first
+ * and `beta` for the second, with a sum of one. Frequencies that are not positive or
+ * that are equal are refused with SIDEREON_STATUS_INVALID_ARGUMENT.
+ *
+ * Safety: `out_alpha` and `out_beta` point to doubles.
+ */
+enum SidereonStatus sidereon_bias_ionosphere_free_coefficients(double f1_hz,
+                                                               double f2_hz,
+                                                               double *out_alpha,
+                                                               double *out_beta);
+
+/**
+ * Copy the observables that the satellite clocks refer to, one entry for each system
+ * that the product declares without a contradiction, in the order of
+ * SidereonGnssSystem. A CODE DCB set has none.
+ *
+ * Safety: `set` is a live handle; `out` points to `len` entries or is NULL when `len` is
+ * 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_bias_set_clock_reference(const struct SidereonBiasSet *set,
+                                                      struct SidereonBiasClockReference *out,
+                                                      size_t len,
+                                                      size_t *out_written,
+                                                      size_t *out_required);
+
+/**
+ * Code bias in metres of the ionosphere-free combination of `query->obs1` and
+ * `query->obs2` relative to that of the clock reference pair. A pair that is the
+ * reference has zero. Where the product has absolute biases for all four observables they
+ * are used, and otherwise its differential biases.
+ *
+ * The outcome and the record indices are written as by
+ * sidereon_bias_set_code_osb_seconds.
+ *
+ * Safety: `set` is a live handle; `query` points to a SidereonBiasCodeModelQuery with
+ * live strings; `out_lookup` points to a SidereonBiasLookup; `out_records` and
+ * `out_overridden` are NULL with a zero length or point to that many size_t.
+ */
+enum SidereonStatus sidereon_bias_set_code_bias_model_m(const struct SidereonBiasSet *set,
+                                                        const struct SidereonBiasCodeModelQuery *query,
+                                                        struct SidereonBiasLookup *out_lookup,
+                                                        size_t *out_records,
+                                                        size_t records_len,
+                                                        size_t *out_overridden,
+                                                        size_t overridden_len);
+
+/**
  * Look up the code DSB `obs1` - `obs2` for satellite `sat_id` at `epoch`, in
  * seconds. Epoch, outputs and buffers are as for
  * sidereon_bias_set_code_osb_seconds.
@@ -45391,7 +46707,73 @@ enum SidereonStatus sidereon_bias_set_code_osb_seconds_in_time_scale(const struc
                                                                      size_t *out_overridden,
                                                                      size_t overridden_len);
 
+/**
+ * Read the CODE DCB metadata of a bias set, read with it or given by
+ * sidereon_bias_set_set_dcb_meta. A set without it is refused;
+ * SidereonBiasHeaderInfo::has_dcb_meta tells.
+ *
+ * Safety: `set` is a live handle; `out` points to a SidereonBiasDcbMeta.
+ */
+enum SidereonStatus sidereon_bias_set_dcb_meta(const struct SidereonBiasSet *set,
+                                               struct SidereonBiasDcbMeta *out);
+
 void sidereon_bias_set_free(struct SidereonBiasSet *set);
+
+/**
+ * Read the header of a bias product.
+ *
+ * Safety: `set` is a live handle; `out` points to a SidereonBiasHeaderInfo.
+ */
+enum SidereonStatus sidereon_bias_set_header(const struct SidereonBiasSet *set,
+                                             struct SidereonBiasHeaderInfo *out);
+
+/**
+ * Read row `index` of a header block. `block` is a SidereonBiasHeaderBlock value.
+ *
+ * Safety: `set` is a live handle; `out` points to a SidereonBiasHeaderRow.
+ */
+enum SidereonStatus sidereon_bias_set_header_row(const struct SidereonBiasSet *set,
+                                                 uint32_t block,
+                                                 size_t index,
+                                                 struct SidereonBiasHeaderRow *out);
+
+/**
+ * Copy the keyword of row `index` of a header block, or its value where `value` is true,
+ * not null-terminated.
+ *
+ * Safety: `set` is a live handle; `out` points to `len` bytes or is NULL when `len` is 0;
+ * `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_bias_set_header_row_text(const struct SidereonBiasSet *set,
+                                                      uint32_t block,
+                                                      size_t index,
+                                                      bool value,
+                                                      uint8_t *out,
+                                                      size_t len,
+                                                      size_t *out_written,
+                                                      size_t *out_required);
+
+/**
+ * Copy a text of the header, not null-terminated. `part` is a SidereonBiasHeaderText
+ * value; one that is not stated (SidereonBiasHeaderInfo::stated_texts) copies nothing.
+ *
+ * Safety: `set` is a live handle; `out` points to `len` bytes or is NULL when `len` is 0;
+ * `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_bias_set_header_text(const struct SidereonBiasSet *set,
+                                                  uint32_t part,
+                                                  uint8_t *out,
+                                                  size_t len,
+                                                  size_t *out_written,
+                                                  size_t *out_required);
+
+/**
+ * Count the source lines by what the reader made of them.
+ *
+ * Safety: `set` is a live handle; `out` points to a SidereonBiasLineCounts.
+ */
+enum SidereonStatus sidereon_bias_set_line_counts(const struct SidereonBiasSet *set,
+                                                  struct SidereonBiasLineCounts *out);
 
 /**
  * Read the product's bias mode and time scale. A product without a usable
@@ -45484,6 +46866,45 @@ enum SidereonStatus sidereon_bias_set_phase_osb_cycles_in_time_scale(const struc
                                                                      size_t *out_overridden,
                                                                      size_t overridden_len);
 
+/**
+ * Differential code bias `obs1` minus `obs2` of a receiver in seconds. See
+ * sidereon_bias_set_receiver_code_osb_seconds for the query and the outputs.
+ *
+ * Safety: as for sidereon_bias_set_receiver_code_osb_seconds; `obs1` and `obs2` are
+ * null-terminated strings.
+ */
+enum SidereonStatus sidereon_bias_set_receiver_code_dsb_seconds(const struct SidereonBiasSet *set,
+                                                                const struct SidereonReceiverBiasQuery *query,
+                                                                const char *obs1,
+                                                                const char *obs2,
+                                                                struct SidereonBiasLookup *out_lookup,
+                                                                size_t *out_records,
+                                                                size_t records_len,
+                                                                size_t *out_overridden,
+                                                                size_t overridden_len);
+
+/**
+ * Absolute code bias of a receiver for `obs` in seconds, for the receiver alone or for
+ * one satellite and the receiver together (`query->sat_id`). Stations that answer for
+ * one another with different values give SIDEREON_BIAS_LOOKUP_STATUS_AMBIGUOUS.
+ *
+ * The outcome and the record indices are written as by
+ * sidereon_bias_set_code_osb_seconds.
+ *
+ * Safety: `set` is a live handle; `query` points to a SidereonReceiverBiasQuery with
+ * live strings; `obs` is a null-terminated string; `out_lookup` points to a
+ * SidereonBiasLookup; `out_records` and `out_overridden` are NULL with a zero length or
+ * point to that many size_t.
+ */
+enum SidereonStatus sidereon_bias_set_receiver_code_osb_seconds(const struct SidereonBiasSet *set,
+                                                                const struct SidereonReceiverBiasQuery *query,
+                                                                const char *obs,
+                                                                struct SidereonBiasLookup *out_lookup,
+                                                                size_t *out_records,
+                                                                size_t records_len,
+                                                                size_t *out_overridden,
+                                                                size_t overridden_len);
+
 enum SidereonStatus sidereon_bias_set_record(const struct SidereonBiasSet *set,
                                              size_t index,
                                              struct SidereonBiasRecord *out_record);
@@ -45491,8 +46912,89 @@ enum SidereonStatus sidereon_bias_set_record(const struct SidereonBiasSet *set,
 enum SidereonStatus sidereon_bias_set_record_count(const struct SidereonBiasSet *set,
                                                    size_t *out_count);
 
+/**
+ * The epoch that the value of record `index` refers to, from its validity.
+ *
+ * Safety: `set` is a live handle; `out` points to a SidereonBiasSlopeReference.
+ */
+enum SidereonStatus sidereon_bias_set_record_slope_reference(const struct SidereonBiasSet *set,
+                                                             size_t index,
+                                                             struct SidereonBiasSlopeReference *out);
+
+/**
+ * Give a set the metadata that sidereon_code_dcb_to_text needs. Every record has to be a
+ * differential code bias of the pair over exactly the month, and the time scale that of
+ * the set; sidereon_last_bias_error names the first record that differs. A set read from
+ * a CODE DCB file keeps its own metadata. A refused call changes nothing.
+ *
+ * Safety: `set` is a live handle; `options` points to a SidereonCodeDcbOptions with live
+ * strings.
+ */
+enum SidereonStatus sidereon_bias_set_set_dcb_meta(struct SidereonBiasSet *set,
+                                                   const struct SidereonCodeDcbOptions *options);
+
+/**
+ * Give a set that was not read from Bias-SINEX the header line that
+ * sidereon_bias_sinex_to_text needs. The mode and the number of estimates come from the
+ * set. A set read from Bias-SINEX keeps its own line and is refused, as is a header that
+ * the format cannot hold; sidereon_last_bias_error has the details. A refused call
+ * changes nothing.
+ *
+ * Safety: `set` is a live handle; `header` points to a SidereonBiasSinexHeader with live
+ * strings.
+ */
+enum SidereonStatus sidereon_bias_set_set_sinex_header(struct SidereonBiasSet *set,
+                                                       const struct SidereonBiasSinexHeader *header);
+
+/**
+ * Read the data line `index` among those that were not read as records;
+ * SidereonBiasLineCounts::skipped is their number.
+ *
+ * Safety: `set` is a live handle; `out` points to a SidereonBiasSkippedLine.
+ */
+enum SidereonStatus sidereon_bias_set_skipped_line(const struct SidereonBiasSet *set,
+                                                   size_t index,
+                                                   struct SidereonBiasSkippedLine *out);
+
+/**
+ * Copy what SidereonBiasSkippedLine::reason leaves open for skipped line `index`, such as
+ * the field that does not read, not null-terminated.
+ *
+ * Safety: `set` is a live handle; `out` points to `len` bytes or is NULL when `len` is 0;
+ * `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_bias_set_skipped_line_detail(const struct SidereonBiasSet *set,
+                                                          size_t index,
+                                                          uint8_t *out,
+                                                          size_t len,
+                                                          size_t *out_written,
+                                                          size_t *out_required);
+
 enum SidereonStatus sidereon_bias_set_skipped_record_count(const struct SidereonBiasSet *set,
                                                            size_t *out_count);
+
+/**
+ * Read source line `index`, from 0; SidereonBiasLineCounts::lines is their number. A set
+ * that was not read from text has none.
+ *
+ * Safety: `set` is a live handle; `out` points to a SidereonBiasSourceLine.
+ */
+enum SidereonStatus sidereon_bias_set_source_line(const struct SidereonBiasSet *set,
+                                                  size_t index,
+                                                  struct SidereonBiasSourceLine *out);
+
+/**
+ * Copy the bytes of source line `index` as they were read, without the terminator.
+ *
+ * Safety: `set` is a live handle; `out` points to `len` bytes or is NULL when `len` is 0;
+ * `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_bias_set_source_line_bytes(const struct SidereonBiasSet *set,
+                                                        size_t index,
+                                                        uint8_t *out,
+                                                        size_t len,
+                                                        size_t *out_written,
+                                                        size_t *out_required);
 
 enum SidereonStatus sidereon_bias_set_warning_count(const struct SidereonBiasSet *set,
                                                     size_t *out_count);
@@ -53462,6 +54964,22 @@ enum SidereonStatus sidereon_ephemeris_source_ref_v2_functions(const struct Side
  */
 enum SidereonStatus sidereon_ephemeris_source_ref_v2_init(const struct SidereonEphemerisSourceRef *source,
                                                           struct SidereonEphemerisSourceRefV2 *out);
+
+/**
+ * The group delay in seconds that a single-frequency pseudorange takes with the clock of
+ * a source at `t_j2000_s`: that of the broadcast record behind the state, also for a
+ * state corrected by SBAS or SSR. `*out_present` is false where the source has no state,
+ * or none with a group delay, as for a precise product.
+ *
+ * Safety: `source` points to a source reference whose handles are live; `sat_id` is a
+ * null-terminated string; `out_present` points to a bool and `out_group_delay_s` to a
+ * double.
+ */
+enum SidereonStatus sidereon_ephemeris_source_single_frequency_group_delay_s(const struct SidereonEphemerisSourceRef *source,
+                                                                             const char *sat_id,
+                                                                             double t_j2000_s,
+                                                                             bool *out_present,
+                                                                             double *out_group_delay_s);
 
 /**
  * Copy ECI Cartesian states from a numerical ephemeris. Uses the
@@ -73798,6 +75316,21 @@ enum SidereonStatus sidereon_rtcm_encode_frame(const uint8_t *body,
                                                size_t *out_required);
 
 /**
+ * sidereon_rtcm_encode_frame with the six reserved bits between the preamble and the
+ * length, such as those that sidereon_rtcm_frame_reserved reads. A value above 63 is
+ * refused.
+ *
+ * Safety: as for sidereon_rtcm_encode_frame.
+ */
+enum SidereonStatus sidereon_rtcm_encode_frame_with_reserved(const uint8_t *body,
+                                                             size_t body_len,
+                                                             uint8_t reserved,
+                                                             uint8_t *out,
+                                                             size_t len,
+                                                             size_t *out_written,
+                                                             size_t *out_required);
+
+/**
  * Copy one scanned frame's message body into a caller buffer (not the transport
  * frame). Variable-length output contract.
  *
@@ -73821,6 +75354,15 @@ enum SidereonStatus sidereon_rtcm_frame_len(const struct SidereonRtcmFrames *fra
                                             size_t *out_frame_len);
 
 /**
+ * The six reserved bits of a scanned frame; the format sends them as zero.
+ *
+ * Safety: `frames` is a live handle; `out_reserved` points to a byte.
+ */
+enum SidereonStatus sidereon_rtcm_frame_reserved(const struct SidereonRtcmFrames *frames,
+                                                 size_t index,
+                                                 uint8_t *out_reserved);
+
+/**
  * Number of frames in a scanned RTCM frame set.
  *
  * Safety: frames is a live handle; out_count points to a size_t.
@@ -73834,6 +75376,15 @@ enum SidereonStatus sidereon_rtcm_frames_count(const struct SidereonRtcmFrames *
  * Safety: frames must be a handle from sidereon_rtcm_scan_frames or NULL.
  */
 void sidereon_rtcm_frames_free(struct SidereonRtcmFrames *frames);
+
+/**
+ * The biases of a 1230 message in metres.
+ *
+ * Safety: `biases` points to a SidereonRtcmGlonassCodePhaseBiases; `out` points to a
+ * SidereonRtcmGlonassCodePhaseBiasesM.
+ */
+enum SidereonStatus sidereon_rtcm_glonass_code_phase_biases_m(const struct SidereonRtcmGlonassCodePhaseBiases *biases,
+                                                              struct SidereonRtcmGlonassCodePhaseBiasesM *out);
 
 /**
  * Convert RTCM 1020 ephemeris to a GLONASS broadcast record in SI units.
@@ -74329,6 +75880,26 @@ enum SidereonStatus sidereon_rtcm_message_text(const struct SidereonRtcmMessages
                                                size_t *out_required);
 
 /**
+ * The broadcast record of a GPS (1019), BeiDou (1042), QZSS (1044), Galileo F/NAV (1045),
+ * Galileo I/NAV (1046) or NavIC (1041) ephemeris message.
+ *
+ * GPS, QZSS and NavIC messages carry ten bits of the week: `full_week` is the whole GPS
+ * week and has to agree with them. Galileo and BeiDou messages carry the week of their
+ * own scale, and a stated `full_week` is refused. A GLONASS message has a record of its
+ * own kind: sidereon_rtcm_glonass_ephemeris_to_broadcast_record.
+ *
+ * Message index 0 is the first. sidereon_rtcm_last_error_info has the details of a
+ * message that gives no record.
+ *
+ * Safety: `messages` is a live handle; `out_record` points to a SidereonBroadcastRecord.
+ */
+enum SidereonStatus sidereon_rtcm_message_to_broadcast_record(const struct SidereonRtcmMessages *messages,
+                                                              size_t index,
+                                                              bool has_full_week,
+                                                              uint32_t full_week,
+                                                              struct SidereonBroadcastRecord *out_record);
+
+/**
  * Encode one decoded message into a complete RTCM transport frame (with a fresh
  * CRC-24Q). Variable-length output contract. Delegates to
  * sidereon_core::rtcm::Message::to_frame. A message body the encoder refuses,
@@ -74472,6 +76043,96 @@ enum SidereonStatus sidereon_rtcm_msm_signal_rinex_code(uint32_t system,
 enum SidereonStatus sidereon_rtcm_scan_frames(const uint8_t *bytes,
                                               size_t len,
                                               struct SidereonRtcmFrames **out_frames);
+
+/**
+ * Ionosphere of the VTEC message `index` between a receiver and a satellite, without a
+ * correction store. sidereon_ssr_store_evaluate_vtec takes the time from a query epoch
+ * and checks the age; this function evaluates the message as it is.
+ *
+ * `gps_seconds_of_day` is the SSR epoch of the message modulo one day, from 0 to below
+ * 86400. The satellite position is that at transmission. `out_layers` receives one entry
+ * for each layer.
+ *
+ * Safety: `messages` is a live handle; the positions point to 3 doubles each; `out` points
+ * to a SidereonRtcmSsrVtecEvaluation; `out_layers` points to `layer_len` entries or is
+ * NULL when `layer_len` is 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_rtcm_ssr_vtec_evaluate(const struct SidereonRtcmMessages *messages,
+                                                    size_t index,
+                                                    const double *receiver_ecef_m,
+                                                    const double *satellite_transmit_ecef_m,
+                                                    double gps_seconds_of_day,
+                                                    double frequency_hz,
+                                                    struct SidereonRtcmSsrVtecEvaluation *out,
+                                                    struct SidereonSsrVtecLayerEvaluation *out_layers,
+                                                    size_t layer_len,
+                                                    size_t *out_written,
+                                                    size_t *out_required);
+
+/**
+ * Copy the diagnostics of all bytes so far; their offsets count from the first byte of
+ * the stream. Release them with sidereon_rtcm_stream_diagnostics_free.
+ *
+ * Safety: `assembler` is a live handle; `out_diagnostics` points to a
+ * SidereonRtcmStreamDiagnostics*.
+ */
+enum SidereonStatus sidereon_rtcm_stream_assembler_diagnostics(const struct SidereonRtcmStreamAssembler *assembler,
+                                                               struct SidereonRtcmStreamDiagnostics **out_diagnostics);
+
+/**
+ * End the stream: decode the frames among the bytes that were kept and count the others
+ * as passed over. The outputs are those of sidereon_rtcm_stream_assembler_push. The
+ * assembler then keeps no bytes and its diagnostics stay.
+ *
+ * Safety: as for sidereon_rtcm_stream_assembler_push.
+ */
+enum SidereonStatus sidereon_rtcm_stream_assembler_finish(struct SidereonRtcmStreamAssembler *assembler,
+                                                          struct SidereonRtcmMessages **out_messages,
+                                                          size_t *out_refused_count);
+
+/**
+ * Release a stream assembler. NULL is ignored.
+ *
+ * Safety: `assembler` is a handle from sidereon_rtcm_stream_assembler_new or NULL.
+ */
+void sidereon_rtcm_stream_assembler_free(struct SidereonRtcmStreamAssembler *assembler);
+
+/**
+ * Start decoding a stream. `policy` is a SidereonRtcmPolicy value: under
+ * SIDEREON_RTCM_POLICY_STRICT a frame that departs from the format is refused, under
+ * SIDEREON_RTCM_POLICY_LENIENT it is read and the departure recorded.
+ *
+ * Safety: `out` points to a SidereonRtcmStreamAssembler*.
+ */
+enum SidereonStatus sidereon_rtcm_stream_assembler_new(uint32_t policy,
+                                                       struct SidereonRtcmStreamAssembler **out);
+
+/**
+ * Add the next bytes of the stream and decode every frame that they complete.
+ *
+ * `*out_messages` receives the messages in the order of the stream, an empty list when no
+ * frame was completed; release it with sidereon_rtcm_messages_free.
+ * `*out_refused_count` is the number of complete frames that were refused: they are the
+ * last ones of the skipped frames in the diagnostics
+ * (sidereon_rtcm_stream_assembler_diagnostics). A refused frame does not fail the call.
+ *
+ * Safety: `assembler` is a live handle that no other thread uses during the call; `bytes`
+ * points to `len` readable bytes or is NULL when `len` is 0; `out_messages` points to a
+ * SidereonRtcmMessages* and `out_refused_count` to a size_t.
+ */
+enum SidereonStatus sidereon_rtcm_stream_assembler_push(struct SidereonRtcmStreamAssembler *assembler,
+                                                        const uint8_t *bytes,
+                                                        size_t len,
+                                                        struct SidereonRtcmMessages **out_messages,
+                                                        size_t *out_refused_count);
+
+/**
+ * Number of bytes kept for the next piece.
+ *
+ * Safety: `assembler` is a live handle; `out_len` points to a size_t.
+ */
+enum SidereonStatus sidereon_rtcm_stream_assembler_retained_len(const struct SidereonRtcmStreamAssembler *assembler,
+                                                                size_t *out_len);
 
 /**
  * Copy the number of preambles whose declared frame lay within the buffer
@@ -77916,11 +79577,52 @@ enum SidereonStatus sidereon_sbas_block_decode(const uint8_t *bytes,
                                                uint32_t form,
                                                struct SidereonSbasBlock **out_block);
 
+/**
+ * sidereon_sbas_block_decode under `policy`, a SidereonSbasPolicy value.
+ * SIDEREON_SBAS_POLICY_LENIENT reads a block with an unknown preamble;
+ * sidereon_sbas_block_departures lists it. A wrong length or CRC is refused under both.
+ *
+ * Safety: `bytes` points to `len` readable bytes; `out_block` points to a
+ * SidereonSbasBlock*.
+ */
+enum SidereonStatus sidereon_sbas_block_decode_with_policy(const uint8_t *bytes,
+                                                           size_t len,
+                                                           uint32_t form,
+                                                           uint32_t policy,
+                                                           struct SidereonSbasBlock **out_block);
+
+/**
+ * Copy the departures that a block was read through; none for one read under the strict
+ * policy.
+ *
+ * Safety: `block` is a live handle; `out` points to `len` entries or is NULL when `len`
+ * is 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_sbas_block_departures(const struct SidereonSbasBlock *block,
+                                                   struct SidereonSbasDeparture *out,
+                                                   size_t len,
+                                                   size_t *out_written,
+                                                   size_t *out_required);
+
 enum SidereonStatus sidereon_sbas_block_encode(const struct SidereonSbasBlock *block,
                                                uint8_t *out,
                                                size_t len,
                                                size_t *out_written,
                                                size_t *out_required);
+
+/**
+ * sidereon_sbas_block_encode under `policy`, a SidereonSbasPolicy value. A block that was
+ * read through a departure is written back as it was under
+ * SIDEREON_SBAS_POLICY_LENIENT.
+ *
+ * Safety: as for sidereon_sbas_block_encode.
+ */
+enum SidereonStatus sidereon_sbas_block_encode_with_policy(const struct SidereonSbasBlock *block,
+                                                           uint32_t policy,
+                                                           uint8_t *out,
+                                                           size_t len,
+                                                           size_t *out_written,
+                                                           size_t *out_required);
 
 /**
  * Read a decoded SBAS fast-correction payload. If the block is not a fast
@@ -78104,6 +79806,55 @@ enum SidereonStatus sidereon_sbas_ephemeris_variance_at_epoch_queries(const stru
                                                                       double *out_variance_m2);
 
 /**
+ * The error model of a geometry from the corrections of one geostationary satellite at
+ * `epoch_j2000_s`, seconds since J2000 in GPS time. It has one row for each row of the
+ * geometry in the same order; `sat_id` of a row is the pointer that the geometry has, so
+ * the rows can go into a SidereonSbasErrorModel while that text stays in place.
+ *
+ * The call is refused with SIDEREON_STATUS_INVALID_ARGUMENT and
+ * SIDEREON_SBAS_PL_ERROR_INVALID_ERROR_MODEL when a satellite has no fresh fast correction,
+ * is not monitored or not to be used, or has no GIVE variance at its pierce point.
+ *
+ * Safety: `store` is a live handle; `geo_sat_id` is a null-terminated string; `geometry`,
+ * `airborne` and `degradation` point to their structures; `out_rows` points to `len`
+ * entries or is NULL when `len` is 0; the other outputs point to writable values.
+ */
+enum SidereonStatus sidereon_sbas_error_model_from_store(const struct SidereonSbasCorrectionStore *store,
+                                                         const char *geo_sat_id,
+                                                         const struct SidereonSbasProtectionGeometry *geometry,
+                                                         const struct SidereonAirborneModel *airborne,
+                                                         double epoch_j2000_s,
+                                                         const struct SidereonDegradationParams *degradation,
+                                                         struct SidereonSbasSisError *out_rows,
+                                                         size_t len,
+                                                         size_t *out_written,
+                                                         size_t *out_required,
+                                                         enum SidereonSbasPlError *out_error);
+
+/**
+ * Position in metres and clock offset in seconds of a geostationary satellite at
+ * `t_j2000_s`, seconds since J2000 in GPS time, from the state that its navigation
+ * message gives (sidereon_sbas_store_geo_nav).
+ *
+ * Safety: `state` points to a SidereonSbasGeoState; `out_position_ecef_m` points to 3
+ * doubles and `out_clock_s` to one.
+ */
+enum SidereonStatus sidereon_sbas_geo_state_at(const struct SidereonSbasGeoState *state,
+                                               double t_j2000_s,
+                                               double *out_position_ecef_m,
+                                               double *out_clock_s);
+
+/**
+ * Variance in square metres behind a GIVE indicator, 0 to 14. `*out_present` is false
+ * for 15, not monitored. A greater value is refused.
+ *
+ * Safety: `out_present` points to a bool and `out_variance_m2` to a double.
+ */
+enum SidereonStatus sidereon_sbas_give_variance_m2(uint8_t givei,
+                                                   bool *out_present,
+                                                   double *out_variance_m2);
+
+/**
  * Release an owned `SidereonSbasIonoGrid`. Passing NULL is a no-op.
  */
 void sidereon_sbas_iono_grid_free(struct SidereonSbasIonoGrid *grid);
@@ -78177,6 +79928,33 @@ enum SidereonStatus sidereon_sbas_iono_grid_slant_variance_m2_with_model(const s
                                                                          uint8_t *has_value);
 
 /**
+ * Copy the grid points that their latest message makes unusable. The other points are
+ * those of sidereon_sbas_iono_grid_igps.
+ *
+ * Safety: `grid` is a live handle; `out` points to `len` entries or is NULL when `len` is
+ * 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_sbas_iono_grid_unavailable_igps(const struct SidereonSbasIonoGrid *grid,
+                                                             struct SidereonSbasUnavailableIgp *out,
+                                                             size_t len,
+                                                             size_t *out_written,
+                                                             size_t *out_required);
+
+/**
+ * GIVE variance in square metres of the vertical delay at a pierce point, interpolated
+ * from the grid. `*out_present` is false where the grid points do not cover it or state
+ * no variance.
+ *
+ * Safety: `grid` is a live handle; `out_present` points to a bool and `out_variance_m2`
+ * to a double.
+ */
+enum SidereonStatus sidereon_sbas_iono_grid_variance_at_ipp_m2(const struct SidereonSbasIonoGrid *grid,
+                                                               double lat_deg,
+                                                               double lon_deg,
+                                                               bool *out_present,
+                                                               double *out_variance_m2);
+
+/**
  * The engine's default SidereonSbasIonoVarianceModel, which a new grid has.
  */
 uint32_t sidereon_sbas_iono_variance_model_default(void);
@@ -78217,6 +79995,18 @@ enum SidereonStatus sidereon_sbas_log_blocks_count(const struct SidereonSbasLogB
                                                    size_t *out_count);
 
 /**
+ * Copy the departures that the lenient policy read through, with their lines. See
+ * sidereon_sbas_log_blocks_skipped_lines for the records that are refused.
+ *
+ * Safety: as for sidereon_sbas_log_blocks_skipped_lines.
+ */
+enum SidereonStatus sidereon_sbas_log_blocks_departures(const struct SidereonSbasLogBlocks *blocks,
+                                                        struct SidereonSbasDeparture *out,
+                                                        size_t len,
+                                                        size_t *out_written,
+                                                        size_t *out_required);
+
+/**
  * Release an SBAS text-log block list. Passing NULL is a no-op.
  *
  * Safety: blocks is NULL or a live handle returned by an SBAS line parser.
@@ -78232,6 +80022,40 @@ void sidereon_sbas_log_blocks_free(struct SidereonSbasLogBlocks *blocks);
 enum SidereonStatus sidereon_sbas_log_blocks_item(const struct SidereonSbasLogBlocks *blocks,
                                                   size_t index,
                                                   struct SidereonSbasLogBlock *out_block);
+
+/**
+ * Copy the record lines of a log that were not read, with the reason. See
+ * sidereon_sbas_log_blocks_skipped_lines for the records that are refused.
+ *
+ * Safety: as for sidereon_sbas_log_blocks_skipped_lines.
+ */
+enum SidereonStatus sidereon_sbas_log_blocks_refused_lines(const struct SidereonSbasLogBlocks *blocks,
+                                                           struct SidereonSbasRefusedLine *out,
+                                                           size_t len,
+                                                           size_t *out_written,
+                                                           size_t *out_required);
+
+/**
+ * Copy the lines of a log that hold no record. Records from
+ * sidereon_parse_sbas_ems_lines or sidereon_parse_sbas_rtklib_lines, which keep no lines,
+ * are refused.
+ *
+ * Safety: `blocks` is a live handle; `out` points to `len` entries or is NULL when `len`
+ * is 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_sbas_log_blocks_skipped_lines(const struct SidereonSbasLogBlocks *blocks,
+                                                           struct SidereonSbasSkippedLine *out,
+                                                           size_t len,
+                                                           size_t *out_written,
+                                                           size_t *out_required);
+
+/**
+ * Factor from the vertical to the slant ionospheric delay at an elevation in radians, for
+ * the shell of SBAS at 350 km.
+ *
+ * Safety: `out_factor` points to a double.
+ */
+enum SidereonStatus sidereon_sbas_obliquity_factor(double elevation_rad, double *out_factor);
 
 /**
  * Evaluate satellite position and optional clock at `t_j2000_s` from an
@@ -78291,6 +80115,41 @@ enum SidereonStatus sidereon_sbas_query_time_scale(const struct SidereonBroadcas
                                                    uint32_t *out_time_scale);
 
 /**
+ * Read an EMS log. sidereon_sbas_log_blocks_item reads the records of `*out_blocks`,
+ * sidereon_sbas_log_blocks_skipped_lines the lines without one,
+ * sidereon_sbas_log_blocks_refused_lines the records that were not read and
+ * sidereon_sbas_log_blocks_departures what the lenient policy read through. Every line is
+ * in one of the first three. A record whose fields do not read fails the call.
+ *
+ * `options` may be NULL for the strict policy without a reference week.
+ *
+ * Safety: `data` points to `len` readable bytes; `options` is NULL or points to a
+ * SidereonSbasLogOptions; `out_blocks` points to a SidereonSbasLogBlocks*.
+ */
+enum SidereonStatus sidereon_sbas_read_ems_log(const uint8_t *data,
+                                               size_t len,
+                                               const struct SidereonSbasLogOptions *options,
+                                               struct SidereonSbasLogBlocks **out_blocks);
+
+/**
+ * Read an RTKLIB SBAS log. See sidereon_sbas_read_ems_log for the options and the result.
+ *
+ * Safety: as for sidereon_sbas_read_ems_log.
+ */
+enum SidereonStatus sidereon_sbas_read_rtklib_log(const uint8_t *data,
+                                                  size_t len,
+                                                  const struct SidereonSbasLogOptions *options,
+                                                  struct SidereonSbasLogBlocks **out_blocks);
+
+/**
+ * One-sigma multipath error in metres of an airborne receiver at an elevation in radians.
+ * sidereon_sbas_airborne_sigma_air_m adds the noise of the receiver.
+ *
+ * Safety: `out_sigma_m` points to a double.
+ */
+enum SidereonStatus sidereon_sbas_sigma_air_multipath_m(double elevation_rad, double *out_sigma_m);
+
+/**
  * Compute fast and long-term residual sigma from UDREI and degradation terms.
  *
  * Safety: degradation and out_sigma_m must point to their documented storage.
@@ -78313,6 +80172,15 @@ enum SidereonStatus sidereon_sbas_sigma_tropo_m(double elevation_rad, double *ou
  */
 enum SidereonStatus sidereon_sbas_sis_error_sigma_m(const struct SidereonSbasSisError *row,
                                                     double *out_sigma_m);
+
+/**
+ * Range variance in square metres of one row of an error model, the sum of the squares of
+ * its four parts. A row with a negative or non-finite part, or of zero, is refused.
+ *
+ * Safety: `row` points to a SidereonSbasSisError; `out_variance_m2` points to a double.
+ */
+enum SidereonStatus sidereon_sbas_sis_error_variance_m2(const struct SidereonSbasSisError *row,
+                                                        double *out_variance_m2);
 
 /**
  * Solve one epoch with broadcast ephemeris corrected by the messages of an SBAS
@@ -78426,6 +80294,16 @@ enum SidereonStatus sidereon_sbas_store_long_term_correction(const struct Sidere
 
 enum SidereonStatus sidereon_sbas_store_new(struct SidereonSbasCorrectionStore **out_store);
 
+/**
+ * Make an empty correction store with options. The options hold for every use of the
+ * store: corrected states, position solves and sidereon_sbas_error_model_from_store.
+ *
+ * Safety: `options` points to a SidereonSbasStoreOptions; `out_store` points to a
+ * SidereonSbasCorrectionStore*.
+ */
+enum SidereonStatus sidereon_sbas_store_new_with_options(const struct SidereonSbasStoreOptions *options,
+                                                         struct SidereonSbasCorrectionStore **out_store);
+
 enum SidereonStatus sidereon_sbas_store_preferred_geo(const struct SidereonSbasCorrectionStore *store,
                                                       double t_j2000_s,
                                                       bool *out_present,
@@ -78471,6 +80349,16 @@ enum SidereonStatus sidereon_sbas_transmit_epoch_clock_at_epoch_queries(const st
                                                                         bool *out_has_clock,
                                                                         double *out_clock_s,
                                                                         bool *out_degraded);
+
+/**
+ * Variance in square metres behind a UDRE indicator, 0 to 13. `*out_present` is false
+ * for 14, not monitored, and 15, do not use. A greater value is refused.
+ *
+ * Safety: `out_present` points to a bool and `out_variance_m2` to a double.
+ */
+enum SidereonStatus sidereon_sbas_udre_variance_m2(uint8_t udrei,
+                                                   bool *out_present,
+                                                   double *out_variance_m2);
 
 /**
  * Evaluate ECEF satellite velocity in m/s at a split transmission epoch from
@@ -85385,6 +87273,14 @@ enum SidereonStatus sidereon_ssr_message_ura(const struct SidereonSsrMessage *me
 void sidereon_ssr_phase_continuity_token_free(struct SidereonSsrPhaseContinuityToken *token);
 
 /**
+ * Read what a phase token states.
+ *
+ * Safety: `token` is a live token; `out` points to a SidereonSsrPhaseContinuityTokenInfo.
+ */
+enum SidereonStatus sidereon_ssr_phase_continuity_token_info(const struct SidereonSsrPhaseContinuityToken *token,
+                                                             struct SidereonSsrPhaseContinuityTokenInfo *out);
+
+/**
  * Evaluate satellite position and optional clock at `t_j2000_s` from an
  * SSR-corrected broadcast ephemeris
  * (`EphemerisSource::try_position_optional_clock_selected_at_j2000_s`).
@@ -85418,6 +87314,18 @@ enum SidereonStatus sidereon_ssr_query_time_scale(const struct SidereonBroadcast
                                                   uint32_t size_policy,
                                                   bool *out_has_time_scale,
                                                   uint32_t *out_time_scale);
+
+/**
+ * The signal behind an index of a bias message. `source` is 0 for RTCM SSR, 1 for Galileo
+ * HAS and 2 for IGS SSR; each has a table of its own for every system. `out->is_physical`
+ * is false, and `out` has the index itself, where the table leaves it reserved.
+ *
+ * Safety: `out` points to a SidereonSsrSignalKey.
+ */
+enum SidereonStatus sidereon_ssr_signal_physical(uint32_t source,
+                                                 uint32_t system,
+                                                 uint8_t index,
+                                                 struct SidereonSsrSignalKey *out);
 
 enum SidereonStatus sidereon_ssr_solve_broadcast(const struct SidereonBroadcastEphemeris *broadcast,
                                                  const struct SidereonSsrCorrectionStore *store,
@@ -85615,6 +87523,45 @@ enum SidereonStatus sidereon_ssr_store_phase_bias_m(const struct SidereonSsrCorr
                                                     uint8_t signal,
                                                     bool *out_present,
                                                     double *out_bias_m);
+
+/**
+ * The code bias of a satellite and signal at `t_j2000_s`, seconds since J2000 in GPS
+ * time, with the reason when it cannot be used. A signal that two sources index
+ * differently is one signal: the answer is the record that the store holds for it,
+ * whichever source sent it.
+ *
+ * A bias that cannot be used does not fail the call; `out->status` tells.
+ *
+ * Safety: `store` is a live handle; `sat_id` is a null-terminated string; `signal` points
+ * to a SidereonSsrSignalKey; `out` points to a SidereonSsrBiasQueryResult.
+ */
+enum SidereonStatus sidereon_ssr_store_query_code_bias(const struct SidereonSsrCorrectionStore *store,
+                                                       const char *sat_id,
+                                                       const struct SidereonSsrSignalKey *signal,
+                                                       double t_j2000_s,
+                                                       struct SidereonSsrBiasQueryResult *out);
+
+/**
+ * The phase bias of a satellite and signal at `t_j2000_s`, with its continuity. See
+ * sidereon_ssr_store_query_code_bias for the signal and the time.
+ *
+ * `acknowledged` is the token of the arc that the caller is in, or NULL to start one. A
+ * bias that does not continue that arc has the status
+ * SIDEREON_SSR_BIAS_STATUS_PHASE_DISCONTINUITY_NEEDS_RESET. `*out_token` receives the token
+ * of the arc at this time, or NULL when there is no record; `acknowledged` stays the
+ * caller's.
+ *
+ * Safety: `store` is a live handle; `sat_id` is a null-terminated string; `signal` points
+ * to a SidereonSsrSignalKey; `acknowledged` is a live token or NULL; `out` points to a
+ * SidereonSsrBiasQueryResult and `out_token` to a SidereonSsrPhaseContinuityToken*.
+ */
+enum SidereonStatus sidereon_ssr_store_query_phase_bias(const struct SidereonSsrCorrectionStore *store,
+                                                        const char *sat_id,
+                                                        const struct SidereonSsrSignalKey *signal,
+                                                        double t_j2000_s,
+                                                        const struct SidereonSsrPhaseContinuityToken *acknowledged,
+                                                        struct SidereonSsrBiasQueryResult *out,
+                                                        struct SidereonSsrPhaseContinuityToken **out_token);
 
 enum SidereonStatus sidereon_ssr_store_set_vtec_max_age(struct SidereonSsrCorrectionStore *store,
                                                         double max_age_s);

@@ -492,16 +492,16 @@ thread_local! {
     static LAST_DEGRADE_REASON: std::cell::Cell<SidereonDegradeReason> = const { std::cell::Cell::new(SidereonDegradeReason::None) };
 }
 
+fn degrade_reason_to_c(reason: sidereon_core::astro::time::DegradeReason) -> SidereonDegradeReason {
+    use sidereon_core::astro::time::DegradeReason;
+    match reason {
+        DegradeReason::BeforeCoverage => SidereonDegradeReason::BeforeCoverage,
+        DegradeReason::AfterCoverage => SidereonDegradeReason::AfterCoverage,
+    }
+}
+
 fn record_degrade_reason(reason: Option<sidereon_core::astro::time::DegradeReason>) {
-    let value = match reason {
-        None => SidereonDegradeReason::None,
-        Some(sidereon_core::astro::time::DegradeReason::BeforeCoverage) => {
-            SidereonDegradeReason::BeforeCoverage
-        }
-        Some(sidereon_core::astro::time::DegradeReason::AfterCoverage) => {
-            SidereonDegradeReason::AfterCoverage
-        }
-    };
+    let value = reason.map_or(SidereonDegradeReason::None, degrade_reason_to_c);
     LAST_DEGRADE_REASON.with(|slot| slot.set(value));
 }
 
@@ -749,10 +749,21 @@ unsafe fn environment_ranges(
 
 unsafe fn source_ranges(source: *const SidereonEphemerisSourceRef) -> Vec<ByteRange> {
     let extension = ephemeris_source::source_ref_v2(source);
+    let ssr_options = extension.map_or(ptr::null(), |source| source.ssr_options);
+    let ssr = ssr_options.as_ref();
     source.as_ref().map_or_else(Vec::new, |source| {
         vec![
             byte_range(extension.map_or(ptr::null(), ptr::from_ref), 1),
             byte_range(extension.map_or(ptr::null(), |source| source.functions), 1),
+            byte_range(ssr_options, 1),
+            byte_range(
+                ssr.map_or(ptr::null(), |options| options.regional_providers),
+                ssr.map_or(0, |options| options.regional_provider_count),
+            ),
+            byte_range(
+                ssr.map_or(ptr::null(), |options| options.satellite_antennas),
+                1,
+            ),
             byte_range(source.sp3, 1),
             byte_range(source.broadcast, 1),
             byte_range(source.precise_interpolant, 1),
@@ -925,6 +936,9 @@ mod atmosphere;
 #[cfg(test)]
 mod beidou_broadcast_set_tests;
 mod bias;
+mod bias_records;
+#[cfg(test)]
+mod bias_records_tests;
 mod blq;
 mod body_frames;
 mod broadcast;
@@ -1035,6 +1049,9 @@ mod rinex_nav_file;
 mod rinex_nav_file_tests;
 mod rinex_nav_modern;
 mod rtcm;
+mod rtcm_records;
+#[cfg(test)]
+mod rtcm_records_tests;
 mod rtk;
 mod rtk_steps;
 #[cfg(test)]
@@ -1044,6 +1061,9 @@ mod satellite;
 mod satellite_events;
 mod sbas;
 mod sbas_pl;
+mod sbas_records;
+#[cfg(test)]
+mod sbas_records_tests;
 mod scenario;
 mod sgp4;
 mod sidereal;
@@ -1063,6 +1083,9 @@ mod space_weather;
 mod spk;
 mod spp;
 mod ssr;
+mod ssr_records;
+#[cfg(test)]
+mod ssr_records_tests;
 mod staleness;
 #[cfg(test)]
 mod stated_options_tests;
@@ -1090,6 +1113,7 @@ pub use antex::*;
 pub use araim::*;
 pub use atmosphere::*;
 pub use bias::*;
+pub use bias_records::*;
 pub use blq::*;
 pub use body_frames::*;
 pub use broadcast::*;
@@ -1176,6 +1200,7 @@ pub use rinex_clock::*;
 pub use rinex_nav_file::*;
 pub use rinex_nav_modern::*;
 pub use rtcm::*;
+pub use rtcm_records::*;
 pub use rtk::*;
 pub use rtk_steps::*;
 pub use sat_metadata::*;
@@ -1183,6 +1208,7 @@ pub use satellite::*;
 pub use satellite_events::*;
 pub use sbas::*;
 pub use sbas_pl::*;
+pub use sbas_records::*;
 pub use scenario::*;
 pub use sgp4::*;
 pub use sidereal::*;
@@ -1197,6 +1223,7 @@ pub use space_weather::*;
 pub use spk::*;
 pub use spp::*;
 pub use ssr::*;
+pub use ssr_records::*;
 pub use staleness::*;
 pub use static_positioning::*;
 pub use tca::*;
@@ -5036,6 +5063,7 @@ unsafe fn terrain_geoid_model_from_c<'a>(
 struct RtcmFrameRecord {
     body: Vec<u8>,
     frame_len: usize,
+    reserved: u8,
 }
 
 unsafe fn rtcm_message_at<'a>(

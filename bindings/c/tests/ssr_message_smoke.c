@@ -584,6 +584,41 @@ static void test_failures(const uint8_t *valid_body, size_t valid_body_len) {
     sidereon_rtcm_messages_free(NULL);
 }
 
+static void test_stream_in_pieces(const uint8_t *frame, size_t frame_len) {
+    SidereonRtcmStreamAssembler *assembler = NULL;
+    SidereonRtcmMessages *messages = NULL;
+    size_t refused = 0;
+    size_t count = 0;
+    size_t retained = 0;
+    check_status(sidereon_rtcm_stream_assembler_new(SIDEREON_RTCM_POLICY_STRICT, &assembler),
+                 SIDEREON_STATUS_OK, "stream assembler");
+    check_status(sidereon_rtcm_stream_assembler_push(assembler, frame, 5, &messages, &refused),
+                 SIDEREON_STATUS_OK, "first piece");
+    check(sidereon_rtcm_messages_count(messages, &count) == SIDEREON_STATUS_OK && count == 0 &&
+              refused == 0,
+          "an unfinished frame gives no message");
+    sidereon_rtcm_messages_free(messages);
+    check(sidereon_rtcm_stream_assembler_retained_len(assembler, &retained) ==
+                  SIDEREON_STATUS_OK &&
+              retained == 5,
+          "an unfinished frame is kept");
+    check_status(sidereon_rtcm_stream_assembler_push(assembler, frame + 5, frame_len - 5,
+                                                     &messages, &refused),
+                 SIDEREON_STATUS_OK, "second piece");
+    check(sidereon_rtcm_messages_count(messages, &count) == SIDEREON_STATUS_OK && count == 1 &&
+              refused == 0,
+          "the frame is read when it is complete");
+    sidereon_rtcm_messages_free(messages);
+    sidereon_rtcm_stream_assembler_free(assembler);
+}
+
+static void test_signal_of_index(void) {
+    SidereonSsrSignalKey signal;
+    check_status(sidereon_ssr_signal_physical(0, SIDEREON_GNSS_SYSTEM_GPS, 0, &signal),
+                 SIDEREON_STATUS_OK, "signal of an index");
+    check(signal.is_physical && strcmp(signal.code, "1C") == 0, "index 0 of GPS is L1 C/A");
+}
+
 int main(void) {
     /*
      * This combined GPS 1060 frame literal is copied from phaseb_smoke.c,
@@ -625,6 +660,8 @@ int main(void) {
     compare_phase(phase_body, phase_body_len);
     compare_ura(ura_body, ura_body_len);
     test_failures(phase_body, phase_body_len);
+    test_stream_in_pieces(combined_frame, combined_frame_len);
+    test_signal_of_index();
 
     if (failures != 0) {
         fprintf(stderr, "ssr_message_smoke: %d failure(s)\n", failures);

@@ -6,6 +6,7 @@ use super::*;
 use crate::precise::precise_source_error_to_status;
 use crate::sbas::{sbas_solve_mode_from_c, SidereonSbasCorrectionStore};
 use crate::ssr::{ssr_fallback_from_c, ssr_size_policy_from_c, SidereonSsrCorrectionStore};
+use crate::ssr_records::ssr_options_from_c;
 use sidereon_core::astro::time::{ExactEpoch, ExactEpochQuery, Validated};
 use sidereon_core::ephemeris::PositionOptionalClock;
 use sidereon_core::geometry::ObservableState;
@@ -194,6 +195,9 @@ pub struct SidereonEphemerisSourceRefV2 {
     pub base: SidereonEphemerisSourceRef,
     /// Functions of the caller when `base.kind == Functions`; otherwise NULL.
     pub functions: *const SidereonEphemerisSourceFunctions,
+    /// More options when `base.kind == SsrCorrected`, or NULL for none. Another kind is
+    /// refused with them.
+    pub ssr_options: *const SidereonSsrSourceOptions,
 }
 
 /// Position and optional clock returned by
@@ -403,6 +407,7 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_ref_v2_init(
             SidereonEphemerisSourceRefV2 {
                 base,
                 functions: ptr::null(),
+                ssr_options: ptr::null(),
             }
         });
         out.write(value);
@@ -438,7 +443,11 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_ref_v2_functions(
         }
         let mut base = empty_source_ref(SidereonEphemerisSourceKind::Functions);
         base.abi_version = SIDEREON_EPHEMERIS_SOURCE_REF_V2_ABI_VERSION;
-        out.write(SidereonEphemerisSourceRefV2 { base, functions });
+        out.write(SidereonEphemerisSourceRefV2 {
+            base,
+            functions,
+            ssr_options: ptr::null(),
+        });
         SidereonStatus::Ok
     })
 }
@@ -776,7 +785,8 @@ pub(crate) enum AnySource<'a> {
     Interpolant(&'a PreciseEphemerisInterpolant),
     Artifact(&'a MmapPreciseEphemerisInterpolant<'static>),
     Sbas(SbasParts<'a>, SbasCorrectedEphemeris<'a>),
-    Ssr(&'a BroadcastEphemeris, SsrCorrectedEphemeris<'a>),
+    /// With the place for the mark of the long-term UT1, or NULL.
+    Ssr(&'a BroadcastEphemeris, SsrCorrectedEphemeris<'a>, *mut u32),
     Functions(FunctionSource<'a>),
 }
 
@@ -803,7 +813,7 @@ macro_rules! on_source {
                 $body
             }
             AnySource::Sbas(_, $source) => $body,
-            AnySource::Ssr(_, $source) => $body,
+            AnySource::Ssr(_, $source, _) => $body,
             AnySource::Functions($source) => $body,
         }
     }};
@@ -844,7 +854,7 @@ impl AnySource<'_> {
                 )
                 .with_mode(parts.mode),
             ),
-            AnySource::Ssr(_, source) => body(source),
+            AnySource::Ssr(_, source, _) => body(source),
             AnySource::Functions(_) => return None,
         })
     }
@@ -854,7 +864,7 @@ impl AnySource<'_> {
     pub(crate) fn satellites(&self) -> Option<Vec<GnssSatelliteId>> {
         match self {
             AnySource::Sp3(sp3) => Some(sp3.satellites().to_vec()),
-            AnySource::Broadcast(broadcast) | AnySource::Ssr(broadcast, _) => {
+            AnySource::Broadcast(broadcast) | AnySource::Ssr(broadcast, _, _) => {
                 Some(broadcast_satellites(broadcast))
             }
             AnySource::Sbas(parts, _) => Some(broadcast_satellites(parts.broadcast)),
@@ -897,6 +907,13 @@ unsafe fn any_source<'a>(
     let extension = source_ref_v2(source);
     let source: &'a SidereonEphemerisSourceRef = require_ref(source, fn_name, "source")?;
     validate_source_ref_version(fn_name, source)?;
+    let ssr_options = extension.and_then(|source| source.ssr_options.as_ref());
+    if ssr_options.is_some() && source.kind != SidereonEphemerisSourceKind::SsrCorrected as u32 {
+        return Err(extra_invalid_arg(
+            fn_name,
+            "source.ssr_options is stated for a source that is not SSR-corrected",
+        ));
+    }
     match source.kind {
         k if k == SidereonEphemerisSourceKind::Sp3 as u32 => {
             let sp3 = require_ref(source.sp3, fn_name, "source.sp3")?;
@@ -945,12 +962,28 @@ unsafe fn any_source<'a>(
                 source.ssr_regional_provider_id,
             )?;
             let size_policy = ssr_size_policy_from_c(fn_name, source.ssr_size_policy)?;
+            let mut corrected = SsrCorrectedEphemeris::new(bcast.inner.as_ref(), &store.inner)
+                .with_staleness(StalenessPolicy::seconds(source.ssr_staleness_s))
+                .with_fallback(fallback)
+                .with_correction_size_policy(size_policy);
+            let mut ut1_departure = ptr::null_mut();
+            if let Some(options) = ssr_options {
+                let options = ssr_options_from_c(fn_name, options)?;
+                for provider in options.regional_providers {
+                    corrected = corrected.allow_regional_provider(provider);
+                }
+                if let Some(antex) = options.satellite_antennas {
+                    corrected = corrected.with_satellite_antennas(&antex.inner);
+                }
+                corrected = corrected
+                    .with_satellite_attitude(options.attitude)
+                    .with_validity(options.validity);
+                ut1_departure = options.ut1_departure;
+            }
             Ok(AnySource::Ssr(
                 bcast.inner.as_ref(),
-                SsrCorrectedEphemeris::new(bcast.inner.as_ref(), &store.inner)
-                    .with_staleness(StalenessPolicy::seconds(source.ssr_staleness_s))
-                    .with_fallback(fallback)
-                    .with_correction_size_policy(size_policy),
+                corrected,
+                ut1_departure,
             ))
         }
         k if k == SidereonEphemerisSourceKind::Functions as u32 && extension.is_some() => {
@@ -987,15 +1020,22 @@ unsafe fn any_source<'a>(
 }
 
 /// Run `body` over the source and fail the call when a function of the caller
-/// failed meanwhile, whatever `body` made of the missing state.
+/// failed meanwhile, whatever `body` made of the missing state. Writes the mark of
+/// the long-term UT1 that an SSR-corrected source used.
 unsafe fn checked<T>(
     fn_name: &str,
     any: &AnySource<'_>,
     body: impl FnOnce(&AnySource<'_>) -> T,
 ) -> Result<T, SidereonStatus> {
     let value = body(any);
-    if let AnySource::Functions(functions) = any {
-        functions.check(fn_name)?;
+    match any {
+        AnySource::Functions(functions) => functions.check(fn_name)?,
+        AnySource::Ssr(_, corrected, ut1_departure) => {
+            if let (Some(out), Some(reason)) = (ut1_departure.as_mut(), corrected.ut1_departure()) {
+                *out = degrade_reason_to_c(reason) as u32;
+            }
+        }
+        _ => {}
     }
     Ok(value)
 }

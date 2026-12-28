@@ -603,6 +603,22 @@ static void test_biases(const char *dcb_path, const char *bia_gz_path) {
                   mode == W4_PB_EDGE_MODE && has_scale == W4_PB_EDGE_HAS_TIME_SCALE &&
                   scale == W4_PB_EDGE_TIME_SCALE,
               "bias mode");
+        SidereonBiasHeaderInfo header;
+        SidereonBiasLineCounts lines;
+        SidereonBiasClockReference references[4];
+        size_t reference_count = 0;
+        size_t reference_total = 0;
+        check(sidereon_bias_set_header(set, &header) == SIDEREON_STATUS_OK &&
+                  header.has_sinex_header && !header.has_creation_epoch,
+              "Bias-SINEX header");
+        check(sidereon_bias_set_line_counts(set, &lines) == SIDEREON_STATUS_OK &&
+                  lines.records == count && lines.lines > count,
+              "Bias-SINEX lines");
+        check(sidereon_bias_set_clock_reference(set, references, 4, &reference_count,
+                                                &reference_total) == SIDEREON_STATUS_OK &&
+                  reference_total == 2 && strcmp(references[0].obs1, "C1W") == 0 &&
+                  strcmp(references[0].obs2, "C2W") == 0,
+              "observables of the clock reference");
         check(sidereon_bias_set_code_osb_seconds(set, "G01", "C1C", epoch, &lookup, records, 4,
                                                  NULL, 0) == SIDEREON_STATUS_OK &&
                   lookup.status == W4_PB_EDGE_CODE_OSB_STATUS &&

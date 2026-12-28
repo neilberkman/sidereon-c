@@ -36,6 +36,7 @@ ELEMENTS = {
         "sidereon_utc_to_tai_jd": "out_jd",
     },
     "3": {
+        "sidereon_sbas_geo_state_at": "out_position_ecef_m",
         "sidereon_antenna_pco": "out_neu",
         "sidereon_body_ellipsoid_nearest_point": "out_nearest_km",
         "sidereon_body_ellipsoid_surface_intercept": "out_point_km",

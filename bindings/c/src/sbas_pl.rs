@@ -367,7 +367,7 @@ pub unsafe extern "C" fn sidereon_sbas_sis_error_sigma_m(
     )
 }
 
-unsafe fn protection_ranges(
+pub(crate) unsafe fn protection_ranges(
     geometry: *const SidereonSbasProtectionGeometry,
     model: *const SidereonSbasErrorModel,
 ) -> Vec<crate::ByteRange> {
@@ -504,7 +504,7 @@ fn airborne_model_to_c(value: CoreAirborneModel) -> SidereonAirborneModel {
     }
 }
 
-fn airborne_model_from_c(value: &SidereonAirborneModel) -> CoreAirborneModel {
+pub(crate) fn airborne_model_from_c(value: &SidereonAirborneModel) -> CoreAirborneModel {
     CoreAirborneModel::new(value.sigma_noise_divergence_m)
 }
 
@@ -520,7 +520,9 @@ fn degradation_params_to_c(value: CoreDegradationParams) -> SidereonDegradationP
     }
 }
 
-fn degradation_params_from_c(value: &SidereonDegradationParams) -> CoreDegradationParams {
+pub(crate) fn degradation_params_from_c(
+    value: &SidereonDegradationParams,
+) -> CoreDegradationParams {
     CoreDegradationParams {
         delta_udre: value.delta_udre,
         eps_fc_m: value.eps_fc_m,
@@ -532,7 +534,7 @@ fn degradation_params_from_c(value: &SidereonDegradationParams) -> CoreDegradati
     }
 }
 
-unsafe fn sbas_protection_geometry_from_c(
+pub(crate) unsafe fn sbas_protection_geometry_from_c(
     fn_name: &str,
     value: &SidereonSbasProtectionGeometry,
 ) -> Result<AraimGeometry, SidereonStatus> {
@@ -600,7 +602,7 @@ unsafe fn sbas_error_model_from_c(
     Ok(CoreSbasErrorModel::new(out))
 }
 
-unsafe fn sbas_sis_error_from_c(
+pub(crate) unsafe fn sbas_sis_error_from_c(
     fn_name: &str,
     row: &SidereonSbasSisError,
 ) -> Result<CoreSbasSisError, SidereonStatus> {
@@ -649,7 +651,7 @@ unsafe fn parse_satellite_token_for_arg(
     })
 }
 
-fn map_sbas_pl_error(
+pub(crate) fn map_sbas_pl_error(
     fn_name: &str,
     err: CoreSbasPlError,
     out_error: &mut SidereonSbasPlError,

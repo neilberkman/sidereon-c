@@ -4,7 +4,11 @@ use super::*;
 
 /// Start an SSR ingest or snapshot operation without a typed RTCM error from
 /// an earlier operation on this thread.
-fn ssr_operation_boundary<T>(fn_name: &str, panic_value: T, body: impl FnOnce() -> T) -> T {
+pub(crate) fn ssr_operation_boundary<T>(
+    fn_name: &str,
+    panic_value: T,
+    body: impl FnOnce() -> T,
+) -> T {
     crate::rtcm::clear_rtcm_typed_error();
     clear_engine_error();
     ffi_boundary(fn_name, panic_value, body)
@@ -1045,18 +1049,7 @@ pub unsafe extern "C" fn sidereon_ssr_store_evaluate_vtec(
                 (*out_result).stec_tecu = evaluation.stec_tecu;
                 (*out_result).pseudorange_delay_m = evaluation.pseudorange_delay_m;
                 (*out_result).phase_range_advance_m = evaluation.phase_range_advance_m;
-                layers = evaluation
-                    .layers
-                    .iter()
-                    .map(|layer| SidereonSsrVtecLayerEvaluation {
-                        pierce_latitude_rad: layer.pierce_latitude_rad,
-                        pierce_longitude_rad: layer.pierce_longitude_rad,
-                        sun_fixed_longitude_rad: layer.sun_fixed_longitude_rad,
-                        vtec_tecu: layer.vtec_tecu,
-                        mapping_factor: layer.mapping_factor,
-                        stec_tecu: layer.stec_tecu,
-                    })
-                    .collect();
+                layers = evaluation.layers.iter().map(vtec_layer_to_c).collect();
             }
         }
         c_try!(copy_prefix_to_c(
@@ -1070,6 +1063,19 @@ pub unsafe extern "C" fn sidereon_ssr_store_evaluate_vtec(
         ));
         SidereonStatus::Ok
     })
+}
+
+pub(crate) fn vtec_layer_to_c(
+    layer: &sidereon_core::rtcm::SsrVtecLayerEvaluation,
+) -> SidereonSsrVtecLayerEvaluation {
+    SidereonSsrVtecLayerEvaluation {
+        pierce_latitude_rad: layer.pierce_latitude_rad,
+        pierce_longitude_rad: layer.pierce_longitude_rad,
+        sun_fixed_longitude_rad: layer.sun_fixed_longitude_rad,
+        vtec_tecu: layer.vtec_tecu,
+        mapping_factor: layer.mapping_factor,
+        stec_tecu: layer.stec_tecu,
+    }
 }
 
 /// Build an SSR correction store from framed RTCM bytes, refusing anything it
@@ -2785,7 +2791,7 @@ fn ssr_missing_action_from_c(
     }
 }
 
-fn ssr_source_from_c(
+pub(crate) fn ssr_source_from_c(
     fn_name: &str,
     source: u32,
 ) -> Result<sidereon_core::ssr::SsrSource, SidereonStatus> {

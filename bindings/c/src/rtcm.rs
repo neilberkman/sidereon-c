@@ -4722,6 +4722,7 @@ pub unsafe extern "C" fn sidereon_rtcm_scan_frames(
             .map(|frame| RtcmFrameRecord {
                 body: frame.body.to_vec(),
                 frame_len: frame.frame_len,
+                reserved: frame.reserved,
             })
             .collect();
         write_boxed_handle(out_frames, SidereonRtcmFrames { frames });
@@ -5876,7 +5877,7 @@ pub unsafe extern "C" fn sidereon_rtcm_build_navic_ephemeris_with_trailing_bits(
 // reference entry point, and copies the result back. No modeling logic lives
 // here.
 
-fn map_rtcm_error(fn_name: &str, err: CoreError) -> SidereonStatus {
+pub(crate) fn map_rtcm_error(fn_name: &str, err: CoreError) -> SidereonStatus {
     record_rtcm_typed_error(&err);
     set_last_error(format!("{fn_name}: {err}"));
     match err {
@@ -6263,7 +6264,11 @@ pub(crate) fn clear_rtcm_typed_error() {
 /// Start a new RTCM-producing operation with no typed result from an earlier
 /// operation on this thread. Error-info and payload accessors use the ordinary
 /// panic boundary so callers can inspect the last recorded typed error.
-fn rtcm_operation_boundary<T>(fn_name: &str, panic_value: T, body: impl FnOnce() -> T) -> T {
+pub(crate) fn rtcm_operation_boundary<T>(
+    fn_name: &str,
+    panic_value: T,
+    body: impl FnOnce() -> T,
+) -> T {
     clear_rtcm_typed_error();
     ffi_boundary(fn_name, panic_value, body)
 }
@@ -6814,7 +6819,7 @@ unsafe fn copy_departures_to_c(
     Ok(())
 }
 
-fn rtcm_wrong_kind(fn_name: &str, expected: &str) -> SidereonStatus {
+pub(crate) fn rtcm_wrong_kind(fn_name: &str, expected: &str) -> SidereonStatus {
     set_last_error(format!("{fn_name}: message is not {expected}"));
     SidereonStatus::InvalidArgument
 }
@@ -7301,7 +7306,7 @@ fn rtcm_msm_signal_from_c(signal: &SidereonRtcmMsmSignal) -> RtcmMsmSignal {
     }
 }
 
-fn rtcm_gps_ephemeris_from_c(eph: &SidereonRtcmGpsEphemeris) -> RtcmGpsEphemeris {
+pub(crate) fn rtcm_gps_ephemeris_from_c(eph: &SidereonRtcmGpsEphemeris) -> RtcmGpsEphemeris {
     RtcmGpsEphemeris {
         satellite_id: eph.satellite_id,
         week_number: eph.week_number,
@@ -7338,7 +7343,7 @@ fn rtcm_gps_ephemeris_from_c(eph: &SidereonRtcmGpsEphemeris) -> RtcmGpsEphemeris
     }
 }
 
-fn rtcm_galileo_fnav_ephemeris_from_c(
+pub(crate) fn rtcm_galileo_fnav_ephemeris_from_c(
     eph: &SidereonRtcmGalileoFnavEphemeris,
 ) -> RtcmGalileoFnavEphemeris {
     RtcmGalileoFnavEphemeris {
@@ -7375,7 +7380,7 @@ fn rtcm_galileo_fnav_ephemeris_from_c(
     }
 }
 
-fn rtcm_galileo_inav_ephemeris_from_c(
+pub(crate) fn rtcm_galileo_inav_ephemeris_from_c(
     eph: &SidereonRtcmGalileoInavEphemeris,
 ) -> RtcmGalileoInavEphemeris {
     RtcmGalileoInavEphemeris {
@@ -7415,7 +7420,9 @@ fn rtcm_galileo_inav_ephemeris_from_c(
     }
 }
 
-fn rtcm_beidou_ephemeris_from_c(eph: &SidereonRtcmBeidouEphemeris) -> RtcmBeidouEphemeris {
+pub(crate) fn rtcm_beidou_ephemeris_from_c(
+    eph: &SidereonRtcmBeidouEphemeris,
+) -> RtcmBeidouEphemeris {
     RtcmBeidouEphemeris {
         satellite_id: eph.satellite_id,
         week_number: eph.week_number,
@@ -7450,7 +7457,7 @@ fn rtcm_beidou_ephemeris_from_c(eph: &SidereonRtcmBeidouEphemeris) -> RtcmBeidou
     }
 }
 
-fn rtcm_qzss_ephemeris_from_c(eph: &SidereonRtcmQzssEphemeris) -> RtcmQzssEphemeris {
+pub(crate) fn rtcm_qzss_ephemeris_from_c(eph: &SidereonRtcmQzssEphemeris) -> RtcmQzssEphemeris {
     RtcmQzssEphemeris {
         satellite_id: eph.satellite_id,
         t_oc: eph.t_oc,
@@ -7486,7 +7493,7 @@ fn rtcm_qzss_ephemeris_from_c(eph: &SidereonRtcmQzssEphemeris) -> RtcmQzssEpheme
     }
 }
 
-fn rtcm_navic_ephemeris_from_c(eph: &SidereonRtcmNavicEphemeris) -> RtcmNavicEphemeris {
+pub(crate) fn rtcm_navic_ephemeris_from_c(eph: &SidereonRtcmNavicEphemeris) -> RtcmNavicEphemeris {
     RtcmNavicEphemeris {
         satellite_id: eph.satellite_id,
         week_number: eph.week_number,
