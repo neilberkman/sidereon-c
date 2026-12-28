@@ -173,8 +173,8 @@ pub struct SidereonSppInputsV2 {
     /// Whether BeiDou-specific Klobuchar coefficients are supplied. Supplied ones
     /// are always used. Without them, a solve over a broadcast product uses the
     /// BeiDou coefficients of that product valid at reception. Where the product
-    /// has none, and over any other ephemeris, the GPS coefficients are applied to
-    /// BeiDou.
+    /// has none, or only sets of eight zeros, and over any other ephemeris, the GPS
+    /// coefficients are applied to BeiDou.
     pub beidou_klobuchar_enabled: bool,
     /// BeiDou Klobuchar alpha coefficients.
     pub beidou_klobuchar_alpha: [f64; 4],

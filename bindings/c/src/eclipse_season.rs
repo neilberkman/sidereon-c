@@ -519,8 +519,8 @@ pub unsafe extern "C" fn sidereon_eclipse_season_geometry(
 }
 
 /// Find eclipse seasons (and optional shadow passes) of `trajectory` over
-/// `[start_s, end_s]` (`eclipse_season::eclipse_seasons`). Pass NULL for
-/// `options` to use defaults. Release with `sidereon_eclipse_seasons_free`.
+/// `[start_s, end_s]` (`eclipse_season::eclipse_seasons`). Equal ends give the
+/// season under way at that instant. Pass NULL for `options` to use defaults. Release with `sidereon_eclipse_seasons_free`.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_eclipse_seasons(
     trajectory: *const SidereonOrbitAttitudeTrajectory,
@@ -830,6 +830,16 @@ unsafe fn run_constellation_seasons(
                 }
             }
         }
+        // It concerns every satellite, and there may be none.
+        if end_s < start_s {
+            return map_season_error(
+                op,
+                &SeasonError::InvalidInput {
+                    field: "end_s",
+                    reason: "before start_s",
+                },
+            );
+        }
         let default_orientation = TdbEarthOrientationProvider::new();
         let results = if parallel {
             core_constellation_seasons_parallel(
@@ -858,6 +868,9 @@ unsafe fn run_constellation_seasons(
 /// `laws` may be NULL (no attitude laws) or a `count`-element array whose
 /// elements may individually be NULL. `trajectories` is a `count`-element array
 /// of live `SidereonOrbitAttitudeTrajectory*` pointers.
+/// A window that ends before it starts returns an error for the whole call and a
+/// NULL handle, also with a `count` of 0. An error that the search of one satellite
+/// meets is in the result of that satellite.
 /// Release with `sidereon_constellation_seasons_free`.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_eclipse_season_constellation_serial(
@@ -889,6 +902,8 @@ pub unsafe extern "C" fn sidereon_eclipse_season_constellation_serial(
 
 /// Compute eclipse and yaw-turn seasons for a constellation in parallel
 /// (`eclipse_season::constellation_seasons_parallel`).
+/// Arguments and refusals are those of
+/// `sidereon_eclipse_season_constellation_serial`.
 /// Release with `sidereon_constellation_seasons_free`.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_eclipse_season_constellation_parallel(
@@ -1329,6 +1344,99 @@ mod tests {
             sidereon_orbit_attitude_trajectory_free(traj2);
             sidereon_eckstein_hechler_propagator_free(prop1);
             sidereon_eckstein_hechler_propagator_free(prop2);
+        }
+    }
+    #[test]
+    fn a_constellation_refuses_a_window_that_ends_before_it_starts() {
+        type Search = unsafe extern "C" fn(
+            *const *const SidereonGnssAttitudeLaw,
+            *const *const SidereonOrbitAttitudeTrajectory,
+            usize,
+            f64,
+            f64,
+            *const SidereonSeasonOptions,
+            *mut *mut SidereonConstellationSeasons,
+        ) -> SidereonStatus;
+        let start = 25.0 * 365.25 * 86_400.0;
+        let harmonics = sidereon_core::astro::propagator::analytic::ZonalHarmonics::earth();
+        unsafe {
+            let mut propagator = ptr::null_mut();
+            let status = sidereon_eckstein_hechler_propagator_from_mean_elements(
+                start,
+                SidereonCircularElements {
+                    a_km: 26_560.0,
+                    ex: 0.0,
+                    ey: 0.0,
+                    i_rad: 55.0_f64.to_radians(),
+                    raan_rad: 0.0,
+                    mean_latitude_argument_rad: 0.0,
+                },
+                SidereonZonalHarmonics {
+                    mu_km3_s2: harmonics.mu_km3_s2,
+                    re_km: harmonics.re_km,
+                    c20: harmonics.c20,
+                    c30: harmonics.c30,
+                    c40: harmonics.c40,
+                    c50: harmonics.c50,
+                    c60: harmonics.c60,
+                },
+                &mut propagator,
+            );
+            assert_eq!(status, SidereonStatus::Ok);
+            let mut trajectory = ptr::null_mut();
+            let status = sidereon_orbit_attitude_trajectory_from_eckstein_hechler(
+                propagator,
+                &mut trajectory,
+            );
+            assert_eq!(status, SidereonStatus::Ok);
+            let one = [trajectory as *const SidereonOrbitAttitudeTrajectory];
+            for (name, search) in [
+                (
+                    "sidereon_eclipse_season_constellation_serial",
+                    sidereon_eclipse_season_constellation_serial as Search,
+                ),
+                (
+                    "sidereon_eclipse_season_constellation_parallel",
+                    sidereon_eclipse_season_constellation_parallel,
+                ),
+            ] {
+                for trajectories in [&[][..], &one[..]] {
+                    let run = |end_s| {
+                        let mut results = ptr::null_mut();
+                        let status = search(
+                            ptr::null(),
+                            if trajectories.is_empty() {
+                                ptr::null()
+                            } else {
+                                trajectories.as_ptr()
+                            },
+                            trajectories.len(),
+                            start,
+                            end_s,
+                            ptr::null(),
+                            &mut results,
+                        );
+                        (status, results)
+                    };
+                    let (status, results) = run(start - 1.0);
+                    assert_eq!(status, SidereonStatus::InvalidArgument);
+                    assert!(results.is_null());
+                    let (_, error) = crate::engine_error::snapshot_engine_error_for_test()
+                        .expect("an engine error");
+                    let error: serde_json::Value = serde_json::from_str(&error).unwrap();
+                    assert_eq!(error["operation"], name);
+                    assert_eq!(error["error"]["fields"]["field"], "end_s");
+                    assert_eq!(error["error"]["fields"]["reason"], "before start_s");
+
+                    let (status, results) = run(start);
+                    assert_eq!(status, SidereonStatus::Ok);
+                    assert_eq!((*results).results.len(), trajectories.len());
+                    assert!((*results).results.iter().all(|result| result.is_ok()));
+                    sidereon_constellation_seasons_free(results);
+                }
+            }
+            sidereon_orbit_attitude_trajectory_free(trajectory);
+            sidereon_eckstein_hechler_propagator_free(propagator);
         }
     }
 }

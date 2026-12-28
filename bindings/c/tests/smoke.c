@@ -2456,12 +2456,24 @@ static int exercise_propagation_surface(void) {
     pass_options.time_tolerance_s = PROP_PASS_TIME_TOLERANCE_S;
     SidereonPassList *bad_passes = (SidereonPassList *)(uintptr_t)1;
     if (sidereon_tle_find_passes(
-            tle, &station, PROP_PASS_START_UNIX_US, PROP_PASS_START_UNIX_US, &pass_options,
+            tle, &station, PROP_PASS_END_UNIX_US, PROP_PASS_START_UNIX_US, &pass_options,
             &bad_passes) != SIDEREON_STATUS_INVALID_ARGUMENT ||
         bad_passes != NULL) {
-        rc = fail("sidereon_tle_find_passes invalid window clears out_passes", 1);
+        rc = fail("sidereon_tle_find_passes reversed window clears out_passes", 1);
         goto cleanup;
     }
+    SidereonPassList *instant_passes = NULL;
+    size_t instant_count = 1;
+    if (sidereon_tle_find_passes(
+            tle, &station, PROP_PASS_START_UNIX_US, PROP_PASS_START_UNIX_US, &pass_options,
+            &instant_passes) != SIDEREON_STATUS_OK ||
+        sidereon_pass_list_count(instant_passes, &instant_count) != SIDEREON_STATUS_OK ||
+        instant_count != 0) {
+        rc = fail("sidereon_tle_find_passes with equal ends holds no pass", 1);
+        sidereon_pass_list_free(instant_passes);
+        goto cleanup;
+    }
+    sidereon_pass_list_free(instant_passes);
     if (sidereon_tle_find_passes(
             tle, &station, PROP_PASS_START_UNIX_US, PROP_PASS_END_UNIX_US, &pass_options,
             &passes) != SIDEREON_STATUS_OK) {

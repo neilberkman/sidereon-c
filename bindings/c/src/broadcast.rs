@@ -2283,7 +2283,11 @@ pub struct SidereonGalileoNequickCoeffs {
     pub ai2: f64,
 }
 
-/// Broadcast ionosphere-correction header values.
+/// Broadcast ionosphere coefficients of a navigation file: the sets of the header,
+/// each replaced by the latest RINEX 4 ionosphere frame of its system and model. A
+/// Klobuchar set of eight zeros counts as not transmitted: an earlier frame or the
+/// header gives the set, and without one `present` is false. Zeros of `galileo` are
+/// kept, since the Galileo model has a default for them.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonIonoCorrections {
@@ -2515,7 +2519,8 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_glonass_records(
     )
 }
 
-/// Copy the broadcast ionosphere-correction header values.
+/// Copy the broadcast ionosphere coefficients of the product, as
+/// `SidereonIonoCorrections` describes them.
 ///
 /// Safety: broadcast is a live handle; out points to a SidereonIonoCorrections.
 #[no_mangle]

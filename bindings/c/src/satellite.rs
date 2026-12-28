@@ -71,7 +71,7 @@ pub struct SidereonSatelliteConstellationExactPasses {
     pub(crate) errors: Vec<Option<serde_json::Value>>,
 }
 
-unsafe fn copy_constellation_error_payload(
+pub(crate) unsafe fn copy_constellation_error_payload(
     errors: &[Option<serde_json::Value>],
     satellite_index: usize,
     fn_name: &str,
@@ -110,6 +110,13 @@ unsafe fn copy_constellation_error_payload(
     ));
     SidereonStatus::Ok
 }
+
+/// The refusal of a window that ends before it starts. It concerns every satellite
+/// of the call.
+pub(crate) const REVERSED_PASS_WINDOW: PassError = PassError::InvalidInput {
+    field: "end_time",
+    reason: "before start_time",
+};
 
 /// One pass in a sidereon_satellite_constellation_passes result: the pass
 /// geometry plus the fleet-order satellite_index of the satellite it belongs to
@@ -884,9 +891,12 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_ground_tracks_values(
 /// Find passes over a ground station within [start_unix_us, end_unix_us)
 /// for every satellite in the constellation, flattened across the fleet: each
 /// SidereonFleetPass carries the fleet-order satellite_index it belongs to.
-/// options may be NULL for defaults. A satellite that fails to scan contributes
-/// no passes. On success writes a newly owned handle to *out_passes. Release it
-/// with sidereon_satellite_constellation_passes_free.
+/// options may be NULL for defaults. On success writes a newly owned handle to
+/// *out_passes. Release it with sidereon_satellite_constellation_passes_free.
+/// A window that ends before it starts is refused; one with equal ends holds no
+/// pass. A satellite that fails to scan, one without an SGP4 state anywhere in the
+/// window included, contributes no passes and records its typed error payload for
+/// sidereon_satellite_constellation_passes_error_payload.
 /// The field `time_tolerance_s` of the options says which dips and short passes a
 /// search can miss.
 /// A satellite whose search takes more than `1e8` sampling steps fails.
@@ -902,7 +912,7 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_passes(
     options: *const SidereonPassFinderOptions,
     out_passes: *mut *mut SidereonSatelliteConstellationPasses,
 ) -> SidereonStatus {
-    ffi_boundary(
+    engine_error_operation_boundary(
         "sidereon_satellite_constellation_passes",
         SidereonStatus::Panic,
         || {
@@ -912,11 +922,11 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_passes(
                 "out_passes"
             ));
             *out_passes = ptr::null_mut();
-            if end_unix_us <= start_unix_us {
-                set_last_error(
-                    "sidereon_satellite_constellation_passes: end_unix_us must be after start_unix_us",
+            if end_unix_us < start_unix_us {
+                return map_pass_error(
+                    "sidereon_satellite_constellation_passes",
+                    REVERSED_PASS_WINDOW,
                 );
-                return SidereonStatus::InvalidArgument;
             }
             let constellation = c_try!(require_ref(
                 constellation,
@@ -1209,8 +1219,10 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_passes_free(
 /// `[start_unix_us, end_unix_us)` for every satellite in the constellation,
 /// flattened across the fleet: each `SidereonFleetExactPass` carries the
 /// fleet-order `satellite_index` it belongs to. `options` may be NULL for
-/// strict defaults. A satellite that fails to scan contributes no passes and
-/// records its typed error payload for
+/// strict defaults. A window that ends before it starts is refused; one with
+/// equal ends holds no pass. A satellite that fails to scan, one without an SGP4
+/// state anywhere in the window included, contributes no passes and records its
+/// typed error payload for
 /// `sidereon_satellite_constellation_exact_passes_error_payload`. Release the
 /// handle with `sidereon_satellite_constellation_exact_passes_free`.
 /// The field `time_tolerance_s` of the options says which dips and short passes a
@@ -1232,6 +1244,9 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_exact_passes(
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let out_passes = c_try!(require_out(out_passes, OP, "out_passes"));
         *out_passes = ptr::null_mut();
+        if end_unix_us < start_unix_us {
+            return map_pass_error(OP, REVERSED_PASS_WINDOW);
+        }
         let constellation = c_try!(require_ref(constellation, OP, "constellation"));
         let station = c_try!(require_ref(station, OP, "station"));
         let (core_options, validity) =

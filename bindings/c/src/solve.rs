@@ -869,7 +869,9 @@ pub unsafe extern "C" fn sidereon_solve_spp_v2_with_models_at_exact_epoch(
 /// *out_solution (a SidereonSppSolution usable with the spp solution accessors
 /// and released with sidereon_spp_solution_free). The legacy SidereonSppInputs
 /// ABI is used, so this path supplies no GLONASS channels or BeiDou Klobuchar
-/// coefficients, matching sidereon_solve_spp.
+/// coefficients, matching sidereon_solve_spp. With the ionosphere on, BeiDou takes
+/// the coefficients of the product valid at reception, or the GPS ones where the
+/// product has none.
 ///
 /// Safety: broadcast must be a live handle; inputs must point to a valid
 /// SidereonSppInputs whose observations field points to observation_count valid
