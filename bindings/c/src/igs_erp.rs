@@ -405,14 +405,18 @@ fn igs_erp_errors_record_engine_family_and_clear_stale_state() {
 fn igs_erp_records_provider_and_regularized_zonal_tides_match_engine() {
     use sidereon_core::astro::frames::EarthOrientationProvider;
 
-    // 1. Regularized UT1R/LODR series (jpl10007.erp): refused by default, restored with flag = 1.
-    let jpl_bytes = include_bytes!("../tests/fixtures/igs_erp/jpl10007.erp");
-    let core_jpl = IgsErpFile::parse_bytes(jpl_bytes).unwrap();
-    let mjd = core_jpl.records[2].mjd_utc + 0.25;
+    // 1. Regularized UT1R/LODR series (made_up_ut1r_lodr_1000.erp): refused by default, restored with flag = 1.
+    let regularized_bytes = include_bytes!("../tests/fixtures/igs_erp/made_up_ut1r_lodr_1000.erp");
+    let core_regularized = IgsErpFile::parse_bytes(regularized_bytes).unwrap();
+    let mjd = core_regularized.records[2].mjd_utc + 0.25;
     unsafe {
         let mut handle = ptr::null_mut();
         assert_eq!(
-            sidereon_igs_erp_parse(jpl_bytes.as_ptr(), jpl_bytes.len(), &mut handle),
+            sidereon_igs_erp_parse(
+                regularized_bytes.as_ptr(),
+                regularized_bytes.len(),
+                &mut handle
+            ),
             SidereonStatus::Ok
         );
 
@@ -439,7 +443,7 @@ fn igs_erp_records_provider_and_regularized_zonal_tides_match_engine() {
         assert_eq!(parsed["lod_convention"], "LodR");
         assert_eq!(
             parsed["records"].as_array().unwrap().len(),
-            core_jpl.records.len()
+            core_regularized.records.len()
         );
         assert!(parsed["records"][0]["correlations"]["xy"].is_f64());
 
@@ -471,7 +475,9 @@ fn igs_erp_records_provider_and_regularized_zonal_tides_match_engine() {
         };
         let mut core_opts = ErpEvalOptions::new();
         core_opts.zonal_tide_policy = ErpZonalTidePolicy::RestoreIers2010;
-        let exp_val = core_jpl.evaluate_at_utc_mjd(mjd, core_opts).unwrap();
+        let exp_val = core_regularized
+            .evaluate_at_utc_mjd(mjd, core_opts)
+            .unwrap();
         assert_eq!(
             sidereon_igs_erp_evaluate_at_utc_mjd(handle, mjd, &restore_opts, val.as_mut_ptr()),
             SidereonStatus::Ok
@@ -497,8 +503,10 @@ fn igs_erp_records_provider_and_regularized_zonal_tides_match_engine() {
             extrapolate: 1,
         };
         core_opts.out_of_range_policy = ErpOutOfRangePolicy::ExtrapolateRtklib;
-        let late_mjd = core_jpl.records.last().unwrap().mjd_utc + 1.0;
-        let exp_extrap = core_jpl.evaluate_at_utc_mjd(late_mjd, core_opts).unwrap();
+        let late_mjd = core_regularized.records.last().unwrap().mjd_utc + 1.0;
+        let exp_extrap = core_regularized
+            .evaluate_at_utc_mjd(late_mjd, core_opts)
+            .unwrap();
         assert_eq!(
             sidereon_igs_erp_evaluate_at_utc_mjd(
                 handle,
@@ -542,7 +550,7 @@ fn igs_erp_records_provider_and_regularized_zonal_tides_match_engine() {
             sidereon_igs_erp_to_iers2010_provider_with_policy(handle, 1, zero, &mut provider),
             SidereonStatus::Ok
         );
-        let core_prov = core_jpl
+        let core_prov = core_regularized
             .to_iers2010_provider_with_policy(
                 ErpZonalTidePolicy::RestoreIers2010,
                 sidereon_core::astro::time::eop::MissingFieldPolicy::Zero,

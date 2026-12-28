@@ -72,7 +72,7 @@ int main(int argc, char **argv) {
     const char *gtx_path = argv[2];
     const char *nodata_gtx_path = argv[3];
     const char *sem_path = argv[4];
-    const char *jpl_erp_path = argv[5];
+    const char *regularized_erp_path = argv[5];
     const char *finals_path = argv[6];
     const char *c04_path = argv[7];
     const char *leaps_path = argv[8];
@@ -275,7 +275,7 @@ int main(int argc, char **argv) {
         CHECK(written == required && written > 0);
         sidereon_gnss_almanac_free(alm);
 
-        uint8_t *erp_bytes = read_all(jpl_erp_path, &len);
+        uint8_t *erp_bytes = read_all(regularized_erp_path, &len);
         CHECK(erp_bytes != NULL);
         SidereonIgsErp *erp = NULL;
         CHECK_OK(sidereon_igs_erp_parse(erp_bytes, len, &erp));

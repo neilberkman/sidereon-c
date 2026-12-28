@@ -581,9 +581,9 @@ fn main() {
     )))
     .expect("NAV");
     let precise = Sp3::parse(&read_bytes(&tests_path(
-        "fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3",
+        "fixtures/sp3/igs21114.sp3",
     )))
-    .expect("COD SP3")
+    .expect("IGS SP3")
     .with_interpolation_options(Default::default());
     let epochs = precise.epochs_j2000_seconds();
     let t = epochs[epochs.len() / 2];
@@ -613,7 +613,7 @@ fn main() {
         .map_err(|e| e.to_string()),
         _ => Err("split Julian date".to_string()),
     };
-    p.comment("broadcast_comparison::compare and compare_window for G01 at the COD SP3\nmiddle epoch, as test_broadcast_comparison forms the epochs.");
+    p.comment("broadcast_comparison::compare and compare_window for G01 at the IGS SP3\nmiddle epoch, as test_broadcast_comparison forms the epochs.");
     p.bool("COMPARE_OK", compared.is_ok());
     p.int(
         "COMPARE_OVERALL_COUNT",

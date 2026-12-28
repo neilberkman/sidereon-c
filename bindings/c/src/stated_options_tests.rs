@@ -9,8 +9,7 @@ use crate::sp3::*;
 use crate::spp::*;
 use sidereon_core::positioning::EphemerisSource;
 
-const SP3: &[u8] =
-    include_bytes!("../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3");
+const SP3: &[u8] = include_bytes!("../tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3");
 const STATION: [f64; 3] = [3_582_105.0, 532_589.0, 5_232_754.0];
 
 unsafe fn init<T>(function: unsafe extern "C" fn(*mut T) -> SidereonStatus) -> T {

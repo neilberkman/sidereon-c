@@ -1243,12 +1243,12 @@ fn residual_ionosphere_states_do_not_move_the_clock() {
             let position = c_position("position", |out, len| {
                 sidereon_ppp_float_solution_position(solution, out, len)
             });
-            let want = [3_582_101.963_33, 532_588.292_86, 5_232_751.049_35];
+            let want = [3_582_101.913_98, 532_588.266_59, 5_232_751.048_56];
             for (got, want) in position.iter().zip(want) {
                 assert!((got - want).abs() < 1e-3, "{position:?}");
             }
             let clock = (&*solution).inner.epoch_clocks_m[0];
-            assert!((clock - 144_175.885_6).abs() < 1e-3, "{start:?}: {clock}");
+            assert!((clock - 144_175.865_0).abs() < 1e-3, "{start:?}: {clock}");
             let states: Vec<SidereonPppResidualIonosphere> =
                 c_copy("states", |out, len, written, required| {
                     sidereon_ppp_float_solution_residual_ionosphere(

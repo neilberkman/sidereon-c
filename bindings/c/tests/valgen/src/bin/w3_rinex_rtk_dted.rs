@@ -81,7 +81,7 @@ fn arc_section() {
     // sidereon_sp3_load (default interpolation options) and
     // sidereon_rinex_obs_parse of the files run_ci_smoke.sh passes.
     let sp3 = Sp3::parse(&read_bytes(&tests_path(
-        "fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3",
+        "fixtures/sp3/made_up_day_20201770000_01D_05M.sp3",
     )))
     .expect("parse SP3")
     .with_interpolation_options(Sp3InterpolationOptions::default());

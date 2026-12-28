@@ -7737,10 +7737,8 @@ mod window_continuity_c_tests {
     }
 
     fn product_with_seam_jump() -> (SidereonSp3, Vec<f64>, f64) {
-        let product = Sp3::parse(include_bytes!(
-            "../tests/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"
-        ))
-        .expect("parse established C SP3 fixture");
+        let product = Sp3::parse(include_bytes!("../tests/fixtures/sp3/igs21114.sp3"))
+            .expect("parse established C SP3 fixture");
         let mut epoch_index = -1_i32;
         let mut shifted = 0_usize;
         let mut changed = String::new();
@@ -7751,9 +7749,9 @@ mod window_continuity_c_tests {
             let mut line = source_line.to_string();
             if line.starts_with("* ") {
                 epoch_index += 1;
-            } else if epoch_index >= 145 && line.starts_with("PG01") {
+            } else if epoch_index >= 49 && line.starts_with("PG01") {
                 let x_km = line[4..18].trim().parse::<f64>().expect("G01 x value");
-                line.replace_range(4..18, &format!("{:14.6}", x_km + 3_000.0));
+                line.replace_range(4..18, &format!("{:14.6}", x_km + 9_000.0));
                 shifted += 1;
             }
             changed.push_str(&line);
@@ -7763,7 +7761,7 @@ mod window_continuity_c_tests {
 
         let inner = Sp3::parse(changed.as_bytes()).expect("parse seam-injected fixture");
         let epochs = inner.epochs_j2000_seconds();
-        let seam = epochs[144];
+        let seam = epochs[48];
         (SidereonSp3::new(inner), epochs, seam)
     }
 
@@ -7892,10 +7890,10 @@ mod window_continuity_c_tests {
         // whose stencil just reaches it and one whose stencil just misses it:
         // each verdict is sidereon-core's own.
         for (from, through) in [
-            (epochs[24], epochs[72]),
+            (epochs[8], epochs[24]),
             (seam - 600.0, seam + 600.0),
-            (seam - 7_200.0, seam - after_s),
-            (seam - 7_200.0, seam - after_s - 0.001),
+            (seam - 14_400.0, seam - after_s),
+            (seam - 14_400.0, seam - after_s - 0.001),
         ] {
             let verdict = verdict_json(&sp3, from, through);
             assert_eq!(verdict, core_verdict_json(&sp3, from, through));
@@ -7906,7 +7904,7 @@ mod window_continuity_c_tests {
             verdict_json(&sp3, seam - 600.0, seam + 600.0)["accepted"],
             false
         );
-        assert_eq!(verdict_json(&sp3, epochs[24], epochs[72])["accepted"], true);
+        assert_eq!(verdict_json(&sp3, epochs[8], epochs[24])["accepted"], true);
     }
 
     #[test]
@@ -7921,9 +7919,9 @@ mod window_continuity_c_tests {
         let defect = ContinuityDefect::SpeedBound {
             sat,
             from_j2000_s: seam,
-            to_j2000_s: seam + 300.0,
-            interval_s: 300.0,
-            displacement_m: 3_000_000.0,
+            to_j2000_s: seam + 900.0,
+            interval_s: 900.0,
+            displacement_m: 9_000_000.0,
             implied_speed_m_s: 10_000.0,
             bound_m_s: 6_000.0,
         };
@@ -7948,7 +7946,7 @@ mod window_continuity_c_tests {
                         }),
                     },
                     sidereon_core::ephemeris::MergeContinuityCell {
-                        epoch_j2000_s: seam + 300.0,
+                        epoch_j2000_s: seam + 900.0,
                         role: sidereon_core::ephemeris::MergeContinuityCellRole::PairEnd,
                         selection: Some(sidereon_core::ephemeris::CellSelection::SingleSource {
                             source: 1,
@@ -7987,8 +7985,8 @@ mod window_continuity_c_tests {
         assert_eq!(verdict["influencing_splices"], verdict["all_splices"]);
         // Every field of the violation reaches the JSON.
         let splice = &verdict["all_splices"][0];
-        assert_eq!(splice["defect"]["interval_s"], 300.0);
-        assert_eq!(splice["defect"]["displacement_m"], 3_000_000.0);
+        assert_eq!(splice["defect"]["interval_s"], 900.0);
+        assert_eq!(splice["defect"]["displacement_m"], 9_000_000.0);
         assert_eq!(splice["defect"]["implied_speed_m_s"], 10_000.0);
         assert_eq!(splice["defect"]["bound_m_s"], 6_000.0);
         assert_eq!(splice["sources"], serde_json::json!([0, 1]));
@@ -8001,7 +7999,7 @@ mod window_continuity_c_tests {
                     "selection": {"kind": "single_source", "source": 0},
                 },
                 {
-                    "epoch_j2000_s": seam + 300.0,
+                    "epoch_j2000_s": seam + 900.0,
                     "role": "pair_end",
                     "selection": {"kind": "single_source", "source": 1},
                 },
@@ -10054,7 +10052,7 @@ mod sp3_typed_error_abi_tests {
 
         let sp3 = Box::into_raw(Box::new(SidereonSp3::new(
             Sp3::parse(include_bytes!(
-                "../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
+                "../tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"
             ))
             .expect("fixture SP3"),
         )));

@@ -33,7 +33,7 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
     -o "${target_dir}/ppp_solve_lookup_smoke_ci"
 "${target_dir}/ppp_solve_lookup_smoke_ci" \
-    "${here}/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
+    "${here}/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"
 
 cbindgen --quiet --config cbindgen.toml --crate sidereon-c --output "${generated_header}"
 if ! cmp -s include/sidereon.h "${generated_header}"; then
@@ -214,7 +214,7 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -lm \
     -o "${target_dir}/window_continuity_smoke_ci"
 "${target_dir}/window_continuity_smoke_ci" \
-    "${here}/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"
+    "${here}/fixtures/sp3/igs21114.sp3"
 
 cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -I"${binding_root}/include" \
@@ -269,7 +269,7 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -lm \
     -o "${target_dir}/rinex_rtk_dted_smoke_ci"
 "${target_dir}/rinex_rtk_dted_smoke_ci" \
-    "${here}/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3" \
+    "${here}/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3" \
     "${here}/fixtures/obs/WTZR00DEU_R_20201770000_01D_30S_MO_120epoch.rnx" \
     "${here}/fixtures/obs/WTZZ00DEU_R_20201770000_01D_30S_MO_120epoch.rnx" \
     "${here}/fixtures/dted/tiles"
@@ -349,7 +349,7 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -lm \
     -o "${target_dir}/ppp_raim_fde_smoke_ci"
 "${target_dir}/ppp_raim_fde_smoke_ci" \
-    "${here}/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
+    "${here}/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"
 
 cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -I"${binding_root}/include" \
@@ -380,7 +380,7 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -lm \
     -o "${target_dir}/ppp_kinematic_smoke_ci"
 "${target_dir}/ppp_kinematic_smoke_ci" \
-    "${here}/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
+    "${here}/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"
 
 cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -I"${binding_root}/include" \
@@ -437,7 +437,7 @@ for family in orbit_models orbit_estimates orbit_contracts; do
         -o "${target_dir}/${family}_smoke_ci"
     if [ "${family}" = orbit_estimates ]; then
         "${target_dir}/${family}_smoke_ci" \
-            "${here}/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
+            "${here}/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"
     else
         "${target_dir}/${family}_smoke_ci"
     fi
@@ -448,7 +448,7 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
     -o "${target_dir}/gnss_attitude_smoke_ci"
 "${target_dir}/gnss_attitude_smoke_ci" \
-    "${here}/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3" \
+    "${here}/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3" \
     "${here}/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"
 
 cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
@@ -464,7 +464,7 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
     -o "${target_dir}/new_surface_smoke_ci"
 "${target_dir}/new_surface_smoke_ci" \
-    "${here}/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3" \
+    "${here}/fixtures/sp3/igs21114.sp3" \
     "${here}/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx" \
     "${here}/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx" \
     "${here}/fixtures/sat_metadata/igs_satellite_metadata.snx" \
@@ -496,7 +496,7 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     "${here}/fixtures/geoid/geoid18_prvi_window.gtx" \
     "${here}/fixtures/geoid/nrcan_ht2_nodata_window.gtx" \
     "${here}/fixtures/gnss_almanac/navcen_2026_w402.al3" \
-    "${here}/fixtures/igs_erp/jpl10007.erp" \
+    "${here}/fixtures/igs_erp/made_up_ut1r_lodr_1000.erp" \
     "${here}/fixtures/eop/finals2000A_daily_excerpt.txt" \
     "${here}/fixtures/eop/eopc04_20_excerpt.txt" \
     "${here}/fixtures/eop/iers_leap-seconds.list" \
@@ -559,5 +559,5 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
     -o "${target_dir}/trust_region_step_smoke_ci"
 "${target_dir}/trust_region_step_smoke_ci" \
-    "${here}/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3" \
+    "${here}/fixtures/sp3/igs21114.sp3" \
     "${here}/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"

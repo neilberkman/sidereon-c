@@ -9307,8 +9307,7 @@ mod tests {
         use std::path::Path;
 
         let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let sp3_path =
-            manifest_dir.join("tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3");
+        let sp3_path = manifest_dir.join("tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3");
         let wtzr_path =
             manifest_dir.join("tests/fixtures/obs/WTZR00DEU_R_20201770000_01D_30S_MO_120epoch.rnx");
         let algo_path = manifest_dir.join("tests/fixtures/obs/algo0010_2015001_v1_trim.rnx");
@@ -9503,7 +9502,7 @@ mod tests {
 
         let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let sp3_text = std::fs::read_to_string(
-            manifest_dir.join("tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"),
+            manifest_dir.join("tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"),
         )
         .expect("read SP3");
         let base_text = std::fs::read_to_string(

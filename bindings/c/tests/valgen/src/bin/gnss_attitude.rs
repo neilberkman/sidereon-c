@@ -80,7 +80,7 @@ fn main() {
 
     let sp3 = Sp3::parse(
         &std::fs::read(tests_path(
-            "fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3",
+            "fixtures/sp3/made_up_day_20201770000_01D_05M.sp3",
         ))
         .unwrap(),
     )

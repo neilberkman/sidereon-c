@@ -58,12 +58,12 @@ static int inject_g01_seam_jump(uint8_t *bytes, size_t length) {
         size_t line_len = (size_t)(line_end - cursor);
         if (line_len >= 2 && cursor[0] == '*' && cursor[1] == ' ') {
             epoch_index += 1;
-        } else if (epoch_index >= 145 && line_len >= 18 && memcmp(cursor, "PG01", 4) == 0) {
+        } else if (epoch_index >= 49 && line_len >= 18 && memcmp(cursor, "PG01", 4) == 0) {
             char field[15] = {0};
             char replacement[15] = {0};
             memcpy(field, cursor + 4, 14);
             double x_km = strtod(field, NULL);
-            if (snprintf(replacement, sizeof(replacement), "%14.6f", x_km + 3000.0) != 14) {
+            if (snprintf(replacement, sizeof(replacement), "%14.6f", x_km + 9000.0) != 14) {
                 return 0;
             }
             memcpy(cursor + 4, replacement, 14);
@@ -160,7 +160,7 @@ int main(int argc, char **argv) {
     size_t epoch_count = 0;
     size_t written = 0;
     size_t required = 0;
-    if (sidereon_sp3_epoch_count(sp3, &epoch_count) != SIDEREON_STATUS_OK || epoch_count <= 145) {
+    if (sidereon_sp3_epoch_count(sp3, &epoch_count) != SIDEREON_STATUS_OK || epoch_count <= 49) {
         rc = fail("read SP3 epoch count");
         goto cleanup;
     }
@@ -172,7 +172,7 @@ int main(int argc, char **argv) {
         rc = fail("copy SP3 epoch axis");
         goto cleanup;
     }
-    double seam = epochs[144];
+    double seam = epochs[48];
 
     double before_s = NAN;
     double after_s = NAN;
@@ -183,7 +183,7 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    json = continuity_verdict_json(sp3, epochs[24], epochs[72]);
+    json = continuity_verdict_json(sp3, epochs[8], epochs[24]);
     if (!same_json(json, W6_WINDOW_VERDICT_INSIDE_DAY_JSON)) {
         rc = fail("inside-one-day continuity mapping");
         goto cleanup;
@@ -195,13 +195,13 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
     free(json);
-    json = continuity_verdict_json(sp3, seam - 7200.0, seam - after_s);
+    json = continuity_verdict_json(sp3, seam - 14400.0, seam - after_s);
     if (!same_json(json, W6_WINDOW_VERDICT_STENCIL_BOUNDARY_JSON)) {
         rc = fail("stencil-boundary continuity mapping");
         goto cleanup;
     }
     free(json);
-    json = continuity_verdict_json(sp3, seam - 7200.0, seam - after_s - 0.001);
+    json = continuity_verdict_json(sp3, seam - 14400.0, seam - after_s - 0.001);
     if (!same_json(json, W6_WINDOW_VERDICT_OUTSIDE_STENCIL_JSON)) {
         rc = fail("outside-stencil continuity mapping");
         goto cleanup;
@@ -224,7 +224,7 @@ int main(int argc, char **argv) {
     written = 99;
     required = 99;
     if (sidereon_sp3_merge_report_continuity_verdict_json(
-            report, epochs[24], epochs[72], NULL, 0, &written, &required) !=
+            report, epochs[8], epochs[24], NULL, 0, &written, &required) !=
             SIDEREON_STATUS_OK ||
         written != 0 || required != strlen(W6_WINDOW_MERGE_VERDICT_JSON)) {
         rc = fail("query optional merge continuity verdict");
@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
     }
     uint8_t merge_json[sizeof(W6_WINDOW_MERGE_VERDICT_JSON)];
     if (sidereon_sp3_merge_report_continuity_verdict_json(
-            report, epochs[24], epochs[72], merge_json, sizeof(merge_json), &written, &required) !=
+            report, epochs[8], epochs[24], merge_json, sizeof(merge_json), &written, &required) !=
             SIDEREON_STATUS_OK ||
         written != required ||
         memcmp(merge_json, W6_WINDOW_MERGE_VERDICT_JSON, written) != 0) {

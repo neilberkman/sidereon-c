@@ -77,7 +77,7 @@ static const uint64_t W4_PB_DTED_HEIGHT_BITS = UINT64_C(0xc028000000000000);
 #define W4_PB_DTED_TILE_ELEVATION (-12)
 
 /* test_biases: sidereon_core::bias on the test's EDGE_BIA text and the core
- * fixture bias/P1C1_RINEX.DCB. */
+ * fixture bias/made_up_p1c1_202606.dcb. */
 #define W4_PB_EDGE_STRICT_OK false
 #define W4_PB_EDGE_RECORD_COUNT (11)
 #define W4_PB_EDGE_NOTICE_COUNT (3)
@@ -109,12 +109,12 @@ static const uint64_t W4_PB_EDGE_CODE_OSB_G02_C1C_VALUE_BITS = UINT64_C(0x3ddb7c
 #define W4_PB_EDGE_CODE_OSB_G02_C1C_RECORD0 (0)
 #define W4_PB_EDGE_CODE_OSB_G02_C1W_STATUS SIDEREON_BIAS_LOOKUP_STATUS_ABSENT
 #define W4_PB_DCB_CODE_DSB_STATUS SIDEREON_BIAS_LOOKUP_STATUS_AVAILABLE
-static const uint64_t W4_PB_DCB_CODE_DSB_VALUE_BITS = UINT64_C(0x3e05825aaef1232f);
+static const uint64_t W4_PB_DCB_CODE_DSB_VALUE_BITS = UINT64_C(0x3e2466ae23ae1ed1);
 #define W4_PB_DCB_CODE_DSB_RECORD_COUNT (1)
 #define W4_PB_DCB_CODE_DSB_RECORD0 (0)
 #define W4_PB_DCB_STRICT_OK true
-#define W4_PB_GZ_RECORD_COUNT (14065)
-#define W4_PB_GZ_NOTICE_COUNT (2)
+#define W4_PB_GZ_RECORD_COUNT (400)
+#define W4_PB_GZ_NOTICE_COUNT (1)
 #define W4_PB_GZ_MODE SIDEREON_BIAS_MODE_ABSOLUTE
 
 /* test_sbas: sidereon_core::sbas decode and correction store. */

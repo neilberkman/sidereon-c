@@ -17,7 +17,7 @@ const FAST: u32 = SidereonNequickGArithmetic::Fast as u32;
 
 const NAV: &str = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
 const OBS: &str = include_str!("../tests/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx");
-const SP3: &[u8] = include_bytes!("../tests/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3");
+const SP3: &[u8] = include_bytes!("../tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3");
 
 // The two arithmetics differ by about 1e-12 m, which the metre-sized terms of a
 // solve mostly round away. With these coefficients and the RTKLIB troposphere

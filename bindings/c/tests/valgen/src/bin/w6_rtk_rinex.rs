@@ -109,7 +109,7 @@ fn main() {
     valgen::header_start("w6_rtk_rinex", guard);
     let core = core_fixtures();
     let sp3 = Sp3::parse(&read_bytes(&format!(
-        "{core}/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
+        "{core}/sp3/made_up_day_20201770000_01D_05M.sp3"
     )))
     .expect("RTK SP3");
     let base = RinexObs::parse(&read(&format!(

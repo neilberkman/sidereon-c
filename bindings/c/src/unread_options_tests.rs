@@ -198,7 +198,7 @@ fn ppp_configurations() {
 fn merge_and_lambert_options() {
     unsafe {
         let sp3 = load_sp3(include_bytes!(
-            "../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
+            "../tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"
         ));
         let sources = [sp3.cast_const(); 2];
         let merge = |options: &SidereonSp3MergeOptions| {
@@ -288,7 +288,7 @@ fn integrator_fields() {
             velocity_km_s: [0.0, 7.5, 0.0],
         };
         let sp3 = load_sp3(include_bytes!(
-            "../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
+            "../tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"
         ));
         let satellite = c"G01".as_ptr();
         let dp54 = "SIDEREON_PROPAGATION_INTEGRATOR_DP54";
@@ -456,7 +456,7 @@ fn orbit_fit_estimators() {
         }
 
         let sp3 = load_sp3(include_bytes!(
-            "../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
+            "../tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"
         ));
         let mut parameters = sidereon_orbit_parameter_fit_options_v2_default();
         parameters.estimator.kind = SidereonOrbitParameterEstimatorKind::NormalizedQr as u32;
@@ -602,7 +602,7 @@ fn variances_shadows_and_tides() {
         sidereon_force_model_free(model);
 
         let sp3 = load_sp3(include_bytes!(
-            "../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
+            "../tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"
         ));
         let mut options = init(sidereon_ppp_corrections_options_init);
         options.solid_earth_tide = false;
@@ -701,7 +701,7 @@ fn robust_argument() {
     unsafe {
         use crate::fde::*;
         let sp3 = load_sp3(include_bytes!(
-            "../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
+            "../tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"
         ));
         let nav = include_bytes!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
         let mut broadcast = ptr::null_mut();

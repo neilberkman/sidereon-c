@@ -379,7 +379,7 @@ fn biases(core: &str) {
         CodeDcbOptions,
     };
     println!("/* test_biases: sidereon_core::bias on the test's EDGE_BIA text and the core");
-    println!(" * fixture bias/P1C1_RINEX.DCB. */");
+    println!(" * fixture bias/made_up_p1c1_202606.dcb. */");
     let edge = c_string_literals(
         &tests_path("phaseb_smoke.c"),
         "static const uint8_t EDGE_BIA[] =",
@@ -463,7 +463,7 @@ fn biases(core: &str) {
         6,
         TimeScale::Gpst,
     );
-    let dcb_bytes = read_bytes(&format!("{core}/bias/P1C1_RINEX.DCB"));
+    let dcb_bytes = read_bytes(&format!("{core}/bias/made_up_p1c1_202606.dcb"));
     let dcb = BiasSet::parse_code_dcb(&dcb_bytes, Some(options.clone()))
         .expect("CODE DCB")
         .value;
@@ -484,7 +484,7 @@ fn biases(core: &str) {
     // under the lenient policy; the binding's reader decompresses every gzip
     // member, as MultiGzDecoder does.
     let gz = read_bytes(&format!(
-        "{core}/bias/COD0OPSFIN_20261330000_01D_01D_OSB.BIA.gz"
+        "{core}/bias/made_up_osb_202606.bia.gz"
     ));
     let mut text = Vec::new();
     std::io::Read::read_to_end(&mut flate2::read::MultiGzDecoder::new(&gz[..]), &mut text)

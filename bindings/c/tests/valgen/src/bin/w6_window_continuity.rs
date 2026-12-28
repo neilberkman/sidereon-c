@@ -1,5 +1,5 @@
 //! window_continuity_smoke.c: sidereon-core's stencil extent, window
-//! continuity verdicts and merge-report verdict on the COD final SP3 with the
+//! continuity verdicts and merge-report verdict on the IGS final SP3 with the
 //! G01 seam jump the test injects, and the next nominal igs_ult issue, as the
 //! JSON the C routes write (bindings/c/src/sp3.rs, data_distribution.rs).
 
@@ -16,8 +16,8 @@ use sidereon_core::ephemeris::{
 };
 use valgen::{read_bytes, tests_path};
 
-/// The test's inject_g01_seam_jump: every PG01 record from the 146th epoch on
-/// has its X field moved by 3000 km, rewritten as `%14.6f`.
+/// The test's inject_g01_seam_jump: every PG01 record from the 50th epoch on
+/// has its X field moved by 9000 km, rewritten as `%14.6f`.
 fn inject_g01_seam_jump(bytes: &[u8]) -> Vec<u8> {
     let text = std::str::from_utf8(bytes).expect("UTF-8 SP3");
     let mut out = String::with_capacity(text.len());
@@ -30,10 +30,10 @@ fn inject_g01_seam_jump(bytes: &[u8]) -> Vec<u8> {
         if line.len() >= 2 && line.starts_with("* ") {
             epoch_index += 1;
             out.push_str(line);
-        } else if epoch_index >= 145 && line.len() >= 18 && line.starts_with("PG01") {
+        } else if epoch_index >= 49 && line.len() >= 18 && line.starts_with("PG01") {
             let field = &line[4..18];
             let x_km: f64 = field.trim().parse().expect("PG01 X field");
-            let replacement = format!("{:14.6}", x_km + 3000.0);
+            let replacement = format!("{:14.6}", x_km + 9000.0);
             assert_eq!(replacement.len(), 14, "replacement width");
             out.push_str(&line[..4]);
             out.push_str(&replacement);
@@ -85,11 +85,11 @@ fn main() {
     let guard = "SIDEREON_W6_WINDOW_CONTINUITY_PINS_H";
     valgen::header_start("w6_window_continuity", guard);
     let bytes = inject_g01_seam_jump(&read_bytes(&tests_path(
-        "fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3",
+        "fixtures/sp3/igs21114.sp3",
     )));
     let sp3 = Sp3::parse(&bytes).expect("seam-injected SP3 parses");
     let epochs = sp3.epochs_j2000_seconds();
-    let seam = epochs[144];
+    let seam = epochs[48];
     let stencil = StencilExtent::for_sp3(&sp3).expect("stencil extent");
     comment("StencilExtent::for_sp3 of the seam-injected product.");
     def_bits("W6_WINDOW_STENCIL_BEFORE_S_BITS", stencil.before_s());
@@ -104,10 +104,10 @@ fn main() {
     let assessment = assess_continuity(&sp3.precise_ephemeris_samples(), &options)
         .expect("valid MEO continuity options");
     let windows = [
-        ("INSIDE_DAY", epochs[24], epochs[72]),
+        ("INSIDE_DAY", epochs[8], epochs[24]),
         ("STRADDLING", seam - 600.0, seam + 600.0),
-        ("STENCIL_BOUNDARY", seam - 7200.0, seam - after_s),
-        ("OUTSIDE_STENCIL", seam - 7200.0, seam - after_s - 0.001),
+        ("STENCIL_BOUNDARY", seam - 14_400.0, seam - after_s),
+        ("OUTSIDE_STENCIL", seam - 14_400.0, seam - after_s - 0.001),
     ];
     for (name, from, through) in windows {
         let window = EpochWindow::new(from, through).expect("window");
@@ -121,16 +121,16 @@ fn main() {
     }
 
     // sidereon_sp3_merge of the product alone with min_agree and
-    // clock_min_common 1, then its report's verdict over epochs 24..72: null, as
+    // clock_min_common 1, then its report's verdict over epochs 8..24: null, as
     // no continuity check was asked for.
     let mut merge_options = MergeOptions::default();
     merge_options.min_agree = 1;
     merge_options.clock_min_common = 1;
     let (_merged, merge_report) = merge(&[sp3.clone()], &merge_options).expect("merge");
-    let window = EpochWindow::new(epochs[24], epochs[72]).expect("window");
+    let window = EpochWindow::new(epochs[8], epochs[24]).expect("window");
     assert!(merge_report.continuity_verdict_for_window(window).is_none());
     let merged_json = serde_json::Value::Null;
-    comment("The merge report's continuity verdict JSON over epochs 24..72.");
+    comment("The merge report's continuity verdict JSON over epochs 8..24.");
     def_str(
         "W6_WINDOW_MERGE_VERDICT_JSON",
         &serde_json::to_string(&merged_json).expect("serialize merge verdict"),

@@ -242,8 +242,7 @@ mod tests {
 
     #[test]
     fn a_source_serves_epochs_past_its_records_only_where_stated() {
-        let text =
-            include_bytes!("../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3");
+        let text = include_bytes!("../tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3");
         unsafe {
             let mut sp3 = ptr::null_mut();
             assert_eq!(
