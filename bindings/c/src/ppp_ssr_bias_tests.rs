@@ -16,7 +16,7 @@ use std::mem::MaybeUninit;
 const WEEK: u32 = 2425;
 const TOW_S: f64 = 344_970.0;
 
-fn message(number: u16, kind: SsrKind) -> SsrMessage {
+pub(crate) fn message(number: u16, kind: SsrKind) -> SsrMessage {
     SsrMessage {
         message_number: number,
         igs_ssr_version: None,
@@ -44,7 +44,7 @@ fn message(number: u16, kind: SsrKind) -> SsrMessage {
 }
 
 /// Orbit and clock, code biases and phase biases of G30.
-fn stream(iode: u32) -> Vec<u8> {
+pub(crate) fn stream(iode: u32) -> Vec<u8> {
     let mut orbit = message(1060, SsrKind::CombinedOrbitClock);
     orbit.header.satellite_reference_datum = Some(false);
     orbit.orbit.push(SsrOrbitRecord {
@@ -184,15 +184,13 @@ fn stream_biases_match_the_engine() {
         };
         let (status, lookup, report) = build(&options);
         assert_eq!(status, SidereonStatus::Ok);
-        let (want, want_report) = with_source("test", &source, |any| match any {
-            AnySource::Ssr(_, corrected) => Ok(PppCorrectionLookup::default().with_ssr_biases(
-                corrected,
-                &core_epochs,
-                &SsrPppBiasOptions::default(),
-            )),
-            _ => unreachable!(),
-        })
-        .unwrap();
+        let (want, want_report) =
+            with_source("test", &source, |any| match any {
+                AnySource::Ssr(_, corrected, _) => Ok(PppCorrectionLookup::default()
+                    .with_ssr_biases(corrected, &core_epochs, &SsrPppBiasOptions::default())),
+                _ => unreachable!(),
+            })
+            .unwrap();
         assert_eq!(format!("{:?}", (*lookup).inner), format!("{want:?}"));
         let mut summary = MaybeUninit::uninit();
         assert_eq!(

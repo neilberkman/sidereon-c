@@ -4951,7 +4951,7 @@ pub(crate) fn ssr_solution_id_to_c(
     }
 }
 
-fn empty_ssr_solution_id() -> SidereonSsrSolutionId {
+pub(crate) fn empty_ssr_solution_id() -> SidereonSsrSolutionId {
     SidereonSsrSolutionId {
         source: 0,
         provider_id: 0,
@@ -4963,7 +4963,7 @@ pub(crate) fn signal_code_text(code: sidereon_core::ssr::SignalCode) -> [c_char;
     [code.band() as c_char, code.attribute() as c_char, 0]
 }
 
-fn empty_ssr_signal_key() -> SidereonSsrSignalKey {
+pub(crate) fn empty_ssr_signal_key() -> SidereonSsrSignalKey {
     SidereonSsrSignalKey {
         is_physical: false,
         system: 0,
@@ -4982,7 +4982,7 @@ fn gnss_signal_to_c(signal: sidereon_core::ssr::GnssSignal) -> SidereonSsrSignal
     }
 }
 
-fn raw_signal_to_c(signal: sidereon_core::ssr::SsrRawSignal) -> SidereonSsrSignalKey {
+pub(crate) fn raw_signal_to_c(signal: sidereon_core::ssr::SsrRawSignal) -> SidereonSsrSignalKey {
     SidereonSsrSignalKey {
         is_physical: false,
         system: gnss_system_to_c(signal.system()) as u32,

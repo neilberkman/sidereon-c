@@ -4,6 +4,7 @@ use super::*;
 
 pub struct SidereonSbasBlock {
     pub(crate) inner: SbasBlock,
+    pub(crate) departures: Vec<sidereon_core::sbas::SbasDeparture>,
 }
 
 /// An owned SBAS ionospheric grid (`sidereon_core::sbas::SbasIonoGrid`).
@@ -42,6 +43,8 @@ pub struct SidereonSbasLogBlock {
 /// parsers. Payloads remain valid until this handle is freed.
 pub struct SidereonSbasLogBlocks {
     pub(crate) blocks: Vec<sidereon_core::sbas::SbasLogBlock>,
+    /// The other lines of the log, where the reader kept them. Its own blocks are empty.
+    pub(crate) lines: Option<sidereon_core::sbas::SbasLog>,
 }
 
 /// Map an SBAS broadcast PRN to its canonical GNSS satellite-id token.
@@ -194,7 +197,13 @@ unsafe fn parse_sbas_log_lines(
                 return SidereonStatus::InvalidArgument;
             }
         };
-        write_boxed_handle(out_blocks, SidereonSbasLogBlocks { blocks });
+        write_boxed_handle(
+            out_blocks,
+            SidereonSbasLogBlocks {
+                blocks,
+                lines: None,
+            },
+        );
         SidereonStatus::Ok
     })
 }
@@ -671,7 +680,13 @@ pub unsafe extern "C" fn sidereon_sbas_block_decode(
         let form = c_try!(sbas_wire_form_from_c("sidereon_sbas_block_decode", form));
         match SbasBlock::decode(bytes, form) {
             Ok(inner) => {
-                write_boxed_handle(out, SidereonSbasBlock { inner });
+                write_boxed_handle(
+                    out,
+                    SidereonSbasBlock {
+                        inner,
+                        departures: Vec::new(),
+                    },
+                );
                 SidereonStatus::Ok
             }
             Err(err) => map_sbas_error("sidereon_sbas_block_decode", err),
@@ -2495,7 +2510,10 @@ pub unsafe extern "C" fn sidereon_sbas_store_free(store: *mut SidereonSbasCorrec
     free_boxed(store);
 }
 
-fn sbas_wire_form_from_c(fn_name: &str, form: u32) -> Result<SbasWireForm, SidereonStatus> {
+pub(crate) fn sbas_wire_form_from_c(
+    fn_name: &str,
+    form: u32,
+) -> Result<SbasWireForm, SidereonStatus> {
     match form {
         value if value == SidereonSbasWireForm::Framed250 as u32 => Ok(SbasWireForm::Framed250),
         value if value == SidereonSbasWireForm::Body226 as u32 => Ok(SbasWireForm::Body226),
@@ -2725,7 +2743,7 @@ fn sbas_raw_data(message: &SbasMessage) -> Option<&[u8]> {
     }
 }
 
-fn map_sbas_error(fn_name: &str, err: CoreError) -> SidereonStatus {
+pub(crate) fn map_sbas_error(fn_name: &str, err: CoreError) -> SidereonStatus {
     set_last_error(format!("{fn_name}: {err}"));
     match err {
         CoreError::InvalidInput(_) | CoreError::Parse(_) => SidereonStatus::InvalidArgument,

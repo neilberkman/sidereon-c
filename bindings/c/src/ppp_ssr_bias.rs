@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sidereon_ppp_correction_lookup_with_ssr_biases(
             |lookup| (lookup.inner.clone(), lookup.degraded),
         );
         let (inner, report) = c_try!(with_source(OP, source, |any| match any {
-            AnySource::Ssr(_, corrected) =>
+            AnySource::Ssr(_, corrected, _) =>
                 Ok(tables.with_ssr_biases(corrected, &epochs, &options)),
             _ => Err(extra_invalid_arg(
                 OP,

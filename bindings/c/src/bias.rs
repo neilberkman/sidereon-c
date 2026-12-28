@@ -1248,11 +1248,14 @@ fn bias_error_text(
     }
 }
 
-fn clear_last_bias_error() {
+pub(crate) fn clear_last_bias_error() {
     LAST_BIAS_ERROR.with(|slot| *slot.borrow_mut() = None);
 }
 
-fn record_bias_error(fn_name: &str, err: sidereon_core::bias::BiasError) -> SidereonStatus {
+pub(crate) fn record_bias_error(
+    fn_name: &str,
+    err: sidereon_core::bias::BiasError,
+) -> SidereonStatus {
     set_last_error(format!("{fn_name}: {err}"));
     LAST_BIAS_ERROR.with(|slot| *slot.borrow_mut() = Some(err));
     SidereonStatus::InvalidArgument
@@ -1964,7 +1967,7 @@ fn bias_record_to_c(record: &BiasRecord) -> SidereonBiasRecord {
     }
 }
 
-unsafe fn code_dcb_options_from_c(
+pub(crate) unsafe fn code_dcb_options_from_c(
     fn_name: &str,
     options: *const SidereonCodeDcbOptions,
 ) -> Result<Option<CodeDcbOptions>, SidereonStatus> {
@@ -1996,7 +1999,7 @@ unsafe fn write_bias_handle(out: *mut *mut SidereonBiasSet, inner: BiasSet) {
 
 /// Output slots of one bias lookup, validated and cleared before the lookup
 /// runs.
-struct BiasLookupOut {
+pub(crate) struct BiasLookupOut {
     lookup: *mut SidereonBiasLookup,
     records: *mut usize,
     records_len: usize,
@@ -2005,7 +2008,7 @@ struct BiasLookupOut {
 }
 
 impl BiasLookupOut {
-    unsafe fn new(
+    pub(crate) unsafe fn new(
         fn_name: &str,
         lookup: *mut SidereonBiasLookup,
         records: *mut usize,
@@ -2034,7 +2037,7 @@ impl BiasLookupOut {
         })
     }
 
-    unsafe fn write(&self, lookup: &BiasLookup) -> Result<(), SidereonStatus> {
+    pub(crate) unsafe fn write(&self, lookup: &BiasLookup) -> Result<(), SidereonStatus> {
         let mut out = empty_bias_lookup();
         let copy = |values: &[usize], dst: *mut usize, len: usize| {
             let n = values.len().min(len);
@@ -2095,7 +2098,7 @@ impl BiasLookupOut {
 
     /// An epoch without a stated scale is read on that of the product, so a
     /// product without one places it on no scale and no lookup can run.
-    unsafe fn write_no_product_scale(&self) {
+    pub(crate) unsafe fn write_no_product_scale(&self) {
         let mut out = empty_bias_lookup();
         out.status = SidereonBiasLookupStatus::UnsupportedScale;
         *self.lookup = out;
@@ -2126,7 +2129,7 @@ fn bias_kind_to_c(kind: BiasKind) -> SidereonBiasKind {
     }
 }
 
-fn bias_epoch_to_c(epoch: BiasEpoch) -> SidereonBiasEpoch {
+pub(crate) fn bias_epoch_to_c(epoch: BiasEpoch) -> SidereonBiasEpoch {
     SidereonBiasEpoch {
         year: epoch.year,
         day_of_year: epoch.day_of_year,
@@ -2134,7 +2137,7 @@ fn bias_epoch_to_c(epoch: BiasEpoch) -> SidereonBiasEpoch {
     }
 }
 
-fn empty_bias_epoch() -> SidereonBiasEpoch {
+pub(crate) fn empty_bias_epoch() -> SidereonBiasEpoch {
     SidereonBiasEpoch {
         year: 0,
         day_of_year: 0,
@@ -2144,7 +2147,7 @@ fn empty_bias_epoch() -> SidereonBiasEpoch {
 
 /// The epoch on the stated time scale, or on that of the product. None where
 /// neither gives one.
-fn bias_epoch_to_instant(
+pub(crate) fn bias_epoch_to_instant(
     fn_name: &str,
     set: &BiasSet,
     epoch: SidereonBiasEpoch,
