@@ -99,6 +99,7 @@ ELEMENTS = {
         "sidereon_reduced_orbit_position_velocity_gcrs_at_offset":
             "out_position_m out_velocity_m_s",
         "sidereon_rtn_axis_all": "out",
+        "sidereon_sagnac_rotate_ecef_m": "out_position_ecef_m",
         "sidereon_satellite_metadata_center_of_mass_at": "out_position_m",
         "sidereon_sbas_corrected_state": "out_position_ecef_m",
         "sidereon_sbas_velocity_selected_at_epoch_query": "out_velocity_ecef_m_s",
@@ -128,6 +129,8 @@ ELEMENTS = {
         "sidereon_space_weather_table_ap_array_at": "out_ap_array",
     },
     "9": {
+        "sidereon_dop_ecef_to_enu_rotation": "out_rotation",
+        "sidereon_dop_rotate_covariance_ecef_to_enu": "out_covariance_enu_m2",
         "sidereon_ecom1_coefficients_to_array": "out",
         "sidereon_ecom2_d4b1_coefficients_to_array": "out",
         "sidereon_frame_gcrs_to_itrs_matrix": "out_matrix",
@@ -165,6 +168,9 @@ ELEMENTS = {
         "sidereon_broadcast_emission_media_batch_at_j2000_s_v2": "out_positions_ecef_m",
         "sidereon_broadcast_observable_states_at_j2000_s": "out_positions_ecef_m",
         "sidereon_broadcast_observable_states_at_shared_j2000_s": "out_positions_ecef_m",
+        "sidereon_emission_media_batch_with_source": "out_positions_ecef_m",
+        "sidereon_observable_states_at_j2000_s_with_source": "out_positions_ecef_m",
+        "sidereon_observable_states_at_shared_j2000_s_with_source": "out_positions_ecef_m",
         "sidereon_precise_ephemeris_interpolant_observable_states_at_j2000_s":
             "out_positions_ecef_m",
         "sidereon_precise_ephemeris_interpolant_observable_states_at_shared_j2000_s":
@@ -196,6 +202,10 @@ ELEMENTS = {
         "sidereon_cw_stm": "out_row_major",
         "sidereon_dgnss_solution_baseline": "out_vector_m",
         "sidereon_dted_terrain_height_batch_m": "out",
+        "sidereon_emission_media_batch_with_source":
+            "out_has_positions out_clocks_s out_has_clocks_s out_ionosphere_slant_delays_m "
+            "out_has_ionosphere_slant_delays_m out_troposphere_delays_m "
+            "out_has_troposphere_delays_m out_statuses out_result_statuses",
         "sidereon_ephemeris_source_observables_batch": "out out_ok",
         "sidereon_ephemeris_source_observables_batch_with_media": "out out_ok",
         "sidereon_gnss_attitude_batch": "out",
@@ -213,6 +223,10 @@ ELEMENTS = {
         "sidereon_mmap_terrain_height_batch": "out",
         "sidereon_mmap_terrain_orthometric_height_batch": "out",
         "sidereon_observable_state_missing_position_ecef_m": "out_position_ecef_m",
+        "sidereon_observable_states_at_j2000_s_with_source":
+            "out_clocks_s out_has_clocks_s out_element_statuses out_result_statuses",
+        "sidereon_observable_states_at_shared_j2000_s_with_source":
+            "out_clocks_s out_has_clocks_s out_element_statuses out_result_statuses",
         "sidereon_orekit_gnss_attitude_provider_attitude_batch": "out",
         "sidereon_ppp_fixed_solution_float_position": "out_xyz",
         "sidereon_ppp_fixed_solution_position": "out_xyz",
@@ -226,6 +240,8 @@ ELEMENTS = {
         "sidereon_precise_ephemeris_samples_observable_states_at_shared_j2000_s":
             "out_clocks_s out_has_clocks_s out_element_statuses out_result_statuses",
         "sidereon_precise_ephemeris_samples_predict_ranges": "out",
+        "sidereon_predict_ranges_with_media": "out",
+        "sidereon_predict_ranges_with_source": "out",
         "sidereon_reduced_orbit_piecewise_position": "out_xyz",
         "sidereon_reduced_orbit_position": "out_xyz",
         "sidereon_relative_rotation": "out_row_major",

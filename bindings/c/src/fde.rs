@@ -599,7 +599,7 @@ unsafe fn fde_solve_with_source_impl(
             [&solve_inputs]
         ));
         let with_geodetic = inputs.base.base.with_geodetic;
-        match crate::ephemeris_source::with_ephemeris_source(operation, source, |eph| {
+        let result = crate::ephemeris_source::with_ephemeris_source(operation, source, |eph| {
             let eph = &NequickGArithmeticSource::new(eph, arithmetic);
             run_fde(
                 operation,
@@ -609,10 +609,8 @@ unsafe fn fde_solve_with_source_impl(
                 options,
                 out_ptr,
             )
-        }) {
-            Ok(status) => status,
-            Err(status) => status,
-        }
+        });
+        crate::ephemeris_source::settle_handle(out_ptr, result)
     })
 }
 
@@ -882,7 +880,7 @@ unsafe fn robust_fde_solve_with_source_impl(
         ));
         let with_geodetic = inputs.base.base.with_geodetic;
         let robust_cfg = robust_config_value_from_c(robust);
-        match crate::ephemeris_source::with_ephemeris_source(operation, source, |eph| {
+        let result = crate::ephemeris_source::with_ephemeris_source(operation, source, |eph| {
             let eph = &NequickGArithmeticSource::new(eph, arithmetic);
             run_robust_fde(
                 operation,
@@ -893,10 +891,8 @@ unsafe fn robust_fde_solve_with_source_impl(
                 options,
                 out_ptr,
             )
-        }) {
-            Ok(status) => status,
-            Err(status) => status,
-        }
+        });
+        crate::ephemeris_source::settle_handle(out_ptr, result)
     })
 }
 

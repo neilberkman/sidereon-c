@@ -481,12 +481,18 @@ static void test_wide_lane_rinex_rtk(const SidereonSp3 *sp3, const SidereonRinex
     double default_fixed[3] = {0.0, 0.0, 0.0};
     check(sidereon_rtk_rinex_wide_lane_options_init(&defaults) == SIDEREON_STATUS_OK,
           "wide lane options init");
-    for (int i = 0; i < 3; i++) {
+    SidereonEphemerisSourceRef source;
+    check(sidereon_ephemeris_source_ref_sp3(sp3, &source) == SIDEREON_STATUS_OK,
+          "wide lane source reference");
+    for (int i = 0; i < 4; i++) {
         double baseline[3] = {0.0, 0.0, 0.0};
         solution = NULL;
         SidereonStatus status =
             i == 0 ? sidereon_solve_wide_lane_fixed_rinex_rtk_baseline(
                          sp3, base_obs, rover_obs, &config, &solution)
+            : i == 3
+                ? sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_source(
+                      &source, base_obs, rover_obs, &config, NULL, &solution)
                    : sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options(
                          sp3, base_obs, rover_obs, &config, i == 1 ? NULL : &defaults, &solution);
         check(status == SIDEREON_STATUS_OK &&

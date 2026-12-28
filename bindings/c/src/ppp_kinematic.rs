@@ -2,6 +2,7 @@ use super::*;
 use crate::engine_error::{
     engine_error_operation_boundary, record_engine_error, SidereonEngineErrorFamily,
 };
+use crate::ephemeris_source::SourceArg;
 use serde_json::{json, Value};
 use sidereon_core::precise_positioning as core;
 use std::collections::BTreeMap;
@@ -64,8 +65,8 @@ pub struct SidereonPppKinematicAmbiguity {
 }
 /// Owned mutable state and covariance driven by core predict/correct operations.
 pub struct SidereonPppKinematicState {
-    inner: core::KinematicState,
-    covariance_m2: Vec<Vec<f64>>,
+    pub(crate) inner: core::KinematicState,
+    pub(crate) covariance_m2: Vec<Vec<f64>>,
 }
 /// Owned kinematic configuration.
 pub struct SidereonPppKinematicConfig {
@@ -121,7 +122,7 @@ pub struct SidereonPppKinematicEpochSolutionInfo {
 }
 /// Owned ordered kinematic solve result.
 pub struct SidereonPppKinematicResult {
-    inner: Vec<core::KinematicEpochSolution>,
+    pub(crate) inner: Vec<core::KinematicEpochSolution>,
 }
 /// Kinematic solve error kind.
 #[repr(C)]
@@ -839,27 +840,46 @@ pub unsafe extern "C" fn sidereon_ppp_correct_kinematic_state(
     config: *const SidereonPppKinematicConfig,
     out: *mut *mut SidereonPppKinematicUpdateSummary,
 ) -> SidereonStatus {
-    let f = "sidereon_ppp_correct_kinematic_state";
+    correct_kinematic_state_impl(
+        "sidereon_ppp_correct_kinematic_state",
+        SourceArg::Sp3(sp3),
+        epoch_index,
+        epoch,
+        state,
+        config,
+        out,
+    )
+}
+
+pub(crate) unsafe fn correct_kinematic_state_impl(
+    f: &str,
+    source: SourceArg,
+    epoch_index: usize,
+    epoch: *const SidereonPppEpoch,
+    state: *mut SidereonPppKinematicState,
+    config: *const SidereonPppKinematicConfig,
+    out: *mut *mut SidereonPppKinematicUpdateSummary,
+) -> SidereonStatus {
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, f, "out"));
         out.write(ptr::null_mut());
-        c_try!(reject_output_overlaps_handle(f, out, "out", sp3, "sp3"));
+        c_try!(source.reject_output(f, out, "out"));
         c_try!(reject_output_overlaps_handle(f, out, "out", state, "state"));
         c_try!(reject_output_overlaps_handle(
             f, out, "out", config, "config"
         ));
-        let source = c_try!(require_ref(sp3, f, "sp3"));
+        let source = c_try!(source.open(f));
         let epochs = c_try!(crate::solve::ppp_epochs_from_c(f, epoch, 1));
         let state = c_try!(require_mut(state, f, "state"));
         let config = c_try!(require_ref(config, f, "config"));
-        match core::correct_kinematic_state(
-            &source.inner,
+        match c_try!(source.run(f, |any| core::correct_kinematic_state(
+            any.observable(),
             epoch_index,
             &epochs[0],
             &mut state.inner,
             &mut state.covariance_m2,
             &config.inner,
-        ) {
+        ))) {
             Ok(inner) => {
                 write_boxed_handle(out, SidereonPppKinematicUpdateSummary { inner });
                 SidereonStatus::Ok
@@ -1006,18 +1026,39 @@ pub unsafe extern "C" fn sidereon_ppp_solve_kinematic_ppp(
     config: *const SidereonPppKinematicConfig,
     out: *mut *mut SidereonPppKinematicResult,
 ) -> SidereonStatus {
-    let f = "sidereon_ppp_solve_kinematic_ppp";
+    solve_kinematic_ppp_impl(
+        "sidereon_ppp_solve_kinematic_ppp",
+        SourceArg::Sp3(sp3),
+        epochs,
+        epoch_count,
+        config,
+        out,
+    )
+}
+
+pub(crate) unsafe fn solve_kinematic_ppp_impl(
+    f: &str,
+    source: SourceArg,
+    epochs: *const SidereonPppEpoch,
+    epoch_count: usize,
+    config: *const SidereonPppKinematicConfig,
+    out: *mut *mut SidereonPppKinematicResult,
+) -> SidereonStatus {
     engine_error_operation_boundary(f, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, f, "out"));
         out.write(ptr::null_mut());
-        c_try!(reject_output_overlaps_handle(f, out, "out", sp3, "sp3"));
+        c_try!(source.reject_output(f, out, "out"));
         c_try!(reject_output_overlaps_handle(
             f, out, "out", config, "config"
         ));
-        let source = c_try!(require_ref(sp3, f, "sp3"));
+        let source = c_try!(source.open(f));
         let epochs = c_try!(crate::solve::ppp_epochs_from_c(f, epochs, epoch_count));
         let config = c_try!(require_ref(config, f, "config"));
-        match core::solve_kinematic_ppp(&source.inner, &epochs, config.inner.clone()) {
+        match c_try!(source.run(f, |any| core::solve_kinematic_ppp(
+            any.observable(),
+            &epochs,
+            config.inner.clone()
+        ))) {
             Ok(inner) => {
                 write_boxed_handle(out, SidereonPppKinematicResult { inner });
                 SidereonStatus::Ok

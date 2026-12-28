@@ -1,4 +1,5 @@
 use super::*;
+use crate::geometry_source::write_list;
 
 /// The result of a PPP float solve. Opaque to C. Create with
 /// sidereon_solve_ppp_float and release with sidereon_ppp_float_solution_free.
@@ -2461,8 +2462,8 @@ pub struct SidereonPppCorrections {
 }
 
 /// Indexed correction lookup consumed by precise-positioning solves. This
-/// owned handle exposes the non-SSR correction tables; SSR bias tables are not
-/// yet exposed.
+/// owned handle exposes the correction tables; sidereon_ppp_correction_lookup_ssr_biases
+/// copies the biases of an SSR stream.
 pub struct SidereonPppCorrectionLookup {
     pub(crate) inner: sidereon_core::precise_positioning::PppCorrectionLookup,
     pub(crate) degraded: SidereonPppCorrectionsDegradeReason,
@@ -3939,6 +3940,50 @@ pub unsafe extern "C" fn sidereon_ppp_float_solution_residuals(
     })
 }
 
+/// Copy all residual rows of a fixed solution, with the weights of code and phase.
+///
+/// Safety: solution must be a live handle; out must point to len entries or be NULL
+/// when len is 0; out_written and out_required must point to size_t values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ppp_fixed_solution_residuals(
+    solution: *const SidereonPppFixedSolution,
+    out: *mut SidereonPppFloatResidual,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ppp_fixed_solution_residuals";
+    clear_outputs!([out_written, out_required; out => len], [solution]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let handle = c_try!(require_ref(solution, OP, "solution"));
+        let values: Vec<SidereonPppFloatResidual> =
+            c_try!(ppp_residuals_to_c(OP, &handle.inner.residuals_m));
+        write_list(OP, &values, out, len, out_written, out_required)
+    })
+}
+
+/// Copy the float solution that a fixed solution started from into a handle of its
+/// own. Release it with sidereon_ppp_float_solution_free.
+///
+/// Safety: solution must be a live handle and out_solution must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ppp_fixed_solution_float_solution(
+    solution: *const SidereonPppFixedSolution,
+    out_solution: *mut *mut SidereonPppFloatSolution,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ppp_fixed_solution_float_solution";
+    clear_outputs!([out_solution], [solution]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_solution, OP, "out_solution"));
+        let handle = c_try!(require_ref(solution, OP, "solution"));
+        *out = Box::into_raw(Box::new(SidereonPppFloatSolution {
+            inner: handle.inner.float_solution.clone(),
+        }));
+        SidereonStatus::Ok
+    })
+}
+
 unsafe fn ppp_residual_ionosphere_to_c(
     fn_name: &str,
     values: &BTreeMap<String, f64>,
@@ -4221,7 +4266,11 @@ pub(crate) fn ppp_ssr_bias_exclusion_to_c(
     })
 }
 
-fn ppp_id_checked(fn_name: &str, field: &str, id: &str) -> Result<SidereonPppId, SidereonStatus> {
+pub(crate) fn ppp_id_checked(
+    fn_name: &str,
+    field: &str,
+    id: &str,
+) -> Result<SidereonPppId, SidereonStatus> {
     if id.len() > MAX_PPP_ID_BYTES {
         set_last_error(format!(
             "{fn_name}: {field} is {} bytes; maximum PPP id length is {MAX_PPP_ID_BYTES} bytes",
@@ -4889,7 +4938,9 @@ fn ssr_source_code(source: sidereon_core::ssr::SsrSource) -> u32 {
     }
 }
 
-fn ssr_solution_id_to_c(solution: &sidereon_core::ssr::SsrSolution) -> SidereonSsrSolutionId {
+pub(crate) fn ssr_solution_id_to_c(
+    solution: &sidereon_core::ssr::SsrSolution,
+) -> SidereonSsrSolutionId {
     SidereonSsrSolutionId {
         source: ssr_source_code(solution.source),
         provider_id: solution.provider_id,
@@ -4905,7 +4956,7 @@ fn empty_ssr_solution_id() -> SidereonSsrSolutionId {
     }
 }
 
-fn signal_code_text(code: sidereon_core::ssr::SignalCode) -> [c_char; 3] {
+pub(crate) fn signal_code_text(code: sidereon_core::ssr::SignalCode) -> [c_char; 3] {
     [code.band() as c_char, code.attribute() as c_char, 0]
 }
 
@@ -4938,7 +4989,7 @@ fn raw_signal_to_c(signal: sidereon_core::ssr::SsrRawSignal) -> SidereonSsrSigna
     }
 }
 
-fn ssr_signal_key_to_c(key: sidereon_core::ssr::SsrSignalKey) -> SidereonSsrSignalKey {
+pub(crate) fn ssr_signal_key_to_c(key: sidereon_core::ssr::SsrSignalKey) -> SidereonSsrSignalKey {
     match key {
         sidereon_core::ssr::SsrSignalKey::Physical(signal) => gnss_signal_to_c(signal),
         sidereon_core::ssr::SsrSignalKey::Unknown(raw) => raw_signal_to_c(raw),
@@ -5143,7 +5194,7 @@ fn empty_ssr_application() -> SidereonPppSsrApplication {
     }
 }
 
-fn ssr_application_to_c(
+pub(crate) fn ssr_application_to_c(
     report: &sidereon_core::precise_positioning::SsrObsApplicationReport,
 ) -> SidereonPppSsrApplication {
     let mut out = empty_ssr_application();

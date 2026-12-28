@@ -3,6 +3,7 @@ use crate::engine_error::{
     degrade_reason_name, engine_error_operation_boundary, record_engine_error,
     SidereonEngineErrorFamily,
 };
+use crate::geometry_source::write_list;
 use serde_json::{json, Value};
 
 // --- ARAIM integrity (sidereon_core::araim) ---------------------------------
@@ -927,6 +928,277 @@ pub(crate) unsafe fn araim_ism_from_c(
         );
     }
     Ok(Ism::new(constellations, satellites))
+}
+
+/// The geometry of a finished position solution for ARAIM. Release it with
+/// sidereon_araim_solution_geometry_free.
+pub struct SidereonAraimSolutionGeometry {
+    inner: AraimGeometry,
+    // The rows of the view point into these texts.
+    _tokens: Vec<std::ffi::CString>,
+    rows: Vec<SidereonAraimRow>,
+    clock_systems: Vec<u32>,
+}
+
+/// Form the geometry for ARAIM from a finished position solution: the lines of
+/// sight from its position to its satellites at the receive time t_rx_j2000_s,
+/// seconds since J2000, over the ephemeris source it was solved with.
+///
+/// Safety: solution must be a live handle; source must be a live reference;
+/// out_geometry must point to a handle pointer.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_geometry_from_spp_solution(
+    solution: *const SidereonSppSolution,
+    source: *const SidereonEphemerisSourceRef,
+    t_rx_j2000_s: f64,
+    out_geometry: *mut *mut SidereonAraimSolutionGeometry,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_araim_geometry_from_spp_solution";
+    clear_outputs!(
+        [out_geometry],
+        [solution, source],
+        [crate::source_ranges(source)]
+    );
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_geometry, OP, "out_geometry"));
+        let solution = c_try!(require_ref(solution, OP, "solution"));
+        let result = c_try!(crate::ephemeris_source::with_ephemeris_source(
+            OP,
+            source,
+            |source| AraimGeometry::from_receiver_solution(&solution.inner, source, t_rx_j2000_s)
+        ));
+        let inner = match result {
+            Ok(inner) => inner,
+            Err(error) => return map_araim_error(OP, error),
+        };
+        let tokens: Vec<_> = inner
+            .rows
+            .iter()
+            .map(|row| std::ffi::CString::new(row.id.to_string()).unwrap_or_default())
+            .collect();
+        let rows = inner
+            .rows
+            .iter()
+            .zip(&tokens)
+            .map(|(row, token)| SidereonAraimRow {
+                sat_id: token.as_ptr(),
+                line_of_sight: SidereonLineOfSight {
+                    e_x: row.line_of_sight.e_x,
+                    e_y: row.line_of_sight.e_y,
+                    e_z: row.line_of_sight.e_z,
+                },
+                system: gnss_system_to_c(row.system) as u32,
+                elevation_rad: row.elevation_rad,
+            })
+            .collect();
+        let clock_systems = inner
+            .clock_systems
+            .iter()
+            .map(|&system| gnss_system_to_c(system) as u32)
+            .collect();
+        write_boxed_handle(
+            out,
+            SidereonAraimSolutionGeometry {
+                inner,
+                _tokens: tokens,
+                rows,
+                clock_systems,
+            },
+        );
+        SidereonStatus::Ok
+    })
+}
+
+/// Give the geometry as the input of the ARAIM functions. Its lists belong to the
+/// handle and are valid until the handle is released.
+///
+/// Safety: geometry must be a live handle and out_view must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_solution_geometry_view(
+    geometry: *const SidereonAraimSolutionGeometry,
+    out_view: *mut SidereonAraimGeometry,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_araim_solution_geometry_view";
+    clear_outputs!([out_view], [geometry]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_view, OP, "out_view"));
+        let handle = c_try!(require_ref(geometry, OP, "geometry"));
+        *out = SidereonAraimGeometry {
+            rows: handle.rows.as_ptr(),
+            row_count: handle.rows.len(),
+            receiver: SidereonGeodetic {
+                lat_rad: handle.inner.receiver.lat_rad,
+                lon_rad: handle.inner.receiver.lon_rad,
+                height_m: handle.inner.receiver.height_m,
+            },
+            clock_systems: handle.clock_systems.as_ptr(),
+            clock_system_count: handle.clock_systems.len(),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Tell whether a satellite position of the geometry read UT1 outside the UT1
+/// table, and on which side.
+///
+/// Safety: geometry must be a live handle and out_degradation must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_solution_geometry_ut1_degradation(
+    geometry: *const SidereonAraimSolutionGeometry,
+    out_degradation: *mut SidereonUt1Degradation,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_araim_solution_geometry_ut1_degradation";
+    clear_outputs!([out_degradation], [geometry]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_degradation, OP, "out_degradation"));
+        let handle = c_try!(require_ref(geometry, OP, "geometry"));
+        *out = SidereonUt1Degradation::from_core(handle.inner.ut1_degraded);
+        SidereonStatus::Ok
+    })
+}
+
+/// Release the geometry of a position solution. Passing NULL is a no-op.
+///
+/// Safety: geometry must be NULL or a live handle that was not released.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_solution_geometry_free(
+    geometry: *mut SidereonAraimSolutionGeometry,
+) {
+    ffi_boundary("sidereon_araim_solution_geometry_free", (), || {
+        free_boxed(geometry)
+    });
+}
+
+/// One fault mode ARAIM monitors, before a protection level is formed.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SidereonAraimFaultHypothesis {
+    /// Number of satellites the mode takes out.
+    pub excluded_count: usize,
+    /// Whether the mode takes out a whole constellation.
+    pub has_excluded_constellation: bool,
+    /// That constellation, a SidereonGnssSystem code.
+    pub excluded_constellation: u32,
+    /// Prior probability of the mode.
+    pub prior: f64,
+}
+
+/// The fault modes of a geometry. Release it with
+/// sidereon_araim_fault_hypotheses_free.
+pub struct SidereonAraimFaultHypotheses {
+    inner: Vec<sidereon_core::araim::FaultHypothesis>,
+}
+
+/// List the fault modes that ARAIM monitors for a geometry, with their prior
+/// probabilities and without a protection level. The first one takes out
+/// nothing. The limits of the inputs are those of sidereon_araim.
+///
+/// Safety: geometry, ism and allocation must point to their documented storage;
+/// out_modes must point to a handle pointer.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_enumerate_fault_modes(
+    geometry: *const SidereonAraimGeometry,
+    ism: *const SidereonAraimIsm,
+    allocation: *const SidereonAraimIntegrityAllocation,
+    out_modes: *mut *mut SidereonAraimFaultHypotheses,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_araim_enumerate_fault_modes";
+    clear_outputs!([out_modes], [geometry, ism, allocation]);
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_modes, OP, "out_modes"));
+        let geometry = c_try!(require_ref(geometry, OP, "geometry"));
+        let ism = c_try!(require_ref(ism, OP, "ism"));
+        let allocation = c_try!(require_ref(allocation, OP, "allocation"));
+        let geometry = c_try!(araim_geometry_from_c(OP, geometry));
+        let ism = c_try!(araim_ism_from_c(OP, ism));
+        let allocation = araim_allocation_from_c(allocation);
+        match sidereon_core::araim::enumerate_fault_modes(&geometry, &ism, &allocation) {
+            Ok(inner) => {
+                write_boxed_handle(out, SidereonAraimFaultHypotheses { inner });
+                SidereonStatus::Ok
+            }
+            Err(error) => map_araim_error(OP, error),
+        }
+    })
+}
+
+/// Copy the fault modes.
+///
+/// Safety: modes must be a live handle; out must point to len entries or be NULL
+/// when len is 0; out_written and out_required must point to size_t values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_fault_hypotheses_rows(
+    modes: *const SidereonAraimFaultHypotheses,
+    out: *mut SidereonAraimFaultHypothesis,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_araim_fault_hypotheses_rows";
+    clear_outputs!([out_written, out_required; out => len], [modes]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let handle = c_try!(require_ref(modes, OP, "modes"));
+        let values: Vec<SidereonAraimFaultHypothesis> = handle
+            .inner
+            .iter()
+            .map(|mode| SidereonAraimFaultHypothesis {
+                excluded_count: mode.excluded.len(),
+                has_excluded_constellation: mode.excluded_constellation.is_some(),
+                excluded_constellation: mode
+                    .excluded_constellation
+                    .map_or(0, |system| gnss_system_to_c(system) as u32),
+                prior: mode.prior,
+            })
+            .collect();
+        write_list(OP, &values, out, len, out_written, out_required)
+    })
+}
+
+/// Copy the satellites that one fault mode takes out.
+///
+/// Safety: modes must be a live handle; out must point to len entries or be NULL
+/// when len is 0; out_written and out_required must point to size_t values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_fault_hypotheses_excluded_satellites(
+    modes: *const SidereonAraimFaultHypotheses,
+    mode_index: usize,
+    out: *mut SidereonSatelliteToken,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_araim_fault_hypotheses_excluded_satellites";
+    clear_outputs!([out_written, out_required; out => len], [modes]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let handle = c_try!(require_ref(modes, OP, "modes"));
+        let values: Vec<SidereonSatelliteToken> = {
+            let mode = c_try!(handle.inner.get(mode_index).ok_or_else(|| {
+                extra_invalid_arg(
+                    OP,
+                    format!(
+                        "mode_index {mode_index} out of range ({} modes)",
+                        handle.inner.len()
+                    ),
+                )
+            }));
+            mode.excluded.iter().copied().map(satellite_token).collect()
+        };
+        write_list(OP, &values, out, len, out_written, out_required)
+    })
+}
+
+/// Release a list of fault modes. Passing NULL is a no-op.
+///
+/// Safety: modes must be NULL or a live handle that was not released.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_araim_fault_hypotheses_free(
+    modes: *mut SidereonAraimFaultHypotheses,
+) {
+    ffi_boundary("sidereon_araim_fault_hypotheses_free", (), || {
+        free_boxed(modes)
+    });
 }
 
 fn araim_node(kind: &str, fields: Value) -> Value {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ephemeris_source::SourceArg;
 
 // === Receiver velocity / clock drift ========================================
 
@@ -181,16 +182,38 @@ pub unsafe extern "C" fn sidereon_solve_velocity(
     options: *const SidereonVelocityOptions,
     out_solution: *mut *mut SidereonVelocitySolution,
 ) -> SidereonStatus {
-    const FN_NAME: &str = "sidereon_solve_velocity";
-    engine_error_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
-        let out_solution = c_try!(require_out(out_solution, FN_NAME, "out_solution"));
+    solve_velocity_impl(
+        "sidereon_solve_velocity",
+        SourceArg::Sp3(sp3),
+        observations,
+        count,
+        receiver_ecef_m,
+        t_rx_j2000_s,
+        options,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn solve_velocity_impl(
+    fn_name: &str,
+    source: SourceArg,
+    observations: *const SidereonVelocityObservation,
+    count: usize,
+    receiver_ecef_m: *const f64,
+    t_rx_j2000_s: f64,
+    options: *const SidereonVelocityOptions,
+    out_solution: *mut *mut SidereonVelocitySolution,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, fn_name, "out_solution"));
         *out_solution = ptr::null_mut();
-        let sp3 = c_try!(require_ref(sp3, FN_NAME, "sp3"));
-        let raw = c_try!(require_slice(observations, count, FN_NAME, "observations"));
+        let source = c_try!(source.open(fn_name));
+        let raw = c_try!(require_slice(observations, count, fn_name, "observations"));
         let receiver = c_try!(require_slice(
             receiver_ecef_m,
             3,
-            FN_NAME,
+            fn_name,
             "receiver_ecef_m"
         ));
         let receiver_ecef_m = [receiver[0], receiver[1], receiver[2]];
@@ -198,10 +221,10 @@ pub unsafe extern "C" fn sidereon_solve_velocity(
         let core_options = if options.is_null() {
             VelocitySolveOptions::default()
         } else {
-            let options = c_try!(require_ref(options, FN_NAME, "options"));
+            let options = c_try!(require_ref(options, fn_name, "options"));
             VelocitySolveOptions::default()
                 .with_observable(c_try!(velocity_observable_from_c(
-                    FN_NAME,
+                    fn_name,
                     "options.observable",
                     options.observable,
                 )))
@@ -211,7 +234,7 @@ pub unsafe extern "C" fn sidereon_solve_velocity(
 
         let mut parsed = Vec::with_capacity(raw.len());
         for obs in raw {
-            let satellite_id = c_try!(parse_satellite_token(FN_NAME, obs.sat_id));
+            let satellite_id = c_try!(parse_satellite_token(fn_name, obs.sat_id));
             parsed.push(VelocityObservation {
                 satellite_id,
                 value: obs.value,
@@ -220,15 +243,19 @@ pub unsafe extern "C" fn sidereon_solve_velocity(
             });
         }
 
-        let inner = c_try!(guard(FN_NAME, SidereonStatus::Solve, || {
-            sidereon::solve_velocity(
-                &sp3.inner,
-                &parsed,
-                receiver_ecef_m,
-                t_rx_j2000_s,
-                core_options,
-            )
-        }));
+        let inner = c_try!(c_try!(source.run(fn_name, |any| guard(
+            fn_name,
+            SidereonStatus::Solve,
+            || {
+                sidereon::solve_velocity(
+                    any.observable(),
+                    &parsed,
+                    receiver_ecef_m,
+                    t_rx_j2000_s,
+                    core_options,
+                )
+            }
+        ))));
         write_boxed_handle(out_solution, SidereonVelocitySolution { inner });
         SidereonStatus::Ok
     })

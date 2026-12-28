@@ -6,10 +6,18 @@ use super::*;
 use crate::precise::precise_source_error_to_status;
 use crate::sbas::{sbas_solve_mode_from_c, SidereonSbasCorrectionStore};
 use crate::ssr::{ssr_fallback_from_c, ssr_size_policy_from_c, SidereonSsrCorrectionStore};
-use sidereon_core::positioning::{EphemerisSource, RinexSppAssemblySource, RinexSppSource};
-use sidereon_core::sbas::SbasCorrectedEphemeris;
+use sidereon_core::astro::time::{ExactEpoch, ExactEpochQuery, Validated};
+use sidereon_core::ephemeris::PositionOptionalClock;
+use sidereon_core::geometry::ObservableState;
+use sidereon_core::positioning::{
+    ClockRelativity, EphemerisSource, RinexSppAssemblySource, RinexSppSource,
+};
+use sidereon_core::sbas::{
+    SbasCorrectedEphemeris, SbasCorrectedEphemerisOwned, SbasCorrectionStore, SbasSolveMode,
+};
 use sidereon_core::ssr::SsrCorrectedEphemeris;
 use sidereon_core::staleness::StalenessPolicy;
+use std::sync::Arc;
 
 /// ABI version for `SidereonEphemerisSourceRef`.
 pub const SIDEREON_EPHEMERIS_SOURCE_REF_ABI_VERSION: u32 = 1;
@@ -27,9 +35,15 @@ pub enum SidereonEphemerisSourceKind {
     /// Memory-mapped precise-ephemeris artifact (`SidereonPreciseInterpolantArtifact`).
     PreciseArtifact = 3,
     /// SBAS-corrected broadcast ephemeris (`SidereonBroadcastEphemeris` + `SidereonSbasCorrectionStore`).
+    /// `sidereon_sbas_solve_broadcast` takes the ionosphere grid of the store too. A solve over
+    /// this reference takes the grid that its inputs state in `sbas_iono`, which
+    /// `sidereon_sbas_store_iono_grid` gives.
     SbasCorrected = 4,
     /// SSR-corrected broadcast ephemeris (`SidereonBroadcastEphemeris` + `SidereonSsrCorrectionStore`).
     SsrCorrected = 5,
+    /// A function of the caller (`SidereonEphemerisSourceFunctions`). It needs a
+    /// `SidereonEphemerisSourceRefV2`.
+    Functions = 6,
 }
 
 /// Borrowed descriptor for any ephemeris source exposed by this C ABI.
@@ -74,6 +88,112 @@ pub struct SidereonEphemerisSourceRef {
     /// Optional `SidereonBroadcastEphemeris` context wrapping the source as
     /// `RinexSppSource::with_broadcast_context`, or NULL.
     pub rinex_broadcast_context: *const SidereonBroadcastEphemeris,
+}
+
+/// ABI version for `SidereonEphemerisSourceRefV2`, in its `base.abi_version`.
+pub const SIDEREON_EPHEMERIS_SOURCE_REF_V2_ABI_VERSION: u32 = 2;
+
+/// State of one satellite that a `SidereonEphemerisStateFunction` writes. All
+/// bytes are zero when the function is called, so a value left out is not stated.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SidereonEphemerisFunctionState {
+    /// Whether there is a state for this satellite and time. False leaves the
+    /// satellite out as one without ephemeris.
+    pub has_state: bool,
+    /// Earth-fixed position, metres.
+    pub position_ecef_m: [f64; 3],
+    /// Whether `clock_s` is stated. A position solve needs it.
+    pub has_clock: bool,
+    /// Satellite clock offset, seconds, positive when the clock is ahead.
+    pub clock_s: f64,
+    /// Whether `velocity_ecef_m_s` is stated. Without it the velocity is taken
+    /// from the positions half a second before and after.
+    pub has_velocity: bool,
+    /// Earth-fixed velocity, metres per second.
+    pub velocity_ecef_m_s: [f64; 3],
+    /// Whether `group_delay_s` is stated.
+    pub has_group_delay: bool,
+    /// Group delay that a single-frequency pseudorange takes, seconds.
+    pub group_delay_s: f64,
+    /// Whether `clock_relativity_s` is stated.
+    pub has_clock_relativity: bool,
+    /// Relativistic term, seconds, that a position solve adds to `clock_s`: -2 r.v
+    /// over the square of the speed of light for a clock that leaves it out, as the
+    /// clocks of SP3 products do. Leave it out for a clock that contains it.
+    pub clock_relativity_s: f64,
+    /// Variance of the range error from position and clock, square metres. 0 states
+    /// no error.
+    pub variance_m2: f64,
+}
+
+/// Function of the caller that gives the state of a satellite.
+///
+/// `sat_id` is a null-terminated satellite token such as G08, and `t_j2000_s` the
+/// time in seconds since J2000 in the time scale of the source, rounded to a double.
+/// `t_remainder_s` is what the rounding left out: the instant is `t_j2000_s` plus
+/// `t_remainder_s`. For the dates of today it is at most 6e-8 s, in which a satellite
+/// moves 0.2 mm. Take a time of the ephemeris from `t_j2000_s` first and add
+/// `t_remainder_s` to the difference. It is 0 where the caller stated the time as a
+/// double. `out_state` is zeroed.
+///
+/// Return 0, also when there is no state (`has_state` false). Any other value ends
+/// the call that uses the source with `SIDEREON_STATUS_INVALID_ARGUMENT`; the value
+/// is in the message.
+///
+/// The function is called on the thread of the caller, often many times for one
+/// satellite and time, and has to give the same answer each time. It must not
+/// throw a C++ exception and must not free a handle that the call uses.
+pub type SidereonEphemerisStateFunction = Option<
+    unsafe extern "C" fn(
+        user_data: *mut std::ffi::c_void,
+        sat_id: *const c_char,
+        t_j2000_s: f64,
+        t_remainder_s: f64,
+        out_state: *mut SidereonEphemerisFunctionState,
+    ) -> i32,
+>;
+
+type StatedStateFunction = unsafe extern "C" fn(
+    user_data: *mut std::ffi::c_void,
+    sat_id: *const c_char,
+    t_j2000_s: f64,
+    t_remainder_s: f64,
+    out_state: *mut SidereonEphemerisFunctionState,
+) -> i32;
+
+/// An ephemeris source of the caller.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonEphemerisSourceFunctions {
+    /// Gives the state of a satellite. Required.
+    pub state: SidereonEphemerisStateFunction,
+    /// Passed to every call of `state` as it is.
+    pub user_data: *mut std::ffi::c_void,
+    /// Whether the clocks contain the relativistic correction. A precise point
+    /// position adds the correction itself when this is false.
+    pub clock_includes_relativity: bool,
+    /// Whether `time_scale` is stated. The solves over RINEX observations convert
+    /// the epochs of the file to it and refuse a source that states none.
+    pub has_time_scale: bool,
+    /// Time scale of `t_j2000_s` as a `SidereonTimeScale`.
+    pub time_scale: u32,
+}
+
+/// Second generation of `SidereonEphemerisSourceRef`. The address of `base` can be
+/// given to every function that takes a `const SidereonEphemerisSourceRef *`:
+/// `base.abi_version` says that the fields after it are there.
+///
+/// Initialize it with `sidereon_ephemeris_source_ref_v2_init` or
+/// `sidereon_ephemeris_source_ref_v2_functions`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonEphemerisSourceRefV2 {
+    /// The first generation, with `abi_version` set to
+    /// `SIDEREON_EPHEMERIS_SOURCE_REF_V2_ABI_VERSION`.
+    pub base: SidereonEphemerisSourceRef,
+    /// Functions of the caller when `base.kind == Functions`; otherwise NULL.
+    pub functions: *const SidereonEphemerisSourceFunctions,
 }
 
 /// Position and optional clock returned by
@@ -261,6 +381,68 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_ref_ssr(
     })
 }
 
+/// Initialize a `SidereonEphemerisSourceRefV2` with the source that a
+/// `SidereonEphemerisSourceRef` describes. Its handles are borrowed likewise.
+///
+/// Safety: source must point to an initialized SidereonEphemerisSourceRef; out must
+/// point to a SidereonEphemerisSourceRefV2 that does not overlap it.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ephemeris_source_ref_v2_init(
+    source: *const SidereonEphemerisSourceRef,
+    out: *mut SidereonEphemerisSourceRefV2,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ephemeris_source_ref_v2_init";
+    clear_outputs!([out], [source]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_uninit_out(out, OP, "out"));
+        let source = c_try!(require_ref(source, OP, "source"));
+        c_try!(validate_source_ref_version(OP, source));
+        let value = source_ref_v2(source).copied().unwrap_or_else(|| {
+            let mut base = *source;
+            base.abi_version = SIDEREON_EPHEMERIS_SOURCE_REF_V2_ABI_VERSION;
+            SidereonEphemerisSourceRefV2 {
+                base,
+                functions: ptr::null(),
+            }
+        });
+        out.write(value);
+        SidereonStatus::Ok
+    })
+}
+
+/// Initialize a `SidereonEphemerisSourceRefV2` with functions of the caller.
+///
+/// Safety: functions must point to a SidereonEphemerisSourceFunctions that stays in
+/// place while the reference is used; out must point to a
+/// SidereonEphemerisSourceRefV2.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ephemeris_source_ref_v2_functions(
+    functions: *const SidereonEphemerisSourceFunctions,
+    out: *mut SidereonEphemerisSourceRefV2,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ephemeris_source_ref_v2_functions";
+    clear_outputs!([out], [functions]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_uninit_out(out, OP, "out"));
+        let stated = c_try!(require_ref(functions, OP, "functions"));
+        if stated.state.is_none() {
+            set_last_error(format!("{OP}: null functions.state"));
+            return SidereonStatus::NullPointer;
+        }
+        if stated.has_time_scale {
+            c_try!(time_scale_from_c_code(
+                OP,
+                "functions.time_scale",
+                stated.time_scale
+            ));
+        }
+        let mut base = empty_source_ref(SidereonEphemerisSourceKind::Functions);
+        base.abi_version = SIDEREON_EPHEMERIS_SOURCE_REF_V2_ABI_VERSION;
+        out.write(SidereonEphemerisSourceRefV2 { base, functions });
+        SidereonStatus::Ok
+    })
+}
+
 /// Attach or clear an optional broadcast navigation context on a
 /// `SidereonEphemerisSourceRef` (selecting `RinexSppSource::with_broadcast_context`
 /// when non-NULL).
@@ -272,23 +454,20 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_ref_set_rinex_broadcast_conte
     const OP: &str = "sidereon_ephemeris_source_ref_set_rinex_broadcast_context";
     ffi_boundary(OP, SidereonStatus::Panic, || {
         let source = c_try!(require_mut(source, OP, "source"));
-        if source.abi_version != SIDEREON_EPHEMERIS_SOURCE_REF_ABI_VERSION {
-            set_last_error(format!(
-                "{OP}: unsupported SidereonEphemerisSourceRef abi_version {}",
-                source.abi_version
-            ));
-            return SidereonStatus::InvalidArgument;
-        }
+        c_try!(validate_source_ref_version(OP, source));
         source.rinex_broadcast_context = broadcast;
         SidereonStatus::Ok
     })
 }
 
-pub(crate) unsafe fn validate_source_ref_version(
+pub(crate) fn validate_source_ref_version(
     fn_name: &str,
     source: &SidereonEphemerisSourceRef,
 ) -> Result<(), SidereonStatus> {
-    if source.abi_version != SIDEREON_EPHEMERIS_SOURCE_REF_ABI_VERSION {
+    if !matches!(
+        source.abi_version,
+        SIDEREON_EPHEMERIS_SOURCE_REF_ABI_VERSION | SIDEREON_EPHEMERIS_SOURCE_REF_V2_ABI_VERSION
+    ) {
         set_last_error(format!(
             "{fn_name}: unsupported SidereonEphemerisSourceRef abi_version {}",
             source.abi_version
@@ -298,37 +477,430 @@ pub(crate) unsafe fn validate_source_ref_version(
     Ok(())
 }
 
-/// Execute `f` with a `&dyn EphemerisSource` corresponding to `source`.
-/// When `source.rinex_broadcast_context` is non-NULL, wraps the base source in
-/// `RinexSppSource::with_broadcast_context`.
-pub(crate) unsafe fn with_ephemeris_source<R>(
+/// The second generation of a reference, when `source` begins one.
+pub(crate) unsafe fn source_ref_v2<'a>(
+    source: *const SidereonEphemerisSourceRef,
+) -> Option<&'a SidereonEphemerisSourceRefV2> {
+    source
+        .as_ref()
+        .filter(|base| base.abi_version == SIDEREON_EPHEMERIS_SOURCE_REF_V2_ABI_VERSION)
+        .map(|_| &*source.cast::<SidereonEphemerisSourceRefV2>())
+}
+
+/// Satellite states from a function of the caller. The first failure of the
+/// function is kept, so that a call that met one never reports a result.
+pub(crate) struct FunctionSource<'a> {
+    functions: &'a SidereonEphemerisSourceFunctions,
+    state: StatedStateFunction,
+    time_scale: Option<TimeScale>,
+    failure: RefCell<Option<String>>,
+}
+
+impl FunctionSource<'_> {
+    fn call(&self, sat: GnssSatelliteId, t_j2000_s: f64) -> Option<SidereonEphemerisFunctionState> {
+        self.call_split(sat, t_j2000_s, 0.0)
+    }
+
+    /// Call the function at the instant of `epoch`, in two parts.
+    fn call_at(
+        &self,
+        sat: GnssSatelliteId,
+        epoch: &ExactEpochQuery,
+    ) -> Option<SidereonEphemerisFunctionState> {
+        let t_j2000_s = epoch.j2000_seconds();
+        let remainder_s = ExactEpoch::from_binary_j2000_seconds(t_j2000_s)
+            .map_or(0.0, |rounded| epoch.seconds_since_query(&rounded));
+        self.call_split(sat, t_j2000_s, remainder_s)
+    }
+
+    fn call_split(
+        &self,
+        sat: GnssSatelliteId,
+        t_j2000_s: f64,
+        t_remainder_s: f64,
+    ) -> Option<SidereonEphemerisFunctionState> {
+        if self.failure.borrow().is_some() {
+            return None;
+        }
+        let token = satellite_token(sat);
+        let mut out = SidereonEphemerisFunctionState::default();
+        let code = unsafe {
+            (self.state)(
+                self.functions.user_data,
+                token.bytes.as_ptr(),
+                t_j2000_s,
+                t_remainder_s,
+                &mut out,
+            )
+        };
+        if code != 0 {
+            *self.failure.borrow_mut() = Some(format!(
+                "the state function returned {code} for {sat} at {t_j2000_s} s"
+            ));
+            return None;
+        }
+        if !out.has_state {
+            return None;
+        }
+        let stated = [
+            (true, out.position_ecef_m[0]),
+            (true, out.position_ecef_m[1]),
+            (true, out.position_ecef_m[2]),
+            (out.has_clock, out.clock_s),
+            (out.has_velocity, out.velocity_ecef_m_s[0]),
+            (out.has_velocity, out.velocity_ecef_m_s[1]),
+            (out.has_velocity, out.velocity_ecef_m_s[2]),
+            (out.has_group_delay, out.group_delay_s),
+            (out.has_clock_relativity, out.clock_relativity_s),
+            (true, out.variance_m2),
+        ];
+        if stated
+            .iter()
+            .any(|(is_stated, value)| *is_stated && !value.is_finite())
+            || out.variance_m2 < 0.0
+        {
+            *self.failure.borrow_mut() = Some(format!(
+                "the state function gave a value that is not finite, or a negative variance, for {sat} at {t_j2000_s} s"
+            ));
+            return None;
+        }
+        Some(out)
+    }
+
+    fn check(&self, fn_name: &str) -> Result<(), SidereonStatus> {
+        match self.failure.borrow_mut().take() {
+            Some(message) => Err(extra_invalid_arg(fn_name, message)),
+            None => Ok(()),
+        }
+    }
+
+    fn relativity(&self, sat: GnssSatelliteId, t_j2000_s: f64) -> ClockRelativity {
+        stated_relativity(self.call(sat, t_j2000_s))
+    }
+
+    fn group_delay(&self, sat: GnssSatelliteId, t_j2000_s: f64) -> Option<f64> {
+        self.call(sat, t_j2000_s)
+            .filter(|state| state.has_group_delay)
+            .map(|state| state.group_delay_s)
+    }
+}
+
+fn stated_relativity(state: Option<SidereonEphemerisFunctionState>) -> ClockRelativity {
+    match state {
+        Some(state) if state.has_clock_relativity => {
+            ClockRelativity::Term(state.clock_relativity_s)
+        }
+        _ => ClockRelativity::NotApplicable,
+    }
+}
+
+impl EphemerisSource for FunctionSource<'_> {
+    fn try_position_clock_group_delay_selected_at_epoch_query(
+        &self,
+        sat: GnssSatelliteId,
+        epoch: &ExactEpochQuery,
+        _selection_epoch: &ExactEpochQuery,
+    ) -> Result<Option<Validated<([f64; 3], f64, Option<f64>)>>, CoreError> {
+        Ok(self
+            .call_at(sat, epoch)
+            .filter(|state| state.has_clock)
+            .map(|state| {
+                Validated::ok((
+                    state.position_ecef_m,
+                    state.clock_s,
+                    state.has_group_delay.then_some(state.group_delay_s),
+                ))
+            }))
+    }
+
+    fn try_transmit_epoch_clock_at_epoch_query(
+        &self,
+        sat: GnssSatelliteId,
+        epoch: &ExactEpochQuery,
+        _selection_epoch: &ExactEpochQuery,
+    ) -> Result<Option<Validated<f64>>, CoreError> {
+        Ok(self
+            .call_at(sat, epoch)
+            .filter(|state| state.has_clock)
+            .map(|state| Validated::ok(state.clock_s)))
+    }
+
+    fn clock_relativity_for_state_at_epoch_query(
+        &self,
+        sat: GnssSatelliteId,
+        epoch: &ExactEpochQuery,
+        _position_m: [f64; 3],
+    ) -> ClockRelativity {
+        stated_relativity(self.call_at(sat, epoch))
+    }
+
+    fn ephemeris_variance_at_epoch_query(
+        &self,
+        sat: GnssSatelliteId,
+        state_epoch: &ExactEpochQuery,
+        _selection_epoch: &ExactEpochQuery,
+    ) -> f64 {
+        self.call_at(sat, state_epoch)
+            .map_or(0.0, |state| state.variance_m2)
+    }
+
+    fn position_clock_at_j2000_s(
+        &self,
+        sat: GnssSatelliteId,
+        t_j2000_s: f64,
+    ) -> Option<([f64; 3], f64)> {
+        self.call(sat, t_j2000_s)
+            .filter(|state| state.has_clock)
+            .map(|state| (state.position_ecef_m, state.clock_s))
+    }
+
+    fn try_position_optional_clock_selected_at_j2000_s(
+        &self,
+        sat: GnssSatelliteId,
+        t_j2000_s: f64,
+        _selection_j2000_s: f64,
+    ) -> Result<Option<Validated<PositionOptionalClock>>, CoreError> {
+        Ok(self.call(sat, t_j2000_s).map(|state| {
+            Validated::ok((
+                state.position_ecef_m,
+                state.has_clock.then_some(state.clock_s),
+            ))
+        }))
+    }
+
+    fn single_frequency_group_delay_s(&self, sat: GnssSatelliteId, t_j2000_s: f64) -> Option<f64> {
+        self.group_delay(sat, t_j2000_s)
+    }
+
+    fn clock_relativity_s(&self, sat: GnssSatelliteId, t_j2000_s: f64) -> ClockRelativity {
+        self.relativity(sat, t_j2000_s)
+    }
+
+    fn query_time_scale(&self) -> Option<TimeScale> {
+        self.time_scale
+    }
+
+    fn ephemeris_variance_m2(
+        &self,
+        sat: GnssSatelliteId,
+        t_j2000_s: f64,
+        _selection_j2000_s: f64,
+    ) -> f64 {
+        self.call(sat, t_j2000_s)
+            .map_or(0.0, |state| state.variance_m2)
+    }
+}
+
+/// The positions of a source of functions, without its velocities: the engine
+/// takes the velocity from them.
+struct FunctionPositions<'a>(&'a FunctionSource<'a>);
+
+impl ObservableEphemerisSource for FunctionPositions<'_> {
+    fn observable_state_at_j2000_s(
+        &self,
+        sat: GnssSatelliteId,
+        t_j2000_s: f64,
+    ) -> Result<ObservableState, ObservablesError> {
+        self.0.observable_state_at_j2000_s(sat, t_j2000_s)
+    }
+}
+
+impl ObservableEphemerisSource for FunctionSource<'_> {
+    fn velocity_selected_at_epoch_query(
+        &self,
+        sat: GnssSatelliteId,
+        epoch: &ExactEpochQuery,
+        selection_j2000_s: f64,
+    ) -> Result<[f64; 3], ObservablesError> {
+        let state = self
+            .call_at(sat, epoch)
+            .ok_or(ObservablesError::NoEphemeris)?;
+        if state.has_velocity {
+            return Ok(state.velocity_ecef_m_s);
+        }
+        FunctionPositions(self).velocity_selected_at_epoch_query(sat, epoch, selection_j2000_s)
+    }
+
+    fn observable_state_at_j2000_s(
+        &self,
+        sat: GnssSatelliteId,
+        t_j2000_s: f64,
+    ) -> Result<ObservableState, ObservablesError> {
+        self.call(sat, t_j2000_s)
+            .map(|state| ObservableState {
+                position_ecef_m: state.position_ecef_m,
+                clock_s: state.has_clock.then_some(state.clock_s),
+            })
+            .ok_or(ObservablesError::NoEphemeris)
+    }
+
+    fn velocity_at_j2000_s(
+        &self,
+        sat: GnssSatelliteId,
+        t_j2000_s: f64,
+    ) -> Option<Result<[f64; 3], ObservablesError>> {
+        self.call(sat, t_j2000_s)
+            .filter(|state| state.has_velocity)
+            .map(|state| Ok(state.velocity_ecef_m_s))
+    }
+
+    fn clock_includes_relativity(&self) -> bool {
+        self.functions.clock_includes_relativity
+    }
+
+    fn single_frequency_group_delay_s(&self, sat: GnssSatelliteId, t_j2000_s: f64) -> Option<f64> {
+        self.group_delay(sat, t_j2000_s)
+    }
+
+    fn clock_relativity_s(&self, sat: GnssSatelliteId, t_j2000_s: f64) -> ClockRelativity {
+        self.relativity(sat, t_j2000_s)
+    }
+}
+
+/// What an SBAS-corrected source was made of.
+pub(crate) struct SbasParts<'a> {
+    broadcast: &'a Arc<BroadcastEphemeris>,
+    store: &'a SbasCorrectionStore,
+    geo: GnssSatelliteId,
+    mode: SbasSolveMode,
+}
+
+/// The engine source behind a `SidereonEphemerisSourceRef`.
+pub(crate) enum AnySource<'a> {
+    Sp3(&'a Sp3),
+    Broadcast(&'a BroadcastEphemeris),
+    Interpolant(&'a PreciseEphemerisInterpolant),
+    Artifact(&'a MmapPreciseEphemerisInterpolant<'static>),
+    Sbas(SbasParts<'a>, SbasCorrectedEphemeris<'a>),
+    Ssr(&'a BroadcastEphemeris, SsrCorrectedEphemeris<'a>),
+    Functions(FunctionSource<'a>),
+}
+
+/// Evaluate `$body` with `$source` bound to the concrete engine source, for
+/// engine functions that are generic over it.
+macro_rules! on_source {
+    ($any:expr, |$source:ident| $body:expr) => {{
+        use $crate::ephemeris_source::AnySource;
+        match $any {
+            AnySource::Sp3(inner) => {
+                let $source = *inner;
+                $body
+            }
+            AnySource::Broadcast(inner) => {
+                let $source = *inner;
+                $body
+            }
+            AnySource::Interpolant(inner) => {
+                let $source = *inner;
+                $body
+            }
+            AnySource::Artifact(inner) => {
+                let $source = *inner;
+                $body
+            }
+            AnySource::Sbas(_, $source) => $body,
+            AnySource::Ssr(_, $source) => $body,
+            AnySource::Functions($source) => $body,
+        }
+    }};
+}
+pub(crate) use on_source;
+
+impl AnySource<'_> {
+    pub(crate) fn ephemeris(&self) -> &dyn EphemerisSource {
+        on_source!(self, |source| source)
+    }
+
+    pub(crate) fn observable(&self) -> &dyn ObservableEphemerisSource {
+        on_source!(self, |source| source)
+    }
+
+    /// Whether the source can be read by several threads. Functions of the
+    /// caller are called on the thread of the call only.
+    pub(crate) fn is_shared(&self) -> bool {
+        !matches!(self, AnySource::Functions(_))
+    }
+
+    /// Run `body` with the source in its form for several threads. None for a
+    /// source that has none.
+    pub(crate) fn with_shared<T>(
+        &self,
+        body: impl FnOnce(&(dyn EphemerisSource + Sync)) -> T,
+    ) -> Option<T> {
+        Some(match self {
+            AnySource::Sp3(source) => body(*source),
+            AnySource::Broadcast(source) => body(*source),
+            AnySource::Interpolant(source) => body(*source),
+            AnySource::Artifact(source) => body(*source),
+            AnySource::Sbas(parts, _) => body(
+                &SbasCorrectedEphemerisOwned::new(
+                    parts.broadcast.clone(),
+                    Arc::new(parts.store.clone()),
+                    parts.geo,
+                )
+                .with_mode(parts.mode),
+            ),
+            AnySource::Ssr(_, source) => body(source),
+            AnySource::Functions(_) => return None,
+        })
+    }
+
+    /// The satellites the source has states of, in their order in the source.
+    /// None for a source of functions, which cannot list them.
+    pub(crate) fn satellites(&self) -> Option<Vec<GnssSatelliteId>> {
+        match self {
+            AnySource::Sp3(sp3) => Some(sp3.satellites().to_vec()),
+            AnySource::Broadcast(broadcast) | AnySource::Ssr(broadcast, _) => {
+                Some(broadcast_satellites(broadcast))
+            }
+            AnySource::Sbas(parts, _) => Some(broadcast_satellites(parts.broadcast)),
+            AnySource::Interpolant(interpolant) => Some(interpolant.satellites().collect()),
+            AnySource::Artifact(artifact) => Some(artifact.satellites().to_vec()),
+            AnySource::Functions(_) => None,
+        }
+    }
+}
+
+/// The satellites that a broadcast product has records of, in ascending order.
+fn broadcast_satellites(broadcast: &BroadcastEphemeris) -> Vec<GnssSatelliteId> {
+    let mut satellites = BTreeSet::new();
+    satellites.extend(broadcast.records().iter().map(|record| record.satellite_id));
+    satellites.extend(
+        broadcast
+            .modern_records()
+            .iter()
+            .map(|record| record.satellite_id),
+    );
+    satellites.extend(
+        broadcast
+            .glonass_records()
+            .iter()
+            .map(|record| record.satellite_id),
+    );
+    satellites.extend(
+        broadcast
+            .sbas_records()
+            .iter()
+            .map(|record| record.satellite_id),
+    );
+    satellites.into_iter().collect()
+}
+
+unsafe fn any_source<'a>(
     fn_name: &str,
     source: *const SidereonEphemerisSourceRef,
-    f: impl FnOnce(&dyn EphemerisSource) -> R,
-) -> Result<R, SidereonStatus> {
-    let source = require_ref(source, fn_name, "source")?;
+) -> Result<AnySource<'a>, SidereonStatus> {
+    let extension = source_ref_v2(source);
+    let source: &'a SidereonEphemerisSourceRef = require_ref(source, fn_name, "source")?;
     validate_source_ref_version(fn_name, source)?;
-    let broadcast_ctx = if source.rinex_broadcast_context.is_null() {
-        None
-    } else {
-        Some((*source.rinex_broadcast_context).inner.as_ref())
-    };
-    let invoke = |base: &dyn EphemerisSource| -> R {
-        if let Some(ctx) = broadcast_ctx {
-            let wrapped = RinexSppSource::with_broadcast_context(base, ctx);
-            f(&wrapped)
-        } else {
-            f(base)
-        }
-    };
     match source.kind {
         k if k == SidereonEphemerisSourceKind::Sp3 as u32 => {
             let sp3 = require_ref(source.sp3, fn_name, "source.sp3")?;
-            Ok(invoke(&sp3.inner))
+            Ok(AnySource::Sp3(&sp3.inner))
         }
         k if k == SidereonEphemerisSourceKind::Broadcast as u32 => {
             let bcast = require_ref(source.broadcast, fn_name, "source.broadcast")?;
-            Ok(invoke(bcast.inner.as_ref()))
+            Ok(AnySource::Broadcast(bcast.inner.as_ref()))
         }
         k if k == SidereonEphemerisSourceKind::PreciseInterpolant as u32 => {
             let interp = require_ref(
@@ -336,21 +908,28 @@ pub(crate) unsafe fn with_ephemeris_source<R>(
                 fn_name,
                 "source.precise_interpolant",
             )?;
-            Ok(invoke(&interp.inner))
+            Ok(AnySource::Interpolant(&interp.inner))
         }
         k if k == SidereonEphemerisSourceKind::PreciseArtifact as u32 => {
             let artifact =
                 require_ref(source.precise_artifact, fn_name, "source.precise_artifact")?;
-            Ok(invoke(&artifact.inner))
+            Ok(AnySource::Artifact(&artifact.inner))
         }
         k if k == SidereonEphemerisSourceKind::SbasCorrected as u32 => {
             let bcast = require_ref(source.broadcast, fn_name, "source.broadcast")?;
             let store = require_ref(source.sbas_store, fn_name, "source.sbas_store")?;
             let geo = parse_satellite_token(fn_name, source.sbas_geo_sat.bytes.as_ptr())?;
             let mode = sbas_solve_mode_from_c(fn_name, source.sbas_mode)?;
-            let corrected = SbasCorrectedEphemeris::new(bcast.inner.as_ref(), &store.inner, geo)
-                .with_mode(mode);
-            Ok(invoke(&corrected))
+            Ok(AnySource::Sbas(
+                SbasParts {
+                    broadcast: &bcast.inner,
+                    store: &store.inner,
+                    geo,
+                    mode,
+                },
+                SbasCorrectedEphemeris::new(bcast.inner.as_ref(), &store.inner, geo)
+                    .with_mode(mode),
+            ))
         }
         k if k == SidereonEphemerisSourceKind::SsrCorrected as u32 => {
             let bcast = require_ref(source.broadcast, fn_name, "source.broadcast")?;
@@ -362,11 +941,37 @@ pub(crate) unsafe fn with_ephemeris_source<R>(
                 source.ssr_regional_provider_id,
             )?;
             let size_policy = ssr_size_policy_from_c(fn_name, source.ssr_size_policy)?;
-            let corrected = SsrCorrectedEphemeris::new(bcast.inner.as_ref(), &store.inner)
-                .with_staleness(StalenessPolicy::seconds(source.ssr_staleness_s))
-                .with_fallback(fallback)
-                .with_correction_size_policy(size_policy);
-            Ok(invoke(&corrected))
+            Ok(AnySource::Ssr(
+                bcast.inner.as_ref(),
+                SsrCorrectedEphemeris::new(bcast.inner.as_ref(), &store.inner)
+                    .with_staleness(StalenessPolicy::seconds(source.ssr_staleness_s))
+                    .with_fallback(fallback)
+                    .with_correction_size_policy(size_policy),
+            ))
+        }
+        k if k == SidereonEphemerisSourceKind::Functions as u32 && extension.is_some() => {
+            let functions = extension.map_or(ptr::null(), |source| source.functions);
+            let functions: &'a SidereonEphemerisSourceFunctions =
+                require_ref(functions, fn_name, "source.functions")?;
+            let Some(state) = functions.state else {
+                set_last_error(format!("{fn_name}: null source.functions.state"));
+                return Err(SidereonStatus::NullPointer);
+            };
+            let time_scale = if functions.has_time_scale {
+                Some(time_scale_from_c_code(
+                    fn_name,
+                    "source.functions.time_scale",
+                    functions.time_scale,
+                )?)
+            } else {
+                None
+            };
+            Ok(AnySource::Functions(FunctionSource {
+                functions,
+                state,
+                time_scale,
+                failure: RefCell::new(None),
+            }))
         }
         other => {
             set_last_error(format!(
@@ -375,6 +980,154 @@ pub(crate) unsafe fn with_ephemeris_source<R>(
             Err(SidereonStatus::InvalidArgument)
         }
     }
+}
+
+/// Run `body` over the source and fail the call when a function of the caller
+/// failed meanwhile, whatever `body` made of the missing state.
+unsafe fn checked<T>(
+    fn_name: &str,
+    any: &AnySource<'_>,
+    body: impl FnOnce(&AnySource<'_>) -> T,
+) -> Result<T, SidereonStatus> {
+    let value = body(any);
+    if let AnySource::Functions(functions) = any {
+        functions.check(fn_name)?;
+    }
+    Ok(value)
+}
+
+impl RinexSppAssemblySource for FunctionSource<'_> {
+    /// Functions of the caller bring no ionosphere coefficients and no GLONASS
+    /// channels.
+    fn rinex_spp_broadcast_corrections(
+        &self,
+    ) -> sidereon_core::positioning::RinexSppBroadcastCorrections {
+        Default::default()
+    }
+
+    fn rinex_spp_receive_time_scale(&self) -> Option<sidereon_core::astro::time::TimeScale> {
+        self.time_scale
+    }
+}
+
+/// The source argument of a function, for the bodies that the functions for one
+/// kind of product and the ones for any source share.
+#[derive(Clone, Copy)]
+pub(crate) enum SourceArg {
+    Sp3(*const SidereonSp3),
+    Broadcast(*const SidereonBroadcastEphemeris),
+    Any(*const SidereonEphemerisSourceRef),
+}
+
+impl SourceArg {
+    /// The source behind the argument; NULL and a broadcast context are refused.
+    pub(crate) unsafe fn open<'a>(self, fn_name: &str) -> Result<AnySource<'a>, SidereonStatus> {
+        match self {
+            SourceArg::Sp3(sp3) => {
+                let sp3: &'a SidereonSp3 = require_ref(sp3, fn_name, "sp3")?;
+                Ok(AnySource::Sp3(&sp3.inner))
+            }
+            SourceArg::Broadcast(broadcast) => {
+                let broadcast: &'a SidereonBroadcastEphemeris =
+                    require_ref(broadcast, fn_name, "broadcast")?;
+                Ok(AnySource::Broadcast(broadcast.inner.as_ref()))
+            }
+            SourceArg::Any(source) => {
+                let any = any_source(fn_name, source)?;
+                reject_broadcast_context(fn_name, source)?;
+                Ok(any)
+            }
+        }
+    }
+
+    /// Refuse an output inside the handle. The functions for any source
+    /// compare their outputs with every handle of the reference beforehand.
+    pub(crate) unsafe fn reject_output<O>(
+        self,
+        fn_name: &str,
+        out: *mut O,
+        out_name: &str,
+    ) -> Result<(), SidereonStatus> {
+        match self {
+            SourceArg::Sp3(sp3) => {
+                reject_output_overlaps_handle(fn_name, out, out_name, sp3, "sp3")
+            }
+            SourceArg::Broadcast(broadcast) => {
+                reject_output_overlaps_handle(fn_name, out, out_name, broadcast, "broadcast")
+            }
+            SourceArg::Any(_) => Ok(()),
+        }
+    }
+}
+
+impl AnySource<'_> {
+    /// Run `body` over the source; fails when a function of the caller failed.
+    pub(crate) unsafe fn run<T>(
+        &self,
+        fn_name: &str,
+        body: impl FnOnce(&AnySource<'_>) -> T,
+    ) -> Result<T, SidereonStatus> {
+        checked(fn_name, self, body)
+    }
+}
+
+/// Release the handle that a body wrote before the source turned out to have
+/// failed. `*out` was NULL before the body ran.
+pub(crate) unsafe fn settle_handle<T>(
+    out: *mut *mut T,
+    result: Result<SidereonStatus, SidereonStatus>,
+) -> SidereonStatus {
+    result.unwrap_or_else(|status| {
+        if !out.is_null() {
+            free_boxed(*out);
+            *out = ptr::null_mut();
+        }
+        status
+    })
+}
+
+unsafe fn reject_broadcast_context(
+    fn_name: &str,
+    source: *const SidereonEphemerisSourceRef,
+) -> Result<(), SidereonStatus> {
+    if (*source).rinex_broadcast_context.is_null() {
+        return Ok(());
+    }
+    set_last_error(format!(
+        "{fn_name}: rinex_broadcast_context is not supported for observable ephemeris sources"
+    ));
+    Err(SidereonStatus::InvalidArgument)
+}
+
+/// Execute `body` over any source, without a broadcast context: the engine
+/// functions that read observable states have no use for one.
+pub(crate) unsafe fn with_source<T>(
+    fn_name: &str,
+    source: *const SidereonEphemerisSourceRef,
+    body: impl FnOnce(&AnySource<'_>) -> Result<T, SidereonStatus>,
+) -> Result<T, SidereonStatus> {
+    let any = any_source(fn_name, source)?;
+    reject_broadcast_context(fn_name, source)?;
+    checked(fn_name, &any, body)?
+}
+
+/// Execute `f` with a `&dyn EphemerisSource` corresponding to `source`.
+/// When `source.rinex_broadcast_context` is non-NULL, wraps the base source in
+/// `RinexSppSource::with_broadcast_context`.
+pub(crate) unsafe fn with_ephemeris_source<R>(
+    fn_name: &str,
+    source: *const SidereonEphemerisSourceRef,
+    f: impl FnOnce(&dyn EphemerisSource) -> R,
+) -> Result<R, SidereonStatus> {
+    let any = any_source(fn_name, source)?;
+    let context = (*source).rinex_broadcast_context.as_ref();
+    checked(fn_name, &any, |any| match context {
+        Some(context) => f(&RinexSppSource::with_broadcast_context(
+            any.ephemeris(),
+            context.inner.as_ref(),
+        )),
+        None => f(any.ephemeris()),
+    })
 }
 
 /// Visitor trait for generic `EphemerisSource + ObservableEphemerisSource` entry points
@@ -390,68 +1143,9 @@ pub(crate) unsafe fn with_observable_ephemeris_source<R, V: ObservableSourceVisi
     source: *const SidereonEphemerisSourceRef,
     visitor: V,
 ) -> Result<R, SidereonStatus> {
-    let source = require_ref(source, fn_name, "source")?;
-    validate_source_ref_version(fn_name, source)?;
-    if !source.rinex_broadcast_context.is_null() {
-        set_last_error(format!(
-            "{fn_name}: rinex_broadcast_context is not supported for observable ephemeris sources"
-        ));
-        return Err(SidereonStatus::InvalidArgument);
-    }
-    match source.kind {
-        k if k == SidereonEphemerisSourceKind::Sp3 as u32 => {
-            let sp3 = require_ref(source.sp3, fn_name, "source.sp3")?;
-            Ok(visitor.visit(&sp3.inner))
-        }
-        k if k == SidereonEphemerisSourceKind::Broadcast as u32 => {
-            let bcast = require_ref(source.broadcast, fn_name, "source.broadcast")?;
-            Ok(visitor.visit(bcast.inner.as_ref()))
-        }
-        k if k == SidereonEphemerisSourceKind::PreciseInterpolant as u32 => {
-            let interp = require_ref(
-                source.precise_interpolant,
-                fn_name,
-                "source.precise_interpolant",
-            )?;
-            Ok(visitor.visit(&interp.inner))
-        }
-        k if k == SidereonEphemerisSourceKind::PreciseArtifact as u32 => {
-            let artifact =
-                require_ref(source.precise_artifact, fn_name, "source.precise_artifact")?;
-            Ok(visitor.visit(&artifact.inner))
-        }
-        k if k == SidereonEphemerisSourceKind::SbasCorrected as u32 => {
-            let bcast = require_ref(source.broadcast, fn_name, "source.broadcast")?;
-            let store = require_ref(source.sbas_store, fn_name, "source.sbas_store")?;
-            let geo = parse_satellite_token(fn_name, source.sbas_geo_sat.bytes.as_ptr())?;
-            let mode = sbas_solve_mode_from_c(fn_name, source.sbas_mode)?;
-            let corrected = SbasCorrectedEphemeris::new(bcast.inner.as_ref(), &store.inner, geo)
-                .with_mode(mode);
-            Ok(visitor.visit(&corrected))
-        }
-        k if k == SidereonEphemerisSourceKind::SsrCorrected as u32 => {
-            let bcast = require_ref(source.broadcast, fn_name, "source.broadcast")?;
-            let store = require_ref(source.ssr_store, fn_name, "source.ssr_store")?;
-            let fallback = ssr_fallback_from_c(
-                fn_name,
-                source.ssr_missing_action,
-                source.ssr_allow_regional_provider,
-                source.ssr_regional_provider_id,
-            )?;
-            let size_policy = ssr_size_policy_from_c(fn_name, source.ssr_size_policy)?;
-            let corrected = SsrCorrectedEphemeris::new(bcast.inner.as_ref(), &store.inner)
-                .with_staleness(StalenessPolicy::seconds(source.ssr_staleness_s))
-                .with_fallback(fallback)
-                .with_correction_size_policy(size_policy);
-            Ok(visitor.visit(&corrected))
-        }
-        other => {
-            set_last_error(format!(
-                "{fn_name}: unknown SidereonEphemerisSourceKind {other}"
-            ));
-            Err(SidereonStatus::InvalidArgument)
-        }
-    }
+    with_source(fn_name, source, |any| {
+        Ok(on_source!(any, |source| visitor.visit(source)))
+    })
 }
 
 /// Visitor trait for `RinexSppAssemblySource` (`BroadcastEphemeris`, `Sp3`, and
@@ -465,34 +1159,16 @@ pub(crate) unsafe fn with_rinex_spp_assembly_source<R, V: RinexSppSourceVisitor<
     source: *const SidereonEphemerisSourceRef,
     visitor: V,
 ) -> Result<R, SidereonStatus> {
-    let source_ref = require_ref(source, fn_name, "source")?;
-    validate_source_ref_version(fn_name, source_ref)?;
-    if source_ref.rinex_broadcast_context.is_null() {
-        if source_ref.kind == SidereonEphemerisSourceKind::Broadcast as u32 {
-            let bcast = require_ref(source_ref.broadcast, fn_name, "source.broadcast")?;
-            return Ok(visitor.visit(bcast.inner.as_ref()));
-        }
-        if source_ref.kind == SidereonEphemerisSourceKind::Sp3 as u32 {
-            let sp3 = require_ref(source_ref.sp3, fn_name, "source.sp3")?;
-            return Ok(visitor.visit(&sp3.inner));
-        }
-    }
-    let broadcast_ctx = if source_ref.rinex_broadcast_context.is_null() {
-        None
-    } else {
-        Some((*source_ref.rinex_broadcast_context).inner.as_ref())
-    };
-    let mut base_ref = *source_ref;
-    base_ref.rinex_broadcast_context = ptr::null();
-    with_ephemeris_source(fn_name, &base_ref, |base| match broadcast_ctx {
-        Some(ctx) => {
-            let wrapped = RinexSppSource::with_broadcast_context(base, ctx);
-            visitor.visit(&wrapped)
-        }
-        None => {
-            let wrapped = RinexSppSource::new(base);
-            visitor.visit(&wrapped)
-        }
+    let any = any_source(fn_name, source)?;
+    let context = (*source).rinex_broadcast_context.as_ref();
+    checked(fn_name, &any, |any| match (context, any) {
+        (Some(context), any) => visitor.visit(&RinexSppSource::with_broadcast_context(
+            any.ephemeris(),
+            context.inner.as_ref(),
+        )),
+        (None, AnySource::Broadcast(broadcast)) => visitor.visit(*broadcast),
+        (None, AnySource::Sp3(sp3)) => visitor.visit(*sp3),
+        (None, any) => visitor.visit(&RinexSppSource::new(any.ephemeris())),
     })
 }
 
@@ -563,7 +1239,12 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_position_optional_clock_selec
             )
         }) {
             Ok(status) => status,
-            Err(status) => status,
+            Err(status) => {
+                if let Some(out) = out_ptr.as_mut() {
+                    *out = SidereonEphemerisPositionOptionalClock::default();
+                }
+                status
+            }
         }
     })
 }

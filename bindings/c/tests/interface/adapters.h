@@ -543,6 +543,7 @@ static void solution_values(Case *self, struct SidereonSppSolution *solution) {
     struct SidereonSppRejectedSat rejected[MAX_ROWS];
     struct SidereonSatelliteToken rejected_tokens[MAX_ROWS];
     double residuals[MAX_ROWS];
+    double residual_rms = 0.0;
     struct SidereonSppMetadata metadata;
     struct SidereonDop dop;
     size_t count = 0;
@@ -568,6 +569,8 @@ static void solution_values(Case *self, struct SidereonSppSolution *solution) {
     case_value(self, "rejected_satellites", of_tokens(rejected_tokens, count));
     must(self, sidereon_spp_solution_residuals(solution, residuals, MAX_ROWS, &count, &required));
     case_value(self, "residuals_m", json_of_f64s(residuals, count));
+    must(self, sidereon_spp_solution_residual_rms_m(solution, &residual_rms));
+    case_value(self, "residual_rms_m", json_of_f64(residual_rms));
     must(self, sidereon_spp_solution_metadata(solution, &metadata));
     case_value(self, "converged", json_of_bool(metadata.converged));
     case_value(self, "ionosphere_applied", json_of_bool(metadata.ionosphere_applied));
@@ -1116,7 +1119,19 @@ static void velocity_solve_doppler(Case *self) {
 }
 
 static void velocity_doppler_to_range_rate(Case *self) {
-    case_unsupported(self, "conversion of one Doppler shift to a range rate");
+    double doppler = 0.0;
+    double carrier = 0.0;
+    double range_rate = 0.0;
+    if (!need_double(self, self->input, "doppler_hz", &doppler) ||
+        !need_double(self, self->input, "carrier_hz", &carrier)) {
+        return;
+    }
+    enum SidereonStatus status = sidereon_doppler_to_range_rate(doppler, carrier, &range_rate);
+    if (status != SIDEREON_STATUS_OK) {
+        refuse_recorded(self, status, "invalid_input");
+        return;
+    }
+    case_value(self, "range_rate_m_s", json_of_f64(range_rate));
 }
 
 static void raim_check(Case *self) {

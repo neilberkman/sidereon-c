@@ -678,7 +678,7 @@ unsafe fn emission_media_options_from_c<'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn emission_media_batch_v2_common(
+pub(crate) unsafe fn emission_media_batch_v2_common(
     fn_name: &str,
     source: &dyn ObservableEphemerisSource,
     satellites: *const *const c_char,
@@ -748,7 +748,7 @@ unsafe fn emission_media_batch_v2_common(
     )
 }
 
-unsafe fn emission_media_options_v2_from_c<'a>(
+pub(crate) unsafe fn emission_media_options_v2_from_c<'a>(
     fn_name: &str,
     options: *const SidereonEmissionMediaOptionsV2,
 ) -> Result<EmissionMediaBatchOptions<'a>, SidereonStatus> {
@@ -833,7 +833,7 @@ fn emission_met_from_c(fn_name: &str, met: &SidereonMet) -> Result<Met, Sidereon
 
 /// Give every writable row the values of a refused call.
 #[allow(clippy::too_many_arguments)]
-unsafe fn reset_emission_media_outputs(
+pub(crate) unsafe fn reset_emission_media_outputs(
     count: usize,
     out_positions_ecef_m: *mut f64,
     out_has_positions: *mut bool,
@@ -1276,7 +1276,7 @@ fn media_predicted_observables_to_c(
     }
 }
 
-unsafe fn media_predict_options_from_c<'a>(
+pub(crate) unsafe fn media_predict_options_from_c<'a>(
     fn_name: &str,
     options: *const SidereonMediaPredictOptionsV1,
 ) -> Result<MediaPredictOptions<'a>, SidereonStatus> {
@@ -1658,7 +1658,11 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_observables_batch(
             },
         ) {
             Ok(status) => status,
-            Err(status) => status,
+            Err(status) => {
+                write_refused_rows(true, out, count, zero_predicted_observables);
+                write_refused_rows(true, out_ok, count, || false);
+                status
+            }
         }
     })
 }
@@ -1701,7 +1705,11 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_observables_batch_with_media(
             },
         ) {
             Ok(status) => status,
-            Err(status) => status,
+            Err(status) => {
+                write_refused_rows(true, out, count, zero_media_predicted_observables);
+                write_refused_rows(true, out_ok, count, || false);
+                status
+            }
         }
     })
 }

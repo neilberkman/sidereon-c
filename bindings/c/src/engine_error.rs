@@ -843,7 +843,9 @@ fn rtk_input_kind_name(kind: sidereon_core::rtk_filter::RtkInputErrorKind) -> &'
     }
 }
 
-fn double_difference_error_value(error: &sidereon_core::rtk::DoubleDifferenceError) -> Value {
+pub(crate) fn double_difference_error_value(
+    error: &sidereon_core::rtk::DoubleDifferenceError,
+) -> Value {
     use sidereon_core::rtk::DoubleDifferenceError as E;
     match error {
         E::InvalidInput { field, reason } => {
@@ -901,7 +903,7 @@ fn cycle_slip_reason_name(reason: sidereon_core::carrier_phase::SlipReason) -> &
     }
 }
 
-fn cycle_slip_error_value(error: &sidereon_core::rtk::CycleSlipPrepError) -> Value {
+pub(crate) fn cycle_slip_error_value(error: &sidereon_core::rtk::CycleSlipPrepError) -> Value {
     use sidereon_core::rtk::CycleSlipPrepError as E;
     match error {
         E::InvalidInput { field, reason } => {
@@ -972,7 +974,7 @@ pub(crate) fn ils_error_value(error: &sidereon_core::ils::IlsError) -> Value {
     }
 }
 
-fn update_error_value(error: &sidereon_core::rtk_filter::UpdateError) -> Value {
+pub(crate) fn update_error_value(error: &sidereon_core::rtk_filter::UpdateError) -> Value {
     use sidereon_core::rtk_filter::UpdateError as E;
     match error {
         E::InvalidState { field, kind } => rtk_node(
@@ -1011,6 +1013,15 @@ fn update_error_value(error: &sidereon_core::rtk_filter::UpdateError) -> Value {
     }
 }
 
+pub(crate) fn filter_state_error_value(
+    error: &sidereon_core::rtk_filter::FilterStateValidationError,
+) -> Value {
+    rtk_node(
+        "filter_state_validation",
+        json!({"field": error.field, "kind": filter_state_kind_value(&error.kind)}),
+    )
+}
+
 /// Complete current `RtkArcError` tree with every present scalar field.
 pub(crate) fn rtk_arc_error_value(error: &sidereon_core::rtk_filter::RtkArcError) -> Value {
     use sidereon_core::rtk_filter::RtkArcError as E;
@@ -1026,7 +1037,7 @@ pub(crate) fn rtk_arc_error_value(error: &sidereon_core::rtk_filter::RtkArcError
         ),
         E::FilterState(source) => rtk_node(
             "filter_state",
-            json!({"cause": rtk_node("filter_state_validation", json!({"field": source.field, "kind": filter_state_kind_value(&source.kind)}))}),
+            json!({"cause": filter_state_error_value(source)}),
         ),
         E::Update {
             epoch_index,
