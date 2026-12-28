@@ -3787,8 +3787,8 @@ pub struct SidereonGroundTrack {
 /// string of 1..=64 bytes (MAX_VISIBLE_ID_BYTES, excluding the NUL terminator);
 /// an empty id, or one not NUL-terminated within 64 bytes, yields
 /// SIDEREON_STATUS_INVALID_ARGUMENT, matching the other id-accepting entry
-/// points. Per-satellite propagation or frame failures are skipped; the result
-/// is sorted by elevation descending. On success writes a newly owned handle to
+/// points. The error of a satellite that cannot be computed ends the call; the
+/// result is sorted by elevation descending. On success writes a newly owned handle to
 /// *out_visible. Release it with sidereon_visible_list_free.
 ///
 /// Safety: tles must point to count live TLE handle pointers; ids must point to

@@ -1379,4 +1379,5 @@ include = [
     "SidereonRinexNavHeaderText",
     "SidereonRinexNavEntryText",
     "SidereonRinexNavIonosphereModel",
+    "SidereonCoverageVisibility",
 ]

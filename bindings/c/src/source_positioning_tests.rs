@@ -1721,3 +1721,77 @@ fn integrity_values_match_the_engine() {
         sidereon_spp_solution_free(solution);
     }
 }
+
+/// The receive time counts in the time scale the functions state. Without one it can
+/// be in any time scale of observation files, which leaves 18 s of a contradiction
+/// between GPS time and UTC unseen.
+#[test]
+fn precise_epochs_state_one_instant_in_the_time_scale_of_the_functions() {
+    unsafe extern "C" fn no_state(
+        _: *mut std::ffi::c_void,
+        _: *const c_char,
+        _: f64,
+        _: f64,
+        out: *mut SidereonEphemerisFunctionState,
+    ) -> i32 {
+        (*out).has_state = false;
+        0
+    }
+    let refusal = |time_scale: Option<SidereonTimeScale>, offset_s: f64| unsafe {
+        let functions = SidereonEphemerisSourceFunctions {
+            state: Some(no_state),
+            user_data: ptr::null_mut(),
+            clock_includes_relativity: false,
+            has_time_scale: time_scale.is_some(),
+            time_scale: time_scale.map_or(0, |scale| scale as u32),
+        };
+        let mut reference = MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_ephemeris_source_ref_v2_functions(&functions, reference.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let source = reference.assume_init();
+        let mut config = filled(crate::option_defaults::sidereon_ppp_float_config_v2_init);
+        // 2020-06-25 04:00:00.
+        let epoch = SidereonPppEpoch {
+            civil: SidereonPppCivilDateTime {
+                year: 2020,
+                month: 6,
+                day: 25,
+                hour: 4,
+                minute: 0,
+                second: 0.0,
+            },
+            jd_whole: 2_459_025.5,
+            jd_fraction: 4.0 / 24.0,
+            t_rx_j2000_s: 646_329_600.0 + offset_s,
+            observations: ptr::null(),
+            observation_count: 0,
+        };
+        config.legacy.epochs = &epoch;
+        config.legacy.epoch_count = 1;
+        let clocks = [0.0];
+        config.legacy.initial_state.position_m = [3_582_105.0, 532_589.0, 5_232_754.0];
+        config.legacy.initial_state.clocks_m = clocks.as_ptr();
+        config.legacy.initial_state.clock_count = 1;
+        let mut out = ptr::null_mut();
+        assert_ne!(
+            sidereon_solve_ppp_float_epoch_with_source(
+                (&source as *const SidereonEphemerisSourceRefV2).cast(),
+                &config,
+                ptr::null(),
+                &mut out
+            ),
+            SidereonStatus::Ok
+        );
+        assert!(out.is_null());
+        last_message().contains("instant of t_rx_j2000_s")
+    };
+    let gps = Some(SidereonTimeScale::Gpst);
+    assert!(!refusal(gps, 0.0), "{}", last_message());
+    assert!(!refusal(None, 0.0), "{}", last_message());
+    assert!(!refusal(None, -18.0), "{}", last_message());
+    assert!(refusal(gps, -18.0), "{}", last_message());
+    assert!(refusal(gps, 1.0), "{}", last_message());
+    assert!(refusal(None, 1.0), "{}", last_message());
+}

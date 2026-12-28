@@ -11289,6 +11289,36 @@ typedef enum SidereonRinexNavIonosphereModel {
 } SidereonRinexNavIonosphereModel;
 
 /**
+ * Whether a satellite of a coverage grid is visible from a station.
+ */
+enum SidereonCoverageVisibility
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * The satellite stands below the threshold.
+     */
+    SIDEREON_COVERAGE_VISIBILITY_NOT_VISIBLE = 0,
+    /**
+     * The satellite stands at the threshold or above it.
+     */
+    SIDEREON_COVERAGE_VISIBILITY_VISIBLE = 1,
+    /**
+     * The cell has no look angle.
+     * `sidereon_coverage_grid_look_angle_error_payload` gives the reason.
+     */
+    SIDEREON_COVERAGE_VISIBILITY_FAILED = 2,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonCoverageVisibility SidereonCoverageVisibility;
+#else
+typedef uint32_t SidereonCoverageVisibility;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
  * Combined Allan-family estimator curves. Opaque to C. Create with
  * sidereon_clock_compute_allan_deviations and release with
  * sidereon_clock_allan_deviation_curves_free.
@@ -16922,7 +16952,10 @@ typedef struct SidereonPppObservation {
 } SidereonPppObservation;
 
 /**
- * One static PPP epoch.
+ * One static PPP epoch. `civil`, the split Julian date and `t_rx_j2000_s` state one
+ * instant, within 1e-4 s; the first two can also be in another time scale of
+ * observation files (GPS time, UTC, BeiDou time or TAI). An epoch whose parts state
+ * different instants is refused.
  */
 typedef struct SidereonPppEpoch {
     /**
@@ -18824,6 +18857,29 @@ typedef struct SidereonCoverageLookAngle {
     double elevation_deg;
     double range_km;
 } SidereonCoverageLookAngle;
+
+/**
+ * The satellites one station sees.
+ */
+typedef struct SidereonStationCoverage {
+    /**
+     * Number of satellites at the threshold or above it.
+     */
+    size_t visible;
+    /**
+     * Number of satellites without a look angle, which are in neither of the
+     * other values.
+     */
+    size_t failed;
+    /**
+     * Whether at least one satellite has a look angle.
+     */
+    bool has_max_elevation_deg;
+    /**
+     * Largest elevation, in degrees.
+     */
+    double max_elevation_deg;
+} SidereonStationCoverage;
 
 /**
  * WGS84 ground station with latitude/longitude in degrees and altitude in
@@ -48846,7 +48902,8 @@ enum SidereonStatus sidereon_clock_records_name(const struct SidereonClockRecord
 /**
  * Detect phase jumps in one satellite's clock sample series
  * (`sidereon::satellite_events::clock_series_jumps`). Release the timeline
- * with `sidereon_satellite_timeline_free`.
+ * with `sidereon_satellite_timeline_free`. `options.satellites` other than all
+ * satellites is refused, because `sat_id` names the satellite.
  *
  * Safety: `sat_id` is a bounded null-terminated satellite token; `samples`
  * points to `sample_count` readable `SidereonClockSample` rows (or is NULL
@@ -49914,8 +49971,8 @@ enum SidereonStatus sidereon_covariance_transport(const struct SidereonCovarianc
 
 /**
  * Copy the per-station access counts. Delegates to
- * sidereon_core::astro::coverage::try_access_counts. A threshold that is not finite is
- * refused.
+ * sidereon_core::astro::coverage::try_access_counts. A threshold that is not finite and
+ * a grid with a failed cell are refused.
  * Deprecated: use sidereon_coverage_grid_try_access_counts, which does the same.
  *
  * Safety: grid must be a live handle; out must point to len size_t entries or
@@ -49976,9 +50033,10 @@ enum SidereonStatus sidereon_coverage_grid_look_angle_error_payload(const struct
                                                                     size_t *out_required);
 
 /**
- * Copy the per-station maximum successful elevation. Delegates to
- * sidereon_core::astro::coverage::max_elevation. Stations without a successful
- * cell are copied as NaN.
+ * Copy the largest elevation of each station, in degrees; NaN for a grid without
+ * satellites. A grid with a failed cell is refused with the error of that cell:
+ * `sidereon_coverage_grid_station_coverage` gives the largest elevation of the
+ * other satellites.
  *
  * Safety: grid must be a live handle; out must point to len double entries or
  * be NULL when len is 0; out_written and out_required must point to size_t
@@ -49991,7 +50049,24 @@ enum SidereonStatus sidereon_coverage_grid_max_elevation_deg(const struct Sidere
                                                              size_t *out_required);
 
 /**
- * Checked coverage operation; rejects non-finite thresholds and invalid grids.
+ * Copy the coverage of each station: the visible satellites, the failed ones and
+ * the largest elevation. A cell that failed does not hide the others. A threshold
+ * that is not finite is refused.
+ *
+ * Safety: grid must be a live handle; out must point to len entries or be NULL when
+ * len is 0; out_written and out_required must point to size_t values.
+ */
+enum SidereonStatus sidereon_coverage_grid_station_coverage(const struct SidereonCoverageGrid *grid,
+                                                            double min_elevation_deg,
+                                                            struct SidereonStationCoverage *out,
+                                                            size_t len,
+                                                            size_t *out_written,
+                                                            size_t *out_required);
+
+/**
+ * Checked coverage operation; rejects non-finite thresholds, invalid grids and grids
+ * with a failed cell. `sidereon_coverage_grid_station_coverage` and
+ * `sidereon_coverage_grid_visible_outcomes` keep the other satellites.
  */
 enum SidereonStatus sidereon_coverage_grid_try_access_counts(const struct SidereonCoverageGrid *grid,
                                                              double min_elevation_deg,
@@ -50001,7 +50076,9 @@ enum SidereonStatus sidereon_coverage_grid_try_access_counts(const struct Sidere
                                                              size_t *out_required);
 
 /**
- * Checked coverage operation; rejects non-finite thresholds and invalid grids.
+ * Checked coverage operation; rejects non-finite thresholds, invalid grids and grids
+ * with a failed cell. `sidereon_coverage_grid_station_coverage` and
+ * `sidereon_coverage_grid_visible_outcomes` keep the other satellites.
  */
 enum SidereonStatus sidereon_coverage_grid_try_visible_mask(const struct SidereonCoverageGrid *grid,
                                                             double min_elevation_deg,
@@ -50012,8 +50089,8 @@ enum SidereonStatus sidereon_coverage_grid_try_visible_mask(const struct Sidereo
 
 /**
  * Copy the flattened visibility mask. Delegates to
- * sidereon_core::astro::coverage::try_visible_mask. A threshold that is not finite is
- * refused.
+ * sidereon_core::astro::coverage::try_visible_mask. A threshold that is not finite and
+ * a grid with a failed cell are refused.
  * Deprecated: use sidereon_coverage_grid_try_visible_mask, which does the same.
  *
  * Safety: grid must be a live handle; out must point to len bool entries or be
@@ -50025,6 +50102,21 @@ enum SidereonStatus sidereon_coverage_grid_visible_mask(const struct SidereonCov
                                                         size_t len,
                                                         size_t *out_written,
                                                         size_t *out_required);
+
+/**
+ * Copy a `SidereonCoverageVisibility` for each satellite and station, one row of
+ * stations after another as in `sidereon_coverage_grid_visible_mask`. A cell that
+ * failed does not hide the others. A threshold that is not finite is refused.
+ *
+ * Safety: grid must be a live handle; out must point to len uint32_t entries or be
+ * NULL when len is 0; out_written and out_required must point to size_t values.
+ */
+enum SidereonStatus sidereon_coverage_grid_visible_outcomes(const struct SidereonCoverageGrid *grid,
+                                                            double min_elevation_deg,
+                                                            uint32_t *out,
+                                                            size_t len,
+                                                            size_t *out_written,
+                                                            size_t *out_required);
 
 /**
  * Build a one-epoch satellite/station look-angle grid. Delegates to
@@ -52102,6 +52194,9 @@ enum SidereonStatus sidereon_eclipse_season_constellation_serial(const struct Si
 /**
  * Evaluate orbit and shadow geometry at one attitude sample
  * (`eclipse_season::season_geometry`). Pass NULL for `options` to use defaults.
+ * One sample has no window to search: `limit`, `scan_step_s`, `time_tolerance_s`
+ * and `shadow_passes` other than those of `sidereon_season_options_default` are
+ * refused.
  */
 enum SidereonStatus sidereon_eclipse_season_geometry(const struct SidereonAttitudeSample *sample,
                                                      const struct SidereonSeasonOptions *options,
@@ -52117,7 +52212,9 @@ enum SidereonStatus sidereon_eclipse_season_gnss_turn_limits(const struct Sidere
 /**
  * Find yaw-turn seasons of a GNSS satellite under `law` over `[start_s, end_s]`
  * (`eclipse_season::gnss_turn_seasons`). Pass NULL for `options` to use
- * defaults. Release with `sidereon_gnss_turn_seasons_free`.
+ * defaults. `limit`, `earth` and `shadow_passes` belong to eclipse seasons: values
+ * other than those of `sidereon_season_options_default` are refused.
+ * Release with `sidereon_gnss_turn_seasons_free`.
  */
 enum SidereonStatus sidereon_eclipse_season_gnss_turn_seasons(const struct SidereonGnssAttitudeLaw *law,
                                                               const struct SidereonOrbitAttitudeTrajectory *trajectory,
@@ -62552,6 +62649,25 @@ enum SidereonStatus sidereon_klobuchar_native(const double *alpha,
                                               double *out_delay_m);
 
 /**
+ * Whether an epoch label and a count of seconds since J2000 state one instant.
+ * `label_j2000_s` is the label counted in its own time scale, as
+ * `sidereon_civil_to_j2000_seconds` counts a civil time. `t_j2000_s` counts in the
+ * scale `time_scale` (a SidereonTimeScale code), which is read only with
+ * `has_time_scale`. The two agree if the label is `t_j2000_s` itself or that instant
+ * in GPS time, UTC, BeiDou time or TAI, within 1e-4 s. Without a time scale
+ * `t_j2000_s` can be in any of these four or in GLONASS time. Precise point
+ * positions refuse an epoch for which the answer is false. The row of an assembled
+ * observation file and its receive time are compared in the same way.
+ *
+ * Safety: out must point to a bool.
+ */
+enum SidereonStatus sidereon_label_states_time(double label_j2000_s,
+                                               double t_j2000_s,
+                                               bool has_time_scale,
+                                               uint32_t time_scale,
+                                               bool *out);
+
+/**
  * Resolve integer ambiguities with the LAMBDA method (the RTKLIB lambda() port):
  * the true integer-least-squares optimum and runner-up for any positive-definite
  * covariance, with no search box. float_cycles points to n float ambiguities;
@@ -66851,6 +66967,8 @@ enum SidereonStatus sidereon_positive_longitude_sense_sign(uint32_t sense, doubl
  * (`sidereon::satellite_events::post_event_broadcast_seed`).
  *
  * When `has_epoch_j2000_s` is false, evaluates at the selected data set's `toe`.
+ * `options.satellites` other than all satellites is refused, because the event names
+ * the satellite.
  *
  * Safety: `broadcast` and `event` must be live handles; `options` is readable
  * or NULL for defaults; `out_seed` points to writable `SidereonPostEventSeed`
@@ -69456,6 +69574,8 @@ enum SidereonStatus sidereon_precise_ephemeris_samples_observable_states_at_shar
  * sample-backed precise-ephemeris source in one call. Mirror of
  * sidereon_sp3_predict_ranges for the samples source; same per-request out
  * contract. Delegates to sidereon_core::observables::predict_ranges.
+ * options->carrier_hz is for Doppler shifts and is not read here: a value other
+ * than that of sidereon_observables_options_init is refused.
  *
  * Safety: samples must be a live handle from
  * sidereon_precise_ephemeris_samples_from_samples; requests must point to count
@@ -69863,7 +69983,8 @@ enum SidereonStatus sidereon_prediction_quality_assess(const struct SidereonEphe
 /**
  * Measure continuity between two predictions over `span` for `satellites`
  * (`sidereon::prediction_quality::prediction_continuity`).
- * Pass NULL for `options` to use defaults.
+ * Pass NULL for `options` to use defaults. The report has no SISRE: SISRE weights
+ * other than the default are refused.
  * Release with `sidereon_prediction_continuity_report_free`.
  */
 enum SidereonStatus sidereon_prediction_quality_continuity(const struct SidereonEphemerisSourceRef *earlier,
@@ -70582,6 +70703,7 @@ enum SidereonStatus sidereon_reduced_orbit_drift_report_summary(const struct Sid
  * Evaluate reduced-orbit drift by sampling one satellite from an SP3 product.
  * Delegates to sidereon_core::orbit::drift_reduced_orbit_source. On success
  * writes a newly owned drift report handle.
+ * A step of the window at which the source has no position is an error.
  *
  * Safety: elements must point to a SidereonReducedOrbitElements; sp3 must be a
  * live handle; sat_id must be a null-terminated satellite token; options must
@@ -70598,6 +70720,7 @@ enum SidereonStatus sidereon_reduced_orbit_drift_sp3_source(const struct Sidereo
  * Evaluate reduced-orbit drift by sampling a TLE/SGP4 source in UTC. Delegates
  * to sidereon_core::orbit::drift_reduced_orbit_source. On success writes a newly
  * owned drift report handle.
+ * A step of the window at which the source has no position is an error.
  *
  * Safety: elements must point to a SidereonReducedOrbitElements; tle must be a
  * live handle; options must point to SidereonReducedOrbitSourceDriftOptions;
@@ -70667,6 +70790,7 @@ enum SidereonStatus sidereon_reduced_orbit_fit_piecewise(const struct SidereonEc
 /**
  * Fit a piecewise reduced-orbit model by sampling one satellite from an SP3
  * product. Delegates to sidereon_core::orbit::fit_piecewise_reduced_orbit_source.
+ * A step of the window at which the source has no position is an error.
  *
  * Safety: sp3 must be a live handle; sat_id must be a null-terminated
  * satellite token; options, out_piecewise, and out_stats must point to their
@@ -70682,6 +70806,7 @@ enum SidereonStatus sidereon_reduced_orbit_fit_piecewise_sp3_source(const struct
 /**
  * Fit a piecewise reduced-orbit model by sampling a TLE/SGP4 source in UTC.
  * Delegates to sidereon_core::orbit::fit_piecewise_reduced_orbit_source.
+ * A step of the window at which the source has no position is an error.
  *
  * Safety: tle must be a live handle; options, out_piecewise, and out_stats
  * must point to their documented storage.
@@ -70695,6 +70820,7 @@ enum SidereonStatus sidereon_reduced_orbit_fit_piecewise_tle_source(const struct
 /**
  * Fit a reduced-orbit model by sampling one satellite from an SP3 product.
  * Delegates to sidereon_core::orbit::fit_reduced_orbit_source.
+ * A step of the window at which the source has no position is an error.
  *
  * Safety: sp3 must be a live handle; sat_id must be a null-terminated satellite
  * token; options, out_elements, and out_stats must point to their documented
@@ -70709,6 +70835,7 @@ enum SidereonStatus sidereon_reduced_orbit_fit_sp3_source(const struct SidereonS
 /**
  * Fit a reduced-orbit model by sampling a TLE/SGP4 source in UTC. Delegates to
  * sidereon_core::orbit::fit_reduced_orbit_source.
+ * A step of the window at which the source has no position is an error.
  *
  * Safety: tle must be a live handle; options, out_elements, and out_stats must
  * point to their documented structs.
@@ -70736,6 +70863,7 @@ enum SidereonStatus sidereon_reduced_orbit_piecewise_drift(const struct Sidereon
  * Evaluate a piecewise model's drift by sampling one satellite from an SP3
  * product. Delegates to
  * sidereon_core::orbit::drift_piecewise_reduced_orbit_source.
+ * A step of the window at which the source has no position is an error.
  *
  * Safety: piecewise and sp3 must be live handles; sat_id must be a
  * null-terminated satellite token; options and out_report must point to their
@@ -70750,6 +70878,7 @@ enum SidereonStatus sidereon_reduced_orbit_piecewise_drift_sp3_source(const stru
 /**
  * Evaluate a piecewise model's drift by sampling a TLE/SGP4 source in UTC.
  * Delegates to sidereon_core::orbit::drift_piecewise_reduced_orbit_source.
+ * A step of the window at which the source has no position is an error.
  *
  * Safety: piecewise and tle must be live handles; options and out_report must
  * point to their documented storage.
@@ -77084,8 +77213,8 @@ enum SidereonStatus sidereon_satellite_constellation_satellite_count(const struc
  * Find the constellation satellites visible above min_elevation_deg from a
  * ground station at one UTC unix-microsecond instant, each with its catalog
  * number and topocentric az/el/range, sorted by elevation descending. The
- * constellation form of sidereon_visible_from_satellites. Per-satellite
- * propagation or frame failures are skipped. On success writes a newly owned
+ * constellation form of sidereon_visible_from_satellites. The error of a
+ * satellite that cannot be computed ends the call. On success writes a newly owned
  * handle to *out_visible. Release it with sidereon_visible_list_free, and read
  * it back with the sidereon_visible_list_* accessors.
  *
@@ -78572,7 +78701,8 @@ enum SidereonStatus sidereon_score_orbit_with_earth_orientation(const struct Sid
 
 /**
  * Score in the Earth-fixed triad with a Hermite reference derivative through
- * up to 11 records. Set options->triad to SIDEREON_TRIAD_VELOCITY_EARTH_FIXED.
+ * up to 11 records. Set options->triad to SIDEREON_TRIAD_VELOCITY_EARTH_FIXED and
+ * leave options->velocity_half_step_s at its default; another value is refused.
  *
  * Safety: source and reference are live. satellites points to count
  * NUL-terminated tokens. options is readable with live input arrays.
@@ -83661,6 +83791,8 @@ enum SidereonStatus sidereon_sp3_precise_interpolant_artifact_bytes(const struct
  * loaded SP3 product in one call, writing `out[i]` for `requests[i]`. Delegates to
  * sidereon_core::observables::predict_ranges. options may be NULL for the engine
  * defaults.
+ * options->carrier_hz is for Doppler shifts and is not read here: a value other
+ * than that of sidereon_observables_options_init is refused.
  *
  * Safety: sp3 must be a live handle; requests must point to count entries (each
  * with a valid sat_id); out must point to count writable entries (or be NULL
@@ -89425,8 +89557,8 @@ enum SidereonStatus sidereon_vertical_datum_label(uint32_t datum,
  * string of 1..=64 bytes (MAX_VISIBLE_ID_BYTES, excluding the NUL terminator);
  * an empty id, or one not NUL-terminated within 64 bytes, yields
  * SIDEREON_STATUS_INVALID_ARGUMENT, matching the other id-accepting entry
- * points. Per-satellite propagation or frame failures are skipped; the result
- * is sorted by elevation descending. On success writes a newly owned handle to
+ * points. The error of a satellite that cannot be computed ends the call; the
+ * result is sorted by elevation descending. On success writes a newly owned handle to
  * *out_visible. Release it with sidereon_visible_list_free.
  *
  * Safety: tles must point to count live TLE handle pointers; ids must point to

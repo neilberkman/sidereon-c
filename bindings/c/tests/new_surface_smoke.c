@@ -328,8 +328,11 @@ int main(int argc, char **argv) {
     CHECK_OK(sidereon_eclipse_seasons_count(seasons, &season_count));
     CHECK(season_count >= 1);
     SidereonGnssTurnSeasons *turns = NULL;
+    CHECK(sidereon_eclipse_season_gnss_turn_seasons(
+              law, traj, start_tdb, start_tdb + 200.0 * 86400.0, &s_opts, &turns) ==
+          SIDEREON_STATUS_INVALID_ARGUMENT);
     CHECK_OK(sidereon_eclipse_season_gnss_turn_seasons(
-        law, traj, start_tdb, start_tdb + 200.0 * 86400.0, &s_opts, &turns));
+        law, traj, start_tdb, start_tdb + 200.0 * 86400.0, NULL, &turns));
     const SidereonGnssAttitudeLaw *laws_arr[1] = {law};
     const SidereonOrbitAttitudeTrajectory *trajs_arr[1] = {traj};
     SidereonConstellationSeasons *c_seasons = NULL;

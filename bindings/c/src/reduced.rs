@@ -346,6 +346,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_fit(
 
 /// Fit a reduced-orbit model by sampling one satellite from an SP3 product.
 /// Delegates to sidereon_core::orbit::fit_reduced_orbit_source.
+/// A step of the window at which the source has no position is an error.
 ///
 /// Safety: sp3 must be a live handle; sat_id must be a null-terminated satellite
 /// token; options, out_elements, and out_stats must point to their documented
@@ -427,6 +428,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_fit_sp3_source(
 
 /// Fit a reduced-orbit model by sampling a TLE/SGP4 source in UTC. Delegates to
 /// sidereon_core::orbit::fit_reduced_orbit_source.
+/// A step of the window at which the source has no position is an error.
 ///
 /// Safety: tle must be a live handle; options, out_elements, and out_stats must
 /// point to their documented structs.
@@ -883,6 +885,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_drift(
 /// Evaluate reduced-orbit drift by sampling one satellite from an SP3 product.
 /// Delegates to sidereon_core::orbit::drift_reduced_orbit_source. On success
 /// writes a newly owned drift report handle.
+/// A step of the window at which the source has no position is an error.
 ///
 /// Safety: elements must point to a SidereonReducedOrbitElements; sp3 must be a
 /// live handle; sat_id must be a null-terminated satellite token; options must
@@ -958,6 +961,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_drift_sp3_source(
 /// Evaluate reduced-orbit drift by sampling a TLE/SGP4 source in UTC. Delegates
 /// to sidereon_core::orbit::drift_reduced_orbit_source. On success writes a newly
 /// owned drift report handle.
+/// A step of the window at which the source has no position is an error.
 ///
 /// Safety: elements must point to a SidereonReducedOrbitElements; tle must be a
 /// live handle; options must point to SidereonReducedOrbitSourceDriftOptions;
@@ -1612,6 +1616,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_piecewise_drift(
 
 /// Fit a piecewise reduced-orbit model by sampling one satellite from an SP3
 /// product. Delegates to sidereon_core::orbit::fit_piecewise_reduced_orbit_source.
+/// A step of the window at which the source has no position is an error.
 ///
 /// Safety: sp3 must be a live handle; sat_id must be a null-terminated
 /// satellite token; options, out_piecewise, and out_stats must point to their
@@ -1702,6 +1707,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_fit_piecewise_sp3_source(
 
 /// Fit a piecewise reduced-orbit model by sampling a TLE/SGP4 source in UTC.
 /// Delegates to sidereon_core::orbit::fit_piecewise_reduced_orbit_source.
+/// A step of the window at which the source has no position is an error.
 ///
 /// Safety: tle must be a live handle; options, out_piecewise, and out_stats
 /// must point to their documented storage.
@@ -1779,6 +1785,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_fit_piecewise_tle_source(
 /// Evaluate a piecewise model's drift by sampling one satellite from an SP3
 /// product. Delegates to
 /// sidereon_core::orbit::drift_piecewise_reduced_orbit_source.
+/// A step of the window at which the source has no position is an error.
 ///
 /// Safety: piecewise and sp3 must be live handles; sat_id must be a
 /// null-terminated satellite token; options and out_report must point to their
@@ -1852,6 +1859,7 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_piecewise_drift_sp3_source(
 
 /// Evaluate a piecewise model's drift by sampling a TLE/SGP4 source in UTC.
 /// Delegates to sidereon_core::orbit::drift_piecewise_reduced_orbit_source.
+/// A step of the window at which the source has no position is an error.
 ///
 /// Safety: piecewise and tle must be live handles; options and out_report must
 /// point to their documented storage.

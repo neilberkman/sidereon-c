@@ -127,7 +127,10 @@ pub struct SidereonPppObservation {
     pub glonass_channel: i8,
 }
 
-/// One static PPP epoch.
+/// One static PPP epoch. `civil`, the split Julian date and `t_rx_j2000_s` state one
+/// instant, within 1e-4 s; the first two can also be in another time scale of
+/// observation files (GPS time, UTC, BeiDou time or TAI). An epoch whose parts state
+/// different instants is refused.
 #[repr(C)]
 pub struct SidereonPppEpoch {
     /// Civil timestamp used by the PPP correction model.

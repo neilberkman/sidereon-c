@@ -1651,7 +1651,8 @@ pub unsafe extern "C" fn sidereon_sp3_clock_events(
 
 /// Detect phase jumps in one satellite's clock sample series
 /// (`sidereon::satellite_events::clock_series_jumps`). Release the timeline
-/// with `sidereon_satellite_timeline_free`.
+/// with `sidereon_satellite_timeline_free`. `options.satellites` other than all
+/// satellites is refused, because `sat_id` names the satellite.
 ///
 /// Safety: `sat_id` is a bounded null-terminated satellite token; `samples`
 /// points to `sample_count` readable `SidereonClockSample` rows (or is NULL
@@ -2439,6 +2440,8 @@ pub unsafe extern "C" fn sidereon_satellite_event_free(event: *mut SidereonSatel
 /// (`sidereon::satellite_events::post_event_broadcast_seed`).
 ///
 /// When `has_epoch_j2000_s` is false, evaluates at the selected data set's `toe`.
+/// `options.satellites` other than all satellites is refused, because the event names
+/// the satellite.
 ///
 /// Safety: `broadcast` and `event` must be live handles; `options` is readable
 /// or NULL for defaults; `out_seed` points to writable `SidereonPostEventSeed`

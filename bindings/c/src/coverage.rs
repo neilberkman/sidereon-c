@@ -259,8 +259,8 @@ pub unsafe extern "C" fn sidereon_coverage_grid_look_angle(
 }
 
 /// Copy the flattened visibility mask. Delegates to
-/// sidereon_core::astro::coverage::try_visible_mask. A threshold that is not finite is
-/// refused.
+/// sidereon_core::astro::coverage::try_visible_mask. A threshold that is not finite and
+/// a grid with a failed cell are refused.
 /// Deprecated: use sidereon_coverage_grid_try_visible_mask, which does the same.
 ///
 /// Safety: grid must be a live handle; out must point to len bool entries or be
@@ -317,8 +317,8 @@ pub unsafe extern "C" fn sidereon_coverage_grid_visible_mask(
 }
 
 /// Copy the per-station access counts. Delegates to
-/// sidereon_core::astro::coverage::try_access_counts. A threshold that is not finite is
-/// refused.
+/// sidereon_core::astro::coverage::try_access_counts. A threshold that is not finite and
+/// a grid with a failed cell are refused.
 /// Deprecated: use sidereon_coverage_grid_try_access_counts, which does the same.
 ///
 /// Safety: grid must be a live handle; out must point to len size_t entries or
@@ -374,9 +374,10 @@ pub unsafe extern "C" fn sidereon_coverage_grid_access_counts(
     )
 }
 
-/// Copy the per-station maximum successful elevation. Delegates to
-/// sidereon_core::astro::coverage::max_elevation. Stations without a successful
-/// cell are copied as NaN.
+/// Copy the largest elevation of each station, in degrees; NaN for a grid without
+/// satellites. A grid with a failed cell is refused with the error of that cell:
+/// `sidereon_coverage_grid_station_coverage` gives the largest elevation of the
+/// other satellites.
 ///
 /// Safety: grid must be a live handle; out must point to len double entries or
 /// be NULL when len is 0; out_written and out_required must point to size_t
@@ -390,7 +391,7 @@ pub unsafe extern "C" fn sidereon_coverage_grid_max_elevation_deg(
     out_required: *mut usize,
 ) -> SidereonStatus {
     clear_outputs!([out_written, out_required; out => len], [grid]);
-    ffi_boundary(
+    crate::engine_error::engine_error_operation_boundary(
         "sidereon_coverage_grid_max_elevation_deg",
         SidereonStatus::Panic,
         || {
@@ -404,7 +405,15 @@ pub unsafe extern "C" fn sidereon_coverage_grid_max_elevation_deg(
                 "sidereon_coverage_grid_max_elevation_deg",
                 "grid"
             ));
-            let values: Vec<f64> = coverage_max_elevation(&grid.inner)
+            let elevations = c_try!(
+                sidereon_core::astro::coverage::try_max_elevation(&grid.inner).map_err(|error| {
+                    crate::tle::map_look_angle_error(
+                        "sidereon_coverage_grid_max_elevation_deg",
+                        error,
+                    )
+                })
+            );
+            let values: Vec<f64> = elevations
                 .into_iter()
                 .map(|value| value.unwrap_or(f64::NAN))
                 .collect();
@@ -422,6 +431,128 @@ pub unsafe extern "C" fn sidereon_coverage_grid_max_elevation_deg(
     )
 }
 
+/// Whether a satellite of a coverage grid is visible from a station.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidereonCoverageVisibility {
+    /// The satellite stands below the threshold.
+    NotVisible = 0,
+    /// The satellite stands at the threshold or above it.
+    Visible = 1,
+    /// The cell has no look angle.
+    /// `sidereon_coverage_grid_look_angle_error_payload` gives the reason.
+    Failed = 2,
+}
+
+/// The satellites one station sees.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonStationCoverage {
+    /// Number of satellites at the threshold or above it.
+    pub visible: usize,
+    /// Number of satellites without a look angle, which are in neither of the
+    /// other values.
+    pub failed: usize,
+    /// Whether at least one satellite has a look angle.
+    pub has_max_elevation_deg: bool,
+    /// Largest elevation, in degrees.
+    pub max_elevation_deg: f64,
+}
+
+/// Copy a `SidereonCoverageVisibility` for each satellite and station, one row of
+/// stations after another as in `sidereon_coverage_grid_visible_mask`. A cell that
+/// failed does not hide the others. A threshold that is not finite is refused.
+///
+/// Safety: grid must be a live handle; out must point to len uint32_t entries or be
+/// NULL when len is 0; out_written and out_required must point to size_t values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_coverage_grid_visible_outcomes(
+    grid: *const SidereonCoverageGrid,
+    min_elevation_deg: f64,
+    out: *mut u32,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_coverage_grid_visible_outcomes";
+    clear_outputs!([out_written, out_required; out => len], [grid]);
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let grid = c_try!(require_ref(grid, OP, "grid"));
+        let rows = c_try!(sidereon_core::astro::coverage::visible_outcomes(
+            &grid.inner,
+            min_elevation_deg
+        )
+        .map_err(|error| crate::tle::map_look_angle_error(OP, error)));
+        let values: Vec<u32> = rows
+            .into_iter()
+            .flatten()
+            .map(|cell| match cell {
+                Ok(false) => SidereonCoverageVisibility::NotVisible as u32,
+                Ok(true) => SidereonCoverageVisibility::Visible as u32,
+                Err(_) => SidereonCoverageVisibility::Failed as u32,
+            })
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &values,
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy the coverage of each station: the visible satellites, the failed ones and
+/// the largest elevation. A cell that failed does not hide the others. A threshold
+/// that is not finite is refused.
+///
+/// Safety: grid must be a live handle; out must point to len entries or be NULL when
+/// len is 0; out_written and out_required must point to size_t values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_coverage_grid_station_coverage(
+    grid: *const SidereonCoverageGrid,
+    min_elevation_deg: f64,
+    out: *mut SidereonStationCoverage,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_coverage_grid_station_coverage";
+    clear_outputs!([out_written, out_required; out => len], [grid]);
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let grid = c_try!(require_ref(grid, OP, "grid"));
+        let stations = c_try!(sidereon_core::astro::coverage::station_coverage(
+            &grid.inner,
+            min_elevation_deg
+        )
+        .map_err(|error| crate::tle::map_look_angle_error(OP, error)));
+        let values: Vec<SidereonStationCoverage> = stations
+            .iter()
+            .map(|station| SidereonStationCoverage {
+                visible: station.visible,
+                failed: station.failed.len(),
+                has_max_elevation_deg: station.max_elevation_deg.is_some(),
+                max_elevation_deg: station.max_elevation_deg.unwrap_or(0.0),
+            })
+            .collect();
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out",
+            &values,
+            out,
+            len,
+            out_written,
+            out_required
+        ));
+        SidereonStatus::Ok
+    })
+}
+
 /// Release a coverage grid handle. Passing NULL is a no-op.
 ///
 /// Safety: grid must be NULL or a live handle from
@@ -433,7 +564,9 @@ pub unsafe extern "C" fn sidereon_coverage_grid_free(grid: *mut SidereonCoverage
     });
 }
 
-/// Checked coverage operation; rejects non-finite thresholds and invalid grids.
+/// Checked coverage operation; rejects non-finite thresholds, invalid grids and grids
+/// with a failed cell. `sidereon_coverage_grid_station_coverage` and
+/// `sidereon_coverage_grid_visible_outcomes` keep the other satellites.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_coverage_grid_try_visible_mask(
     grid: *const SidereonCoverageGrid,
@@ -495,7 +628,9 @@ pub unsafe extern "C" fn sidereon_coverage_grid_try_visible_mask(
     )
 }
 
-/// Checked coverage operation; rejects non-finite thresholds and invalid grids.
+/// Checked coverage operation; rejects non-finite thresholds, invalid grids and grids
+/// with a failed cell. `sidereon_coverage_grid_station_coverage` and
+/// `sidereon_coverage_grid_visible_outcomes` keep the other satellites.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_coverage_grid_try_access_counts(
     grid: *const SidereonCoverageGrid,
@@ -559,6 +694,122 @@ pub unsafe extern "C" fn sidereon_coverage_grid_try_access_counts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_cell_is_an_error_of_the_grid_and_a_state_of_its_own_in_the_outcomes() {
+        let look = |elevation_deg| {
+            Ok(LookAngle {
+                azimuth_deg: 10.0,
+                elevation_deg,
+                range_km: 1_000.0,
+            })
+        };
+        let failed = || {
+            Err(LookAngleError::InvalidInput {
+                field: "ground_station.latitude_deg",
+                reason: "out of range",
+            })
+        };
+        let grid = SidereonCoverageGrid {
+            inner: vec![vec![look(20.0), failed()], vec![look(4.0), look(30.0)]],
+            station_count: 2,
+        };
+        let (mut written, mut required) = (9, 9);
+        unsafe {
+            let mut elevation = [1.0; 2];
+            assert_eq!(
+                sidereon_coverage_grid_max_elevation_deg(
+                    &grid,
+                    elevation.as_mut_ptr(),
+                    2,
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!((written, required), (0, 0));
+            let (_, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+            assert!(payload.contains("ground_station.latitude_deg"), "{payload}");
+            let mut mask = [true; 4];
+            assert_eq!(
+                sidereon_coverage_grid_try_visible_mask(
+                    &grid,
+                    5.0,
+                    mask.as_mut_ptr(),
+                    4,
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            let mut counts = [7usize; 2];
+            assert_eq!(
+                sidereon_coverage_grid_try_access_counts(
+                    &grid,
+                    5.0,
+                    counts.as_mut_ptr(),
+                    2,
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::InvalidArgument
+            );
+
+            let mut outcomes = [9u32; 4];
+            assert_eq!(
+                sidereon_coverage_grid_visible_outcomes(
+                    &grid,
+                    5.0,
+                    outcomes.as_mut_ptr(),
+                    4,
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!((written, required, outcomes), (4, 4, [1, 2, 0, 1]));
+            let mut stations = [SidereonStationCoverage::default(); 2];
+            assert_eq!(
+                sidereon_coverage_grid_station_coverage(
+                    &grid,
+                    5.0,
+                    stations.as_mut_ptr(),
+                    2,
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                stations,
+                [
+                    SidereonStationCoverage {
+                        visible: 1,
+                        failed: 0,
+                        has_max_elevation_deg: true,
+                        max_elevation_deg: 20.0,
+                    },
+                    SidereonStationCoverage {
+                        visible: 1,
+                        failed: 1,
+                        has_max_elevation_deg: true,
+                        max_elevation_deg: 30.0,
+                    },
+                ]
+            );
+            assert_eq!(
+                sidereon_coverage_grid_station_coverage(
+                    &grid,
+                    f64::NAN,
+                    stations.as_mut_ptr(),
+                    2,
+                    &mut written,
+                    &mut required
+                ),
+                SidereonStatus::InvalidArgument
+            );
+        }
+    }
 
     #[test]
     fn coverage_cell_error_payload_is_complete_and_owned_by_grid() {

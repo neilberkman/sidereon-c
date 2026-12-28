@@ -97,7 +97,7 @@ fn visibility_systems() {
         let receiver = [4_075_580.0, 931_854.0, 4_801_568.0];
         let gps = [SidereonGnssSystem::Gps as u32];
         let (mut written, mut required) = (0, 0);
-        let mut epochs = [0.0; 200];
+        let mut epochs = [0.0; 300];
         assert_eq!(
             sidereon_sp3_epochs_j2000_seconds(
                 sp3,
@@ -244,11 +244,18 @@ fn event_satellites() {
             });
             done(&|out| sidereon_sp3_clock_events(products.as_ptr(), 1, &clock, out));
             done(&|out| sidereon_broadcast_events(broadcast, &navigation, out));
+            // A series and an event name their satellite: a list is refused, too.
+            let empty = statuses[0] == SidereonStatus::InvalidArgument;
+            let mut one_satellite = Vec::new();
             let mut done = |status| {
                 if status == SidereonStatus::InvalidArgument {
-                    last_error_says("satellites.satellites must not be empty");
+                    last_error_says(if empty {
+                        "satellites.satellites must not be empty"
+                    } else {
+                        "satellites: not read"
+                    });
                 }
-                statuses.push(status);
+                one_satellite.push(status);
             };
             let mut timeline = ptr::null_mut();
             done(sidereon_clock_series_jumps(
@@ -268,7 +275,7 @@ fn event_satellites() {
                 &navigation,
                 seed.as_mut_ptr(),
             ));
-            statuses
+            (statuses, one_satellite)
         };
         for (satellites, satellite_count, expected) in [
             (&token as *const _, 1, SidereonStatus::Ok),
@@ -276,14 +283,23 @@ fn event_satellites() {
             (ptr::null(), 0, SidereonStatus::InvalidArgument),
             (ptr::null(), 1, SidereonStatus::NullPointer),
         ] {
-            let statuses = search(SidereonSatelliteSelection {
+            let (statuses, one_satellite) = search(SidereonSatelliteSelection {
                 kind: SidereonSatelliteSelectionKind::Satellites as u32,
                 satellites,
                 satellite_count,
                 ..sidereon_satellite_selection_default()
             });
-            assert_eq!(statuses, [expected; 7]);
+            assert_eq!(statuses, [expected; 5]);
+            let refused = if expected == SidereonStatus::Ok {
+                SidereonStatus::InvalidArgument
+            } else {
+                expected
+            };
+            assert_eq!(one_satellite, [refused; 2]);
         }
+        let (statuses, one_satellite) = search(sidereon_satellite_selection_default());
+        assert_eq!(statuses, [SidereonStatus::Ok; 5]);
+        assert_eq!(one_satellite, [SidereonStatus::Ok; 2]);
         sidereon_satellite_event_free(event);
         sidereon_broadcast_ephemeris_free(broadcast);
         sidereon_sp3_free(sp3);

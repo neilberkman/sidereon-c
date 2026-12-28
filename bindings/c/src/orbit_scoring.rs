@@ -1161,7 +1161,8 @@ pub unsafe extern "C" fn sidereon_score_orbit_with_earth_orientation(
 }
 
 /// Score in the Earth-fixed triad with a Hermite reference derivative through
-/// up to 11 records. Set options->triad to SIDEREON_TRIAD_VELOCITY_EARTH_FIXED.
+/// up to 11 records. Set options->triad to SIDEREON_TRIAD_VELOCITY_EARTH_FIXED and
+/// leave options->velocity_half_step_s at its default; another value is refused.
 ///
 /// Safety: source and reference are live. satellites points to count
 /// NUL-terminated tokens. options is readable with live input arrays.
