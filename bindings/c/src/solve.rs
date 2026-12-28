@@ -5493,10 +5493,8 @@ mod tests {
         const C_LIGHT: f64 = 299_792_458.0;
 
         let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let sp3_bytes = std::fs::read(
-            manifest.join("tests/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"),
-        )
-        .expect("read SP3");
+        let sp3_bytes =
+            std::fs::read(manifest.join("tests/fixtures/sp3/igs21114.sp3")).expect("read SP3");
         let nav_bytes =
             std::fs::read(manifest.join("tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
                 .expect("read NAV");
@@ -5535,7 +5533,7 @@ mod tests {
             let rx_ecef = [3_582_105.29, 532_589.73, 5_232_754.81];
             let rx_clock_m = 12.5;
             let sats: Vec<String> = (1u8..=32).map(|p| format!("G{p:02}")).collect();
-            let base_t = 646_329_600.0; // 2020-06-25 00:00:00 GPST
+            let base_t = 646_329_600.0; // 2020-06-25 04:00:00 GPST
             let jd_whole = 2_459_025.5;
             let wl_m = 0.106_953_378_142_146_7;
 
@@ -5550,7 +5548,7 @@ mod tests {
                     year: 2020,
                     month: 6,
                     day: 25,
-                    hour: 0,
+                    hour: 4,
                     minute: (step as u8) / 2,
                     second: ((step % 2) as f64) * 30.0,
                 };
@@ -5625,7 +5623,7 @@ mod tests {
                 core_epochs.push(PppFloatEpoch {
                     epoch: civil,
                     jd_whole,
-                    jd_fraction: dt / 86_400.0,
+                    jd_fraction: (4.0 * 3_600.0 + dt) / 86_400.0,
                     t_rx_j2000_s: t_rx,
                     observations: obs_core,
                 });

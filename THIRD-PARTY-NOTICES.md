@@ -321,3 +321,15 @@ supply embedded reference tables and test data; no source code was copied:
   - `qgeoidcol2023_deg_window.isg`: small window cut from Q. Liu, M. Schmidt,
     L. Sánchez, L. Moisés, and D. Cortez (2023), `QGeoidCOL2023`, GFZ Data
     Services / ISG (`doi:10.5880/isg.2023.007`), licensed under CC BY 4.0.
+- `bindings/c/tests/fixtures/sp3/igs21114.sp3`: the final orbit combination of the
+  International GNSS Service (IGS) for 2020-06-25, from
+  `http://garner.ucsd.edu/pub/products/2111/igs21114.sp3.Z`, decompressed and
+  otherwise unchanged (SHA-256
+  `9aee9d7db35a381f1c39435d7b707bd5cefe61d552bdd146ed915b09ba6f7b29`). The products
+  of the IGS are open under its terms of use, with attribution.
+- `bindings/c/tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3`: numerically
+  integrated orbits for 2020-06-25, no product of an analysis center. The GPS orbits and
+  clocks are fitted to the final combination of the IGS (`igs21114.sp3`, `igs21115.sp3`
+  and `igs21114.clk`), those of the other systems to the broadcast file
+  `BRDC00WRD_R_20201770000_01D_MN.rnx`, with the Earth rotation of `igs21117.erp`, all
+  from `https://igs.bkg.bund.de/root_ftp/IGS`.

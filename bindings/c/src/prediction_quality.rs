@@ -989,10 +989,8 @@ mod tests {
     #[test]
     fn assess_and_continuity_match_engine_bit_exact_on_public_sp3_and_nav() {
         let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let sp3_bytes = std::fs::read(
-            manifest.join("tests/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"),
-        )
-        .expect("read SP3");
+        let sp3_bytes =
+            std::fs::read(manifest.join("tests/fixtures/sp3/igs21114.sp3")).expect("read SP3");
         let nav_bytes =
             std::fs::read(manifest.join("tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
                 .expect("read NAV");

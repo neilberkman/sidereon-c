@@ -26,7 +26,7 @@ if [[ "${actual_provenance_fixture_sha256}" != "${provenance_fixture_sha256}" ]]
 fi
 sp3_path="${fixtures}/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3"
 sp3_surface_path="${fixtures}/sp3/IGS0OPSFIN_20261200945_02H30M_15M_ORB.SP3"
-ppp_sp3_path="${fixtures}/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
+ppp_sp3_path="${fixtures}/sp3/made_up_day_20201770000_01D_05M.sp3"
 spk_path="${fixtures}/spk/horizons_eros_type21.bsp"
 antex_path="${fixtures}/antex/igs20_wettzell_trim.atx"
 ionex_path="${fixtures}/ionex/synthetic_2map_7x7.20i"
@@ -39,7 +39,7 @@ algo_rnx_path="${fixtures}/obs/algo0010_2015001_v1_trim.rnx"
 # SP3 the staleness layer degrades to. The 2026 "wrong epoch" SP3 reuses
 # sp3_surface_path above.
 nav_path="${fixtures}/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"
-precise_sp3_path="${fixtures}/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"
+precise_sp3_path="${fixtures}/sp3/igs21114.sp3"
 prior_sp3_path="${fixtures}/sp3/GAP_G01_20201760000_15M.sp3"
 # CCSDS navigation data messages: the canonical OEM/OPM KVN and XML fixtures,
 # exercised by the reader/writer round-trip program below.
@@ -66,9 +66,9 @@ fi
 observe_spk_path="${local_core_fixtures}/almanac/almanac_de421.spk"
 dted_root_path="${local_core_fixtures}/dted/tiles"
 dted_tile_path="${dted_root_path}/n36_w107_1arc_v3.dt2"
-dcb_path="${local_core_fixtures}/bias/P1C1_RINEX.DCB"
-bias_gz_path="${local_core_fixtures}/bias/COD0OPSFIN_20261330000_01D_01D_OSB.BIA.gz"
-rtk_sp3_path="${local_core_fixtures}/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
+dcb_path="${local_core_fixtures}/bias/made_up_p1c1_202606.dcb"
+bias_gz_path="${local_core_fixtures}/bias/made_up_osb_202606.bia.gz"
+rtk_sp3_path="${local_core_fixtures}/sp3/made_up_day_20201770000_01D_05M.sp3"
 wtzr_obs_path="${local_core_fixtures}/obs/WTZR00DEU_R_20201770000_01D_30S_MO_120epoch.rnx"
 wtzz_obs_path="${local_core_fixtures}/obs/WTZZ00DEU_R_20201770000_01D_30S_MO_120epoch.rnx"
 
@@ -734,7 +734,7 @@ done
     "${local_core_fixtures}/icgem/synthetic_icgem2.gfc"
 "${target_dir}/orbit_estimates_smoke" "${ppp_sp3_path}"
 "${target_dir}/gnss_attitude_smoke" \
-    "${here}/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3" \
+    "${here}/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3" \
     "${here}/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx" \
     "${local_core_fixtures}/bodies/de440/lnxp1990.440"
 "${target_dir}/orbit_contracts_smoke" \
@@ -789,7 +789,7 @@ echo "== running release_47_smoke program =="
     "${fixtures}/geoid/geoid18_prvi_window.gtx" \
     "${fixtures}/geoid/nrcan_ht2_nodata_window.gtx" \
     "${fixtures}/gnss_almanac/navcen_2026_w402.al3" \
-    "${fixtures}/igs_erp/jpl10007.erp" \
+    "${fixtures}/igs_erp/made_up_ut1r_lodr_1000.erp" \
     "${fixtures}/eop/finals2000A_daily_excerpt.txt" \
     "${fixtures}/eop/eopc04_20_excerpt.txt" \
     "${fixtures}/eop/iers_leap-seconds.list" \

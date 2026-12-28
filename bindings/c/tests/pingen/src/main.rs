@@ -197,10 +197,8 @@ fn static_reference_options(reference_m: [f64; 3]) -> StaticReferenceStationRine
 fn main() {
     let core = core_fixtures();
     let sp3 = Sp3::parse(
-        &std::fs::read(format!(
-            "{core}/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3"
-        ))
-        .expect("read RTK SP3"),
+        &std::fs::read(format!("{core}/sp3/made_up_day_20201770000_01D_05M.sp3"))
+            .expect("read RTK SP3"),
     )
     .expect("parse RTK SP3");
     let base = RinexObs::parse(&read(&format!(

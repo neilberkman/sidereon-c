@@ -1270,8 +1270,8 @@ mod tests {
     }
 
     fn fixture_sp3() -> Sp3 {
-        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3");
+        let path =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sp3/igs21114.sp3");
         let bytes = fs::read(path).expect("read SP3 fixture");
         Sp3::parse(&bytes).expect("parse SP3")
     }

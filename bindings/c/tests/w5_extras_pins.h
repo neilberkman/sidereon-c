@@ -212,7 +212,7 @@ static const uint64_t W5_EXTRAS_G01_MID_CLOCK_S_BITS = UINT64_C(0x3ef06410e60d9e
 #define W5_EXTRAS_DGNSS_CORRECTED_COUNT (1)
 #define W5_EXTRAS_DGNSS_DROPPED_COUNT (0)
 
-/* broadcast_comparison::compare and compare_window for G01 at the COD SP3
+/* broadcast_comparison::compare and compare_window for G01 at the IGS SP3
  * middle epoch, as test_broadcast_comparison forms the epochs.
  */
 #define W5_EXTRAS_COMPARE_OK (true)

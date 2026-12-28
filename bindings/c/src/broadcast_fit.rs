@@ -639,8 +639,8 @@ mod tests {
 
     #[test]
     fn broadcast_fit_lnav_cnav_accuracy_and_quantize_match_engine_bit_exact() {
-        let sp3_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3");
+        let sp3_path =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sp3/igs21114.sp3");
         let sp3_bytes = std::fs::read(&sp3_path).expect("read SP3");
 
         unsafe {

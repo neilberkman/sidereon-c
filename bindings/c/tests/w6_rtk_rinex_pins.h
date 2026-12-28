@@ -13,13 +13,13 @@
 /* Core 4.0.0 uses RTKLIB ecef2pos/satazel arithmetic for elevation-weighted RTK. */
 /* Single-frequency static RINEX RTK baseline. A part of a split arc with one
 epoch is left out (SIDEREON_DEFAULT_RTK_MIN_AMBIGUITY_EPOCHS). */
-static const uint64_t W6_RTKR_STATIC_FLOAT_BASELINE_BITS[3] = { UINT64_C(0xbfef8dac40875ee2), UINT64_C(0xbfe528ffe2295ea5), UINT64_C(0x3ff117af57d21c87) };
-static const uint64_t W6_RTKR_STATIC_FIXED_BASELINE_BITS[3] = { UINT64_C(0xbfef8964067c85d3), UINT64_C(0xbfe4e3dfa9414103), UINT64_C(0x3ff115e5ae88c919) };
+static const uint64_t W6_RTKR_STATIC_FLOAT_BASELINE_BITS[3] = { UINT64_C(0xbfef8dac45d29be8), UINT64_C(0xbfe528ffe86fd797), UINT64_C(0x3ff117af58730d76) };
+static const uint64_t W6_RTKR_STATIC_FIXED_BASELINE_BITS[3] = { UINT64_C(0xbfef896405776261), UINT64_C(0xbfe4e3dfad9d7152), UINT64_C(0x3ff115e5ac3b6934) };
 #define W6_RTKR_STATIC_AMBIGUITY_COUNT ((size_t)10)
 #define W6_RTKR_STATIC_N_OBSERVATIONS ((size_t)2056)
 #define W6_RTKR_STATIC_INTEGER_STATUS SIDEREON_RTK_INTEGER_STATUS_NOT_FIXED
 #define W6_RTKR_STATIC_HAS_RATIO true
-static const uint64_t W6_RTKR_STATIC_RATIO_BITS = UINT64_C(0x4004645ca72f79b2);
+static const uint64_t W6_RTKR_STATIC_RATIO_BITS = UINT64_C(0x4004645bd9d1309a);
 #define W6_RTKR_STATIC_SPLIT_ARC_COUNT ((size_t)4)
 #define W6_RTKR_STATIC_AMBIGUITY_ID_COUNT ((size_t)10)
 /* Static reference-station metadata, first diagnostic and mode report. */
@@ -44,13 +44,13 @@ static const uint64_t W6_RTKR_STATIC_RATIO_BITS = UINT64_C(0x4004645ca72f79b2);
 #define W6_RTKR_REF_REPORT0_USED_MEASUREMENTS ((size_t)432)
 #define W6_RTKR_REF_REPORT0_HAS_ERROR false
 /* Wide-lane-fixed static RINEX RTK baseline and metadata. */
-static const uint64_t W6_RTKR_WL_FLOAT_BASELINE_BITS[3] = { UINT64_C(0xbfefe0fc5ff232b2), UINT64_C(0xbfe5c58f077ef064), UINT64_C(0x3ff106a86ddbe225) };
-static const uint64_t W6_RTKR_WL_FIXED_BASELINE_BITS[3] = { UINT64_C(0xbfef6be70a957d66), UINT64_C(0xbfe4d1177a7c43e5), UINT64_C(0x3ff0ff8c16d6988c) };
+static const uint64_t W6_RTKR_WL_FLOAT_BASELINE_BITS[3] = { UINT64_C(0xbfefe0fc6736c197), UINT64_C(0xbfe5c58f0ed9f5ed), UINT64_C(0x3ff106a86dfd10c6) };
+static const uint64_t W6_RTKR_WL_FIXED_BASELINE_BITS[3] = { UINT64_C(0xbfef6be7099271ab), UINT64_C(0xbfe4d1177ef62b72), UINT64_C(0x3ff0ff8c150915c5) };
 #define W6_RTKR_WL_AMBIGUITY_COUNT ((size_t)7)
 #define W6_RTKR_WL_N_OBSERVATIONS ((size_t)1608)
 #define W6_RTKR_WL_INTEGER_STATUS SIDEREON_RTK_INTEGER_STATUS_FIXED
 #define W6_RTKR_WL_HAS_RATIO true
-static const uint64_t W6_RTKR_WL_RATIO_BITS = UINT64_C(0x4031728f511993e8);
+static const uint64_t W6_RTKR_WL_RATIO_BITS = UINT64_C(0x4031728eb198fb5b);
 #define W6_RTKR_WL_FIXED true
 #define W6_RTKR_WL_AMBIGUITY_CYCLE_COUNT ((size_t)7)
 

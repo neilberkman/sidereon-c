@@ -242,7 +242,7 @@ fn main() {
     );
 
     let product = Sp3::parse(&read_bytes(&format!(
-        "{}/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3",
+        "{}/sp3/made_up_day_20201770000_01D_05M.sp3",
         core_fixtures(),
     )))
     .unwrap();

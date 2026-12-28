@@ -28,8 +28,7 @@ pub(crate) fn last_error_says(expected: &str) {
 }
 
 unsafe fn load_sp3() -> *mut SidereonSp3 {
-    let bytes =
-        include_bytes!("../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3");
+    let bytes = include_bytes!("../tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3");
     let mut sp3 = ptr::null_mut();
     assert_eq!(
         sidereon_sp3_load(bytes.as_ptr(), bytes.len(), &mut sp3),

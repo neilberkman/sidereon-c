@@ -11,8 +11,8 @@
 
 /* WTZR/WTZZ single-frequency RINEX RTK arc, epoch 0, G05: the base and
  * rover transmit-time satellite positions (ECEF metres). */
-static const uint64_t PIN_RTK_BASE_G05_POSITION_BITS[3] = { UINT64_C(0x41737544d6a7cc91), UINT64_C(0xc151590275e5541a), UINT64_C(0x416f3456ed5737f8) };
-static const uint64_t PIN_RTK_ROVER_G05_POSITION_BITS[3] = { UINT64_C(0x41737544d18f90bc), UINT64_C(0xc15159028007c7a7), UINT64_C(0x416f3456f86ff662) };
+static const uint64_t PIN_RTK_BASE_G05_POSITION_BITS[3] = { UINT64_C(0x41737544d84998dd), UINT64_C(0xc15159027cdf47cd), UINT64_C(0x416f3456eaf0cfc4) };
+static const uint64_t PIN_RTK_ROVER_G05_POSITION_BITS[3] = { UINT64_C(0x41737544d3315d05), UINT64_C(0xc15159028701bb6a), UINT64_C(0x416f3456f6098e2a) };
 
 /* Core 4.0.0 uses RTKLIB ecef2pos/satazel arithmetic for elevation-weighted RTK. */
 /* WTZR/WTZZ carrier static reference-station solve (rtk_rinex_smoke.c):
@@ -20,10 +20,10 @@ static const uint64_t PIN_RTK_ROVER_G05_POSITION_BITS[3] = { UINT64_C(0x41737544
  * and baseline (ECEF metres), position covariance (ECEF square metres,
  * row-major). */
 static const uint64_t PIN_STATIC_REFERENCE_ARP_BITS[3] = { UINT64_C(0x414f181e2da372f7), UINT64_C(0x412c701c211f4e38), UINT64_C(0x415251081565efd8) };
-static const uint64_t PIN_STATIC_REFERENCE_RATIO_BITS = UINT64_C(0x4055ce633809be78);
-static const uint64_t PIN_STATIC_REFERENCE_POSITION_BITS[3] = { UINT64_C(0x414f181daf5f86d6), UINT64_C(0x412c701ad35a97e1), UINT64_C(0x4152510859bc8a80) };
-static const uint64_t PIN_STATIC_REFERENCE_BASELINE_BITS[3] = { UINT64_C(0xbfef90fb085eb16a), UINT64_C(0xbfe4dc4b656f7d82), UINT64_C(0x3ff115a6aa094e23) };
-static const uint64_t PIN_STATIC_REFERENCE_COVARIANCE_BITS[9] = { UINT64_C(0x3f04714c2259df90), UINT64_C(0x3eded4741ff020e0), UINT64_C(0x3ef2f6943aef19b3), UINT64_C(0x3eded4741ff020e1), UINT64_C(0x3eec2a218ba73145), UINT64_C(0x3ed80783fb1f3aca), UINT64_C(0x3ef2f6943aef19b4), UINT64_C(0x3ed80783fb1f3aca), UINT64_C(0x3f090f6527135012) };
+static const uint64_t PIN_STATIC_REFERENCE_RATIO_BITS = UINT64_C(0x4055ce67e8c041a8);
+static const uint64_t PIN_STATIC_REFERENCE_POSITION_BITS[3] = { UINT64_C(0x414f181daf5f86dd), UINT64_C(0x412c701ad35a9796), UINT64_C(0x4152510859bc8a78) };
+static const uint64_t PIN_STATIC_REFERENCE_BASELINE_BITS[3] = { UINT64_C(0xbfef90fb06796397), UINT64_C(0xbfe4dc4b6a259683), UINT64_C(0x3ff115a6a80f4fbe) };
+static const uint64_t PIN_STATIC_REFERENCE_COVARIANCE_BITS[9] = { UINT64_C(0x3f04714c23b30c59), UINT64_C(0x3eded4742c775f3d), UINT64_C(0x3ef2f6943fb0e4a3), UINT64_C(0x3eded4742c775f3d), UINT64_C(0x3eec2a218e9d1303), UINT64_C(0x3ed80783f65de99a), UINT64_C(0x3ef2f6943fb0e4a3), UINT64_C(0x3ed80783f65de999), UINT64_C(0x3f090f65242afa0f) };
 
 /* domain018 synthetic scenario, first observation row. */
 static const uint64_t PIN_SCENARIO_PSEUDORANGE_M_BITS = UINT64_C(0x41733f384e5d34c4);

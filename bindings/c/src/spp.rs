@@ -8808,10 +8808,9 @@ mod galileo_tests {
         use std::mem::MaybeUninit;
 
         let manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let sp3_bytes = std::fs::read(
-            manifest.join("tests/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"),
-        )
-        .expect("read SP3");
+        let sp3_bytes =
+            std::fs::read(manifest.join("tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"))
+                .expect("read SP3");
         let nav_bytes =
             std::fs::read(manifest.join("tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
                 .expect("read NAV");
@@ -8996,10 +8995,9 @@ mod galileo_tests {
         use std::mem::MaybeUninit;
 
         let manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let sp3_bytes = std::fs::read(
-            manifest.join("tests/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"),
-        )
-        .expect("read SP3");
+        let sp3_bytes =
+            std::fs::read(manifest.join("tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3"))
+                .expect("read SP3");
         let nav_bytes =
             std::fs::read(manifest.join("tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx"))
                 .expect("read NAV");
@@ -9853,8 +9851,7 @@ fn spp_and_broadcast_doppler_velocity_v2_match_engine() {
         DopplerVelocityOptions,
     };
 
-    let sp3_text =
-        include_str!("../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3");
+    let sp3_text = include_str!("../tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3");
     let nav_text = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
     let obs_text =
         include_str!("../tests/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx");
@@ -10046,8 +10043,7 @@ fn doppler_velocity_solves_apply_a_stated_policy() {
         DopplerVelocityOptions,
     };
 
-    let sp3_text =
-        include_str!("../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3");
+    let sp3_text = include_str!("../tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3");
     let nav_text = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
     let obs_text =
         include_str!("../tests/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx");
@@ -11893,8 +11889,7 @@ fn fallback_v2_applies_models_policy_and_broadcast_inputs() {
         solve_with_fallback_with_options, FallbackOptions, SolvePolicy,
     };
 
-    let sp3_text =
-        include_str!("../tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3");
+    let sp3_text = include_str!("../tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3");
     let nav_text = include_str!("../tests/fixtures/nav/ESBC00DNK_R_20201770000_01D_MN.rnx");
     let obs_text =
         include_str!("../tests/fixtures/obs/ESBC00DNK_R_20201770000_01D_30S_MO_trim.rnx");

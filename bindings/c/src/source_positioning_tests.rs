@@ -925,7 +925,7 @@ fn observables_and_geometry_follow_the_product() {
 
 #[test]
 fn rinex_baselines_follow_the_product() {
-    let sp3 = product("tests/fixtures/sp3/GBM0MGXRAP_20201770000_01D_05M_ORB_120epoch.sp3");
+    let sp3 = product("tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3");
     let load = |path| unsafe {
         let bytes = fixture(path);
         let mut obs: *mut SidereonRinexObs = ptr::null_mut();

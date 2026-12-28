@@ -1832,7 +1832,7 @@ mod broadcast_fde_v2_tests {
         // entry points, and so does a coarse search. Contradicting limits are refused.
         let sp3_bytes = std::fs::read(
             std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures/sp3/COD0MGXFIN_20201770000_01D_05M_ORB.SP3"),
+                .join("tests/fixtures/sp3/igs21114.sp3"),
         )
         .expect("read SP3");
         let mut sp3: *mut SidereonSp3 = ptr::null_mut();
