@@ -3219,8 +3219,9 @@ pub unsafe extern "C" fn sidereon_rinex_glonass_records_skipped_item(
     )
 }
 
-/// Parse RINEX NAV-header ionosphere corrections into a fixed, presence-tagged
-/// value. Empty headers are valid and return all presence flags false.
+/// Read the ionosphere coefficients of a RINEX navigation file into a fixed,
+/// presence-tagged value, as `SidereonIonoCorrections` describes them. A file
+/// without any is valid and returns all presence flags false.
 ///
 /// Safety: data points to len readable UTF-8 bytes; out points to a writable
 /// SidereonIonoCorrections.

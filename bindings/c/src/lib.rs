@@ -920,6 +920,8 @@ mod antenna;
 mod antex;
 mod araim;
 mod atmosphere;
+#[cfg(test)]
+mod beidou_broadcast_set_tests;
 mod bias;
 mod blq;
 mod body_frames;
@@ -992,6 +994,8 @@ mod orbit_parameters;
 mod orbit_scoring;
 #[cfg(test)]
 mod output_initialization_tests;
+#[cfg(test)]
+mod pass_window_tests;
 mod ppp;
 mod ppp_cycle_slip;
 mod ppp_filter;
@@ -1978,7 +1982,17 @@ unsafe fn parse_bounded_c_string(
         set_last_error(format!("{fn_name}: null {arg_name}"));
         return Err(SidereonStatus::NullPointer);
     }
+    bounded_c_text(ptr, max_len).map_err(|(status, reason)| {
+        set_last_error(format!("{fn_name}: {arg_name} {reason}"));
+        status
+    })
+}
 
+/// The text at `ptr`, which is not NULL, or the status and what is wrong with it.
+unsafe fn bounded_c_text(
+    ptr: *const c_char,
+    max_len: usize,
+) -> Result<String, (SidereonStatus, String)> {
     let mut token_len = None;
     for idx in 0..=max_len {
         if *ptr.add(idx) == 0 {
@@ -1986,24 +2000,18 @@ unsafe fn parse_bounded_c_string(
             break;
         }
     }
-
-    let Some(token_len) = token_len else {
-        set_last_error(format!(
-            "{fn_name}: {arg_name} is not null-terminated within {max_len} bytes"
-        ));
-        return Err(SidereonStatus::InvalidArgument);
-    };
-    if token_len == 0 {
-        set_last_error(format!("{fn_name}: {arg_name} is empty"));
-        return Err(SidereonStatus::InvalidArgument);
-    }
-
-    let bytes = slice::from_raw_parts(ptr.cast::<u8>(), token_len);
-    match str::from_utf8(bytes) {
-        Ok(token) => Ok(token.to_owned()),
-        Err(_) => {
-            set_last_error(format!("{fn_name}: {arg_name} is not valid UTF-8"));
-            Err(SidereonStatus::InvalidToken)
+    match token_len {
+        None => Err((
+            SidereonStatus::InvalidArgument,
+            format!("is not null-terminated within {max_len} bytes"),
+        )),
+        Some(0) => Err((SidereonStatus::InvalidArgument, "is empty".into())),
+        Some(token_len) => {
+            let bytes = slice::from_raw_parts(ptr.cast::<u8>(), token_len);
+            match str::from_utf8(bytes) {
+                Ok(token) => Ok(token.to_owned()),
+                Err(_) => Err((SidereonStatus::InvalidToken, "is not valid UTF-8".into())),
+            }
         }
     }
 }
@@ -3485,6 +3493,7 @@ pub(crate) fn pass_error_value(error: &PassError) -> serde_json::Value {
             "fields": {
                 "field": field,
                 "reason": reason,
+                "sgp4_code": error.sgp4_code(),
             },
         }),
         E::Ut1OutsideCoverage(reason) => serde_json::json!({
@@ -6696,6 +6705,7 @@ mod terrain_store_typed_error_tests {
                     "fields": {
                         "field": "min_elevation_deg",
                         "reason": "out of range",
+                        "sgp4_code": null,
                     }
                 }),
             ),

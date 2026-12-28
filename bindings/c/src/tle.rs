@@ -495,8 +495,93 @@ pub struct SidereonExactPassList {
 /// `sidereon_tle_batch_find_exact_passes` and release with
 /// `sidereon_tle_batch_exact_passes_free`.
 pub struct SidereonTleBatchExactPasses {
-    pub(crate) inner: Vec<Vec<ExactSatellitePass>>,
+    pub(crate) inner: Vec<Result<Vec<ExactSatellitePass>, RefusedElements>>,
     pub(crate) degraded: Vec<Option<sidereon_core::astro::time::DegradeReason>>,
+}
+
+impl SidereonTleBatchExactPasses {
+    /// The passes of one satellite, or a failure status for a satellite without a
+    /// result.
+    fn passes_of(
+        &self,
+        fn_name: &str,
+        satellite_index: usize,
+    ) -> Result<&[ExactSatellitePass], SidereonStatus> {
+        match self.inner.get(satellite_index) {
+            Some(Ok(passes)) => Ok(passes),
+            Some(Err(refused)) => {
+                set_last_error(format!(
+                    "{fn_name}: satellite {satellite_index}: {}",
+                    refused.message
+                ));
+                Err(SidereonStatus::InvalidArgument)
+            }
+            None => {
+                set_last_error(format!(
+                    "{fn_name}: satellite_index {satellite_index} out of range"
+                ));
+                Err(SidereonStatus::InvalidArgument)
+            }
+        }
+    }
+}
+
+/// Why one satellite of a batch has no passes: its text and its payload.
+pub(crate) struct RefusedElements {
+    message: String,
+    payload: serde_json::Value,
+}
+
+impl From<PassError> for RefusedElements {
+    fn from(error: PassError) -> Self {
+        Self {
+            message: error.to_string(),
+            payload: crate::pass_error_value(&error),
+        }
+    }
+}
+
+impl RefusedElements {
+    /// Elements refused as a whole, with SGP4 not reached.
+    fn unread(field: String, reason: String, message: String) -> Self {
+        Self {
+            message,
+            payload: serde_json::json!({
+                "kind": "invalid_input",
+                "fields": {"field": field, "reason": reason, "sgp4_code": null},
+            }),
+        }
+    }
+}
+
+/// A line pair that holds no element set, in the form of a pass search that
+/// refuses its elements: the element by the name it has there, or `elements`.
+impl From<sidereon_tle::TleError> for RefusedElements {
+    fn from(error: sidereon_tle::TleError) -> Self {
+        use sidereon_tle::TleError as E;
+        let message = error.to_string();
+        let (field, reason) = match error {
+            E::InvalidField { field, reason } => {
+                let name = match field {
+                    "arg_perigee_deg" => "argument_of_perigee_deg",
+                    "epoch_day_of_year" => "epoch",
+                    "mean_motion" => "mean_motion_rev_per_day",
+                    "raan_deg" => "right_ascension_deg",
+                    other => other,
+                };
+                (format!("element.{name}"), reason.to_string())
+            }
+            _ => ("elements".to_string(), message.clone()),
+        };
+        Self::unread(field, reason, message)
+    }
+}
+
+/// Whether a refused pass search concerns the elements of its satellite, so that
+/// the other satellites of a batch still have a result.
+fn refuses_elements(error: &PassError) -> bool {
+    matches!(error, PassError::InvalidInput { field, .. }
+        if *field == "elements" || field.starts_with("element."))
 }
 
 /// SGP4 operation mode selector. Pass these values as uint32_t opsmode
@@ -875,24 +960,35 @@ unsafe fn clock_epochs_from_c(
     Ok(out)
 }
 
+/// The element set of each line pair, or why the pair holds none. Only a NULL line
+/// is an error of the call.
 unsafe fn tle_pair_elements_from_c(
     fn_name: &str,
     tles: *const SidereonTlePair,
     tle_count: usize,
-) -> Result<Vec<sidereon::sgp4::ElementSet>, SidereonStatus> {
+) -> Result<Vec<Result<sidereon::sgp4::ElementSet, RefusedElements>>, SidereonStatus> {
     let raw_tles = require_slice(tles, tle_count, fn_name, "tles")?;
     validate_element_count::<sidereon::sgp4::ElementSet>(fn_name, "tle_count", raw_tles.len())?;
     let mut elements = Vec::with_capacity(raw_tles.len());
     for (idx, row) in raw_tles.iter().enumerate() {
-        let line1 = tle_line_from_c(fn_name, &format!("tles[{idx}].line1"), row.line1)?;
-        let line2 = tle_line_from_c(fn_name, &format!("tles[{idx}].line2"), row.line2)?;
-        let parsed = sidereon_tle::parse(&line1, &line2)
-            .and_then(|tle| tle.elements.to_element_set())
-            .map_err(|err| {
-                set_last_error(format!("{fn_name}: satellite {idx}: {err}"));
-                SidereonStatus::InvalidArgument
-            })?;
-        elements.push(parsed);
+        for (name, line) in [("line1", row.line1), ("line2", row.line2)] {
+            if line.is_null() {
+                set_last_error(format!("{fn_name}: null tles[{idx}].{name}"));
+                return Err(SidereonStatus::NullPointer);
+            }
+        }
+        let text = |name: &str, line| {
+            crate::bounded_c_text(line, MAX_TLE_LINE_BYTES).map_err(|(_, reason)| {
+                let reason = format!("{name} {reason}");
+                RefusedElements::unread("elements".into(), reason.clone(), reason)
+            })
+        };
+        elements.push(text("line 1", row.line1).and_then(|line1| {
+            let line2 = text("line 2", row.line2)?;
+            sidereon_tle::parse(&line1, &line2)
+                .and_then(|tle| tle.elements.to_element_set())
+                .map_err(RefusedElements::from)
+        }));
     }
     Ok(elements)
 }
@@ -1744,6 +1840,9 @@ pub unsafe extern "C" fn sidereon_look_angles_values(
 }
 
 /// Find passes over a ground station within [start_unix_us, end_unix_us).
+/// A window that ends before it starts is refused; one with equal ends holds no
+/// pass. Elements that SGP4 refuses, and a satellite that has no SGP4 state
+/// anywhere in the window, are errors too and never an empty list.
 /// options may be NULL for defaults; time_tolerance_s there says which dips and
 /// short passes a search can miss. On success writes a newly owned pass-list
 /// handle to *out_passes. Release it with sidereon_pass_list_free.
@@ -1767,10 +1866,6 @@ pub unsafe extern "C" fn sidereon_tle_find_passes(
             "out_passes"
         ));
         *out_passes = ptr::null_mut();
-        if end_unix_us <= start_unix_us {
-            set_last_error("sidereon_tle_find_passes: end_unix_us must be after start_unix_us");
-            return SidereonStatus::InvalidArgument;
-        }
         let tle = c_try!(require_ref(tle, "sidereon_tle_find_passes", "tle"));
         let station = c_try!(require_ref(station, "sidereon_tle_find_passes", "station"));
         let options = c_try!(pass_finder_options_from_c(
@@ -2067,8 +2162,14 @@ pub unsafe extern "C" fn sidereon_exact_pass_list_free(passes: *mut SidereonExac
 /// otherwise delegates to `find_exact_passes_batch_serial_with_validity`.
 /// `options` may be NULL for strict defaults. Release the returned handle with
 /// `sidereon_tle_batch_exact_passes_free`.
-/// When the search of one satellite takes more than `1e8` sampling steps, the
-/// whole call returns `SIDEREON_STATUS_INVALID_ARGUMENT` and a NULL handle.
+/// A satellite whose lines hold no valid TLE, whose elements SGP4 refuses, or that
+/// has no SGP4 state anywhere in the window does not stop the others: the
+/// functions that read its passes return an error, and
+/// `sidereon_tle_batch_exact_passes_error_payload` gives the cause. A line that is
+/// empty, longer than 128 bytes or not valid UTF-8 is no valid TLE either. Every
+/// other refusal returns an error for the whole call and a NULL handle: a NULL
+/// line, a window that ends before it starts, and a search of more than `1e8`
+/// sampling steps for one satellite, among others.
 ///
 /// Safety: `tles` must point to `tle_count` line pairs (or be NULL when
 /// `tle_count` is 0); `station` must point to a `SidereonGroundStation`;
@@ -2091,12 +2192,20 @@ pub unsafe extern "C" fn sidereon_tle_batch_find_exact_passes(
         let out_batch = c_try!(require_out(out_batch, OP, "out_batch"));
         *out_batch = ptr::null_mut();
         let mode = c_try!(tle_ops_mode_from_c(OP, opsmode));
-        let elements = c_try!(tle_pair_elements_from_c(OP, tles, tle_count));
+        let read = c_try!(tle_pair_elements_from_c(OP, tles, tle_count));
         let station = c_try!(require_ref(station, OP, "station"));
         let (core_options, validity) = c_try!(exact_pass_options_v1_from_c(OP, options));
+        // The search of a satellite checks the window, and there may be none.
+        if end_unix_us < start_unix_us {
+            return map_pass_error(OP, crate::satellite::REVERSED_PASS_WINDOW);
+        }
         let ground_station = ground_station_from_c(station);
         let start = UtcInstant::from_unix_microseconds(start_unix_us);
         let end = UtcInstant::from_unix_microseconds(end_unix_us);
+        let elements: Vec<_> = read
+            .iter()
+            .filter_map(|read| read.as_ref().ok().cloned())
+            .collect();
         let results = if parallel {
             find_exact_passes_batch_parallel_with_validity(
                 &elements,
@@ -2118,12 +2227,29 @@ pub unsafe extern "C" fn sidereon_tle_batch_find_exact_passes(
                 validity,
             )
         };
-        let mut inner = Vec::with_capacity(results.len());
-        let mut degraded = Vec::with_capacity(results.len());
-        for result in results {
-            let validated = c_try!(result.map_err(|err| map_pass_error(OP, err)));
-            inner.push(validated.value);
-            degraded.push(validated.degraded);
+        let mut inner = Vec::with_capacity(read.len());
+        let mut degraded = Vec::with_capacity(read.len());
+        let mut results = results.into_iter();
+        for read in read {
+            let result = match read {
+                Ok(_) => results.next().expect("one result for each element set"),
+                Err(refused) => {
+                    inner.push(Err(refused));
+                    degraded.push(None);
+                    continue;
+                }
+            };
+            match result {
+                Ok(validated) => {
+                    inner.push(Ok(validated.value));
+                    degraded.push(validated.degraded);
+                }
+                Err(error) if refuses_elements(&error) => {
+                    inner.push(Err(error.into()));
+                    degraded.push(None);
+                }
+                Err(error) => return map_pass_error(OP, error),
+            }
         }
         write_boxed_handle(out_batch, SidereonTleBatchExactPasses { inner, degraded });
         SidereonStatus::Ok
@@ -2163,12 +2289,7 @@ pub unsafe extern "C" fn sidereon_tle_batch_exact_passes_pass_count(
         let out_count = c_try!(require_out(out_count, OP, "out_count"));
         *out_count = 0;
         let batch = c_try!(require_ref(batch, OP, "batch"));
-        let Some(passes) = batch.inner.get(satellite_index) else {
-            set_last_error(format!(
-                "{OP}: satellite_index {satellite_index} out of range"
-            ));
-            return SidereonStatus::InvalidArgument;
-        };
+        let passes = c_try!(batch.passes_of(OP, satellite_index));
         *out_count = passes.len();
         SidereonStatus::Ok
     })
@@ -2194,12 +2315,7 @@ pub unsafe extern "C" fn sidereon_tle_batch_exact_passes_values(
     ffi_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let batch = c_try!(require_ref(batch, OP, "batch"));
-        let Some(passes) = batch.inner.get(satellite_index) else {
-            set_last_error(format!(
-                "{OP}: satellite_index {satellite_index} out of range"
-            ));
-            return SidereonStatus::InvalidArgument;
-        };
+        let passes = c_try!(batch.passes_of(OP, satellite_index));
         let values: Vec<SidereonExactSatellitePass> =
             passes.iter().map(exact_satellite_pass_to_c).collect();
         c_try!(copy_prefix_to_c(
@@ -2236,12 +2352,7 @@ pub unsafe extern "C" fn sidereon_tle_batch_exact_passes_to_utc_passes(
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         c_try!(init_copy_counts(OP, out_written, out_required));
         let batch = c_try!(require_ref(batch, OP, "batch"));
-        let Some(passes) = batch.inner.get(satellite_index) else {
-            set_last_error(format!(
-                "{OP}: satellite_index {satellite_index} out of range"
-            ));
-            return SidereonStatus::InvalidArgument;
-        };
+        let passes = c_try!(batch.passes_of(OP, satellite_index));
         let mut values = Vec::with_capacity(passes.len());
         for pass in passes {
             let Some(utc_pass) = pass.to_utc_pass() else {
@@ -2283,14 +2394,51 @@ pub unsafe extern "C" fn sidereon_tle_batch_exact_passes_ut1_degraded(
         let out_degraded = c_try!(require_out(out_degraded, OP, "out_degraded"));
         *out_degraded = SidereonUt1Degradation::None as u32;
         let batch = c_try!(require_ref(batch, OP, "batch"));
-        let Some(degraded) = batch.degraded.get(satellite_index) else {
-            set_last_error(format!(
-                "{OP}: satellite_index {satellite_index} out of range"
-            ));
-            return SidereonStatus::InvalidArgument;
-        };
-        *out_degraded = SidereonUt1Degradation::from_core(*degraded) as u32;
+        c_try!(batch.passes_of(OP, satellite_index));
+        *out_degraded = SidereonUt1Degradation::from_core(batch.degraded[satellite_index]) as u32;
         SidereonStatus::Ok
+    })
+}
+
+/// Copy the typed error payload of a satellite without a result in a batched
+/// exact-pass handle, as JSON without a terminator. Uses the variable-length
+/// output contract. `field` names the refused element, such as
+/// `element.eccentricity`, or is `elements` when no single one is at fault, also
+/// for lines that are no TLE or no text; `reason` says what is wrong, and
+/// `sgp4_code` is the error code of SGP4 or null. A satellite with a result has no
+/// payload and gives `SIDEREON_STATUS_INVALID_ARGUMENT`.
+///
+/// Safety: `batch` must be a live handle; when `len` is nonzero, `out_payload`
+/// must point to `len` writable bytes; `out_written` and `out_required` must point
+/// to `size_t` values.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_tle_batch_exact_passes_error_payload(
+    batch: *const SidereonTleBatchExactPasses,
+    satellite_index: usize,
+    out_payload: *mut u8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_tle_batch_exact_passes_error_payload";
+    clear_outputs!([out_written, out_required; out_payload => len], [batch]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let batch = c_try!(require_ref(batch, OP, "batch"));
+        let errors: Vec<Option<serde_json::Value>> = batch
+            .inner
+            .iter()
+            .map(|result| result.as_ref().err().map(|refused| refused.payload.clone()))
+            .collect();
+        crate::satellite::copy_constellation_error_payload(
+            &errors,
+            satellite_index,
+            OP,
+            out_payload,
+            len,
+            out_written,
+            out_required,
+        )
     })
 }
 
@@ -4902,10 +5050,41 @@ mod tests {
         let mut opt_v1 = unsafe { opt_v1.assume_init() };
         opt_v1.permissive_ut1 = true;
         let mut perm_far: *mut SidereonExactPassList = ptr::null_mut();
+        // With their drag term the elements have no state in 2100.
         assert_eq!(
             unsafe {
                 sidereon_tle_find_exact_passes_with_validity(
                     tle,
+                    &station,
+                    far_start_us,
+                    far_end_us,
+                    &opt_v1,
+                    &mut perm_far,
+                )
+            },
+            SidereonStatus::InvalidArgument
+        );
+        assert!(perm_far.is_null());
+        // Without drag the orbit lasts, and the window is searched.
+        let dragless_l1 =
+            CString::new("1 25544U 98067A   18184.80969102  .00001614  00000-0  00000-0 0  9999")
+                .unwrap();
+        let mut dragless: *mut SidereonTle = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_tle_load(
+                    dragless_l1.as_ptr(),
+                    l2.as_ptr(),
+                    SidereonTleOpsMode::Improved as u32,
+                    &mut dragless,
+                )
+            },
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            unsafe {
+                sidereon_tle_find_exact_passes_with_validity(
+                    dragless,
                     &station,
                     far_start_us,
                     far_end_us,
@@ -4921,7 +5100,10 @@ mod tests {
             SidereonStatus::Ok
         );
         assert_eq!(deg, SidereonUt1Degradation::AfterCoverage as u32);
-        unsafe { sidereon_exact_pass_list_free(perm_far) };
+        unsafe {
+            sidereon_exact_pass_list_free(perm_far);
+            sidereon_tle_free(dragless);
+        };
 
         // Leap second instant is refused by pass_instant_to_utc_epoch with Pass family.
         let leap_instant = Instant::parse_iso8601(

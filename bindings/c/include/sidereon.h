@@ -14964,7 +14964,11 @@ typedef struct SidereonGalileoNequickCoeffs {
 } SidereonGalileoNequickCoeffs;
 
 /**
- * Broadcast ionosphere-correction header values.
+ * Broadcast ionosphere coefficients of a navigation file: the sets of the header,
+ * each replaced by the latest RINEX 4 ionosphere frame of its system and model. A
+ * Klobuchar set of eight zeros counts as not transmitted: an earlier frame or the
+ * header gives the set, and without one `present` is false. Zeros of `galileo` are
+ * kept, since the Galileo model has a default for them.
  */
 typedef struct SidereonIonoCorrections {
     /**
@@ -18610,8 +18614,8 @@ typedef struct SidereonSppInputsV2 {
      * Whether BeiDou-specific Klobuchar coefficients are supplied. Supplied ones
      * are always used. Without them, a solve over a broadcast product uses the
      * BeiDou coefficients of that product valid at reception. Where the product
-     * has none, and over any other ephemeris, the GPS coefficients are applied to
-     * BeiDou.
+     * has none, or only sets of eight zeros, and over any other ephemeris, the GPS
+     * coefficients are applied to BeiDou.
      */
     bool beidou_klobuchar_enabled;
     /**
@@ -37870,7 +37874,9 @@ typedef struct SidereonSp3MergeOptions {
     uint32_t precedence_scope;
     /**
      * Enable contested-cell outlier rejection.
-     * Exactly 0 or 1.
+     * Exactly 0 or 1. Only SIDEREON_SP3_MERGE_COMBINE_PRECEDENCE reads it: with
+     * another combine, sidereon_sp3_merge refuses 1. Mean and median leave out
+     * outliers by position_tolerance_m and clock_tolerance_s.
      */
     uint8_t outlier_reject_enabled;
     /**
@@ -43652,7 +43658,8 @@ enum SidereonStatus sidereon_broadcast_ephemeris_glonass_records(const struct Si
                                                                  size_t *out_required);
 
 /**
- * Copy the broadcast ionosphere-correction header values.
+ * Copy the broadcast ionosphere coefficients of the product, as
+ * `SidereonIonoCorrections` describes them.
  *
  * Safety: broadcast is a live handle; out points to a SidereonIonoCorrections.
  */
@@ -48342,6 +48349,8 @@ enum SidereonStatus sidereon_eclipse_moon_shadow_fraction(const double *sat_pos_
 /**
  * Compute eclipse and yaw-turn seasons for a constellation in parallel
  * (`eclipse_season::constellation_seasons_parallel`).
+ * Arguments and refusals are those of
+ * `sidereon_eclipse_season_constellation_serial`.
  * Release with `sidereon_constellation_seasons_free`.
  */
 enum SidereonStatus sidereon_eclipse_season_constellation_parallel(const struct SidereonGnssAttitudeLaw *const *laws,
@@ -48358,6 +48367,9 @@ enum SidereonStatus sidereon_eclipse_season_constellation_parallel(const struct 
  * `laws` may be NULL (no attitude laws) or a `count`-element array whose
  * elements may individually be NULL. `trajectories` is a `count`-element array
  * of live `SidereonOrbitAttitudeTrajectory*` pointers.
+ * A window that ends before it starts returns an error for the whole call and a
+ * NULL handle, also with a `count` of 0. An error that the search of one satellite
+ * meets is in the result of that satellite.
  * Release with `sidereon_constellation_seasons_free`.
  */
 enum SidereonStatus sidereon_eclipse_season_constellation_serial(const struct SidereonGnssAttitudeLaw *const *laws,
@@ -48405,8 +48417,8 @@ enum SidereonStatus sidereon_eclipse_season_yaw_rate_beta_limit_rad(double orbit
 
 /**
  * Find eclipse seasons (and optional shadow passes) of `trajectory` over
- * `[start_s, end_s]` (`eclipse_season::eclipse_seasons`). Pass NULL for
- * `options` to use defaults. Release with `sidereon_eclipse_seasons_free`.
+ * `[start_s, end_s]` (`eclipse_season::eclipse_seasons`). Equal ends give the
+ * season under way at that instant. Pass NULL for `options` to use defaults. Release with `sidereon_eclipse_seasons_free`.
  */
 enum SidereonStatus sidereon_eclipse_seasons(const struct SidereonOrbitAttitudeTrajectory *trajectory,
                                              double start_s,
@@ -62376,8 +62388,9 @@ enum SidereonStatus sidereon_parse_rinex_glonass_records(const uint8_t *data,
                                                          struct SidereonRinexGlonassRecords **out_records);
 
 /**
- * Parse RINEX NAV-header ionosphere corrections into a fixed, presence-tagged
- * value. Empty headers are valid and return all presence flags false.
+ * Read the ionosphere coefficients of a RINEX navigation file into a fixed,
+ * presence-tagged value, as `SidereonIonoCorrections` describes them. A file
+ * without any is valid and returns all presence flags false.
  *
  * Safety: data points to len readable UTF-8 bytes; out points to a writable
  * SidereonIonoCorrections.
@@ -71118,8 +71131,10 @@ enum SidereonStatus sidereon_satellite_constellation_catalog_number(const struct
  * `[start_unix_us, end_unix_us)` for every satellite in the constellation,
  * flattened across the fleet: each `SidereonFleetExactPass` carries the
  * fleet-order `satellite_index` it belongs to. `options` may be NULL for
- * strict defaults. A satellite that fails to scan contributes no passes and
- * records its typed error payload for
+ * strict defaults. A window that ends before it starts is refused; one with
+ * equal ends holds no pass. A satellite that fails to scan, one without an SGP4
+ * state anywhere in the window included, contributes no passes and records its
+ * typed error payload for
  * `sidereon_satellite_constellation_exact_passes_error_payload`. Release the
  * handle with `sidereon_satellite_constellation_exact_passes_free`.
  * The field `time_tolerance_s` of the options says which dips and short passes a
@@ -71416,9 +71431,12 @@ enum SidereonStatus sidereon_satellite_constellation_look_angles_values(const st
  * Find passes over a ground station within [start_unix_us, end_unix_us)
  * for every satellite in the constellation, flattened across the fleet: each
  * SidereonFleetPass carries the fleet-order satellite_index it belongs to.
- * options may be NULL for defaults. A satellite that fails to scan contributes
- * no passes. On success writes a newly owned handle to *out_passes. Release it
- * with sidereon_satellite_constellation_passes_free.
+ * options may be NULL for defaults. On success writes a newly owned handle to
+ * *out_passes. Release it with sidereon_satellite_constellation_passes_free.
+ * A window that ends before it starts is refused; one with equal ends holds no
+ * pass. A satellite that fails to scan, one without an SGP4 state anywhere in the
+ * window included, contributes no passes and records its typed error payload for
+ * sidereon_satellite_constellation_passes_error_payload.
  * The field `time_tolerance_s` of the options says which dips and short passes a
  * search can miss.
  * A satellite whose search takes more than `1e8` sampling steps fails.
@@ -74396,7 +74414,9 @@ enum SidereonStatus sidereon_solution_validation_options_init(struct SidereonSol
  * *out_solution (a SidereonSppSolution usable with the spp solution accessors
  * and released with sidereon_spp_solution_free). The legacy SidereonSppInputs
  * ABI is used, so this path supplies no GLONASS channels or BeiDou Klobuchar
- * coefficients, matching sidereon_solve_spp.
+ * coefficients, matching sidereon_solve_spp. With the ionosphere on, BeiDou takes
+ * the coefficients of the product valid at reception, or the GPS ones where the
+ * product has none.
  *
  * Safety: broadcast must be a live handle; inputs must point to a valid
  * SidereonSppInputs whose observations field points to observation_count valid
@@ -81566,6 +81586,26 @@ enum SidereonStatus sidereon_timescales_from_utc_unix_time(int64_t unix_seconds,
                                                            struct SidereonTimeScales *out);
 
 /**
+ * Copy the typed error payload of a satellite without a result in a batched
+ * exact-pass handle, as JSON without a terminator. Uses the variable-length
+ * output contract. `field` names the refused element, such as
+ * `element.eccentricity`, or is `elements` when no single one is at fault, also
+ * for lines that are no TLE or no text; `reason` says what is wrong, and
+ * `sgp4_code` is the error code of SGP4 or null. A satellite with a result has no
+ * payload and gives `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ *
+ * Safety: `batch` must be a live handle; when `len` is nonzero, `out_payload`
+ * must point to `len` writable bytes; `out_written` and `out_required` must point
+ * to `size_t` values.
+ */
+enum SidereonStatus sidereon_tle_batch_exact_passes_error_payload(const struct SidereonTleBatchExactPasses *batch,
+                                                                  size_t satellite_index,
+                                                                  uint8_t *out_payload,
+                                                                  size_t len,
+                                                                  size_t *out_written,
+                                                                  size_t *out_required);
+
+/**
  * Release a batched full-precision pass handle. Null is a no-op.
  *
  * Safety: `batch` must be NULL or a live handle from
@@ -81640,8 +81680,14 @@ enum SidereonStatus sidereon_tle_batch_exact_passes_values(const struct Sidereon
  * otherwise delegates to `find_exact_passes_batch_serial_with_validity`.
  * `options` may be NULL for strict defaults. Release the returned handle with
  * `sidereon_tle_batch_exact_passes_free`.
- * When the search of one satellite takes more than `1e8` sampling steps, the
- * whole call returns `SIDEREON_STATUS_INVALID_ARGUMENT` and a NULL handle.
+ * A satellite whose lines hold no valid TLE, whose elements SGP4 refuses, or that
+ * has no SGP4 state anywhere in the window does not stop the others: the
+ * functions that read its passes return an error, and
+ * `sidereon_tle_batch_exact_passes_error_payload` gives the cause. A line that is
+ * empty, longer than 128 bytes or not valid UTF-8 is no valid TLE either. Every
+ * other refusal returns an error for the whole call and a NULL handle: a NULL
+ * line, a window that ends before it starts, and a search of more than `1e8`
+ * sampling steps for one satellite, among others.
  *
  * Safety: `tles` must point to `tle_count` line pairs (or be NULL when
  * `tle_count` is 0); `station` must point to a `SidereonGroundStation`;
@@ -82012,6 +82058,9 @@ enum SidereonStatus sidereon_tle_find_exact_passes_with_validity(const struct Si
 
 /**
  * Find passes over a ground station within [start_unix_us, end_unix_us).
+ * A window that ends before it starts is refused; one with equal ends holds no
+ * pass. Elements that SGP4 refuses, and a satellite that has no SGP4 state
+ * anywhere in the window, are errors too and never an empty list.
  * options may be NULL for defaults; time_tolerance_s there says which dips and
  * short passes a search can miss. On success writes a newly owned pass-list
  * handle to *out_passes. Release it with sidereon_pass_list_free.

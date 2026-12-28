@@ -1966,6 +1966,44 @@ mod tests {
     }
 
     #[test]
+    fn outlier_rejection_is_refused_with_a_combine_that_ignores_it() {
+        let source = SidereonSp3::new(two_epoch_source([15_000.0, 15_100.0]));
+        let sources = [&source as *const SidereonSp3; 2];
+        for (combine, accepted) in [
+            (SidereonSp3MergeCombine::Mean, false),
+            (SidereonSp3MergeCombine::Median, false),
+            (SidereonSp3MergeCombine::Precedence, true),
+        ] {
+            let mut options = options();
+            options.combine = combine as u32;
+            options.outlier_reject_enabled = 1;
+            options.outlier_reject_position_tolerance_m = 1.0;
+            options.outlier_reject_clock_tolerance_s = 1.0e-6;
+            let (mut product, mut report) = (ptr::null_mut(), ptr::null_mut());
+            let status = unsafe {
+                sidereon_sp3_merge(sources.as_ptr(), 2, &options, &mut product, &mut report)
+            };
+            assert_eq!(status == SidereonStatus::Ok, accepted, "{status:?}");
+            assert_eq!(product.is_null(), !accepted);
+            assert_eq!(report.is_null(), !accepted);
+            if accepted {
+                unsafe {
+                    drop(Box::from_raw(product));
+                    drop(Box::from_raw(report));
+                }
+            } else {
+                assert_eq!(status, SidereonStatus::InvalidArgument);
+                let mut message = [0u8; 512];
+                let length = unsafe {
+                    sidereon_last_error_message(message.as_mut_ptr().cast(), message.len())
+                };
+                let message = std::str::from_utf8(&message[..length]).unwrap();
+                assert!(message.contains("outlier_reject"), "{message}");
+            }
+        }
+    }
+
+    #[test]
     fn a_combined_cell_names_no_single_supplier() {
         let mut options = options();
         options.provenance_mode = SidereonSp3ProvenanceMode::Full as u32;

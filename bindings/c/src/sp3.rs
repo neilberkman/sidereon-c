@@ -417,7 +417,9 @@ pub struct SidereonSp3MergeOptions {
     /// sidereon_sp3_merge_input_identity accepts it and writes it into the identity.
     pub precedence_scope: u32,
     /// Enable contested-cell outlier rejection.
-    /// Exactly 0 or 1.
+    /// Exactly 0 or 1. Only SIDEREON_SP3_MERGE_COMBINE_PRECEDENCE reads it: with
+    /// another combine, sidereon_sp3_merge refuses 1. Mean and median leave out
+    /// outliers by position_tolerance_m and clock_tolerance_s.
     pub outlier_reject_enabled: u8,
     /// Position tolerance for the outlier guard, meters.
     pub outlier_reject_position_tolerance_m: f64,
