@@ -613,7 +613,10 @@ unsafe fn bias_write_to_c(
 
 /// Write a bias set as Bias-SINEX UTF-8 text. If the buffer is too small, the
 /// call copies its prefix and reports the required byte count. Typed writer
-/// refusals are available from `sidereon_last_bias_error`.
+/// refusals are available from `sidereon_last_bias_error`. A CODE DCB product that names
+/// its receivers with DOMES numbers is refused, since the station column has nine
+/// characters. To write such a product, read it from a text that names the receivers by
+/// their four-character codes alone.
 ///
 /// Safety: set is a live handle; out points to len writable bytes or is NULL
 /// when len is 0; out_written and out_required point to size_t values.
@@ -637,7 +640,8 @@ pub unsafe extern "C" fn sidereon_bias_sinex_to_text(
     )
 }
 
-/// Write a bias set as Bias-SINEX bytes, preserving non-UTF-8 source lines.
+/// Write a bias set as Bias-SINEX bytes, preserving non-UTF-8 source lines. Refusals follow
+/// `sidereon_bias_sinex_to_text`.
 ///
 /// Safety: set is a live handle; out points to len writable bytes or is NULL
 /// when len is 0; out_written and out_required point to size_t values.

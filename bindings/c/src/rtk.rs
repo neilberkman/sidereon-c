@@ -6,6 +6,7 @@ use sidereon_core::positioning::{
     StaticReferenceModeStatus, StaticReferenceStationError, StaticReferenceStationMode,
     StaticReferenceStationRinexOptions, StaticReferenceStationSolution,
 };
+use sidereon_core::rtk::DoubleDifferenceError;
 use sidereon_core::rtk_filter::{
     RtkRinexArc as CoreRtkRinexArc, RtkRinexDualFrequencyArc as CoreRtkRinexDualFrequencyArc,
     RtkRinexReceiver as CoreRtkRinexReceiver,
@@ -1023,7 +1024,8 @@ pub struct SidereonRtkArcPositionEntry {
 
 /// One raw RTK arc epoch, mirroring sidereon_core::rtk_filter::RtkArcEpoch. A
 /// per-receiver position array that is NULL takes `satellite_positions`; an empty one
-/// (not NULL, count 0) is refused.
+/// (not NULL, count 0) is refused. A satellite that is twice in `base` or twice in `rover`
+/// is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonRtkArcEpoch {
@@ -7425,7 +7427,8 @@ fn map_rtk_wide_lane_arc_error(fn_name: &str, err: &RtkWideLaneArcError) -> Side
     );
     match err {
         RtkWideLaneArcError::EmptyEpochs
-        | RtkWideLaneArcError::WideLane(WideLaneError::InvalidInput { .. }) => {
+        | RtkWideLaneArcError::WideLane(WideLaneError::InvalidInput { .. })
+        | RtkWideLaneArcError::Reference(DoubleDifferenceError::DuplicateObservation(_)) => {
             SidereonStatus::InvalidArgument
         }
         RtkWideLaneArcError::Reference { .. }
@@ -7467,7 +7470,12 @@ fn map_rtk_static_arc_error(fn_name: &str, err: &RtkStaticArcError) -> SidereonS
         fn_name,
         crate::engine_error::rtk_static_arc_error_value(err),
     );
-    SidereonStatus::Solve
+    match err {
+        RtkStaticArcError::Arc(sidereon_core::rtk_filter::RtkArcError::Reference(
+            DoubleDifferenceError::DuplicateObservation(_),
+        )) => SidereonStatus::InvalidArgument,
+        _ => SidereonStatus::Solve,
+    }
 }
 
 fn map_rtk_wide_lane_fixed_arc_error(
@@ -7485,7 +7493,8 @@ fn map_rtk_wide_lane_fixed_arc_error(
         RtkWideLaneFixedArcError::UnsupportedMultiGnss => SidereonStatus::InvalidArgument,
         RtkWideLaneFixedArcError::WideLane(inner) => match inner {
             RtkWideLaneArcError::EmptyEpochs
-            | RtkWideLaneArcError::WideLane(WideLaneError::InvalidInput { .. }) => {
+            | RtkWideLaneArcError::WideLane(WideLaneError::InvalidInput { .. })
+            | RtkWideLaneArcError::Reference(DoubleDifferenceError::DuplicateObservation(_)) => {
                 SidereonStatus::InvalidArgument
             }
             RtkWideLaneArcError::Reference { .. }
@@ -7497,7 +7506,10 @@ fn map_rtk_wide_lane_fixed_arc_error(
             | RtkIonosphereFreeArcError::IonosphereFree(
                 IonosphereFreeBaselineError::InvalidInput { .. }
                 | IonosphereFreeBaselineError::NoEpochs,
-            ) => SidereonStatus::InvalidArgument,
+            )
+            | RtkIonosphereFreeArcError::Reference(DoubleDifferenceError::DuplicateObservation(
+                _,
+            )) => SidereonStatus::InvalidArgument,
             RtkIonosphereFreeArcError::Reference { .. }
             | RtkIonosphereFreeArcError::IonosphereFree(_) => SidereonStatus::Solve,
         },
@@ -7523,7 +7535,10 @@ fn map_rtk_ionosphere_free_arc_error(
         | RtkIonosphereFreeArcError::IonosphereFree(
             IonosphereFreeBaselineError::InvalidInput { .. }
             | IonosphereFreeBaselineError::NoEpochs,
-        ) => SidereonStatus::InvalidArgument,
+        )
+        | RtkIonosphereFreeArcError::Reference(DoubleDifferenceError::DuplicateObservation(_)) => {
+            SidereonStatus::InvalidArgument
+        }
         RtkIonosphereFreeArcError::Reference { .. }
         | RtkIonosphereFreeArcError::IonosphereFree(_) => SidereonStatus::Solve,
     }
@@ -9788,6 +9803,37 @@ mod tests {
             cfg.static_config.arc.model.phase_sigma_m = 0.01;
             cfg.sequential_config.model.code_sigma_m = 2.0;
             cfg.sequential_config.model.phase_sigma_m = 0.01;
+
+            // A satellite twice in one epoch is refused before any step.
+            let doubled: Vec<_> = storage[0]
+                .observations
+                .iter()
+                .chain(&storage[0].observations[..1])
+                .copied()
+                .collect();
+            let mut epochs = c_epochs_v2.clone();
+            epochs[0].legacy.observations = doubled.as_ptr();
+            epochs[0].legacy.observation_count = doubled.len();
+            let (mut fixed, mut wide, mut free) =
+                (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+            let (epoch_ptr, count) = (epochs.as_ptr(), epochs.len());
+            for status in [
+                sidereon_solve_wide_lane_fixed_rtk_arc_v2(epoch_ptr, count, &cfg, &mut fixed),
+                sidereon_fix_wide_lane_rtk_arc_v2(epoch_ptr, count, &cfg.wide_lane, &mut wide),
+                sidereon_prepare_ionosphere_free_rtk_arc_v2(
+                    epoch_ptr,
+                    count,
+                    ptr::null(),
+                    0,
+                    &cfg.ionosphere_free,
+                    &mut free,
+                ),
+            ] {
+                assert_eq!(status, SidereonStatus::InvalidArgument);
+                let text = crate::source_positioning_tests::last_message();
+                assert!(text.contains("twice in one epoch"), "{text}");
+            }
+            assert!(fixed.is_null() && wide.is_null() && free.is_null());
 
             // 1. Static branch
             cfg.solve_branch = SidereonRtkWideLaneFixedArcSolveBranch::Static as u32;

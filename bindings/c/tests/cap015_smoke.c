@@ -629,6 +629,12 @@ static int test_reliability_design(void) {
         return 1;
     }
     SidereonReliabilityReport *report = NULL;
+    const SidereonRangeReliabilityRow twice[3] = {rows[0], rows[1], rows[1]};
+    if (sidereon_reliability_design(twice, 3, &options, &report) !=
+            SIDEREON_STATUS_INVALID_ARGUMENT ||
+        report != NULL) {
+        return fail("reliability design with one id twice");
+    }
     if (require_ok(sidereon_reliability_design(rows, 3, &options, &report),
                    "reliability design") != 0) {
         return 1;

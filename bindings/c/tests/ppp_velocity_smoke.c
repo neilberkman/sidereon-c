@@ -171,7 +171,19 @@ int main(void) {
     sidereon_ppp_velocity_solution_free(solution2);
     sidereon_ppp_velocity_solution_free(solution);
 
+    /* A satellite that is there twice. */
     solution = NULL;
+    observations[4].sat_id = ids[0];
+    assert(sidereon_ppp_solve_velocity_least_squares(observations, 5, origin, &config, &solution) ==
+           SIDEREON_STATUS_INVALID_ARGUMENT);
+    assert(solution == NULL);
+    observations[4].sat_id = ids[4];
+    observations[4].sigma_m_s = 0.0;
+    assert(sidereon_ppp_solve_velocity_least_squares(observations, 5, origin, &config, &solution) ==
+           SIDEREON_STATUS_INVALID_ARGUMENT);
+    assert(solution == NULL);
+    observations[4].sigma_m_s = 0.1;
+
     assert(sidereon_ppp_solve_velocity_least_squares(observations, 3, origin, &config, &solution) ==
            SIDEREON_STATUS_SOLVE);
     assert(solution == NULL);

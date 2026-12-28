@@ -252,7 +252,8 @@ pub unsafe extern "C" fn sidereon_raim_for_solution(
     })
 }
 
-/// Run the standalone range RAIM/FDE over a linearized measurement set. On
+/// Run the standalone range RAIM/FDE over a linearized measurement set. Every row has
+/// its own id; an id that is there twice is refused with SIDEREON_STATUS_INVALID_ARGUMENT. On
 /// success writes a newly owned result handle to *out_result. Release it with
 /// sidereon_range_fde_result_free. Delegates to
 /// sidereon_core::quality::raim_fde_design.

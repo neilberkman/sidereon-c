@@ -156,7 +156,8 @@ pub unsafe extern "C" fn sidereon_wtest_noncentrality(
     )
 }
 
-/// Compute reliability from supplied range design rows.
+/// Compute reliability from supplied range design rows. Every row has its own id; an id
+/// that is there twice is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
 ///
 /// On success, *out_report receives a newly owned handle. Release it with
 /// sidereon_reliability_report_free.
@@ -198,7 +199,8 @@ pub unsafe extern "C" fn sidereon_reliability_design(
     })
 }
 
-/// Compute reliability for ARAIM geometry and an integrity support message.
+/// Compute reliability for ARAIM geometry and an integrity support message. A satellite that
+/// is there twice is refused as insufficient geometry.
 ///
 /// Input limits: each geometry row must have finite positive `elevation_rad`,
 /// and the resolved effective integrity and accuracy one-sigma range errors
@@ -662,6 +664,25 @@ mod tests {
                 SidereonStatus::Ok
             );
             assert!(!valid_handle.is_null());
+
+            // A satellite that is there twice
+            let mut twice = rows;
+            twice[1].sat_id = twice[0].sat_id;
+            let doubled = SidereonAraimGeometry {
+                rows: twice.as_ptr(),
+                ..valid_geometry
+            };
+            let mut none: *mut SidereonReliabilityReport = ptr::null_mut();
+            assert_eq!(
+                sidereon_reliability_araim(&doubled, &ism, &options, &mut none),
+                SidereonStatus::Solve
+            );
+            assert!(none.is_null());
+            assert_eq!(
+                sidereon_reliability_araim(&valid_geometry, &ism, &options, &mut none),
+                SidereonStatus::Ok
+            );
+            sidereon_reliability_report_free(none);
 
             // Success resets the engine-error slot
             assert_eq!(

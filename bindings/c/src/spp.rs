@@ -4844,6 +4844,9 @@ fn map_rtklib_spp_error(
 ///
 /// Pass NULL for `options` to use the core default options.
 ///
+/// The solve takes no SBAS grid. For a row that was assembled over an SBAS-corrected source,
+/// which has a grid and no coefficients, it takes the GPS set of the navigation product.
+///
 /// Safety: source is a live handle; inputs points to a readable
 /// SidereonRtklibSppInputs; options is NULL or readable; out_solution points to
 /// disjoint writable handle storage.

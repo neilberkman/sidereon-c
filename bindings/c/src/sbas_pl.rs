@@ -385,7 +385,8 @@ pub(crate) unsafe fn protection_ranges(
     ranges
 }
 
-/// Compute SBAS HPL and VPL from protection geometry and range-error rows.
+/// Compute SBAS HPL and VPL from protection geometry and range-error rows. A satellite
+/// that is there twice is refused as insufficient geometry.
 ///
 /// Safety: geometry, model, out_protection, and out_error must point to their
 /// documented storage.
@@ -824,6 +825,20 @@ mod alias_tests {
             SidereonStatus::Ok
         );
         assert_eq!(expected_error, SidereonSbasPlError::None);
+
+        // A satellite that is there twice.
+        let mut twice = rows;
+        twice[1].sat_id = twice[0].sat_id;
+        let doubled = SidereonSbasProtectionGeometry {
+            rows: twice.as_ptr(),
+            ..geometry
+        };
+        let (mut none, mut reason) = (expected, SidereonSbasPlError::None);
+        assert_ne!(
+            unsafe { sidereon_sbas_protection_levels(&doubled, &model, k, &mut none, &mut reason) },
+            SidereonStatus::Ok
+        );
+        assert_eq!(reason, SidereonSbasPlError::InsufficientGeometry);
 
         let mut storage = GeometryProtectionStorage { geometry };
         let storage_ptr = &mut storage as *mut GeometryProtectionStorage;

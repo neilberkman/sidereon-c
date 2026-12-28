@@ -1328,6 +1328,11 @@ fn default_fallback_options() -> SidereonFallbackOptions {
 /// `SIDEREON_FALLBACK_STATUS_BROADCAST_SOLVE`. With a coarse search the fix can
 /// come from another start than the initial guess.
 ///
+/// A stated `sbas_iono` corrects the solve on either source. A row that
+/// `sidereon_rinex_spp_inputs_epoch_inputs_v3` gives for an epoch over an SBAS-corrected
+/// source states the grid. To solve on precise products without it, give a copy of the row
+/// with `sbas_iono` NULL as `inputs` and the row itself as `options->broadcast_inputs`.
+///
 /// `options->broadcast_inputs` must state the same measurement bit for bit:
 /// observations and their order, pseudorange code, receive time, second of day
 /// and day of year, and the same `with_geodetic`. Anything else is
@@ -3655,6 +3660,7 @@ fn map_rtk_arc_error(
     fn_name: &str,
     err: &sidereon_core::rtk_filter::RtkArcError,
 ) -> SidereonStatus {
+    use sidereon_core::rtk::DoubleDifferenceError;
     use sidereon_core::rtk_filter::RtkArcError;
     crate::engine_error::record_engine_error(
         SidereonEngineErrorFamily::Rtk,
@@ -3666,7 +3672,10 @@ fn map_rtk_arc_error(
         RtkArcError::EmptyEpochs
         | RtkArcError::TooFewSatellites { .. }
         | RtkArcError::InvalidEpochTime { .. }
-        | RtkArcError::MissingPosition { .. } => SidereonStatus::InvalidArgument,
+        | RtkArcError::MissingPosition { .. }
+        | RtkArcError::Reference(DoubleDifferenceError::DuplicateObservation(_)) => {
+            SidereonStatus::InvalidArgument
+        }
         RtkArcError::Reference { .. }
         | RtkArcError::FilterState { .. }
         | RtkArcError::Update { .. }
@@ -3786,6 +3795,7 @@ pub(crate) fn rtk_static_arc_config_from_c(
 }
 
 fn map_rtk_static_arc_error(fn_name: &str, err: &RtkStaticArcError) -> SidereonStatus {
+    use sidereon_core::rtk::DoubleDifferenceError;
     crate::engine_error::record_engine_error(
         SidereonEngineErrorFamily::Rtk,
         fn_name,
@@ -3796,9 +3806,10 @@ fn map_rtk_static_arc_error(fn_name: &str, err: &RtkStaticArcError) -> SidereonS
         RtkStaticArcError::Arc(RtkArcError::EmptyEpochs)
         | RtkStaticArcError::Arc(RtkArcError::TooFewSatellites { .. })
         | RtkStaticArcError::Arc(RtkArcError::InvalidEpochTime { .. })
-        | RtkStaticArcError::Arc(RtkArcError::MissingPosition { .. }) => {
-            SidereonStatus::InvalidArgument
-        }
+        | RtkStaticArcError::Arc(RtkArcError::MissingPosition { .. })
+        | RtkStaticArcError::Arc(RtkArcError::Reference(
+            DoubleDifferenceError::DuplicateObservation(_),
+        )) => SidereonStatus::InvalidArgument,
         _ => SidereonStatus::Solve,
     }
 }

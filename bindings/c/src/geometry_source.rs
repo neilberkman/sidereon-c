@@ -225,7 +225,8 @@ pub unsafe extern "C" fn sidereon_geometry_series_window_init(
 ///
 /// satellites are the ones to look for, or NULL with satellite_count 0 for all
 /// of the source. A source of functions cannot list its satellites, so there
-/// they have to be stated. systems keeps the stated SidereonGnssSystem codes;
+/// they have to be stated. A satellite stated twice is refused with
+/// SIDEREON_STATUS_INVALID_ARGUMENT. systems keeps the stated SidereonGnssSystem codes;
 /// NULL with systems_len 0 keeps all. Empty stated lists are refused.
 ///
 /// Safety: source must be a live reference; satellites must point to
@@ -526,7 +527,8 @@ impl DopRequest {
 /// Form the DOP of a receiver at one time over any ephemeris source. The result
 /// has one entry. options may be NULL for the defaults of
 /// sidereon_geometry_dop_options_init. Fewer than four usable satellites and
-/// a geometry without a DOP return SIDEREON_STATUS_SOLVE.
+/// a geometry without a DOP return SIDEREON_STATUS_SOLVE, a satellite stated twice
+/// SIDEREON_STATUS_INVALID_ARGUMENT.
 ///
 /// Safety: source must be a live reference; receiver_ecef_m must point to three
 /// doubles; options must be NULL or point to a SidereonGeometryDopOptions with

@@ -501,6 +501,37 @@ fn the_fast_arithmetic_is_unused_beside_the_grid() {
             .unwrap_err()
             .contains("nequick_g_arithmetic"));
         assert!(fallback(&expired, 0).is_ok());
+
+        // A row assembled over the source states the grid, which corrects either solve. The
+        // same row without it goes to the precise solve alone.
+        let assembled = filled(|out| {
+            sidereon_spp_inputs_from_rinex_obs_with_source(&scene.obs, &source, ptr::null(), out)
+        });
+        let row = filled(|out| sidereon_rinex_spp_inputs_epoch_inputs_v3(assembled, 0, out));
+        assert!(!row.sbas_iono.is_null());
+        let mut plain = row;
+        plain.sbas_iono = ptr::null();
+        let mut options = filled(|out| sidereon_fallback_options_init(out));
+        let mut solve = |inputs: &SidereonSppInputsV3, broadcast, count| {
+            options.broadcast_inputs = broadcast;
+            let mut out = ptr::null_mut();
+            let status = sidereon_solve_with_fallback_with_source(
+                products.as_ptr(),
+                count,
+                &source,
+                inputs,
+                &options,
+                &mut out,
+            );
+            assert_eq!(status, SidereonFallbackStatus::Ok, "{}", last_message());
+            let grid = only_grid(&(*out).solution);
+            sidereon_sourced_solution_free(out);
+            grid
+        };
+        assert!(solve(&row, ptr::null(), 1));
+        assert!(!solve(&plain, &row, 1));
+        assert!(solve(&plain, &row, 0));
+        sidereon_rinex_spp_inputs_free(assembled);
     }
 }
 
