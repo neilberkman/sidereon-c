@@ -1690,11 +1690,10 @@ static void ionosphere_klobuchar_delay(Case *self) {
         !need_double(self, self->input, "gps_seconds", &seconds)) {
         return;
     }
-    delay_value(self,
-                sidereon_klobuchar_native(alpha, beta, ray.latitude_deg, ray.longitude_deg,
-                                          ray.azimuth_deg, ray.elevation_deg, seconds,
-                                          ray.frequency_hz, &delay),
-                delay);
+    enum SidereonStatus status = sidereon_klobuchar_native(
+        alpha, beta, ray.latitude_deg, ray.longitude_deg, ray.azimuth_deg, ray.elevation_deg,
+        seconds, ray.frequency_hz, &delay);
+    delay_value(self, status, delay);
 }
 
 /* The C function takes the time as the second of the day and the day of the year. The
@@ -1712,12 +1711,10 @@ static void ionosphere_galileo_nequick_delay(Case *self) {
         return;
     }
     day_fields(self, &time, &second_of_day, &day_of_year);
-    delay_value(self,
-                sidereon_galileo_nequick_g_native(
-                    coefficients[0], coefficients[1], coefficients[2], ray.latitude_deg,
-                    ray.longitude_deg, ray.elevation_deg, second_of_day, day_of_year,
-                    ray.frequency_hz, &delay),
-                delay);
+    enum SidereonStatus status = sidereon_galileo_nequick_g_native(
+        coefficients[0], coefficients[1], coefficients[2], ray.latitude_deg, ray.longitude_deg,
+        ray.elevation_deg, second_of_day, day_of_year, ray.frequency_hz, &delay);
+    delay_value(self, status, delay);
 }
 
 /* ---- SGP4 and passes ---- */
