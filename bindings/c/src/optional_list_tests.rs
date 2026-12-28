@@ -5,6 +5,7 @@ use crate::broadcast::*;
 use crate::satellite_events::*;
 use crate::sgp4::*;
 use crate::sp3::*;
+use std::mem::MaybeUninit;
 
 unsafe fn init<T>(function: unsafe extern "C" fn(*mut T) -> SidereonStatus) -> T {
     let mut out = std::mem::MaybeUninit::uninit();
@@ -194,6 +195,29 @@ fn event_satellites() {
         for (byte, character) in token.bytes.iter_mut().zip(b"G05") {
             *byte = *character as c_char;
         }
+        let clocks: Vec<_> = (0..20)
+            .map(|step| SidereonClockSample {
+                epoch_j2000_s: 6.463e8 + 300.0 * f64::from(step),
+                clock_s: if step < 10 { 1.0e-4 } else { 1.0e-4 + 5.0e-7 },
+            })
+            .collect();
+        let mut jumps = ptr::null_mut();
+        assert_eq!(
+            sidereon_clock_series_jumps(
+                token.bytes.as_ptr(),
+                clocks.as_ptr(),
+                clocks.len(),
+                ptr::null(),
+                &mut jumps
+            ),
+            SidereonStatus::Ok
+        );
+        let mut event = ptr::null_mut();
+        assert_eq!(
+            sidereon_satellite_timeline_event(jumps, 0, &mut event),
+            SidereonStatus::Ok
+        );
+        sidereon_satellite_timeline_free(jumps);
         let search = |satellites: SidereonSatelliteSelection| {
             let mut orbit = sidereon_sp3_orbit_event_options_default();
             orbit.satellites = satellites;
@@ -221,6 +245,30 @@ fn event_satellites() {
             });
             done(&|out| sidereon_sp3_clock_events(products.as_ptr(), 1, &clock, out));
             done(&|out| sidereon_broadcast_events(broadcast, &navigation, out));
+            let mut done = |status| {
+                if status == SidereonStatus::InvalidArgument {
+                    last_error_says("satellites.satellites must not be empty");
+                }
+                statuses.push(status);
+            };
+            let mut timeline = ptr::null_mut();
+            done(sidereon_clock_series_jumps(
+                token.bytes.as_ptr(),
+                clocks.as_ptr(),
+                clocks.len(),
+                &clock,
+                &mut timeline,
+            ));
+            sidereon_satellite_timeline_free(timeline);
+            let mut seed = MaybeUninit::uninit();
+            done(sidereon_post_event_broadcast_seed(
+                broadcast,
+                event,
+                false,
+                0.0,
+                &navigation,
+                seed.as_mut_ptr(),
+            ));
             statuses
         };
         for (satellites, satellite_count, expected) in [
@@ -235,8 +283,9 @@ fn event_satellites() {
                 satellite_count,
                 ..sidereon_satellite_selection_default()
             });
-            assert_eq!(statuses, [expected; 5]);
+            assert_eq!(statuses, [expected; 7]);
         }
+        sidereon_satellite_event_free(event);
         sidereon_broadcast_ephemeris_free(broadcast);
         sidereon_sp3_free(sp3);
     }

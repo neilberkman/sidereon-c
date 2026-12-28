@@ -1017,6 +1017,9 @@ mod ppp_tec;
 mod precise;
 mod precise_artifact;
 mod prediction_quality;
+mod product_catalog;
+#[cfg(test)]
+mod product_catalog_tests;
 mod raim;
 mod range;
 mod reduced;
@@ -1047,6 +1050,9 @@ mod source_positioning_tests;
 mod sourced;
 mod sp3;
 mod sp3_merge_report;
+mod sp3_records;
+#[cfg(test)]
+mod sp3_records_tests;
 mod space_weather;
 mod spk;
 mod spp;
@@ -1151,6 +1157,7 @@ pub use ppp_tec::*;
 pub use precise::*;
 pub use precise_artifact::*;
 pub use prediction_quality::*;
+pub use product_catalog::*;
 pub use raim::*;
 pub use range::*;
 pub use reduced::*;
@@ -1177,6 +1184,7 @@ pub use source_localization::*;
 pub use sourced::*;
 pub use sp3::*;
 pub use sp3_merge_report::*;
+pub use sp3_records::*;
 pub use space_weather::*;
 pub use spk::*;
 pub use spp::*;
@@ -1489,6 +1497,23 @@ unsafe fn optional_list<'a, T>(
     }
     let list = require_slice(ptr, count, fn_name, arg_name)?;
     Ok((!list.is_empty()).then_some(list))
+}
+
+/// A list that must have at least one entry.
+unsafe fn require_filled_slice<'a, T>(
+    ptr: *const T,
+    count: usize,
+    fn_name: &str,
+    arg_name: &str,
+) -> Result<&'a [T], SidereonStatus> {
+    let list = require_slice(ptr, count, fn_name, arg_name)?;
+    if list.is_empty() {
+        return Err(extra_invalid_arg(
+            fn_name,
+            format!("{arg_name} must not be empty"),
+        ));
+    }
+    Ok(list)
 }
 
 unsafe fn require_out_array<T>(

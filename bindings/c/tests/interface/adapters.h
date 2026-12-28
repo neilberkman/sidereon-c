@@ -1241,6 +1241,17 @@ static void sp3_contents(Case *self, const struct SidereonSp3 *product) {
     case_value(self, "satellites", of_tokens(tokens, kept));
 }
 
+static void sp3_header_text(Case *self, const struct SidereonSp3 *product, const char *name,
+                            uint32_t field) {
+    char text[64] = {0};
+    bool present = false;
+    size_t written = 0;
+    size_t required = 0;
+    must(self, sidereon_sp3_header_text(product, field, &present, (uint8_t *)text,
+                                        sizeof text - 1, &written, &required));
+    case_value(self, name, json_of_text(text));
+}
+
 static void sp3_read(Case *self) {
     const Json *file = need_kind(self, self->input, "product", J_OBJECT);
     struct SidereonSp3 *product = file != NULL ? sp3_file(self, file) : NULL;
@@ -1252,6 +1263,15 @@ static void sp3_read(Case *self) {
         if (present) {
             case_value(self, "time_scale", json_of_text(time_scale_label(scale)));
         }
+        struct SidereonSp3Header header;
+        must(self, sidereon_sp3_header(product, &header));
+        case_value(self, "epoch_interval_s", json_of_f64(header.epoch_interval_s));
+        sp3_header_text(self, product, "coordinate_system",
+                        SIDEREON_SP3_HEADER_TEXT_COORDINATE_SYSTEM);
+        sp3_header_text(self, product, "agency", SIDEREON_SP3_HEADER_TEXT_AGENCY);
+        size_t skipped = 0;
+        must(self, sidereon_sp3_skipped_records(product, &skipped));
+        case_value(self, "skipped_records", of_count(skipped));
     }
     sidereon_sp3_free(product);
 }

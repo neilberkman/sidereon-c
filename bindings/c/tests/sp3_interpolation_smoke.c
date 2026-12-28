@@ -173,6 +173,52 @@ int main(int argc, char **argv) {
         }
     }
 
+    /* 5. Header, comments and the samples of the source by a reference */
+    struct SidereonSp3Header header;
+    struct SidereonEphemerisSourceRef source;
+    struct SidereonEphemerisSampleRow row;
+    struct SidereonReferenceState state;
+    struct SidereonInterpolationDivergence difference;
+    struct SidereonInterpolationComparison summary;
+    const char *g02 = "G02";
+    char agency[8] = {0};
+    bool present = false;
+    size_t comments = 0;
+    if (sidereon_sp3_header(sp3, &header) != SIDEREON_STATUS_OK ||
+        header.version != SIDEREON_SP3_VERSION_C ||
+        header.data_type != SIDEREON_SP3_DATA_TYPE_POSITION || header.num_epochs != 96 ||
+        header.epoch_interval_s != 900.0 ||
+        sidereon_sp3_header_text(sp3, SIDEREON_SP3_HEADER_TEXT_AGENCY, &present,
+                                 (uint8_t *)agency, sizeof(agency) - 1, &written,
+                                 &json_required) != SIDEREON_STATUS_OK ||
+        !present || strcmp(agency, "GRGS") != 0 ||
+        sidereon_sp3_comment_count(sp3, &comments) != SIDEREON_STATUS_OK || comments != 4) {
+        sidereon_sp3_free(sp3);
+        free(data);
+        return fail("header of the product");
+    }
+    if (sidereon_ephemeris_source_ref_sp3(sp3, &source) != SIDEREON_STATUS_OK ||
+        sidereon_ephemeris_sample_with_source(&source, &g02, 1, hole_midpoint_j2000_s,
+                                              hole_midpoint_j2000_s, 900.0, 0, &row, 1, &written,
+                                              &json_required) != SIDEREON_STATUS_OK ||
+        written != 1 || row.status != SIDEREON_EPHEMERIS_SAMPLE_STATUS_VALID) {
+        sidereon_sp3_free(sp3);
+        free(data);
+        return fail("sample over a source");
+    }
+    memset(&state, 0, sizeof(state));
+    state.query_j2000_s = row.epoch_j2000_s;
+    memcpy(state.position_ecef_m, row.position_ecef_m, sizeof(state.position_ecef_m));
+    if (sidereon_compare_position_series_with_source(&source, g02, &state, 1, &summary,
+                                                     &difference, 1, &written,
+                                                     &json_required) != SIDEREON_STATUS_OK ||
+        written != 1 || summary.max_position_norm_m != 0.0 || difference.position_norm_m != 0.0 ||
+        difference.has_clock_diff_s) {
+        sidereon_sp3_free(sp3);
+        free(data);
+        return fail("comparison with a reference series");
+    }
+
     /* Extract canonical samples for subsequent sample/interpolant tests */
     size_t sample_count = 0;
     if (sidereon_sp3_precise_ephemeris_samples(

@@ -9,6 +9,8 @@
 #include "sidereon.h"
 #include "w6_publication_pins.h"
 
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -97,6 +99,55 @@ int main(void) {
             &written, &required) != SIDEREON_STATUS_INVALID_ARGUMENT) {
         fprintf(stderr, "FAIL unrecognized listing must not parse\n");
         return 1;
+    }
+
+    /* The objects of the listing, and the first of the products that it has:
+     * the one-day map of day 266 is missing, the two-day map is there. */
+    if (sidereon_data_parse_archive_listing_json(AIUB_LISTING, NULL, 0, &written, &required) !=
+            SIDEREON_STATUS_OK ||
+        written != 0 || required < 3) {
+        return fail("parse_archive_listing_json");
+    }
+    if (sidereon_data_parse_archive_listing_json(ERROR_PAGE_LISTING, NULL, 0, &written,
+                                                 &required) !=
+        SIDEREON_STATUS_INVALID_ARGUMENT) {
+        return fail("an error page is no listing");
+    }
+    struct SidereonProductIdentity maps[2];
+    const char *lines[2] = {"cod_prd1", "cod_prd2"};
+    for (int i = 0; i < 2; i++) {
+        if (sidereon_data_product_identity(lines[i], SIDEREON_PRODUCT_FAMILY_IONEX, 2026, 9, 23,
+                                           NULL, NULL, &maps[i]) != SIDEREON_STATUS_OK) {
+            return fail("product_identity");
+        }
+    }
+    bool found = false;
+    size_t index = 9;
+    if (sidereon_data_resolve_first_published(maps, 2, AIUB_LISTING, &found, &index) !=
+            SIDEREON_STATUS_OK ||
+        !found || index != 1) {
+        return fail("resolve_first_published");
+    }
+    int64_t minutes = 0;
+    if (sidereon_data_published_issue_age_minutes(2026, 9, 23, "0000", 2026, 9, 24, 1, 30, 0,
+                                                  &minutes) != SIDEREON_STATUS_OK ||
+        minutes != 1530) {
+        return fail("published_issue_age_minutes");
+    }
+
+    /* The catalog, and the names of a terrain tile. */
+    if (sidereon_data_catalog_json(NULL, 0, &written, &required) != SIDEREON_STATUS_OK ||
+        required == 0) {
+        return fail("catalog_json");
+    }
+    if (sidereon_data_terrain_tile_json(46, 7, out, sizeof(out) - 1, &written, &required) !=
+            SIDEREON_STATUS_OK ||
+        written != required) {
+        return fail("terrain_tile_json");
+    }
+    out[written] = '\0';
+    if (strstr((const char *)out, "\"tile_id\":\"N46E007\"") == NULL) {
+        return fail("terrain tile identifier");
     }
 
     /* Bounded listing URLs, newest directory first. */

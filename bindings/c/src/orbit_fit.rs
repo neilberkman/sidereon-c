@@ -1728,7 +1728,7 @@ unsafe fn write_validated_orbit_fit_report(
     }
 }
 
-unsafe fn oriented_state_samples_from_c(
+pub(crate) unsafe fn oriented_state_samples_from_c(
     fn_name: &str,
     samples: *const SidereonOrientedPreciseEphemerisStateSample,
     count: usize,

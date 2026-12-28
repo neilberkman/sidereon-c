@@ -2288,6 +2288,49 @@ mod tests {
 
         // The window selections the verdicts read are the merged product's own.
         let epochs = merged.inner.epochs_j2000_seconds();
+        for (from, through) in [
+            (epochs[0], epochs[1]),
+            (epochs[0], epochs[epochs.len() - 1]),
+        ] {
+            let window = EpochWindow::new(from, through).unwrap();
+            for (read, expected) in [
+                (
+                    crate::sp3_records::sidereon_sp3_merge_report_splices_influencing_json
+                        as unsafe extern "C" fn(_, _, _, _, _, _, _) -> _,
+                    continuity.splices_influencing(window),
+                ),
+                (
+                    crate::sp3_records::sidereon_sp3_merge_report_violations_influencing_json,
+                    continuity.violations_influencing(window),
+                ),
+            ] {
+                let bytes: Vec<u8> =
+                    unsafe { rows(|out, len, w, r| read(&*report, from, through, out, len, w, r)) };
+                let expected: serde_json::Value = expected
+                    .into_iter()
+                    .map(crate::sp3::merge_continuity_violation_json)
+                    .collect();
+                assert_eq!(
+                    serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+                    expected
+                );
+                let (mut written, mut required) = (1, 1);
+                assert_eq!(
+                    unsafe {
+                        read(
+                            &*report,
+                            through,
+                            from,
+                            ptr::null_mut(),
+                            0,
+                            &mut written,
+                            &mut required,
+                        )
+                    },
+                    SidereonStatus::InvalidArgument
+                );
+            }
+        }
         let sat = CString::new("G01").unwrap();
         for (from, through) in [(epochs[51], epochs[66]), (epochs[67], epochs[70])] {
             let mut verified = false;

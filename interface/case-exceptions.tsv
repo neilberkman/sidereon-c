@@ -14,7 +14,3 @@ passes.elements_eccentricity_out_of_range	call	Not available yet: pass search fo
 passes.elements_iss	call	Not available yet: pass search for an element set without a TLE.
 passes.elements_reversed_window	call	Not available yet: pass search for an element set without a TLE.
 relative.state_zero_chief	field	Not available yet: whose position is zero; the error names a zero position vector.
-sp3.read_defaults	agency	Not available yet: the header of an SP3 product and its number of skipped records.
-sp3.read_defaults	coordinate_system	Not available yet: the header of an SP3 product and its number of skipped records.
-sp3.read_defaults	epoch_interval_s	Not available yet: the header of an SP3 product and its number of skipped records.
-sp3.read_defaults	skipped_records	Not available yet: the header of an SP3 product and its number of skipped records.

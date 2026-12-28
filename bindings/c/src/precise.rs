@@ -978,31 +978,7 @@ unsafe fn precise_samples_with_accuracy_from_c_v2(
     let mut parsed_accuracy = Vec::with_capacity(count);
     for (sample, accuracy) in sample_rows.iter().zip(accuracy_rows) {
         parsed_samples.push(precise_sample_from_c_v2(fn_name, sample)?);
-        let accuracy_satellite = parse_satellite_token(fn_name, accuracy.sat.bytes.as_ptr())?;
-        let accuracy_epoch =
-            crate::rinex_clock::clock_epoch_from_c(fn_name, "accuracy.epoch", &accuracy.epoch)?;
-        let Some(position_variance_m2) = accuracy
-            .position_variance_m2
-            .map(sp3_accuracy_value_from_c)
-            .into_iter()
-            .collect::<Option<Vec<_>>>()
-            .and_then(|values| values.try_into().ok())
-        else {
-            set_last_error(format!("{fn_name}: unknown position accuracy value kind"));
-            return Err(SidereonStatus::InvalidArgument);
-        };
-        let Some(clock_variance_m2) = sp3_accuracy_value_from_c(accuracy.clock_variance_m2) else {
-            set_last_error(format!("{fn_name}: unknown clock accuracy value kind"));
-            return Err(SidereonStatus::InvalidArgument);
-        };
-        parsed_accuracy.push(
-            sidereon_core::ephemeris::PreciseEphemerisAccuracySample::new(
-                accuracy_satellite,
-                accuracy_epoch,
-                position_variance_m2,
-                clock_variance_m2,
-            ),
-        );
+        parsed_accuracy.push(accuracy_sample_from_c_v2(fn_name, accuracy)?);
     }
     match PreciseEphemerisSamples::from_samples_with_accuracy(parsed_samples, parsed_accuracy) {
         Ok(source) => Ok(source.with_interpolation_options(options)),
@@ -1014,7 +990,38 @@ unsafe fn precise_samples_with_accuracy_from_c_v2(
     }
 }
 
-unsafe fn precise_sample_from_c_v2(
+pub(crate) unsafe fn accuracy_sample_from_c_v2(
+    fn_name: &str,
+    accuracy: &SidereonPreciseEphemerisAccuracySampleV2,
+) -> Result<sidereon_core::ephemeris::PreciseEphemerisAccuracySample, SidereonStatus> {
+    let accuracy_satellite = parse_satellite_token(fn_name, accuracy.sat.bytes.as_ptr())?;
+    let accuracy_epoch =
+        crate::rinex_clock::clock_epoch_from_c(fn_name, "accuracy.epoch", &accuracy.epoch)?;
+    let Some(position_variance_m2) = accuracy
+        .position_variance_m2
+        .map(sp3_accuracy_value_from_c)
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .and_then(|values| values.try_into().ok())
+    else {
+        set_last_error(format!("{fn_name}: unknown position accuracy value kind"));
+        return Err(SidereonStatus::InvalidArgument);
+    };
+    let Some(clock_variance_m2) = sp3_accuracy_value_from_c(accuracy.clock_variance_m2) else {
+        set_last_error(format!("{fn_name}: unknown clock accuracy value kind"));
+        return Err(SidereonStatus::InvalidArgument);
+    };
+    Ok(
+        sidereon_core::ephemeris::PreciseEphemerisAccuracySample::new(
+            accuracy_satellite,
+            accuracy_epoch,
+            position_variance_m2,
+            clock_variance_m2,
+        ),
+    )
+}
+
+pub(crate) unsafe fn precise_sample_from_c_v2(
     fn_name: &str,
     sample: &SidereonPreciseEphemerisSampleV2,
 ) -> Result<PreciseEphemerisSample, SidereonStatus> {
@@ -1194,7 +1201,9 @@ fn empty_precise_samples_error() -> SidereonPreciseSamplesError {
     }
 }
 
-fn precise_samples_error_to_c(error: &PreciseSamplesError) -> SidereonPreciseSamplesError {
+pub(crate) fn precise_samples_error_to_c(
+    error: &PreciseSamplesError,
+) -> SidereonPreciseSamplesError {
     let mut result = empty_precise_samples_error();
     match error {
         PreciseSamplesError::Empty => result.kind = SidereonPreciseSamplesErrorKind::Empty,
@@ -1874,7 +1883,7 @@ fn map_precise_samples_error_retaining(fn_name: &str, err: &PreciseSamplesError)
     SidereonStatus::InvalidArgument
 }
 
-fn map_precise_samples_error(fn_name: &str, err: PreciseSamplesError) -> SidereonStatus {
+pub(crate) fn map_precise_samples_error(fn_name: &str, err: PreciseSamplesError) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::PreciseSamples,
         fn_name,
