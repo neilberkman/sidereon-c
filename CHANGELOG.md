@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.15.0] - 2026-12-28
+
 ### Added
 
 - `sidereon_bias_set_code_osb_seconds_in_time_scale`, `sidereon_bias_set_phase_osb_cycles_in_time_scale` and `sidereon_bias_set_code_dsb_seconds_in_time_scale`: the bias lookups with the time scale of the epoch as a `SidereonTimeScale` code. Nothing is converted: a scale other than that of the product gives `SIDEREON_BIAS_LOOKUP_STATUS_UNSUPPORTED_SCALE` with both scales. The functions without the ending read the epoch on the scale of the product, as before.
@@ -11,6 +13,7 @@
 
 ### Changed
 
+- Depend on the published `sidereon` and `sidereon-core` 4.15.0 releases and `trust-region-least-squares` 0.15.0.
 - `sidereon_sp3_merge`, `sidereon_sp3_merge_v2`, `sidereon_sp3_merge_input_identity` and `sidereon_sp3_merge_input_identity_v2` refuse an empty list of systems (`systems` not NULL, `system_count` 0) with `SIDEREON_STATUS_INVALID_ARGUMENT`. They took it as no filter and used every system, so a caller whose computed list was empty got all constellations. To merge every system, set `systems` to NULL and `system_count` to 0, as `sidereon_sp3_merge_options_init` does.
 - The same rule holds for the other lists that NULL leaves out. A pointer that is not NULL with a count of 0 is now refused; it was taken as if the list were left out. Write NULL and 0 for that.
   - `systems` of `sidereon_sp3_geometry_visible`, `sidereon_sp3_geometry_visibility_series` and `sidereon_sp3_geometry_passes`, which kept every system.
