@@ -7531,7 +7531,7 @@ fn ionex_slant_refusal_to_c(refusal: &IonexSlantRefusal) -> (SidereonIonexSlantE
 }
 
 /// The typed detail of a standalone TEC-grid route that reports no failure.
-fn no_tec_grid_error() -> SidereonTecGridError {
+pub(crate) fn no_tec_grid_error() -> SidereonTecGridError {
     SidereonTecGridError {
         kind: SidereonTecGridErrorKind::None,
         has_gap: false,
@@ -7794,7 +7794,7 @@ fn evaluate_tec_grid_pierce_point(
 }
 
 /// The typed detail of a standalone TEC-grid failure.
-fn tec_grid_error_to_c(err: &TecGridError) -> SidereonTecGridError {
+pub(crate) fn tec_grid_error_to_c(err: &TecGridError) -> SidereonTecGridError {
     match err {
         TecGridError::AxesTooShort => SidereonTecGridError {
             kind: SidereonTecGridErrorKind::AxesTooShort,
@@ -7853,7 +7853,7 @@ fn tec_grid_axis_to_c(name: &str) -> SidereonTecGridAxis {
 /// The status code a standalone TEC-grid failure maps to. A malformed grid or a
 /// rejected input is an argument failure; a query the grid cannot answer is a
 /// solve failure.
-fn tec_grid_error_status(err: &TecGridError) -> SidereonStatus {
+pub(crate) fn tec_grid_error_status(err: &TecGridError) -> SidereonStatus {
     match err {
         TecGridError::AxesTooShort
         | TecGridError::AxesNotIncreasing
@@ -7865,7 +7865,7 @@ fn tec_grid_error_status(err: &TecGridError) -> SidereonStatus {
 }
 
 /// The engine missing-node policy a numeric tag names.
-fn missing_node_policy_from_c(
+pub(crate) fn missing_node_policy_from_c(
     fn_name: &str,
     policy: u32,
 ) -> Result<IonexMissingNodePolicy, SidereonStatus> {
@@ -7918,7 +7918,7 @@ fn zero_warning_info() -> SidereonIonexWarningInfo {
     }
 }
 
-fn empty_node_gap_c() -> SidereonIonexNodeGap {
+pub(crate) fn empty_node_gap_c() -> SidereonIonexNodeGap {
     SidereonIonexNodeGap {
         has_gap: false,
         earlier: SidereonIonexMissingNodes {
@@ -7961,7 +7961,7 @@ fn ionex_missing_nodes_to_c(nodes: Option<IonexMissingNodes>) -> SidereonIonexMi
     }
 }
 
-fn ionex_node_gap_to_c(gap: IonexNodeGap) -> SidereonIonexNodeGap {
+pub(crate) fn ionex_node_gap_to_c(gap: IonexNodeGap) -> SidereonIonexNodeGap {
     SidereonIonexNodeGap {
         has_gap: gap.earlier.is_some() || gap.later.is_some(),
         earlier: ionex_missing_nodes_to_c(gap.earlier),

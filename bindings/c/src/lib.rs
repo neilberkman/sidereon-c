@@ -1048,6 +1048,9 @@ mod rinex_nav_file;
 #[cfg(test)]
 mod rinex_nav_file_tests;
 mod rinex_nav_modern;
+mod rinex_obs_records;
+#[cfg(test)]
+mod rinex_obs_records_tests;
 mod rtcm;
 mod rtcm_records;
 #[cfg(test)]
@@ -1092,6 +1095,9 @@ mod stated_options_tests;
 mod static_positioning;
 mod tca;
 mod tdm;
+mod tec_grid_delay;
+#[cfg(test)]
+mod tec_grid_delay_tests;
 mod terrain;
 mod terrain_horizon;
 mod tides;
@@ -1199,6 +1205,7 @@ pub use rinex::*;
 pub use rinex_clock::*;
 pub use rinex_nav_file::*;
 pub use rinex_nav_modern::*;
+pub use rinex_obs_records::*;
 pub use rtcm::*;
 pub use rtcm_records::*;
 pub use rtk::*;
@@ -1228,6 +1235,7 @@ pub use staleness::*;
 pub use static_positioning::*;
 pub use tca::*;
 pub use tdm::*;
+pub use tec_grid_delay::*;
 pub use terrain::*;
 pub use terrain_horizon::*;
 pub use tides::*;
