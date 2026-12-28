@@ -267,7 +267,7 @@ fn checked_rtklib_geometry_reports_undefined_dop() {
     assert_eq!(check(5, f64::NAN, &mut d), SidereonStatus::InvalidArgument);
 }
 
-fn enu_convention_from_c(
+pub(crate) fn enu_convention_from_c(
     fn_name: &str,
     arg_name: &str,
     convention: u32,
@@ -284,6 +284,382 @@ fn enu_convention_from_c(
             Err(SidereonStatus::InvalidArgument)
         }
     }
+}
+
+/// Cofactor matrices of a satellite geometry with one receiver clock: the
+/// covariance for ranges of unit variance. All matrices are row by row.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonDopGeometryCofactor {
+    /// 4 by 4 cofactor of X, Y, Z and the clock.
+    pub state: [f64; 16],
+    /// 3 by 3 position block, Earth-fixed.
+    pub position_ecef: [f64; 9],
+    /// 3 by 3 position block in east, north and up.
+    pub position_enu: [f64; 9],
+}
+
+/// Cofactor matrices of stated design rows. All matrices are row by row.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonDopDesignCofactor {
+    /// Rows and columns of state: position_dimension + 1.
+    pub state_dimension: usize,
+    /// Cofactor in the order of the columns. The first state_dimension squared
+    /// values are set.
+    pub state: [f64; 16],
+    /// 3 by 3 position block; axes without a column are zero.
+    pub position: [f64; 9],
+    /// The position block turned by position_rotation.
+    pub position_rotated: [f64; 9],
+}
+
+/// Position covariance of a satellite geometry, 3 by 3 row by row.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonDopPositionCovariance {
+    /// Earth-fixed, square metres.
+    pub ecef_m2: [f64; 9],
+    /// In east, north and up, square metres.
+    pub enu_m2: [f64; 9],
+}
+
+fn flat3(m: [[f64; 3]; 3]) -> [f64; 9] {
+    std::array::from_fn(|i| m[i / 3][i % 3])
+}
+
+unsafe fn read_matrix3(
+    fn_name: &str,
+    arg_name: &str,
+    values: *const f64,
+) -> Result<[[f64; 3]; 3], SidereonStatus> {
+    let values = require_slice(values, 9, fn_name, arg_name)?;
+    Ok(std::array::from_fn(|i| {
+        std::array::from_fn(|j| values[3 * i + j])
+    }))
+}
+
+unsafe fn write_matrix3(out: *mut f64, matrix: [[f64; 3]; 3]) {
+    ptr::copy_nonoverlapping(flat3(matrix).as_ptr(), out, 9);
+}
+
+unsafe fn geometry_rows<'a>(
+    fn_name: &str,
+    los: *const SidereonLineOfSight,
+    weights: *const f64,
+    count: usize,
+) -> Result<(Vec<LineOfSight>, &'a [f64]), SidereonStatus> {
+    let rows = require_slice(los, count, fn_name, "los")?
+        .iter()
+        .map(|l| LineOfSight::new(l.e_x, l.e_y, l.e_z))
+        .collect();
+    Ok((rows, require_slice(weights, count, fn_name, "weights")?))
+}
+
+unsafe fn design_rows(
+    fn_name: &str,
+    rows: *const f64,
+    row_count: usize,
+    position_dimension: usize,
+) -> Result<Vec<Vec<f64>>, SidereonStatus> {
+    if !(2..=3).contains(&position_dimension) {
+        return Err(extra_invalid_arg(
+            fn_name,
+            format!("position_dimension must be 2 or 3, not {position_dimension}"),
+        ));
+    }
+    let columns = position_dimension + 1;
+    let count = row_count
+        .checked_mul(columns)
+        .ok_or_else(|| extra_invalid_arg(fn_name, "row_count is too large"))?;
+    Ok(require_slice(rows, count, fn_name, "rows")?
+        .chunks_exact(columns)
+        .map(<[f64]>::to_vec)
+        .collect())
+}
+
+/// Form DOP values from stated design rows.
+///
+/// rows has row_count rows of position_dimension + 1 values: the derivatives by
+/// the position and, last, by the clock. position_dimension is 2 or 3.
+/// position_rotation is a 3 by 3 matrix, row by row, applied before the
+/// horizontal and vertical values are formed: the identity for a local frame,
+/// or sidereon_dop_ecef_to_enu_rotation for Earth-fixed rows. A geometry
+/// without a DOP returns SIDEREON_STATUS_SOLVE.
+///
+/// Safety: rows must point to row_count * (position_dimension + 1) doubles;
+/// weights must point to row_count doubles; position_rotation must point to
+/// nine doubles; out_dop must point to a SidereonDop.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_dop_from_design_rows(
+    rows: *const f64,
+    weights: *const f64,
+    row_count: usize,
+    position_dimension: usize,
+    position_rotation: *const f64,
+    out_dop: *mut SidereonDop,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_dop_from_design_rows";
+    clear_outputs!(
+        [out_dop],
+        [rows => row_count.saturating_mul(position_dimension.saturating_add(1)),
+         weights => row_count, position_rotation => 9]
+    );
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_dop, OP, "out_dop"));
+        let rows = c_try!(design_rows(OP, rows, row_count, position_dimension));
+        let weights = c_try!(require_slice(weights, row_count, OP, "weights"));
+        let rotation = c_try!(read_matrix3(OP, "position_rotation", position_rotation));
+        *out = dop_to_c(c_try!(guard_dop(OP, || {
+            sidereon_core::dop::dop_from_design_rows(&rows, weights, position_dimension, rotation)
+        })));
+        SidereonStatus::Ok
+    })
+}
+
+/// Form the cofactor matrices of stated design rows. The arguments follow
+/// sidereon_dop_from_design_rows.
+///
+/// Safety: rows must point to row_count * (position_dimension + 1) doubles;
+/// weights must point to row_count doubles; position_rotation must point to
+/// nine doubles; out_cofactor must point to a SidereonDopDesignCofactor.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_dop_geometry_cofactor_from_design_rows(
+    rows: *const f64,
+    weights: *const f64,
+    row_count: usize,
+    position_dimension: usize,
+    position_rotation: *const f64,
+    out_cofactor: *mut SidereonDopDesignCofactor,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_dop_geometry_cofactor_from_design_rows";
+    clear_outputs!(
+        [out_cofactor],
+        [rows => row_count.saturating_mul(position_dimension.saturating_add(1)),
+         weights => row_count, position_rotation => 9]
+    );
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_cofactor, OP, "out_cofactor"));
+        let rows = c_try!(design_rows(OP, rows, row_count, position_dimension));
+        let weights = c_try!(require_slice(weights, row_count, OP, "weights"));
+        let rotation = c_try!(read_matrix3(OP, "position_rotation", position_rotation));
+        let cofactor = c_try!(guard_dop(OP, || {
+            sidereon_core::dop::geometry_cofactor_from_design_rows(
+                &rows,
+                weights,
+                position_dimension,
+                rotation,
+            )
+        }));
+        let mut state = [0.0; 16];
+        for (slot, value) in state.iter_mut().zip(cofactor.state.iter().flatten()) {
+            *slot = *value;
+        }
+        *out = SidereonDopDesignCofactor {
+            state_dimension: cofactor.state.len(),
+            state,
+            position: flat3(cofactor.position),
+            position_rotated: flat3(cofactor.position_rotated),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Form the cofactor matrices of a satellite geometry with one receiver clock.
+/// convention is a SidereonEnuConvention code. The other arguments and the
+/// refusals follow sidereon_dop.
+///
+/// Safety: los and weights must each point to count entries; out_cofactor must
+/// point to a SidereonDopGeometryCofactor.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_dop_geometry_cofactor(
+    los: *const SidereonLineOfSight,
+    weights: *const f64,
+    count: usize,
+    receiver: SidereonGeodetic,
+    convention: u32,
+    out_cofactor: *mut SidereonDopGeometryCofactor,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_dop_geometry_cofactor";
+    clear_outputs!([out_cofactor], [los => count, weights => count]);
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_cofactor, OP, "out_cofactor"));
+        let convention = c_try!(enu_convention_from_c(OP, "convention", convention));
+        let (rows, weights) = c_try!(geometry_rows(OP, los, weights, count));
+        let receiver = c_try!(geodetic_to_wgs84(OP, "receiver", receiver));
+        let cofactor = c_try!(guard_dop(OP, || {
+            sidereon_core::dop::geometry_cofactor_with_convention(
+                &rows, weights, receiver, convention,
+            )
+        }));
+        *out = SidereonDopGeometryCofactor {
+            state: std::array::from_fn(|i| cofactor.state[i / 4][i % 4]),
+            position_ecef: flat3(cofactor.position_ecef),
+            position_enu: flat3(cofactor.position_enu),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Form the position covariance of a satellite geometry with one receiver
+/// clock. range_variance_scale_m2 multiplies the cofactor: the variance of a
+/// range where the weights are 1, or 1 where the weights are inverse variances.
+///
+/// Safety: los and weights must each point to count entries; out_covariance
+/// must point to a SidereonDopPositionCovariance.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_dop_position_covariance(
+    los: *const SidereonLineOfSight,
+    weights: *const f64,
+    count: usize,
+    receiver: SidereonGeodetic,
+    range_variance_scale_m2: f64,
+    out_covariance: *mut SidereonDopPositionCovariance,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_dop_position_covariance";
+    clear_outputs!([out_covariance], [los => count, weights => count]);
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_covariance, OP, "out_covariance"));
+        let (rows, weights) = c_try!(geometry_rows(OP, los, weights, count));
+        let receiver = c_try!(geodetic_to_wgs84(OP, "receiver", receiver));
+        let covariance = c_try!(guard_dop(OP, || {
+            sidereon_core::dop::position_covariance_from_geometry_m2(
+                &rows,
+                weights,
+                receiver,
+                range_variance_scale_m2,
+            )
+        }));
+        *out = SidereonDopPositionCovariance {
+            ecef_m2: flat3(covariance.ecef_m2),
+            enu_m2: flat3(covariance.enu_m2),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Write the 3 by 3 matrix, row by row, that turns Earth-fixed differences into
+/// east, north and up at the receiver.
+///
+/// Safety: out_rotation must point to nine doubles.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_dop_ecef_to_enu_rotation(
+    receiver: SidereonGeodetic,
+    out_rotation: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_dop_ecef_to_enu_rotation";
+    clear_outputs!([out_rotation => 9], []);
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(require_out_array(out_rotation, 9, OP, "out_rotation"));
+        let receiver = c_try!(geodetic_to_wgs84(OP, "receiver", receiver));
+        write_matrix3(
+            out_rotation,
+            sidereon_core::dop::ecef_to_enu_rotation(receiver.lat_rad, receiver.lon_rad),
+        );
+        SidereonStatus::Ok
+    })
+}
+
+/// Turn an Earth-fixed 3 by 3 position covariance, row by row, into east, north
+/// and up at the receiver.
+///
+/// Safety: covariance_ecef_m2 and out_covariance_enu_m2 must each point to nine
+/// doubles.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_dop_rotate_covariance_ecef_to_enu(
+    covariance_ecef_m2: *const f64,
+    receiver: SidereonGeodetic,
+    out_covariance_enu_m2: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_dop_rotate_covariance_ecef_to_enu";
+    clear_outputs!([out_covariance_enu_m2 => 9], [covariance_ecef_m2 => 9]);
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(require_out_array(
+            out_covariance_enu_m2,
+            9,
+            OP,
+            "out_covariance_enu_m2"
+        ));
+        let covariance = c_try!(read_matrix3(OP, "covariance_ecef_m2", covariance_ecef_m2));
+        let receiver = c_try!(geodetic_to_wgs84(OP, "receiver", receiver));
+        let enu = c_try!(guard_dop(OP, || {
+            sidereon_core::dop::rotate_covariance_ecef_to_enu_m2(covariance, receiver)
+        }));
+        write_matrix3(out_covariance_enu_m2, enu);
+        SidereonStatus::Ok
+    })
+}
+
+fn horizontal_ellipse_to_c(
+    ellipse: sidereon_core::dop::HorizontalErrorEllipse,
+) -> SidereonErrorEllipse2 {
+    SidereonErrorEllipse2 {
+        confidence: ellipse.confidence,
+        chi_square_scale: ellipse.chi_square_scale,
+        semi_major: ellipse.semi_major_m,
+        semi_minor: ellipse.semi_minor_m,
+        orientation_rad: ellipse.azimuth_rad,
+    }
+}
+
+/// Form the horizontal confidence ellipse of a 3 by 3 position covariance in
+/// east, north and up, row by row. The axes are metres and the orientation of
+/// the major axis counts from east toward north.
+///
+/// Safety: covariance_enu_m2 must point to nine doubles; out_ellipse must point
+/// to a SidereonErrorEllipse2.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_dop_horizontal_error_ellipse(
+    covariance_enu_m2: *const f64,
+    confidence: f64,
+    out_ellipse: *mut SidereonErrorEllipse2,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_dop_horizontal_error_ellipse";
+    clear_outputs!([out_ellipse], [covariance_enu_m2 => 9]);
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_ellipse, OP, "out_ellipse"));
+        let covariance = c_try!(read_matrix3(OP, "covariance_enu_m2", covariance_enu_m2));
+        *out = horizontal_ellipse_to_c(c_try!(guard_dop(OP, || {
+            sidereon_core::dop::horizontal_error_ellipse(covariance, confidence)
+        })));
+        SidereonStatus::Ok
+    })
+}
+
+/// Form the horizontal confidence ellipse of a satellite geometry with one
+/// receiver clock. range_variance_scale_m2 follows
+/// sidereon_dop_position_covariance and the ellipse
+/// sidereon_dop_horizontal_error_ellipse.
+///
+/// Safety: los and weights must each point to count entries; out_ellipse must
+/// point to a SidereonErrorEllipse2.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_dop_error_ellipse_from_geometry(
+    los: *const SidereonLineOfSight,
+    weights: *const f64,
+    count: usize,
+    receiver: SidereonGeodetic,
+    range_variance_scale_m2: f64,
+    confidence: f64,
+    out_ellipse: *mut SidereonErrorEllipse2,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_dop_error_ellipse_from_geometry";
+    clear_outputs!([out_ellipse], [los => count, weights => count]);
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_ellipse, OP, "out_ellipse"));
+        let (rows, weights) = c_try!(geometry_rows(OP, los, weights, count));
+        let receiver = c_try!(geodetic_to_wgs84(OP, "receiver", receiver));
+        *out = horizontal_ellipse_to_c(c_try!(guard_dop(OP, || {
+            sidereon_core::dop::error_ellipse_from_geometry(
+                &rows,
+                weights,
+                receiver,
+                range_variance_scale_m2,
+                confidence,
+            )
+        })));
+        SidereonStatus::Ok
+    })
 }
 
 #[cfg(test)]

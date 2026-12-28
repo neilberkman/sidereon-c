@@ -4213,3 +4213,113 @@ mod tests {
         }
     }
 }
+
+/// The numbers of the diagnostics of post-fit residuals.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SidereonResidualDiagnostics {
+    /// Number of residuals.
+    pub residual_count: usize,
+    /// Number of estimated parameters.
+    pub parameter_count: usize,
+    /// Residuals less parameters; negative where there are too few residuals.
+    pub degrees_of_freedom: isize,
+    /// Sum of the squared residuals times their weights.
+    pub weighted_sum_squares: f64,
+    /// Root mean square of the residuals without weights, meters.
+    pub rms_m: f64,
+    /// Whether worst_index carries a value.
+    pub has_worst_index: bool,
+    /// Index of the residual that is largest after normalization.
+    pub worst_index: usize,
+    /// Whether reduced_chi_square carries a value; it needs degrees of freedom.
+    pub has_reduced_chi_square: bool,
+    /// Weighted sum of squares over the degrees of freedom.
+    pub reduced_chi_square: f64,
+    /// Whether chi_square_threshold and consistent carry values; they need
+    /// degrees of freedom and a stated probability.
+    pub has_chi_square_threshold: bool,
+    /// Limit of the weighted sum of squares.
+    pub chi_square_threshold: f64,
+    /// Whether the weighted sum of squares keeps the limit.
+    pub consistent: bool,
+}
+
+/// Judge post-fit residuals. weights are inverse variances, one for each
+/// residual, or NULL for weights of 1. false_alarm_probability is the
+/// probability of a wrong alarm of the chi-square test, or NULL for no test.
+/// out_normalized receives the residuals times the square roots of their
+/// weights.
+///
+/// Safety: residuals_m must point to count doubles; weights must be NULL or
+/// point to count doubles; false_alarm_probability must be NULL or point to a
+/// double; out_diagnostics must point to a SidereonResidualDiagnostics;
+/// out_normalized must point to len doubles or be NULL when len is 0;
+/// out_written and out_required must point to size_t values.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_residual_diagnostics(
+    residuals_m: *const f64,
+    count: usize,
+    weights: *const f64,
+    parameter_count: usize,
+    false_alarm_probability: *const f64,
+    out_diagnostics: *mut SidereonResidualDiagnostics,
+    out_normalized: *mut f64,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_residual_diagnostics";
+    clear_outputs!(
+        [out_diagnostics, out_written, out_required; out_normalized => len],
+        [
+            residuals_m => count,
+            weights => count,
+            false_alarm_probability
+        ]
+    );
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_diagnostics, OP, "out_diagnostics"));
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let residuals = c_try!(require_slice(residuals_m, count, OP, "residuals_m"));
+        let weights = if weights.is_null() {
+            None
+        } else {
+            Some(c_try!(require_slice(weights, count, OP, "weights")))
+        };
+        let result = match sidereon_core::quality::residual_diagnostics(
+            residuals,
+            weights,
+            parameter_count,
+            false_alarm_probability.as_ref().copied(),
+        ) {
+            Ok(result) => result,
+            Err(error) => return map_quality_error(OP, error),
+        };
+        c_try!(copy_prefix_to_c(
+            OP,
+            "out_normalized",
+            &result.normalized_residuals,
+            out_normalized,
+            len,
+            out_written,
+            out_required
+        ));
+        *out = SidereonResidualDiagnostics {
+            residual_count: result.n_residuals,
+            parameter_count: result.n_parameters,
+            degrees_of_freedom: result.degrees_of_freedom,
+            weighted_sum_squares: result.weighted_sum_squares,
+            rms_m: result.rms_m,
+            has_worst_index: result.worst_index.is_some(),
+            worst_index: result.worst_index.unwrap_or(0),
+            has_reduced_chi_square: result.reduced_chi_square.is_some(),
+            reduced_chi_square: result.reduced_chi_square.unwrap_or(0.0),
+            has_chi_square_threshold: result.chi_square_threshold.is_some(),
+            chi_square_threshold: result.chi_square_threshold.unwrap_or(0.0),
+            consistent: result.chi_square_consistent.unwrap_or(false),
+        };
+        SidereonStatus::Ok
+    })
+}

@@ -3,6 +3,7 @@ use crate::engine_error::{
     dgnss_error_value, engine_error_operation_boundary, record_engine_error,
     SidereonEngineErrorFamily,
 };
+use crate::ephemeris_source::{on_source, SourceArg};
 
 // --- DGNSS differential corrections (sidereon_core::dgnss) -------------------
 
@@ -65,45 +66,53 @@ pub unsafe extern "C" fn sidereon_dgnss_pseudorange_corrections(
     t_rx_j2000_s: f64,
     out_corrections: *mut *mut SidereonDgnssCorrections,
 ) -> SidereonStatus {
-    engine_error_operation_boundary(
+    pseudorange_corrections_impl(
         "sidereon_dgnss_pseudorange_corrections",
-        SidereonStatus::Panic,
-        || {
-            let out_corrections = c_try!(require_out(
-                out_corrections,
-                "sidereon_dgnss_pseudorange_corrections",
-                "out_corrections"
-            ));
-            *out_corrections = ptr::null_mut();
-            let sp3 = c_try!(require_ref(
-                sp3,
-                "sidereon_dgnss_pseudorange_corrections",
-                "sp3"
-            ));
-            let base_pos = c_try!(read_vec3(
-                "sidereon_dgnss_pseudorange_corrections",
-                "base_position_m",
-                base_position_m
-            ));
-            let base_obs = c_try!(code_observations_from_c(
-                "sidereon_dgnss_pseudorange_corrections",
-                base_observations,
-                base_count
-            ));
-            match sidereon_core::dgnss::pseudorange_corrections(
-                &sp3.inner,
+        SourceArg::Sp3(sp3),
+        base_position_m,
+        base_observations,
+        base_count,
+        t_rx_j2000_s,
+        out_corrections,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn pseudorange_corrections_impl(
+    fn_name: &str,
+    source: SourceArg,
+    base_position_m: *const f64,
+    base_observations: *const SidereonCodeObservation,
+    base_count: usize,
+    t_rx_j2000_s: f64,
+    out_corrections: *mut *mut SidereonDgnssCorrections,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let out_corrections = c_try!(require_out(out_corrections, fn_name, "out_corrections"));
+        *out_corrections = ptr::null_mut();
+        let source = c_try!(source.open(fn_name));
+        let base_pos = c_try!(read_vec3(fn_name, "base_position_m", base_position_m));
+        let base_obs = c_try!(code_observations_from_c(
+            fn_name,
+            base_observations,
+            base_count
+        ));
+        match c_try!(source.run(
+            fn_name,
+            |any| sidereon_core::dgnss::pseudorange_corrections(
+                any.observable(),
                 base_pos,
                 &base_obs,
                 t_rx_j2000_s,
-            ) {
-                Ok(map) => {
-                    write_boxed_handle(out_corrections, SidereonDgnssCorrections { inner: map });
-                    SidereonStatus::Ok
-                }
-                Err(err) => map_dgnss_error("sidereon_dgnss_pseudorange_corrections", err),
+            )
+        )) {
+            Ok(map) => {
+                write_boxed_handle(out_corrections, SidereonDgnssCorrections { inner: map });
+                SidereonStatus::Ok
             }
-        },
-    )
+            Err(err) => map_dgnss_error(fn_name, err),
+        }
+    })
 }
 
 /// Write the number of correction entries to *out_count.
@@ -386,35 +395,68 @@ pub unsafe extern "C" fn sidereon_dgnss_position_solve_v3(
     inputs: *const crate::spp::SidereonSppInputsV3,
     out_solution: *mut *mut SidereonDgnssSolution,
 ) -> SidereonStatus {
-    const OP: &str = "sidereon_dgnss_position_solve_v3";
-    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
-        let out_solution = c_try!(require_out(out_solution, OP, "out_solution"));
+    position_solve_v3_impl(
+        "sidereon_dgnss_position_solve_v3",
+        SourceArg::Sp3(sp3),
+        base_position_m,
+        base_observations,
+        base_count,
+        rover_observations,
+        rover_count,
+        inputs,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn position_solve_v3_impl(
+    fn_name: &str,
+    source: SourceArg,
+    base_position_m: *const f64,
+    base_observations: *const SidereonCodeObservation,
+    base_count: usize,
+    rover_observations: *const SidereonCodeObservation,
+    rover_count: usize,
+    inputs: *const crate::spp::SidereonSppInputsV3,
+    out_solution: *mut *mut SidereonDgnssSolution,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, fn_name, "out_solution"));
         *out_solution = ptr::null_mut();
-        let sp3 = c_try!(require_ref(sp3, OP, "sp3"));
-        let base_pos = c_try!(read_vec3(OP, "base_position_m", base_position_m));
-        let base_obs = c_try!(code_observations_from_c(OP, base_observations, base_count));
+        let source = c_try!(source.open(fn_name));
+        let base_pos = c_try!(read_vec3(fn_name, "base_position_m", base_position_m));
+        let base_obs = c_try!(code_observations_from_c(
+            fn_name,
+            base_observations,
+            base_count
+        ));
         let rover_obs = c_try!(code_observations_from_c(
-            OP,
+            fn_name,
             rover_observations,
             rover_count
         ));
-        let inputs = c_try!(require_ref(inputs, OP, "inputs"));
-        let policy = c_try!(crate::solve::solve_policy_from_c(OP, &inputs.base.policy));
-        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(OP, inputs));
-        match sidereon_core::dgnss::solve_position_with_policy(
-            &sp3.inner,
-            base_pos,
-            &base_obs,
-            &rover_obs,
-            solve_inputs,
-            inputs.base.base.with_geodetic,
-            policy,
-        ) {
+        let inputs = c_try!(require_ref(inputs, fn_name, "inputs"));
+        let policy = c_try!(crate::solve::solve_policy_from_c(
+            fn_name,
+            &inputs.base.policy
+        ));
+        let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(fn_name, inputs));
+        match c_try!(source.run(fn_name, |any| on_source!(any, |source| {
+            sidereon_core::dgnss::solve_position_with_policy(
+                source,
+                base_pos,
+                &base_obs,
+                &rover_obs,
+                solve_inputs,
+                inputs.base.base.with_geodetic,
+                policy,
+            )
+        }))) {
             Ok(inner) => {
                 write_boxed_handle(out_solution, SidereonDgnssSolution { inner });
                 SidereonStatus::Ok
             }
-            Err(err) => map_dgnss_policy_error(OP, err),
+            Err(err) => map_dgnss_policy_error(fn_name, err),
         }
     })
 }

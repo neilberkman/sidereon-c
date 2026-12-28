@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Added
+
+- `SidereonEphemerisSourceFunctions` and `sidereon_ephemeris_source_ref_v2_functions`: an ephemeris source made of a function of the caller, which gives the position of a satellite and, where known, its clock, velocity, group delay, relativistic term and variance. The address of `base` in a `SidereonEphemerisSourceRefV2` is accepted wherever a `SidereonEphemerisSourceRef` is, also by the functions of earlier releases. The function gets the time as a double and the remainder that the rounding leaves out. If it returns another value than 0, the call ends with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+- Every positioning call over any ephemeris source: SP3 products, broadcast ephemerides also with SBAS or SSR corrections, precise interpolants, stored products and functions of the caller. The calls for one kind of source stay.
+  - Positions and velocities: `sidereon_solve_spp_batch_with_source`, `sidereon_solve_spp_with_doppler_velocity_with_source`, `sidereon_solve_with_fallback_with_source`, `sidereon_solve_velocity_with_source`, `sidereon_solve_static_position_with_source`, `sidereon_fde_solve_with_source`, `sidereon_robust_fde_solve_with_source` and `sidereon_spp_inputs_from_rtcm_msm_with_source`.
+  - DGNSS and baselines: `sidereon_dgnss_pseudorange_corrections_with_source`, `sidereon_dgnss_position_solve_with_source`, `sidereon_build_rinex_rtk_arc_with_source`, `sidereon_build_dual_frequency_rinex_rtk_arc_with_source`, `sidereon_solve_static_rinex_rtk_baseline_with_source`, `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_source` and `sidereon_solve_static_reference_station_rinex_with_source`. The last one takes SP3 products, broadcast ephemerides and functions of the caller, and refuses the other kinds.
+  - Precise point positions: `sidereon_solve_ppp_float_with_source`, `sidereon_solve_ppp_float_epoch_with_source`, `sidereon_solve_ppp_fixed_with_source`, `sidereon_ppp_solve_kinematic_ppp_with_source`, `sidereon_ppp_correct_kinematic_state_with_source`, `sidereon_ppp_raim_fde_float_epoch_with_source` and `sidereon_ppp_solve_float_epoch_with_raim_with_source`.
+  - Observables and geometry: `sidereon_observable_states_at_j2000_s_with_source`, `sidereon_observable_states_at_shared_j2000_s_with_source`, `sidereon_predict_ranges_with_source`, `sidereon_predict_ranges_with_media`, `sidereon_ephemeris_source_observables_batch_with_media`, `sidereon_emission_media_batch_with_source`, `sidereon_geometry_visible_with_source`, `sidereon_geometry_visibility_series_with_source` and `sidereon_geometry_passes_with_source`.
+- `sidereon_geometry_dop_at_epoch` and `sidereon_geometry_dop_series`: the DOP of a receiver under the satellites of any ephemeris source, at one time or over a window.
+- `sidereon_dop_from_design_rows`, `sidereon_dop_geometry_cofactor`, `sidereon_dop_geometry_cofactor_from_design_rows`, `sidereon_dop_position_covariance`, `sidereon_dop_error_ellipse_from_geometry`, `sidereon_dop_horizontal_error_ellipse`, `sidereon_dop_ecef_to_enu_rotation` and `sidereon_dop_rotate_covariance_ecef_to_enu`: cofactors, covariances and error ellipses of a geometry without a solve.
+- `sidereon_pseudorange_transmit_state`, `sidereon_observable_media_corrections`, `sidereon_sagnac_range_m`, `sidereon_sagnac_rotate_ecef_m`, `sidereon_doppler_to_range_rate` and `sidereon_range_rate_to_doppler`: single values that the solves use.
+- `sidereon_spp_solution_residual_rms_m`: the root mean square of the residuals of a position solution.
+- `sidereon_solve_spp_with_solver`: a position solve with a stated least-squares solver.
+- `sidereon_estimation_strategy_reference`, `sidereon_estimation_strategy_canonical`, `sidereon_estimation_strategy_recipe` and the ambiguity policies: the strategies of the engine and the steps each consists of. `sidereon_solve_spp_with_strategy`, `sidereon_solve_rtk_float_with_strategy`, `sidereon_solve_rtk_fixed_with_strategy`, `sidereon_solve_ppp_float_with_strategy` and `sidereon_solve_ppp_fixed_with_strategy` solve by a stated one.
+- `SidereonRtkFilter`: a baseline filter that takes one epoch at a time. Its state can be read and a new filter made from it.
+- `sidereon_rtk_apply_elevation_mask`, `sidereon_rtk_baseline_reference_satellites`, `sidereon_rtk_smooth_baseline_code`, `sidereon_rtk_prepare_cycle_slips`, `sidereon_rtk_prepare_dual_cycle_slips` and `sidereon_rtk_double_differences`: the steps before a baseline solve as calls of their own.
+- The residuals and the covariance of the baseline of float and fixed RTK solutions, the covariance of the float ambiguities, and the float solution, the residual validation and the ambiguity satellites of a fixed one.
+- `sidereon_ppp_fixed_solution_residuals` and `sidereon_ppp_fixed_solution_float_solution`.
+- `sidereon_ppp_correction_lookup_with_ssr_biases`: the code and phase biases of an SSR stream in a precise point position, with a report on every observation. `sidereon_ppp_correction_lookup_with_stated_biases` takes biases that the caller states.
+- `sidereon_residual_diagnostics`: normalized residuals, the largest one and the chi-square test in one call.
+- `sidereon_araim_geometry_from_spp_solution`: the geometry for ARAIM from a finished position solution. `sidereon_araim_enumerate_fault_modes` lists the monitored fault modes with their prior probabilities.
+
 ## [4.15.0] - 2026-12-28
 
 ### Added

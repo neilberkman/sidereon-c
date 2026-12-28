@@ -749,8 +749,11 @@ unsafe fn environment_ranges(
 }
 
 unsafe fn source_ranges(source: *const SidereonEphemerisSourceRef) -> Vec<ByteRange> {
+    let extension = ephemeris_source::source_ref_v2(source);
     source.as_ref().map_or_else(Vec::new, |source| {
         vec![
+            byte_range(extension.map_or(ptr::null(), ptr::from_ref), 1),
+            byte_range(extension.map_or(ptr::null(), |source| source.functions), 1),
             byte_range(source.sp3, 1),
             byte_range(source.broadcast, 1),
             byte_range(source.precise_interpolant, 1),
@@ -949,6 +952,7 @@ mod ephemeris;
 mod ephemeris_source;
 mod error_metrics;
 mod estimation;
+mod estimation_strategy;
 mod extrapolation;
 mod fde;
 mod force;
@@ -961,6 +965,7 @@ mod geodetic_time_series;
 mod geofence;
 mod geoid;
 mod geometry;
+mod geometry_source;
 mod glonass;
 mod gnss_almanac;
 mod gnss_attitude;
@@ -996,6 +1001,7 @@ mod orbit_scoring;
 mod output_initialization_tests;
 #[cfg(test)]
 mod pass_window_tests;
+mod positioning_source;
 mod ppp;
 mod ppp_cycle_slip;
 mod ppp_filter;
@@ -1004,6 +1010,9 @@ mod ppp_fixture_tests;
 mod ppp_kinematic;
 mod ppp_prep;
 mod ppp_raim;
+mod ppp_ssr_bias;
+#[cfg(test)]
+mod ppp_ssr_bias_tests;
 mod ppp_tec;
 mod precise;
 mod precise_artifact;
@@ -1019,6 +1028,9 @@ mod rinex_clock;
 mod rinex_nav_modern;
 mod rtcm;
 mod rtk;
+mod rtk_steps;
+#[cfg(test)]
+mod rtk_steps_tests;
 mod sat_metadata;
 mod satellite;
 mod satellite_events;
@@ -1030,6 +1042,8 @@ mod sidereal;
 mod signal;
 mod solve;
 mod source_localization;
+#[cfg(test)]
+mod source_positioning_tests;
 mod sourced;
 mod sp3;
 mod sp3_merge_report;
@@ -1090,6 +1104,7 @@ pub use ephemeris::*;
 pub use ephemeris_source::*;
 pub use error_metrics::*;
 pub use estimation::*;
+pub use estimation_strategy::*;
 pub use fde::*;
 pub use force::*;
 pub use force_models::*;
@@ -1101,6 +1116,7 @@ pub use geodetic_time_series::*;
 pub use geofence::*;
 pub use geoid::*;
 pub use geometry::*;
+pub use geometry_source::*;
 pub use glonass::*;
 pub use gnss_almanac::*;
 pub use gnss_attitude::*;
@@ -1126,9 +1142,11 @@ pub use orbit::*;
 pub use orbit_fit::*;
 pub use orbit_parameters::*;
 pub use orbit_scoring::*;
+pub use positioning_source::*;
 pub use ppp::*;
 pub use ppp_filter::*;
 pub use ppp_raim::*;
+pub use ppp_ssr_bias::*;
 pub use ppp_tec::*;
 pub use precise::*;
 pub use precise_artifact::*;
@@ -1144,6 +1162,7 @@ pub use rinex_clock::*;
 pub use rinex_nav_modern::*;
 pub use rtcm::*;
 pub use rtk::*;
+pub use rtk_steps::*;
 pub use sat_metadata::*;
 pub use satellite::*;
 pub use satellite_events::*;

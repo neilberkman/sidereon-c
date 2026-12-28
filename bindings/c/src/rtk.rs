@@ -1,4 +1,5 @@
 use super::*;
+use crate::ephemeris_source::{AnySource, SourceArg};
 use sidereon_core::positioning::{
     solve_static_reference_station_rinex, RinexSppOptions, StaticReferenceCarrierRinexOptions,
     StaticReferenceEpochDiagnostic, StaticReferenceFixStatus, StaticReferenceModeReport,
@@ -5043,45 +5044,45 @@ pub unsafe extern "C" fn sidereon_build_rinex_rtk_arc(
     options: *const SidereonRtkRinexArcOptions,
     out_arc: *mut *mut SidereonRtkRinexArc,
 ) -> SidereonStatus {
-    engine_error_operation_boundary(
+    build_rinex_rtk_arc_impl(
         "sidereon_build_rinex_rtk_arc",
-        SidereonStatus::Panic,
-        || {
-            let out_arc = c_try!(require_out(
-                out_arc,
-                "sidereon_build_rinex_rtk_arc",
-                "out_arc"
-            ));
-            *out_arc = ptr::null_mut();
-            let sp3 = c_try!(require_ref(sp3, "sidereon_build_rinex_rtk_arc", "sp3"));
-            let base_obs = c_try!(require_ref(
-                base_obs,
-                "sidereon_build_rinex_rtk_arc",
-                "base_obs"
-            ));
-            let rover_obs = c_try!(require_ref(
-                rover_obs,
-                "sidereon_build_rinex_rtk_arc",
-                "rover_obs"
-            ));
-            let options = c_try!(require_ref(
-                options,
-                "sidereon_build_rinex_rtk_arc",
-                "options"
-            ));
-            let options = c_try!(rtk_rinex_arc_options_from_c(
-                "sidereon_build_rinex_rtk_arc",
-                options,
-            ));
-            match build_rinex_rtk_arc(&sp3.inner, &base_obs.inner, &rover_obs.inner, &options) {
-                Ok(inner) => {
-                    write_boxed_handle(out_arc, SidereonRtkRinexArc { inner });
-                    SidereonStatus::Ok
-                }
-                Err(err) => map_rtk_rinex_arc_error("sidereon_build_rinex_rtk_arc", &err),
-            }
-        },
+        SourceArg::Sp3(sp3),
+        base_obs,
+        rover_obs,
+        options,
+        out_arc,
     )
+}
+
+pub(crate) unsafe fn build_rinex_rtk_arc_impl(
+    fn_name: &str,
+    source: SourceArg,
+    base_obs: *const SidereonRinexObs,
+    rover_obs: *const SidereonRinexObs,
+    options: *const SidereonRtkRinexArcOptions,
+    out_arc: *mut *mut SidereonRtkRinexArc,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let out_arc = c_try!(require_out(out_arc, fn_name, "out_arc"));
+        *out_arc = ptr::null_mut();
+        let source = c_try!(source.open(fn_name));
+        let base_obs = c_try!(require_ref(base_obs, fn_name, "base_obs"));
+        let rover_obs = c_try!(require_ref(rover_obs, fn_name, "rover_obs"));
+        let options = c_try!(require_ref(options, fn_name, "options"));
+        let options = c_try!(rtk_rinex_arc_options_from_c(fn_name, options,));
+        match c_try!(source.run(fn_name, |any| build_rinex_rtk_arc(
+            any.observable(),
+            &base_obs.inner,
+            &rover_obs.inner,
+            &options
+        ))) {
+            Ok(inner) => {
+                write_boxed_handle(out_arc, SidereonRtkRinexArc { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_rtk_rinex_arc_error(fn_name, &err),
+        }
+    })
 }
 
 /// Build a dual-frequency RTK arc from parsed paired RINEX observations and an
@@ -5098,56 +5099,47 @@ pub unsafe extern "C" fn sidereon_build_dual_frequency_rinex_rtk_arc(
     options: *const SidereonRtkRinexDualArcOptions,
     out_arc: *mut *mut SidereonRtkRinexDualFrequencyArc,
 ) -> SidereonStatus {
-    engine_error_operation_boundary(
+    build_dual_frequency_rinex_rtk_arc_impl(
         "sidereon_build_dual_frequency_rinex_rtk_arc",
-        SidereonStatus::Panic,
-        || {
-            let out_arc = c_try!(require_out(
-                out_arc,
-                "sidereon_build_dual_frequency_rinex_rtk_arc",
-                "out_arc"
-            ));
-            *out_arc = ptr::null_mut();
-            let sp3 = c_try!(require_ref(
-                sp3,
-                "sidereon_build_dual_frequency_rinex_rtk_arc",
-                "sp3"
-            ));
-            let base_obs = c_try!(require_ref(
-                base_obs,
-                "sidereon_build_dual_frequency_rinex_rtk_arc",
-                "base_obs"
-            ));
-            let rover_obs = c_try!(require_ref(
-                rover_obs,
-                "sidereon_build_dual_frequency_rinex_rtk_arc",
-                "rover_obs"
-            ));
-            let options = c_try!(require_ref(
-                options,
-                "sidereon_build_dual_frequency_rinex_rtk_arc",
-                "options"
-            ));
-            let options = c_try!(rtk_rinex_dual_arc_options_from_c(
-                "sidereon_build_dual_frequency_rinex_rtk_arc",
-                options,
-            ));
-            match build_dual_frequency_rinex_rtk_arc(
-                &sp3.inner,
+        SourceArg::Sp3(sp3),
+        base_obs,
+        rover_obs,
+        options,
+        out_arc,
+    )
+}
+
+pub(crate) unsafe fn build_dual_frequency_rinex_rtk_arc_impl(
+    fn_name: &str,
+    source: SourceArg,
+    base_obs: *const SidereonRinexObs,
+    rover_obs: *const SidereonRinexObs,
+    options: *const SidereonRtkRinexDualArcOptions,
+    out_arc: *mut *mut SidereonRtkRinexDualFrequencyArc,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let out_arc = c_try!(require_out(out_arc, fn_name, "out_arc"));
+        *out_arc = ptr::null_mut();
+        let source = c_try!(source.open(fn_name));
+        let base_obs = c_try!(require_ref(base_obs, fn_name, "base_obs"));
+        let rover_obs = c_try!(require_ref(rover_obs, fn_name, "rover_obs"));
+        let options = c_try!(require_ref(options, fn_name, "options"));
+        let options = c_try!(rtk_rinex_dual_arc_options_from_c(fn_name, options,));
+        match c_try!(
+            source.run(fn_name, |any| build_dual_frequency_rinex_rtk_arc(
+                any.observable(),
                 &base_obs.inner,
                 &rover_obs.inner,
                 &options,
-            ) {
-                Ok(inner) => {
-                    write_boxed_handle(out_arc, SidereonRtkRinexDualFrequencyArc { inner });
-                    SidereonStatus::Ok
-                }
-                Err(err) => {
-                    map_rtk_rinex_arc_error("sidereon_build_dual_frequency_rinex_rtk_arc", &err)
-                }
+            ))
+        ) {
+            Ok(inner) => {
+                write_boxed_handle(out_arc, SidereonRtkRinexDualFrequencyArc { inner });
+                SidereonStatus::Ok
             }
-        },
-    )
+            Err(err) => map_rtk_rinex_arc_error(fn_name, &err),
+        }
+    })
 }
 
 /// Number of epochs in a single-frequency RINEX RTK arc.
@@ -5886,71 +5878,57 @@ pub unsafe extern "C" fn sidereon_solve_static_rinex_rtk_baseline(
     config: *const SidereonRtkRinexStaticBaselineConfig,
     out_solution: *mut *mut SidereonRtkStaticArcSolution,
 ) -> SidereonStatus {
-    engine_error_operation_boundary(
+    solve_static_rinex_rtk_baseline_impl(
         "sidereon_solve_static_rinex_rtk_baseline",
-        SidereonStatus::Panic,
-        || {
-            let out_solution = c_try!(require_out(
-                out_solution,
-                "sidereon_solve_static_rinex_rtk_baseline",
-                "out_solution"
-            ));
-            *out_solution = ptr::null_mut();
-            let sp3 = c_try!(require_ref(
-                sp3,
-                "sidereon_solve_static_rinex_rtk_baseline",
-                "sp3"
-            ));
-            let base_obs = c_try!(require_ref(
-                base_obs,
-                "sidereon_solve_static_rinex_rtk_baseline",
-                "base_obs"
-            ));
-            let rover_obs = c_try!(require_ref(
-                rover_obs,
-                "sidereon_solve_static_rinex_rtk_baseline",
-                "rover_obs"
-            ));
-            let config = c_try!(require_ref(
-                config,
-                "sidereon_solve_static_rinex_rtk_baseline",
-                "config"
-            ));
-            let options = c_try!(rtk_rinex_arc_options_from_c(
-                "sidereon_solve_static_rinex_rtk_baseline",
-                &config.arc_options,
-            ));
-            let arc = match build_rinex_rtk_arc(
-                &sp3.inner,
-                &base_obs.inner,
-                &rover_obs.inner,
-                &options,
-            ) {
-                Ok(arc) => arc,
-                Err(err) => {
-                    return map_rtk_rinex_arc_error(
-                        "sidereon_solve_static_rinex_rtk_baseline",
-                        &err,
-                    );
-                }
-            };
-            let core_config = c_try!(rtk_rinex_static_config_from_c(
-                "sidereon_solve_static_rinex_rtk_baseline",
-                config,
-                arc.wavelengths_m.clone(),
-                arc.offsets_m.clone(),
-            ));
-            match solve_static_rtk_arc(&arc.epochs, &core_config) {
-                Ok(inner) => {
-                    write_boxed_handle(out_solution, SidereonRtkStaticArcSolution { inner });
-                    SidereonStatus::Ok
-                }
-                Err(err) => {
-                    map_rtk_static_arc_error("sidereon_solve_static_rinex_rtk_baseline", &err)
-                }
-            }
-        },
+        SourceArg::Sp3(sp3),
+        base_obs,
+        rover_obs,
+        config,
+        out_solution,
     )
+}
+
+pub(crate) unsafe fn solve_static_rinex_rtk_baseline_impl(
+    fn_name: &str,
+    source: SourceArg,
+    base_obs: *const SidereonRinexObs,
+    rover_obs: *const SidereonRinexObs,
+    config: *const SidereonRtkRinexStaticBaselineConfig,
+    out_solution: *mut *mut SidereonRtkStaticArcSolution,
+) -> SidereonStatus {
+    engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, fn_name, "out_solution"));
+        *out_solution = ptr::null_mut();
+        let source = c_try!(source.open(fn_name));
+        let base_obs = c_try!(require_ref(base_obs, fn_name, "base_obs"));
+        let rover_obs = c_try!(require_ref(rover_obs, fn_name, "rover_obs"));
+        let config = c_try!(require_ref(config, fn_name, "config"));
+        let options = c_try!(rtk_rinex_arc_options_from_c(fn_name, &config.arc_options,));
+        let arc = match c_try!(source.run(fn_name, |any| build_rinex_rtk_arc(
+            any.observable(),
+            &base_obs.inner,
+            &rover_obs.inner,
+            &options,
+        ))) {
+            Ok(arc) => arc,
+            Err(err) => {
+                return map_rtk_rinex_arc_error(fn_name, &err);
+            }
+        };
+        let core_config = c_try!(rtk_rinex_static_config_from_c(
+            fn_name,
+            config,
+            arc.wavelengths_m.clone(),
+            arc.offsets_m.clone(),
+        ));
+        match solve_static_rtk_arc(&arc.epochs, &core_config) {
+            Ok(inner) => {
+                write_boxed_handle(out_solution, SidereonRtkStaticArcSolution { inner });
+                SidereonStatus::Ok
+            }
+            Err(err) => map_rtk_static_arc_error(fn_name, &err),
+        }
+    })
 }
 
 /// Solve a multi-epoch static reference-station coordinate from parsed RINEX
@@ -5970,7 +5948,7 @@ pub unsafe extern "C" fn sidereon_solve_static_reference_station_rinex(
 ) -> SidereonStatus {
     static_reference_station_rinex_impl(
         "sidereon_solve_static_reference_station_rinex",
-        sp3,
+        SourceArg::Sp3(sp3),
         reference_obs,
         rover_obs,
         config,
@@ -5997,7 +5975,7 @@ pub unsafe extern "C" fn sidereon_solve_static_reference_station_rinex_v2(
 ) -> SidereonStatus {
     static_reference_station_rinex_impl(
         "sidereon_solve_static_reference_station_rinex_v2",
-        sp3,
+        SourceArg::Sp3(sp3),
         reference_obs,
         rover_obs,
         config,
@@ -6006,9 +5984,9 @@ pub unsafe extern "C" fn sidereon_solve_static_reference_station_rinex_v2(
     )
 }
 
-unsafe fn static_reference_station_rinex_impl(
+pub(crate) unsafe fn static_reference_station_rinex_impl(
     fn_name: &str,
-    sp3: *const SidereonSp3,
+    source: SourceArg,
     reference_obs: *const SidereonRinexObs,
     rover_obs: *const SidereonRinexObs,
     config: *const SidereonStaticReferenceStationRinexConfig,
@@ -6018,7 +5996,7 @@ unsafe fn static_reference_station_rinex_impl(
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let out_solution = c_try!(require_out(out_solution, fn_name, "out_solution"));
         *out_solution = ptr::null_mut();
-        let sp3 = c_try!(require_ref(sp3, fn_name, "sp3"));
+        let source = c_try!(source.open(fn_name));
         let reference_obs = c_try!(require_ref(reference_obs, fn_name, "reference_obs"));
         let rover_obs = c_try!(require_ref(rover_obs, fn_name, "rover_obs"));
         let config = c_try!(require_ref(config, fn_name, "config"));
@@ -6055,13 +6033,26 @@ unsafe fn static_reference_station_rinex_impl(
             options = options
                 .with_code_policy(c_try!(crate::solve::solve_policy_from_c(fn_name, policy)));
         }
-        match solve_static_reference_station_rinex(
-            &sp3.inner,
-            &reference_obs.inner,
-            &rover_obs.inner,
-            config.reference_position_m,
-            &options,
-        ) {
+        let solved = c_try!(source.run(fn_name, |any| {
+            let (reference, rover) = (&reference_obs.inner, &rover_obs.inner);
+            let position = config.reference_position_m;
+            match any {
+                AnySource::Sp3(source) => Ok(solve_static_reference_station_rinex(
+                    *source, reference, rover, position, &options,
+                )),
+                AnySource::Broadcast(source) => Ok(solve_static_reference_station_rinex(
+                    *source, reference, rover, position, &options,
+                )),
+                AnySource::Functions(source) => Ok(solve_static_reference_station_rinex(
+                    source, reference, rover, position, &options,
+                )),
+                _ => Err(extra_invalid_arg(
+                    fn_name,
+                    "source must be an SP3 product, broadcast ephemerides or functions",
+                )),
+            }
+        }));
+        match c_try!(solved) {
             Ok(inner) => {
                 write_boxed_handle(
                     out_solution,
@@ -6093,7 +6084,7 @@ pub unsafe extern "C" fn sidereon_solve_wide_lane_fixed_rinex_rtk_baseline(
 ) -> SidereonStatus {
     solve_wide_lane_fixed_rinex_rtk_baseline_impl(
         "sidereon_solve_wide_lane_fixed_rinex_rtk_baseline",
-        sp3,
+        SourceArg::Sp3(sp3),
         base_obs,
         rover_obs,
         config,
@@ -6124,7 +6115,7 @@ pub unsafe extern "C" fn sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_
 ) -> SidereonStatus {
     solve_wide_lane_fixed_rinex_rtk_baseline_impl(
         "sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options",
-        sp3,
+        SourceArg::Sp3(sp3),
         base_obs,
         rover_obs,
         config,
@@ -6133,9 +6124,9 @@ pub unsafe extern "C" fn sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_
     )
 }
 
-unsafe fn solve_wide_lane_fixed_rinex_rtk_baseline_impl(
+pub(crate) unsafe fn solve_wide_lane_fixed_rinex_rtk_baseline_impl(
     fn_name: &str,
-    sp3: *const SidereonSp3,
+    source: SourceArg,
     base_obs: *const SidereonRinexObs,
     rover_obs: *const SidereonRinexObs,
     config: *const SidereonRtkRinexWideLaneFixedConfig,
@@ -6145,7 +6136,7 @@ unsafe fn solve_wide_lane_fixed_rinex_rtk_baseline_impl(
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let out_solution = c_try!(require_out(out_solution, fn_name, "out_solution"));
         *out_solution = ptr::null_mut();
-        let sp3 = c_try!(require_ref(sp3, fn_name, "sp3"));
+        let source = c_try!(source.open(fn_name));
         let base_obs = c_try!(require_ref(base_obs, fn_name, "base_obs"));
         let rover_obs = c_try!(require_ref(rover_obs, fn_name, "rover_obs"));
         let config = c_try!(require_ref(config, fn_name, "config"));
@@ -6166,11 +6157,13 @@ unsafe fn solve_wide_lane_fixed_rinex_rtk_baseline_impl(
             fn_name,
             &config.arc_options
         ));
-        let arc = match build_dual_frequency_rinex_rtk_arc(
-            &sp3.inner,
-            &base_obs.inner,
-            &rover_obs.inner,
-            &arc_options,
+        let arc = match c_try!(
+            source.run(fn_name, |any| build_dual_frequency_rinex_rtk_arc(
+                any.observable(),
+                &base_obs.inner,
+                &rover_obs.inner,
+                &arc_options,
+            ))
         ) {
             Ok(arc) => arc,
             Err(err) => return map_rtk_rinex_arc_error(fn_name, &err),
@@ -6583,7 +6576,7 @@ fn default_rtk_rinex_dual_arc_options() -> SidereonRtkRinexDualArcOptions {
     }
 }
 
-fn default_rtk_arc_update_options_value() -> SidereonRtkArcUpdateOptions {
+pub(crate) fn default_rtk_arc_update_options_value() -> SidereonRtkArcUpdateOptions {
     let defaults = UpdateOpts::default();
     SidereonRtkArcUpdateOptions {
         hold_sigma_m: defaults.hold_sigma_m,
@@ -7503,7 +7496,7 @@ fn rtk_wide_lane_fixed_rinex_metadata(
     }
 }
 
-fn rtk_arc_split_arc_to_c(arc: &CycleSlipSplitArc) -> SidereonRtkArcSplitArc {
+pub(crate) fn rtk_arc_split_arc_to_c(arc: &CycleSlipSplitArc) -> SidereonRtkArcSplitArc {
     SidereonRtkArcSplitArc {
         receiver: rtk_cycle_slip_receiver_to_c(arc.receiver) as u32,
         satellite_id: satellite_token_from_text(&arc.satellite_id),

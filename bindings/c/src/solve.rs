@@ -1,4 +1,8 @@
 use super::*;
+use crate::ephemeris_source::SourceArg;
+use sidereon_core::estimation::{
+    estimate, EstimateError, EstimateInput, EstimateOptions, EstimateOutput, StrategyId,
+};
 use sidereon_core::positioning::{
     solve_with_fallback_with_options, FallbackOptions, FallbackPolicyError,
 };
@@ -45,7 +49,16 @@ pub unsafe extern "C" fn sidereon_solve_rtk_float(
     config: *const SidereonRtkFloatConfig,
     out_solution: *mut *mut SidereonRtkFloatSolution,
 ) -> SidereonStatus {
-    let fn_name = "sidereon_solve_rtk_float";
+    solve_rtk_float_impl("sidereon_solve_rtk_float", None, config, out_solution)
+}
+
+/// The float solve, under the reference strategy or a stated one for RTK.
+pub(crate) unsafe fn solve_rtk_float_impl(
+    fn_name: &str,
+    strategy: Option<StrategyId>,
+    config: *const SidereonRtkFloatConfig,
+    out_solution: *mut *mut SidereonRtkFloatSolution,
+) -> SidereonStatus {
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let out_solution = c_try!(require_out(out_solution, fn_name, "out_solution"));
         let input_result = (|| {
@@ -75,15 +88,31 @@ pub unsafe extern "C" fn sidereon_solve_rtk_float(
             c_try!(input_result);
 
         let inner = c_try!(guard(fn_name, SidereonStatus::Solve, || {
-            sidereon::solve_rtk_float(
-                &epochs,
-                base_ecef_m,
-                &ambiguity_ids,
+            let Some(strategy) = strategy else {
+                return sidereon::solve_rtk_float(
+                    &epochs,
+                    base_ecef_m,
+                    &ambiguity_ids,
+                    initial_baseline_m,
+                    &model,
+                    opts,
+                    receiver_antenna.as_ref(),
+                );
+            };
+            let input = EstimateInput::RtkFloat {
+                epochs: &epochs,
+                base: base_ecef_m,
+                ambiguity_ids: &ambiguity_ids,
                 initial_baseline_m,
-                &model,
+                model: &model,
                 opts,
-                receiver_antenna.as_ref(),
-            )
+                receiver_antenna_corrections: receiver_antenna.as_ref(),
+            };
+            match estimate(input, EstimateOptions::new(strategy)) {
+                Ok(EstimateOutput::RtkFloat(solution)) => Ok(*solution),
+                Err(EstimateError::RtkFloat(error)) => Err(sidereon::Error::RtkFloat(error)),
+                _ => unreachable!("the strategy was checked"),
+            }
         }));
         write_boxed_handle(
             out_solution,
@@ -104,7 +133,16 @@ pub unsafe extern "C" fn sidereon_solve_rtk_fixed(
     config: *const SidereonRtkFixedConfig,
     out_solution: *mut *mut SidereonRtkFixedSolution,
 ) -> SidereonStatus {
-    let fn_name = "sidereon_solve_rtk_fixed";
+    solve_rtk_fixed_impl("sidereon_solve_rtk_fixed", None, config, out_solution)
+}
+
+/// The fixed solve, under the reference strategy or a stated one for RTK.
+pub(crate) unsafe fn solve_rtk_fixed_impl(
+    fn_name: &str,
+    strategy: Option<StrategyId>,
+    config: *const SidereonRtkFixedConfig,
+    out_solution: *mut *mut SidereonRtkFixedSolution,
+) -> SidereonStatus {
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let out_solution = c_try!(require_out(out_solution, fn_name, "out_solution"));
         let input_result = (|| {
@@ -187,15 +225,31 @@ pub unsafe extern "C" fn sidereon_solve_rtk_fixed(
         };
 
         let inner = c_try!(guard(fn_name, SidereonStatus::Solve, || {
-            sidereon::solve_rtk_fixed(
-                &epochs,
-                base_ecef_m,
-                ambiguities,
+            let Some(strategy) = strategy else {
+                return sidereon::solve_rtk_fixed(
+                    &epochs,
+                    base_ecef_m,
+                    ambiguities,
+                    initial_baseline_m,
+                    &model,
+                    opts,
+                    receiver_antenna.as_ref(),
+                );
+            };
+            let input = EstimateInput::RtkFixed {
+                epochs: &epochs,
+                base: base_ecef_m,
+                initial_ambiguities: ambiguities,
                 initial_baseline_m,
-                &model,
+                model: &model,
                 opts,
-                receiver_antenna.as_ref(),
-            )
+                receiver_antenna_corrections: receiver_antenna.as_ref(),
+            };
+            match estimate(input, EstimateOptions::new(strategy)) {
+                Ok(EstimateOutput::RtkFixed(solution)) => Ok(*solution),
+                Err(EstimateError::RtkFixed(error)) => Err(sidereon::Error::RtkFixed(error)),
+                _ => unreachable!("the strategy was checked"),
+            }
         }));
         write_boxed_handle(
             out_solution,
@@ -261,7 +315,14 @@ pub unsafe extern "C" fn sidereon_solve_ppp_float_v2(
     out_solution: *mut *mut SidereonPppFloatSolution,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_solve_ppp_float_v2";
-    solve_ppp_float_impl(FN, sp3, config, ptr::null(), out_solution)
+    solve_ppp_float_impl(
+        FN,
+        None,
+        SourceArg::Sp3(sp3),
+        config,
+        ptr::null(),
+        out_solution,
+    )
 }
 
 /// `sidereon_solve_ppp_float_v2` with precomputed correction tables (tides, phase
@@ -281,12 +342,20 @@ pub unsafe extern "C" fn sidereon_solve_ppp_float_v3(
     out_solution: *mut *mut SidereonPppFloatSolution,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_solve_ppp_float_v3";
-    solve_ppp_float_impl(FN, sp3, config, correction_lookup, out_solution)
+    solve_ppp_float_impl(
+        FN,
+        None,
+        SourceArg::Sp3(sp3),
+        config,
+        correction_lookup,
+        out_solution,
+    )
 }
 
-unsafe fn solve_ppp_float_impl(
+pub(crate) unsafe fn solve_ppp_float_impl(
     fn_name: &str,
-    sp3: *const SidereonSp3,
+    strategy: Option<StrategyId>,
+    source: SourceArg,
     config: *const SidereonPppFloatConfigV2,
     correction_lookup: *const SidereonPppCorrectionLookup,
     out_solution: *mut *mut SidereonPppFloatSolution,
@@ -294,14 +363,8 @@ unsafe fn solve_ppp_float_impl(
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_solution, fn_name, "out_solution"));
         *out = ptr::null_mut();
-        c_try!(reject_output_overlaps_handle(
-            fn_name,
-            out,
-            "out_solution",
-            sp3,
-            "sp3"
-        ));
-        let sp3 = c_try!(require_ref(sp3, fn_name, "sp3"));
+        c_try!(source.reject_output(fn_name, out, "out_solution"));
+        let source = c_try!(source.open(fn_name));
         let config = c_try!(require_ref(config, fn_name, "config"));
         let epochs = c_try!(ppp_epochs_from_c(
             fn_name,
@@ -316,12 +379,28 @@ unsafe fn solve_ppp_float_impl(
         let mut solve_config = c_try!(ppp_float_config_from_c(fn_name, &config.legacy));
         solve_config.estimate_residual_ionosphere = config.estimate_residual_ionosphere;
         solve_config.corrections.ppp = correction_tables(correction_lookup);
-        let inner = match sidereon_core::precise_positioning::solve_float_epochs(
-            &sp3.inner,
-            &epochs,
-            initial_state,
-            solve_config,
-        ) {
+        let solved = c_try!(source.run(fn_name, |any| {
+            let Some(strategy) = strategy else {
+                return sidereon_core::precise_positioning::solve_float_epochs(
+                    any.observable(),
+                    &epochs,
+                    initial_state,
+                    solve_config,
+                );
+            };
+            let input = EstimateInput::PppFloat {
+                source: any.observable(),
+                epochs: &epochs,
+                initial_state,
+                config: solve_config,
+            };
+            match estimate(input, EstimateOptions::new(strategy)) {
+                Ok(EstimateOutput::PppFloat(solution)) => Ok(*solution),
+                Err(EstimateError::PppFloat(error)) => Err(error),
+                _ => unreachable!("the strategy was checked"),
+            }
+        }));
+        let inner = match solved {
             Ok(inner) => inner,
             Err(error) => return map_ppp_float_core_error(fn_name, &error),
         };
@@ -342,7 +421,7 @@ pub unsafe extern "C" fn sidereon_solve_ppp_float_epoch(
 ) -> SidereonStatus {
     solve_ppp_float_epoch_impl(
         "sidereon_solve_ppp_float_epoch",
-        sp3,
+        SourceArg::Sp3(sp3),
         config,
         ptr::null(),
         out_solution,
@@ -366,16 +445,16 @@ pub unsafe extern "C" fn sidereon_solve_ppp_float_epoch_v2(
 ) -> SidereonStatus {
     solve_ppp_float_epoch_impl(
         "sidereon_solve_ppp_float_epoch_v2",
-        sp3,
+        SourceArg::Sp3(sp3),
         config,
         correction_lookup,
         out_solution,
     )
 }
 
-unsafe fn solve_ppp_float_epoch_impl(
+pub(crate) unsafe fn solve_ppp_float_epoch_impl(
     fn_name: &str,
-    sp3: *const SidereonSp3,
+    source: SourceArg,
     config: *const SidereonPppFloatConfigV2,
     correction_lookup: *const SidereonPppCorrectionLookup,
     out_solution: *mut *mut SidereonPppFloatSolution,
@@ -383,14 +462,8 @@ unsafe fn solve_ppp_float_epoch_impl(
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_solution, fn_name, "out_solution"));
         *out = ptr::null_mut();
-        c_try!(reject_output_overlaps_handle(
-            fn_name,
-            out,
-            "out_solution",
-            sp3,
-            "sp3"
-        ));
-        let sp3 = c_try!(require_ref(sp3, fn_name, "sp3"));
+        c_try!(source.reject_output(fn_name, out, "out_solution"));
+        let source = c_try!(source.open(fn_name));
         let config = c_try!(require_ref(config, fn_name, "config"));
         if config.legacy.epoch_count != 1 {
             set_last_error(format!(
@@ -409,12 +482,15 @@ unsafe fn solve_ppp_float_epoch_impl(
         solve_config.estimate_residual_ionosphere = config.estimate_residual_ionosphere;
         solve_config.corrections.ppp = correction_tables(correction_lookup);
         let epoch = epochs.pop().expect("one validated PPP epoch");
-        let inner = match sidereon_core::precise_positioning::solve_float_epoch(
-            &sp3.inner,
-            epoch,
-            initial_state,
-            solve_config,
-        ) {
+        let solved = c_try!(source.run(fn_name, |any| {
+            sidereon_core::precise_positioning::solve_float_epoch(
+                any.observable(),
+                epoch,
+                initial_state,
+                solve_config,
+            )
+        }));
+        let inner = match solved {
             Ok(inner) => inner,
             Err(error) => return map_ppp_float_core_error(fn_name, &error),
         };
@@ -495,7 +571,15 @@ pub unsafe extern "C" fn sidereon_solve_ppp_fixed_v2(
     out_solution: *mut *mut SidereonPppFixedSolution,
 ) -> SidereonStatus {
     const FN: &str = "sidereon_solve_ppp_fixed_v2";
-    solve_ppp_fixed_impl(FN, sp3, float_solution, config, ptr::null(), out_solution)
+    solve_ppp_fixed_impl(
+        FN,
+        None,
+        SourceArg::Sp3(sp3),
+        float_solution,
+        config,
+        ptr::null(),
+        out_solution,
+    )
 }
 
 /// `sidereon_solve_ppp_fixed_v2` with precomputed correction tables (tides, phase
@@ -519,7 +603,8 @@ pub unsafe extern "C" fn sidereon_solve_ppp_fixed_v3(
     const FN: &str = "sidereon_solve_ppp_fixed_v3";
     solve_ppp_fixed_impl(
         FN,
-        sp3,
+        None,
+        SourceArg::Sp3(sp3),
         float_solution,
         config,
         correction_lookup,
@@ -527,9 +612,10 @@ pub unsafe extern "C" fn sidereon_solve_ppp_fixed_v3(
     )
 }
 
-unsafe fn solve_ppp_fixed_impl(
+pub(crate) unsafe fn solve_ppp_fixed_impl(
     fn_name: &str,
-    sp3: *const SidereonSp3,
+    strategy: Option<StrategyId>,
+    source: SourceArg,
     float_solution: *const SidereonPppFloatSolution,
     config: *const SidereonPppFixedConfigV2,
     correction_lookup: *const SidereonPppCorrectionLookup,
@@ -538,13 +624,7 @@ unsafe fn solve_ppp_fixed_impl(
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_solution, fn_name, "out_solution"));
         *out = ptr::null_mut();
-        c_try!(reject_output_overlaps_handle(
-            fn_name,
-            out,
-            "out_solution",
-            sp3,
-            "sp3"
-        ));
+        c_try!(source.reject_output(fn_name, out, "out_solution"));
         c_try!(reject_output_overlaps_handle(
             fn_name,
             out,
@@ -552,7 +632,7 @@ unsafe fn solve_ppp_fixed_impl(
             float_solution,
             "float_solution"
         ));
-        let sp3 = c_try!(require_ref(sp3, fn_name, "sp3"));
+        let source = c_try!(source.open(fn_name));
         let float_solution = c_try!(require_ref(float_solution, fn_name, "float_solution"));
         let config = c_try!(require_ref(config, fn_name, "config"));
         let epochs = c_try!(ppp_epochs_from_c(
@@ -563,12 +643,28 @@ unsafe fn solve_ppp_fixed_impl(
         let mut solve_config = c_try!(ppp_fixed_config_from_c(fn_name, &config.legacy));
         solve_config.estimate_residual_ionosphere = config.estimate_residual_ionosphere;
         solve_config.corrections.ppp = correction_tables(correction_lookup);
-        let inner = match sidereon_core::precise_positioning::solve_fixed_from_float(
-            &sp3.inner,
-            &epochs,
-            float_solution.inner.clone(),
-            solve_config,
-        ) {
+        let solved = c_try!(source.run(fn_name, |any| {
+            let Some(strategy) = strategy else {
+                return sidereon_core::precise_positioning::solve_fixed_from_float(
+                    any.observable(),
+                    &epochs,
+                    float_solution.inner.clone(),
+                    solve_config,
+                );
+            };
+            let input = EstimateInput::PppFixed {
+                source: any.observable(),
+                epochs: &epochs,
+                float_solution: float_solution.inner.clone(),
+                config: solve_config,
+            };
+            match estimate(input, EstimateOptions::new(strategy)) {
+                Ok(EstimateOutput::PppFixed(solution)) => Ok(*solution),
+                Err(EstimateError::PppFixed(error)) => Err(error),
+                _ => unreachable!("the strategy was checked"),
+            }
+        }));
+        let inner = match solved {
             Ok(inner) => inner,
             Err(error) => return map_ppp_fixed_core_error(fn_name, &error),
         };
@@ -1256,20 +1352,34 @@ pub unsafe extern "C" fn sidereon_solve_with_fallback_v2(
     options: *const SidereonFallbackOptions,
     out_solution: *mut *mut SidereonSourcedSolution,
 ) -> SidereonFallbackStatus {
-    const FN: &str = "sidereon_solve_with_fallback_v2";
-    engine_error_operation_boundary(FN, SidereonFallbackStatus::Panic, || {
-        let out_solution = fb_try!(require_out(out_solution, FN, "out_solution"));
-        fb_try!(reject_output_overlaps_handle(
-            FN,
-            out_solution,
-            "out_solution",
-            broadcast,
-            "broadcast"
-        ));
-        let handles = require_slice(precise, precise_count, FN, "products");
+    solve_with_fallback_impl(
+        "sidereon_solve_with_fallback_v2",
+        precise,
+        precise_count,
+        SourceArg::Broadcast(broadcast),
+        inputs,
+        options,
+        out_solution,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn solve_with_fallback_impl(
+    fn_name: &str,
+    precise: *const *const SidereonSp3,
+    precise_count: usize,
+    source: SourceArg,
+    inputs: *const SidereonSppInputsV3,
+    options: *const SidereonFallbackOptions,
+    out_solution: *mut *mut SidereonSourcedSolution,
+) -> SidereonFallbackStatus {
+    engine_error_operation_boundary(fn_name, SidereonFallbackStatus::Panic, || {
+        let out_solution = fb_try!(require_out(out_solution, fn_name, "out_solution"));
+        fb_try!(source.reject_output(fn_name, out_solution, "out_solution"));
+        let handles = require_slice(precise, precise_count, fn_name, "products");
         for (index, &handle) in handles.iter().copied().flatten().enumerate() {
             fb_try!(reject_output_overlaps_handle(
-                FN,
+                fn_name,
                 out_solution,
                 "out_solution",
                 handle,
@@ -1278,25 +1388,25 @@ pub unsafe extern "C" fn sidereon_solve_with_fallback_v2(
         }
         let read = (|| {
             handles?;
-            let broadcast = require_ref(broadcast, FN, "broadcast")?;
-            let inputs = require_ref(inputs, FN, "inputs")?;
+            let source = source.open(fn_name)?;
+            let inputs = require_ref(inputs, fn_name, "inputs")?;
             let options = match options.as_ref() {
                 Some(options) => *options,
                 None => default_fallback_options(),
             };
-            check_fallback_options(FN, &options)?;
-            let arithmetic = nequick_g_arithmetic_from_c(FN, options.nequick_g_arithmetic)?;
+            check_fallback_options(fn_name, &options)?;
+            let arithmetic = nequick_g_arithmetic_from_c(fn_name, options.nequick_g_arithmetic)?;
             let policy = match options.policy.as_ref() {
-                Some(policy) => Some(solve_policy_from_c(FN, policy)?),
+                Some(policy) => Some(solve_policy_from_c(fn_name, policy)?),
                 None => None,
             };
-            let set = sp3_products_from_c(FN, precise, precise_count)?;
+            let set = sp3_products_from_c(fn_name, precise, precise_count)?;
             let precise_inputs = fallback_inputs_from_c(inputs)?;
             let broadcast_inputs = match options.broadcast_inputs.as_ref() {
                 Some(other) => {
                     if other.base.base.with_geodetic != inputs.base.base.with_geodetic {
                         set_last_error(format!(
-                            "{FN}: the broadcast inputs differ from the precise inputs in with_geodetic"
+                            "{fn_name}: the broadcast inputs differ from the precise inputs in with_geodetic"
                         ));
                         return Err(SidereonStatus::InvalidArgument);
                     }
@@ -1305,7 +1415,7 @@ pub unsafe extern "C" fn sidereon_solve_with_fallback_v2(
                 None => None,
             };
             crate::spp::reject_unused_nequick_g_arithmetic(
-                FN,
+                fn_name,
                 arithmetic,
                 std::iter::once(&precise_inputs).chain(&broadcast_inputs),
             )?;
@@ -1313,7 +1423,7 @@ pub unsafe extern "C" fn sidereon_solve_with_fallback_v2(
                 max_staleness_s: options.staleness.max_staleness_s,
             };
             Ok((
-                broadcast,
+                source,
                 set,
                 precise_inputs,
                 broadcast_inputs,
@@ -1325,15 +1435,15 @@ pub unsafe extern "C" fn sidereon_solve_with_fallback_v2(
             ))
         })();
         *out_solution = ptr::null_mut();
-        let (broadcast, set, precise_inputs, broadcast_inputs, core_options, arithmetic) =
+        let (source, set, precise_inputs, broadcast_inputs, core_options, arithmetic) =
             fb_try!(read);
-        let source = NequickGArithmeticSource::new(broadcast.inner.as_ref(), arithmetic);
-        match solve_with_fallback_with_options(
+        let solved = fb_try!(source.run(fn_name, |any| solve_with_fallback_with_options(
             &set,
-            &source,
+            &NequickGArithmeticSource::new(any.ephemeris(), arithmetic),
             &precise_inputs,
             core_options.with_broadcast_inputs(broadcast_inputs.as_ref()),
-        ) {
+        )));
+        match solved {
             Ok(sourced) => {
                 write_boxed_handle(
                     out_solution,
@@ -1344,7 +1454,7 @@ pub unsafe extern "C" fn sidereon_solve_with_fallback_v2(
                 );
                 SidereonFallbackStatus::Ok
             }
-            Err(err) => map_fallback_policy_error(FN, &err),
+            Err(err) => map_fallback_policy_error(fn_name, &err),
         }
     })
 }
@@ -2645,7 +2755,7 @@ unsafe fn solve_spp_batch_serial_v3_impl(
     engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
         solve_spp_batch_v3_impl(
             operation,
-            sp3,
+            SourceArg::Sp3(sp3),
             inputs,
             input_count,
             with_geodetic,
@@ -2740,7 +2850,7 @@ unsafe fn solve_spp_batch_parallel_v3_impl(
     engine_error_operation_boundary(operation, SidereonStatus::Panic, || {
         solve_spp_batch_v3_impl(
             operation,
-            sp3,
+            SourceArg::Sp3(sp3),
             inputs,
             input_count,
             with_geodetic,
@@ -3765,9 +3875,9 @@ unsafe fn solve_spp_batch_impl(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn solve_spp_batch_v3_impl(
+pub(crate) unsafe fn solve_spp_batch_v3_impl(
     fn_name: &str,
-    sp3: *const SidereonSp3,
+    source: SourceArg,
     inputs: *const SidereonSppInputsV3,
     input_count: usize,
     with_geodetic: bool,
@@ -3777,15 +3887,9 @@ unsafe fn solve_spp_batch_v3_impl(
     parallel: bool,
 ) -> SidereonStatus {
     let out_batch = c_try!(require_out(out_batch, fn_name, "out_batch"));
-    c_try!(reject_output_overlaps_handle(
-        fn_name,
-        out_batch,
-        "out_batch",
-        sp3,
-        "sp3"
-    ));
+    c_try!(source.reject_output(fn_name, out_batch, "out_batch"));
     let input_result = (|| {
-        let sp3 = require_ref(sp3, fn_name, "sp3")?;
+        let source = source.open(fn_name)?;
         let policy = require_ref(policy, fn_name, "policy")?;
         let arithmetic = nequick_g_arithmetic_from_c(fn_name, nequick_g_arithmetic)?;
         solve_policy_from_c(fn_name, policy)?;
@@ -3794,29 +3898,47 @@ unsafe fn solve_spp_batch_v3_impl(
         let mut row_policies = Vec::with_capacity(rows.len());
         for (index, row) in rows.iter().enumerate() {
             row_policies.push(batch_row_policy(fn_name, index, policy, &row.base.policy)?);
-            let solve_inputs = crate::spp::build_spp_solve_inputs_v3(fn_name, row)?;
-            epochs.push(solve_inputs);
+            let row_fn = format!("{fn_name} epoch {index}");
+            epochs.push(crate::spp::build_spp_solve_inputs_v3(&row_fn, row)?);
         }
         crate::spp::reject_unused_nequick_g_arithmetic(fn_name, arithmetic, &epochs)?;
-        Ok((
-            NequickGArithmeticSource::new(&sp3.inner, arithmetic),
-            row_policies,
-            epochs,
-        ))
+        Ok((source, arithmetic, row_policies, epochs))
     })();
     *out_batch = ptr::null_mut();
-    let (source, row_policies, epochs) = c_try!(input_result);
-    let mut results = Vec::with_capacity(epochs.len());
-    // The engine takes one policy, so rows in succession with the same one go together.
-    for rows in row_policies.chunk_by(|a, b| a == b) {
-        let rows_end = results.len() + rows.len();
-        let epochs = &epochs[results.len()..rows_end];
-        results.extend(if parallel {
-            sidereon::solve_spp_batch(&source, epochs, with_geodetic, rows[0])
-        } else {
-            sidereon::solve_spp_batch_serial(&source, epochs, with_geodetic, rows[0])
-        });
+    let (source, arithmetic, row_policies, epochs) = c_try!(input_result);
+    if parallel && !source.is_shared() {
+        return extra_invalid_arg(
+            fn_name,
+            "a source of functions is called on one thread and has no parallel solve",
+        );
     }
+    let results = c_try!(source.run(fn_name, |any| {
+        let mut results = Vec::with_capacity(epochs.len());
+        // The engine takes one policy, so rows in succession with the same one go together.
+        for rows in row_policies.chunk_by(|a, b| a == b) {
+            let rows_end = results.len() + rows.len();
+            let epochs = &epochs[results.len()..rows_end];
+            let shared = parallel.then(|| {
+                any.with_shared(|shared| {
+                    sidereon::solve_spp_batch(
+                        &NequickGArithmeticSource::new(shared, arithmetic),
+                        epochs,
+                        with_geodetic,
+                        rows[0],
+                    )
+                })
+            });
+            results.extend(shared.flatten().unwrap_or_else(|| {
+                sidereon::solve_spp_batch_serial(
+                    &NequickGArithmeticSource::new(any.ephemeris(), arithmetic),
+                    epochs,
+                    with_geodetic,
+                    rows[0],
+                )
+            }));
+        }
+        results
+    }));
     let inner = results
         .into_iter()
         .enumerate()
@@ -3975,7 +4097,7 @@ pub(crate) fn solve_policy_from_c(
         .with_coarse_search_seeds(coarse_search_seeds))
 }
 
-unsafe fn rtk_epochs_from_c(
+pub(crate) unsafe fn rtk_epochs_from_c(
     fn_name: &str,
     epochs: *const SidereonRtkEpoch,
     epoch_count: usize,
@@ -4281,7 +4403,7 @@ fn ppp_float_options_from_c(options: &SidereonPppFloatOptions) -> PppFloatSolveO
     o
 }
 
-unsafe fn rtk_arc_observations_from_c(
+pub(crate) unsafe fn rtk_arc_observations_from_c(
     fn_name: &str,
     ptr: *const SidereonRtkArcObservation,
     count: usize,

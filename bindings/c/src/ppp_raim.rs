@@ -2,6 +2,7 @@ use super::*;
 use crate::engine_error::{
     engine_error_operation_boundary, record_engine_error, SidereonEngineErrorFamily,
 };
+use crate::ephemeris_source::SourceArg;
 use serde_json::{json, Value};
 use sidereon_core::geometry::LineOfSight;
 use sidereon_core::precise_positioning as core;
@@ -975,9 +976,9 @@ pub unsafe extern "C" fn sidereon_ppp_raim_identification_free(
     });
 }
 
-unsafe fn fde_impl(
+pub(crate) unsafe fn fde_impl(
     fn_name: &str,
-    sp3: *const SidereonSp3,
+    source: SourceArg,
     config: *const SidereonPppFloatConfigV2,
     correction_lookup: *const SidereonPppCorrectionLookup,
     raim_config: SidereonPppRaimConfig,
@@ -987,7 +988,7 @@ unsafe fn fde_impl(
     engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out, fn_name, "out"));
         *out = ptr::null_mut();
-        let sp3 = c_try!(require_ref(sp3, fn_name, "sp3"));
+        let source = c_try!(source.open(fn_name));
         let config = c_try!(require_ref(config, fn_name, "config"));
         if config.legacy.epoch_count != 1 {
             set_last_error(format!("{fn_name}: config.legacy.epoch_count must be 1"));
@@ -1002,9 +1003,9 @@ unsafe fn fde_impl(
         let mut solve_config = c_try!(ppp_float_config_from_c(fn_name, &config.legacy));
         solve_config.estimate_residual_ionosphere = config.estimate_residual_ionosphere;
         solve_config.corrections.ppp = crate::solve::correction_tables(correction_lookup);
-        let result = if solve_driver {
+        let result = c_try!(source.run(fn_name, |any| if solve_driver {
             core::solve_float_epoch_with_raim(
-                &sp3.inner,
+                any.observable(),
                 epochs.remove(0),
                 initial_state,
                 solve_config,
@@ -1012,13 +1013,13 @@ unsafe fn fde_impl(
             )
         } else {
             core::raim::fde_float_epoch(
-                &sp3.inner,
+                any.observable(),
                 epochs.remove(0),
                 initial_state,
                 solve_config,
                 config_to_core(raim_config),
             )
-        };
+        }));
         match result {
             Ok(inner) => {
                 write_boxed_handle(out, SidereonPppRaimFdeResult { inner });
@@ -1039,7 +1040,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_fde_float_epoch(
 ) -> SidereonStatus {
     fde_impl(
         "sidereon_ppp_raim_fde_float_epoch",
-        sp3,
+        SourceArg::Sp3(sp3),
         config,
         ptr::null(),
         raim_config,
@@ -1064,7 +1065,7 @@ pub unsafe extern "C" fn sidereon_ppp_raim_fde_float_epoch_v2(
 ) -> SidereonStatus {
     fde_impl(
         "sidereon_ppp_raim_fde_float_epoch_v2",
-        sp3,
+        SourceArg::Sp3(sp3),
         config,
         correction_lookup,
         raim_config,
@@ -1083,7 +1084,7 @@ pub unsafe extern "C" fn sidereon_ppp_solve_float_epoch_with_raim(
 ) -> SidereonStatus {
     fde_impl(
         "sidereon_ppp_solve_float_epoch_with_raim",
-        sp3,
+        SourceArg::Sp3(sp3),
         config,
         ptr::null(),
         raim_config,
@@ -1108,7 +1109,7 @@ pub unsafe extern "C" fn sidereon_ppp_solve_float_epoch_with_raim_v2(
 ) -> SidereonStatus {
     fde_impl(
         "sidereon_ppp_solve_float_epoch_with_raim_v2",
-        sp3,
+        SourceArg::Sp3(sp3),
         config,
         correction_lookup,
         raim_config,

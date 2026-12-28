@@ -7622,7 +7622,7 @@ fn sp3_write_result_from(
 }
 
 /// The systems to keep, or None for a NULL list, which keeps all.
-unsafe fn system_filter_from_c(
+pub(crate) unsafe fn system_filter_from_c(
     fn_name: &str,
     systems: *const u32,
     count: usize,
@@ -7638,7 +7638,7 @@ unsafe fn system_filter_from_c(
         .map(Some)
 }
 
-unsafe fn visibility_options_from_c(
+pub(crate) unsafe fn visibility_options_from_c(
     fn_name: &str,
     elevation_mask_deg: f64,
     systems: *const u32,
@@ -7650,7 +7650,7 @@ unsafe fn visibility_options_from_c(
     Ok(o)
 }
 
-fn geometry_visible_to_c(sat: &GeometryVisibleSatellite) -> SidereonGeometryVisible {
+pub(crate) fn geometry_visible_to_c(sat: &GeometryVisibleSatellite) -> SidereonGeometryVisible {
     SidereonGeometryVisible {
         satellite: satellite_token(sat.satellite),
         elevation_deg: sat.elevation_deg,
@@ -7658,14 +7658,16 @@ fn geometry_visible_to_c(sat: &GeometryVisibleSatellite) -> SidereonGeometryVisi
     }
 }
 
-fn visibility_series_point_to_c(point: &VisibilitySeriesPoint) -> SidereonVisibilitySeriesPoint {
+pub(crate) fn visibility_series_point_to_c(
+    point: &VisibilitySeriesPoint,
+) -> SidereonVisibilitySeriesPoint {
     SidereonVisibilitySeriesPoint {
         step_index: point.step_index,
         n_visible: point.n_visible,
     }
 }
 
-fn visibility_pass_to_c(pass: &VisibilityPass) -> SidereonVisibilityPass {
+pub(crate) fn visibility_pass_to_c(pass: &VisibilityPass) -> SidereonVisibilityPass {
     SidereonVisibilityPass {
         satellite: satellite_token(pass.satellite),
         rise_step_index: pass.rise_step_index,

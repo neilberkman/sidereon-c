@@ -764,7 +764,7 @@ unsafe fn solve_static_position_broadcast_v3_impl(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn solve_static_position_v3_common<E: EphemerisSource>(
+pub(crate) unsafe fn solve_static_position_v3_common<E: EphemerisSource + ?Sized>(
     fn_name: &str,
     source: &E,
     epochs: *const SidereonStaticPositionEpochV3,
@@ -1502,7 +1502,7 @@ unsafe fn init_static_position_error(
     Ok(())
 }
 
-unsafe fn static_position_validation<T>(
+pub(crate) unsafe fn static_position_validation<T>(
     out_error: *mut SidereonStaticPositionErrorKind,
     result: Result<T, SidereonStatus>,
 ) -> Result<T, SidereonStatus> {

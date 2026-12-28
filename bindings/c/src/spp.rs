@@ -4351,7 +4351,7 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn solve_spp_with_doppler_v3_common<E>(
+pub(crate) unsafe fn solve_spp_with_doppler_v3_common<E>(
     fn_name: &str,
     source: &E,
     arithmetic: NequickGArithmetic,
@@ -8004,63 +8004,151 @@ pub unsafe extern "C" fn sidereon_spp_inputs_from_rtcm_msm_v2(
     time_count: usize,
     out_inputs: *mut *mut SidereonRinexSppInputs,
 ) -> SidereonStatus {
-    use sidereon::rinex::observations::ObsEpochTime;
     const OP: &str = "sidereon_spp_inputs_from_rtcm_msm_v2";
     spp_handle(OP, out_inputs, "out_inputs", || {
         let nav = require_ref(broadcast, OP, "broadcast")?;
-        let messages = require_ref(messages, OP, "messages")?;
-        let opts = spp_assembly_options_v3(OP, None, options)?;
-        let mut epochs = BTreeMap::new();
-        for row in require_slice(times, time_count, OP, "times")? {
-            let system = gnss_system_from_c_code(OP, "system", row.system)?;
-            let e = row.epoch;
-            if !row.t_rx_j2000_s.is_finite() {
-                return Err(extra_invalid_arg(OP, "invalid MSM receive time"));
-            }
-            CoreTimeScales::from_utc(e.year, e.month, e.day, e.hour, e.minute, e.second).map_err(
-                |err| {
-                    map_rinex_spp_error(
-                        OP,
-                        RinexSppError::Observation(CoreError::InvalidInput(err.to_string())),
-                    )
-                },
-            )?;
-            let civil = ObsEpochTime {
-                year: e.year,
-                month: e.month as u8,
-                day: e.day as u8,
-                hour: e.hour as u8,
-                minute: e.minute as u8,
-                second: e.second,
-            };
-            if epochs
-                .insert((system, row.epoch_time), (row.t_rx_j2000_s, civil))
-                .is_some()
-            {
-                return Err(extra_invalid_arg(OP, "duplicate MSM epoch mapping"));
-            }
+        let (msm, opts, epochs) = rtcm_assembly(OP, messages, options, times, time_count)?;
+        rtcm_spp_inputs(OP, nav.inner.as_ref(), &msm, &opts, &epochs)
+    })
+}
+
+type RtcmEpochTimes =
+    BTreeMap<(GnssSystem, u32), (f64, sidereon::rinex::observations::ObsEpochTime)>;
+
+unsafe fn rtcm_assembly(
+    op: &str,
+    messages: *const SidereonRtcmMessages,
+    options: *const SidereonRinexSppOptionsV3,
+    times: *const SidereonRtcmSppEpochTime,
+    time_count: usize,
+) -> Result<
+    (
+        Vec<sidereon_core::rtcm::MsmMessage>,
+        sidereon::RinexSppOptions,
+        RtcmEpochTimes,
+    ),
+    SidereonStatus,
+> {
+    use sidereon::rinex::observations::ObsEpochTime;
+    let messages = require_ref(messages, op, "messages")?;
+    let opts = spp_assembly_options_v3(op, None, options)?;
+    let mut epochs = BTreeMap::new();
+    for row in require_slice(times, time_count, op, "times")? {
+        let system = gnss_system_from_c_code(op, "system", row.system)?;
+        let e = row.epoch;
+        if !row.t_rx_j2000_s.is_finite() {
+            return Err(extra_invalid_arg(op, "invalid MSM receive time"));
         }
-        let msm: Vec<_> = messages
-            .messages
-            .iter()
-            .filter_map(|m| match m {
-                RtcmMessage::Msm(msg) => Some(msg.clone()),
-                _ => None,
-            })
-            .collect();
-        let rows = sidereon::spp_inputs_from_rtcm_msm(&msm, nav.inner.as_ref(), &opts, |s, t| {
-            epochs.get(&(s, t)).copied()
+        CoreTimeScales::from_utc(e.year, e.month, e.day, e.hour, e.minute, e.second).map_err(
+            |err| {
+                map_rinex_spp_error(
+                    op,
+                    RinexSppError::Observation(CoreError::InvalidInput(err.to_string())),
+                )
+            },
+        )?;
+        let civil = ObsEpochTime {
+            year: e.year,
+            month: e.month as u8,
+            day: e.day as u8,
+            hour: e.hour as u8,
+            minute: e.minute as u8,
+            second: e.second,
+        };
+        if epochs
+            .insert((system, row.epoch_time), (row.t_rx_j2000_s, civil))
+            .is_some()
+        {
+            return Err(extra_invalid_arg(op, "duplicate MSM epoch mapping"));
+        }
+    }
+    let msm: Vec<_> = messages
+        .messages
+        .iter()
+        .filter_map(|m| match m {
+            RtcmMessage::Msm(msg) => Some(msg.clone()),
+            _ => None,
         })
-        .map_err(|err| map_rinex_spp_error(OP, err))?;
-        let inner = rows
-            .into_iter()
-            .map(|r| RinexSppEpochInputs {
-                epoch_index: r.epoch_index,
-                epoch: r.epoch,
-                inputs: r.inputs,
+        .collect();
+    Ok((msm, opts, epochs))
+}
+
+fn rtcm_spp_inputs<S: sidereon_core::positioning::RinexSppAssemblySource + ?Sized>(
+    op: &str,
+    source: &S,
+    msm: &[sidereon_core::rtcm::MsmMessage],
+    options: &sidereon::RinexSppOptions,
+    epochs: &RtcmEpochTimes,
+) -> Result<SidereonRinexSppInputs, SidereonStatus> {
+    let rows = sidereon::spp_inputs_from_rtcm_msm(msm, source, options, |system, time| {
+        epochs.get(&(system, time)).copied()
+    })
+    .map_err(|err| map_rinex_spp_error(op, err))?;
+    Ok(SidereonRinexSppInputs::from_core(
+        rows.into_iter()
+            .map(|row| RinexSppEpochInputs {
+                epoch_index: row.epoch_index,
+                epoch: row.epoch,
+                inputs: row.inputs,
             })
-            .collect();
-        Ok(SidereonRinexSppInputs::from_core(inner))
+            .collect(),
+    ))
+}
+
+/// Assemble MSM messages over any ephemeris source. options, times and the
+/// result follow sidereon_spp_inputs_from_rtcm_msm_v2.
+///
+/// The receive times of the inputs are those of times, in the time scale the
+/// source is queried in. An SP3 product brings no ionosphere coefficients and
+/// no GLONASS channels; source->rinex_broadcast_context adds those of a
+/// navigation file.
+///
+/// Safety: messages must be a live handle; source must be a live reference;
+/// options must be NULL or readable; times must point to time_count entries;
+/// out_inputs must point to a handle pointer.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_spp_inputs_from_rtcm_msm_with_source(
+    messages: *const SidereonRtcmMessages,
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    options: *const SidereonRinexSppOptionsV3,
+    times: *const SidereonRtcmSppEpochTime,
+    time_count: usize,
+    out_inputs: *mut *mut SidereonRinexSppInputs,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_spp_inputs_from_rtcm_msm_with_source";
+    struct Visitor<'a> {
+        msm: &'a [sidereon_core::rtcm::MsmMessage],
+        options: &'a sidereon::RinexSppOptions,
+        epochs: &'a RtcmEpochTimes,
+    }
+    impl
+        crate::ephemeris_source::RinexSppSourceVisitor<
+            Result<SidereonRinexSppInputs, SidereonStatus>,
+        > for Visitor<'_>
+    {
+        fn visit<S: EphemerisSource + sidereon_core::positioning::RinexSppAssemblySource>(
+            self,
+            source: &S,
+        ) -> Result<SidereonRinexSppInputs, SidereonStatus> {
+            rtcm_spp_inputs(OP, source, self.msm, self.options, self.epochs)
+        }
+    }
+    clear_outputs!(
+        [out_inputs],
+        [messages, source, options, times => time_count],
+        [crate::source_ranges(source)]
+    );
+    spp_handle(OP, out_inputs, "out_inputs", || {
+        let (msm, options, epochs) = rtcm_assembly(OP, messages, options, times, time_count)?;
+        crate::ephemeris_source::with_rinex_spp_assembly_source(
+            OP,
+            source,
+            Visitor {
+                msm: &msm,
+                options: &options,
+                epochs: &epochs,
+            },
+        )?
     })
 }
 
@@ -8488,6 +8576,32 @@ mod galileo_tests {
                     satellite.parse().unwrap()
                 );
             }
+            // The same rows over a reference to the navigation product.
+            let mut source = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                crate::ephemeris_source::sidereon_ephemeris_source_ref_broadcast(
+                    nav,
+                    source.as_mut_ptr()
+                ),
+                SidereonStatus::Ok
+            );
+            let mut over_source = ptr::null_mut();
+            assert_eq!(
+                sidereon_spp_inputs_from_rtcm_msm_with_source(
+                    &messages,
+                    &source.assume_init(),
+                    ptr::null(),
+                    &time,
+                    1,
+                    &mut over_source
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                format!("{:?}", (*over_source).inner),
+                format!("{:?}", (*out).inner)
+            );
+            sidereon_rinex_spp_inputs_free(over_source);
             sidereon_rinex_spp_inputs_free(out);
             sidereon_broadcast_ephemeris_free(nav);
         }
@@ -9078,7 +9192,7 @@ pub extern "C" fn sidereon_doppler_velocity_options_v1_default() -> SidereonDopp
     }
 }
 
-fn doppler_options_from_c(
+pub(crate) fn doppler_options_from_c(
     op: &str,
     options: Option<&SidereonDopplerVelocityOptionsV1>,
 ) -> Result<DopplerVelocityOptions, SidereonStatus> {

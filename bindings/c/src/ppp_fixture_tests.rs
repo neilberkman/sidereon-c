@@ -1678,3 +1678,352 @@ fn write_ppp_esbc_expected() {
         bits3(core.float.position_m)
     );
 }
+
+/// Every PPP solve over a source, against the solve over the SP3 product.
+#[test]
+fn solves_over_sources_follow_the_product() {
+    use crate::positioning_source::*;
+    use crate::ppp_kinematic::*;
+    use crate::ppp_raim::*;
+    use crate::source_positioning_tests::{handle_case, taken, text, with_sources};
+    let (_, fixture) = load_fixture();
+    let sp3 = SidereonSp3::new(core_sp3(&fixture));
+    let inputs = CInputs::new(&fixture);
+    let float = SidereonPppFloatConfigV2 {
+        legacy: c_float_config(&fixture, &inputs),
+        estimate_residual_ionosphere: false,
+    };
+    let fixed = SidereonPppFixedConfigV2 {
+        legacy: c_fixed_config(&fixture, &inputs),
+        estimate_residual_ionosphere: false,
+    };
+    let one = SidereonPppFloatConfigV2 {
+        legacy: SidereonPppFloatConfig {
+            epoch_count: 1,
+            initial_state: SidereonPppFloatState {
+                clock_count: 1,
+                ..unsafe { ptr::read(&float.legacy.initial_state) }
+            },
+            ..unsafe { ptr::read(&float.legacy) }
+        },
+        estimate_residual_ionosphere: false,
+    };
+    let raim = c_init(sidereon_ppp_raim_config_default);
+    let none = ptr::null();
+    let float_text = |out: &SidereonPppFloatSolution| text(&out.inner);
+    let fixed_text = |out: &SidereonPppFixedSolution| text(&out.inner);
+    let raim_text = |out: &SidereonPppRaimFdeResult| text(&out.inner);
+    let kinematic_text = |out: &SidereonPppKinematicResult| text(&out.inner);
+    unsafe {
+        let mut solution = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_ppp_float_v3(&sp3, &float, none, &mut solution),
+            SidereonStatus::Ok
+        );
+        let want_float = text(&(*solution).inner);
+        let mut out = ptr::null_mut();
+        let status = sidereon_solve_ppp_fixed_v3(&sp3, solution, &fixed, none, &mut out);
+        assert_eq!(status, SidereonStatus::Ok, "{}", c_last_error());
+
+        // The parts of a fixed solution.
+        let mut parent = ptr::null_mut();
+        assert_eq!(
+            sidereon_ppp_fixed_solution_float_solution(out, &mut parent),
+            SidereonStatus::Ok
+        );
+        assert_eq!(text(&(*parent).inner), want_float);
+        sidereon_ppp_float_solution_free(parent);
+        let (mut written, mut required) = (0, 0);
+        assert_eq!(
+            sidereon_ppp_fixed_solution_residuals(
+                out,
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(required, (*out).inner.residuals_m.len());
+        assert!(required > 0);
+        let want_fixed = taken(status, out, fixed_text);
+
+        let mut out = ptr::null_mut();
+        let status = sidereon_ppp_raim_fde_float_epoch_v2(&sp3, &one, none, raim, &mut out);
+        let want_raim = taken(status, out, raim_text);
+
+        let mut kinematic = ptr::null_mut();
+        assert_eq!(
+            sidereon_ppp_kinematic_config_default(&mut kinematic),
+            SidereonStatus::Ok
+        );
+        let position = float.legacy.initial_state.position_m;
+        let covariance: Vec<f64> = (0..25)
+            .map(|at| if at % 6 == 0 { 100.0 } else { 0.0 })
+            .collect();
+        let state = || {
+            let mut state = ptr::null_mut();
+            assert_eq!(
+                sidereon_ppp_kinematic_state_new(
+                    position.as_ptr(),
+                    *float.legacy.initial_state.clocks_m,
+                    0.0,
+                    ptr::null(),
+                    0,
+                    covariance.as_ptr(),
+                    25,
+                    &mut state,
+                ),
+                SidereonStatus::Ok
+            );
+            state
+        };
+        let first = state();
+        assert_eq!(
+            sidereon_ppp_kinematic_config_set_initial_state(kinematic, first),
+            SidereonStatus::Ok
+        );
+        sidereon_ppp_kinematic_state_free(first);
+        let (epochs, count) = (inputs.epochs.as_ptr(), inputs.epochs.len());
+        let mut out = ptr::null_mut();
+        let status = sidereon_ppp_solve_kinematic_ppp(&sp3, epochs, count, kinematic, &mut out);
+        let want_kinematic = taken(status, out, kinematic_text);
+
+        with_sources(&sp3, &|source, good| {
+            handle_case(
+                good,
+                &want_float,
+                |out| sidereon_solve_ppp_float_with_source(source, &float, none, out),
+                float_text,
+            );
+            handle_case(
+                good,
+                &want_fixed,
+                |out| sidereon_solve_ppp_fixed_with_source(source, solution, &fixed, none, out),
+                fixed_text,
+            );
+            handle_case(
+                good,
+                &want_raim,
+                |out| sidereon_ppp_raim_fde_float_epoch_with_source(source, &one, none, raim, out),
+                raim_text,
+            );
+            handle_case(
+                good,
+                &want_kinematic,
+                |out| {
+                    sidereon_ppp_solve_kinematic_ppp_with_source(
+                        source, epochs, count, kinematic, out,
+                    )
+                },
+                kinematic_text,
+            );
+            // A refused correction leaves the state as it was.
+            let active: Vec<_> = (0..inputs.epochs[0].observation_count)
+                .map(|at| (*inputs.epochs[0].observations.add(at)).ambiguity_id)
+                .collect();
+            let predicted = || {
+                let state = state();
+                assert_eq!(
+                    sidereon_ppp_predict_kinematic_state(
+                        state,
+                        1.0,
+                        active.as_ptr(),
+                        active.len(),
+                        kinematic,
+                    ),
+                    SidereonStatus::Ok
+                );
+                state
+            };
+            let moved = predicted();
+            let before = text(&(*moved).inner);
+            let mut summary = ptr::null_mut();
+            let status = sidereon_ppp_correct_kinematic_state_with_source(
+                source,
+                0,
+                epochs,
+                moved,
+                kinematic,
+                &mut summary,
+            );
+            if good {
+                assert_eq!(status, SidereonStatus::Ok, "{}", c_last_error());
+                let plain = predicted();
+                let mut other = ptr::null_mut();
+                assert_eq!(
+                    sidereon_ppp_correct_kinematic_state(
+                        &sp3, 0, epochs, plain, kinematic, &mut other
+                    ),
+                    SidereonStatus::Ok
+                );
+                assert_eq!(text(&(*moved).inner), text(&(*plain).inner));
+                assert_ne!(text(&(*moved).inner), before);
+                sidereon_ppp_kinematic_update_summary_free(other);
+                sidereon_ppp_kinematic_state_free(plain);
+            } else {
+                assert_eq!(status, SidereonStatus::InvalidArgument);
+                assert_eq!(text(&(*moved).inner), before);
+                assert!(summary.is_null());
+            }
+            sidereon_ppp_kinematic_update_summary_free(summary);
+            sidereon_ppp_kinematic_state_free(moved);
+        });
+        sidereon_ppp_kinematic_config_free(kinematic);
+        sidereon_ppp_float_solution_free(solution);
+    }
+}
+
+/// Strategies and stated biases, against the engine.
+#[test]
+fn strategies_and_stated_biases_match_the_engine() {
+    use crate::estimation_strategy::*;
+    use crate::ppp_ssr_bias::*;
+    use crate::source_positioning_tests::{sp3_reference, text};
+    let (_, fixture) = load_fixture();
+    let sp3 = SidereonSp3::new(core_sp3(&fixture));
+    let source = sp3_reference(&sp3);
+    let inputs = CInputs::new(&fixture);
+    let float = SidereonPppFloatConfigV2 {
+        legacy: c_float_config(&fixture, &inputs),
+        estimate_residual_ionosphere: false,
+    };
+    unsafe {
+        // The frozen results of the fixture are those of the reference strategy.
+        let mut strategy = MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_estimation_strategy_reference(
+                SidereonEstimationTechnique::Ppp as u32,
+                strategy.as_mut_ptr()
+            ),
+            SidereonStatus::Ok
+        );
+        let strategy = strategy.assume_init();
+        let mut plain = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_ppp_float_v3(&sp3, &float, ptr::null(), &mut plain),
+            SidereonStatus::Ok
+        );
+        let mut out = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_ppp_float_with_strategy(
+                &source,
+                &float,
+                ptr::null(),
+                &strategy,
+                &mut out
+            ),
+            SidereonStatus::Ok,
+            "{}",
+            c_last_error()
+        );
+        assert_eq!(text(&(*out).inner), text(&(*plain).inner));
+        sidereon_ppp_float_solution_free(out);
+
+        // One bias for every observation, as the engine takes it from a table.
+        let mut biases = Vec::new();
+        let mut config = core_float_config(&fixture);
+        for (epoch_index, epoch) in core_epochs(&fixture).iter().enumerate() {
+            for (at, row) in epoch.observations.iter().enumerate() {
+                let c_row = &*inputs.epochs[epoch_index].observations.add(at);
+                let key = (row.sat, epoch_index, row.ambiguity_id.clone());
+                config.corrections.ppp.ssr_code_bias_m.insert(key, 0.75);
+                biases.push(SidereonPppStatedBias {
+                    epoch_index,
+                    sat_id: c_row.sat_id,
+                    ambiguity_id: c_row.ambiguity_id,
+                    has_code_bias_m: true,
+                    code_bias_m: 0.75,
+                    has_phase_bias_m: false,
+                    phase_bias_m: 0.0,
+                });
+            }
+        }
+        config.corrections.ppp.ssr_code_bias_enabled = true;
+        let mut lookup = ptr::null_mut();
+        assert_eq!(
+            sidereon_ppp_correction_lookup_with_stated_biases(
+                ptr::null(),
+                biases.as_ptr(),
+                biases.len(),
+                &mut lookup
+            ),
+            SidereonStatus::Ok
+        );
+        let mut rows: Vec<SidereonPppSsrBias> = Vec::with_capacity(biases.len());
+        let (mut written, mut required) = (0, 0);
+        assert_eq!(
+            sidereon_ppp_correction_lookup_ssr_biases(
+                lookup,
+                rows.as_mut_ptr(),
+                biases.len(),
+                &mut written,
+                &mut required
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!((written, required), (biases.len(), biases.len()));
+        rows.set_len(written);
+        assert!(rows
+            .iter()
+            .all(|row| row.code_bias_m == 0.75 && !row.has_phase_bias_m));
+        let want = solve_float_epochs(
+            &sp3.inner,
+            &core_epochs(&fixture),
+            core_initial_state(&fixture),
+            config,
+        )
+        .unwrap();
+        let mut out = ptr::null_mut();
+        assert_eq!(
+            sidereon_solve_ppp_float_v3(&sp3, &float, lookup, &mut out),
+            SidereonStatus::Ok
+        );
+        assert_eq!(text(&(*out).inner), text(&want));
+        assert_ne!(text(&(*out).inner), text(&(*plain).inner));
+        sidereon_ppp_float_solution_free(out);
+        sidereon_ppp_float_solution_free(plain);
+        sidereon_ppp_correction_lookup_free(lookup);
+
+        // The same bias twice, a row that states none, a value that is no number.
+        let twice = [biases[0], biases[0]];
+        let mut nothing = biases[0];
+        nothing.has_code_bias_m = false;
+        let mut no_number = biases[0];
+        no_number.code_bias_m = f64::NAN;
+        for (rows, count) in [
+            (twice.as_ptr(), 2),
+            (&nothing as *const _, 1),
+            (&no_number as *const _, 1),
+            (biases.as_ptr(), 0),
+        ] {
+            let mut lookup = ptr::null_mut();
+            assert_eq!(
+                sidereon_ppp_correction_lookup_with_stated_biases(
+                    ptr::null(),
+                    rows,
+                    count,
+                    &mut lookup
+                ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(lookup.is_null());
+        }
+        // Biases of a stream come from broadcast ephemerides with an SSR store.
+        let options = c_init(sidereon_ppp_ssr_bias_options_init);
+        let (mut lookup, mut report) = (ptr::null_mut(), ptr::null_mut());
+        assert_eq!(
+            sidereon_ppp_correction_lookup_with_ssr_biases(
+                ptr::null(),
+                &source,
+                inputs.epochs.as_ptr(),
+                inputs.epochs.len(),
+                &options,
+                &mut lookup,
+                &mut report,
+            ),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(lookup.is_null() && report.is_null());
+    }
+}

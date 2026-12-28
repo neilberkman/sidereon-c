@@ -1084,6 +1084,119 @@ static int check_rtk_fixed_solution(const SidereonRtkFixedSolution *solution) {
     return 0;
 }
 
+/* The residuals and covariances of a float solution, and the same solve by the
+ * reference strategy, whose results the frozen bits are. */
+static int check_rtk_float_parts(const SidereonRtkFloatConfig *config,
+                                 const SidereonRtkFloatSolution *solution) {
+    size_t written = 0;
+    size_t required = 0;
+    SidereonRtkResidual residuals[CFIX_RTK_NONREF_COUNT];
+    if (sidereon_rtk_float_solution_residuals(solution, residuals, CFIX_RTK_NONREF_COUNT, &written,
+                                              &required) != SIDEREON_STATUS_OK ||
+        written != CFIX_RTK_NONREF_COUNT || required != written || residuals[0].code_sigma_m <= 0.0 ||
+        fabs(residuals[0].code_m / residuals[0].code_sigma_m - residuals[0].code_normalized) >
+            1e-9) {
+        return fail("sidereon_rtk_float_solution_residuals", 1);
+    }
+    double covariance[9];
+    if (sidereon_rtk_float_solution_baseline_covariance(solution, covariance, 9, &written,
+                                                        &required) != SIDEREON_STATUS_OK ||
+        written != 9 || !(covariance[0] > 0.0 && covariance[4] > 0.0 && covariance[8] > 0.0)) {
+        return fail("sidereon_rtk_float_solution_baseline_covariance", 1);
+    }
+    double ambiguity[2][CFIX_RTK_NONREF_COUNT * CFIX_RTK_NONREF_COUNT];
+    for (int inverse = 0; inverse < 2; inverse++) {
+        if (sidereon_rtk_float_solution_ambiguity_covariance(
+                solution, inverse == 1, ambiguity[inverse],
+                CFIX_RTK_NONREF_COUNT * CFIX_RTK_NONREF_COUNT, &written,
+                &required) != SIDEREON_STATUS_OK ||
+            written != CFIX_RTK_NONREF_COUNT * CFIX_RTK_NONREF_COUNT) {
+            return fail("sidereon_rtk_float_solution_ambiguity_covariance", 1);
+        }
+    }
+    double unit = 0.0;
+    for (size_t k = 0; k < CFIX_RTK_NONREF_COUNT; k++) {
+        unit += ambiguity[0][k] * ambiguity[1][k * CFIX_RTK_NONREF_COUNT];
+    }
+    if (fabs(unit - 1.0) > 1e-3) {
+        return fail("the inverse of the ambiguity covariance", 1);
+    }
+    SidereonEstimationStrategy strategy;
+    SidereonRtkFloatSolution *again = NULL;
+    double baselines[2][3];
+    if (sidereon_estimation_strategy_reference(SIDEREON_ESTIMATION_TECHNIQUE_RTK, &strategy) !=
+            SIDEREON_STATUS_OK ||
+        sidereon_solve_rtk_float_with_strategy(config, &strategy, &again) != SIDEREON_STATUS_OK ||
+        sidereon_rtk_float_solution_baseline_ecef(solution, baselines[0], 3) !=
+            SIDEREON_STATUS_OK ||
+        sidereon_rtk_float_solution_baseline_ecef(again, baselines[1], 3) != SIDEREON_STATUS_OK ||
+        memcmp(baselines[0], baselines[1], sizeof(baselines[0])) != 0) {
+        return fail("sidereon_solve_rtk_float_with_strategy", 1);
+    }
+    sidereon_rtk_float_solution_free(again);
+    strategy.technique = SIDEREON_ESTIMATION_TECHNIQUE_SPP;
+    if (sidereon_solve_rtk_float_with_strategy(config, &strategy, &again) !=
+            SIDEREON_STATUS_INVALID_ARGUMENT ||
+        again != NULL) {
+        return fail("an RTK solve by the strategy of a point solve", 1);
+    }
+    return 0;
+}
+
+/* The parts of a fixed solution, and the same solve by the reference strategy. */
+static int check_rtk_fixed_parts(const SidereonRtkFixedConfig *config,
+                                 const SidereonRtkFixedSolution *solution) {
+    size_t written = 0;
+    size_t required = 0;
+    double baselines[2][3];
+    SidereonRtkFloatSolution *parent = NULL;
+    if (sidereon_rtk_fixed_solution_float_solution(solution, &parent) != SIDEREON_STATUS_OK ||
+        sidereon_rtk_float_solution_baseline_ecef(parent, baselines[0], 3) != SIDEREON_STATUS_OK ||
+        sidereon_rtk_fixed_solution_float_baseline_ecef(solution, baselines[1], 3) !=
+            SIDEREON_STATUS_OK ||
+        memcmp(baselines[0], baselines[1], sizeof(baselines[0])) != 0) {
+        return fail("sidereon_rtk_fixed_solution_float_solution", 1);
+    }
+    sidereon_rtk_float_solution_free(parent);
+    SidereonRtkResidual residuals[CFIX_RTK_NONREF_COUNT];
+    double covariance[9];
+    if (sidereon_rtk_fixed_solution_residuals(solution, residuals, CFIX_RTK_NONREF_COUNT, &written,
+                                              &required) != SIDEREON_STATUS_OK ||
+        written != CFIX_RTK_NONREF_COUNT ||
+        sidereon_rtk_fixed_solution_baseline_covariance(solution, covariance, 9, &written,
+                                                        &required) != SIDEREON_STATUS_OK ||
+        written != 9 || !(covariance[0] > 0.0)) {
+        return fail("the residuals and covariance of a fixed solution", 1);
+    }
+    SidereonRtkResidualValidation validation;
+    if (sidereon_rtk_fixed_solution_validation(solution, &validation) != SIDEREON_STATUS_OK ||
+        sidereon_rtk_fixed_solution_validation_exclusions(solution, NULL, 0, &written, &required) !=
+            SIDEREON_STATUS_OK ||
+        required != validation.exclusion_count ||
+        sidereon_rtk_fixed_solution_validation_excluded_satellites(
+            solution, NULL, 0, &written, &required) != SIDEREON_STATUS_OK) {
+        return fail("sidereon_rtk_fixed_solution_validation", 1);
+    }
+    SidereonRtkAmbiguitySatelliteOut satellites[CFIX_RTK_NONREF_COUNT];
+    if (sidereon_rtk_fixed_solution_ambiguity_satellites(solution, satellites,
+                                                         CFIX_RTK_NONREF_COUNT, &written,
+                                                         &required) != SIDEREON_STATUS_OK ||
+        written != CFIX_RTK_NONREF_COUNT ||
+        strcmp(satellites[0].id.bytes, satellites[0].sat_id.bytes) != 0) {
+        return fail("sidereon_rtk_fixed_solution_ambiguity_satellites", 1);
+    }
+    SidereonEstimationStrategy strategy;
+    SidereonRtkFixedSolution *again = NULL;
+    if (sidereon_estimation_strategy_reference(SIDEREON_ESTIMATION_TECHNIQUE_RTK, &strategy) !=
+            SIDEREON_STATUS_OK ||
+        sidereon_solve_rtk_fixed_with_strategy(config, &strategy, &again) != SIDEREON_STATUS_OK ||
+        check_rtk_fixed_solution(again) != 0) {
+        return fail("sidereon_solve_rtk_fixed_with_strategy", 1);
+    }
+    sidereon_rtk_fixed_solution_free(again);
+    return 0;
+}
+
 static int exercise_rtk_surface(void) {
     SidereonRtkSatMeasurement float_ref;
     SidereonRtkSatMeasurement float_nonref[CFIX_RTK_NONREF_COUNT];
@@ -1115,6 +1228,9 @@ static int exercise_rtk_surface(void) {
         return fail("sidereon_solve_rtk_float", 1);
     }
     int rc = check_rtk_float_solution(float_solution);
+    if (rc == 0) {
+        rc = check_rtk_float_parts(&float_config, float_solution);
+    }
     sidereon_rtk_float_solution_free(float_solution);
     if (rc != 0) {
         return rc;
@@ -1201,6 +1317,9 @@ static int exercise_rtk_surface(void) {
         return fail("sidereon_solve_rtk_fixed", 1);
     }
     rc = check_rtk_fixed_solution(fixed_solution);
+    if (rc == 0) {
+        rc = check_rtk_fixed_parts(&fixed_config, fixed_solution);
+    }
     sidereon_rtk_fixed_solution_free(fixed_solution);
     if (rc != 0) {
         return rc;
