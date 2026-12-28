@@ -11102,6 +11102,193 @@ typedef enum SidereonSpaceWeatherProduct {
 } SidereonSpaceWeatherProduct;
 
 /**
+ * What a navigation reader found wrong with a block or a header record.
+ */
+typedef enum SidereonNavParseErrorKind {
+    /**
+     * No supported RINEX VERSION / TYPE record.
+     */
+    SIDEREON_NAV_PARSE_ERROR_KIND_UNSUPPORTED_HEADER = 0,
+    /**
+     * No END OF HEADER record.
+     */
+    SIDEREON_NAV_PARSE_ERROR_KIND_MISSING_HEADER_END = 1,
+    /**
+     * The record has fewer lines than its message has.
+     */
+    SIDEREON_NAV_PARSE_ERROR_KIND_TRUNCATED_RECORD = 2,
+    /**
+     * A field of a record does not read.
+     */
+    SIDEREON_NAV_PARSE_ERROR_KIND_BAD_FIELD = 3,
+    /**
+     * A value of a header record does not read.
+     */
+    SIDEREON_NAV_PARSE_ERROR_KIND_BAD_HEADER_FIELD = 4,
+    /**
+     * A line that belongs to no record.
+     */
+    SIDEREON_NAV_PARSE_ERROR_KIND_UNEXPECTED_LINE = 5,
+    /**
+     * The record has more lines than its message has.
+     */
+    SIDEREON_NAV_PARSE_ERROR_KIND_EXTRA_RECORD_LINES = 6,
+} SidereonNavParseErrorKind;
+
+/**
+ * Which part of the format an entry of a navigation file is.
+ */
+typedef enum SidereonRinexNavEntryKind {
+    /**
+     * A navigation record.
+     */
+    SIDEREON_RINEX_NAV_ENTRY_KIND_EPHEMERIS = 0,
+    /**
+     * A RINEX 4 system time offset frame.
+     */
+    SIDEREON_RINEX_NAV_ENTRY_KIND_SYSTEM_TIME_OFFSET = 1,
+    /**
+     * A RINEX 4 Earth orientation frame.
+     */
+    SIDEREON_RINEX_NAV_ENTRY_KIND_EARTH_ORIENTATION = 2,
+    /**
+     * A RINEX 4 ionosphere frame.
+     */
+    SIDEREON_RINEX_NAV_ENTRY_KIND_IONOSPHERE = 3,
+    /**
+     * Lines that belong to no record or frame.
+     */
+    SIDEREON_RINEX_NAV_ENTRY_KIND_STRAY = 4,
+} SidereonRinexNavEntryKind;
+
+/**
+ * What an entry of a navigation file holds, which is also the function that reads it.
+ */
+typedef enum SidereonRinexNavItem {
+    /**
+     * sidereon_rinex_nav_file_broadcast_record.
+     */
+    SIDEREON_RINEX_NAV_ITEM_BROADCAST_RECORD = 0,
+    /**
+     * sidereon_rinex_nav_file_glonass_record.
+     */
+    SIDEREON_RINEX_NAV_ITEM_GLONASS_RECORD = 1,
+    /**
+     * sidereon_rinex_nav_file_sbas_record.
+     */
+    SIDEREON_RINEX_NAV_ITEM_SBAS_RECORD = 2,
+    /**
+     * sidereon_rinex_nav_file_modern_record: BeiDou CNAV and NavIC L1.
+     */
+    SIDEREON_RINEX_NAV_ITEM_MODERN_RECORD = 3,
+    /**
+     * sidereon_rinex_nav_file_system_time_offset.
+     */
+    SIDEREON_RINEX_NAV_ITEM_SYSTEM_TIME_OFFSET = 4,
+    /**
+     * sidereon_rinex_nav_file_earth_orientation.
+     */
+    SIDEREON_RINEX_NAV_ITEM_EARTH_ORIENTATION = 5,
+    /**
+     * sidereon_rinex_nav_file_ionosphere_frame.
+     */
+    SIDEREON_RINEX_NAV_ITEM_IONOSPHERE_FRAME = 6,
+    /**
+     * A message of the format that is kept as text only.
+     */
+    SIDEREON_RINEX_NAV_ITEM_NOT_DECODED = 7,
+    /**
+     * A block that does not read, kept as text.
+     */
+    SIDEREON_RINEX_NAV_ITEM_MALFORMED = 8,
+    /**
+     * Lines that belong to no record, kept as text.
+     */
+    SIDEREON_RINEX_NAV_ITEM_STRAY = 9,
+    /**
+     * sidereon_rinex_nav_file_navic_nequick.
+     */
+    SIDEREON_RINEX_NAV_ITEM_NAVIC_NEQUICK = 10,
+} SidereonRinexNavItem;
+
+/**
+ * Texts of the header of a navigation file.
+ */
+typedef enum SidereonRinexNavHeaderText {
+    /**
+     * Program of PGM / RUN BY / DATE; one or none.
+     */
+    SIDEREON_RINEX_NAV_HEADER_TEXT_PROGRAM = 0,
+    /**
+     * Agency of PGM / RUN BY / DATE; one or none.
+     */
+    SIDEREON_RINEX_NAV_HEADER_TEXT_RUN_BY = 1,
+    /**
+     * Date of PGM / RUN BY / DATE; one or none.
+     */
+    SIDEREON_RINEX_NAV_HEADER_TEXT_DATE = 2,
+    /**
+     * Comments, in order.
+     */
+    SIDEREON_RINEX_NAV_HEADER_TEXT_COMMENT = 3,
+    /**
+     * Whole lines of the header records that have no field of their own, such as
+     * DOI, and of those whose values do not read, in order.
+     */
+    SIDEREON_RINEX_NAV_HEADER_TEXT_OTHER_RECORD = 4,
+    /**
+     * The lines of the header as read; none for a file made in code.
+     */
+    SIDEREON_RINEX_NAV_HEADER_TEXT_LINE = 5,
+} SidereonRinexNavHeaderText;
+
+/**
+ * Texts of an entry of a navigation file.
+ */
+typedef enum SidereonRinexNavEntryText {
+    /**
+     * The lines as read, each with a line feed at its end; absent for an entry made
+     * in code.
+     */
+    SIDEREON_RINEX_NAV_ENTRY_TEXT_LINES = 0,
+    /**
+     * Satellite token, or the letter of the system alone where the marker of a RINEX 4
+     * system frame states no number; absent for lines that belong to no record.
+     */
+    SIDEREON_RINEX_NAV_ENTRY_TEXT_SATELLITE = 1,
+    /**
+     * Message token of a RINEX 4 system frame or of a block kept as text; absent for
+     * the other entries. A record states its message itself.
+     */
+    SIDEREON_RINEX_NAV_ENTRY_TEXT_MESSAGE_TOKEN = 2,
+    /**
+     * Why a malformed block does not read; absent for other entries.
+     */
+    SIDEREON_RINEX_NAV_ENTRY_TEXT_ERROR = 3,
+} SidereonRinexNavEntryText;
+
+/**
+ * Model of a RINEX 4 ionosphere frame.
+ */
+typedef enum SidereonRinexNavIonosphereModel {
+    /**
+     * Klobuchar: four alpha, four beta, then the region code of QZSS where the frame
+     * states it as a value. With the message L1NV of NavIC: the issue of data, two that
+     * are blank, four alpha, four beta, then the least and the greatest longitude and the
+     * least and the greatest latitude of the area of the set, degrees.
+     */
+    SIDEREON_RINEX_NAV_IONOSPHERE_MODEL_KLOBUCHAR = 0,
+    /**
+     * Galileo NeQuick G: ai0, ai1, ai2, then the disturbance flags where stated.
+     */
+    SIDEREON_RINEX_NAV_IONOSPHERE_MODEL_NEQUICK_G = 1,
+    /**
+     * BeiDou global ionosphere model: alpha1 to alpha9.
+     */
+    SIDEREON_RINEX_NAV_IONOSPHERE_MODEL_BDGIM = 2,
+} SidereonRinexNavIonosphereModel;
+
+/**
  * Combined Allan-family estimator curves. Opaque to C. Create with
  * sidereon_clock_compute_allan_deviations and release with
  * sidereon_clock_allan_deviation_curves_free.
@@ -12017,6 +12204,13 @@ typedef struct SidereonRinexClockResult SidereonRinexClockResult;
 typedef struct SidereonRinexGlonassRecords SidereonRinexGlonassRecords;
 
 typedef struct SidereonRinexLintReport SidereonRinexLintReport;
+
+/**
+ * A whole RINEX navigation file. Opaque to C. Create it with
+ * sidereon_rinex_nav_file_parse or sidereon_rinex_nav_file_new and release it with
+ * sidereon_rinex_nav_file_free.
+ */
+typedef struct SidereonRinexNavFile SidereonRinexNavFile;
 
 /**
  * Owned list of BeiDou CNAV and NavIC L1 records decoded from a RINEX 4
@@ -15012,6 +15206,24 @@ typedef struct SidereonEmissionMediaOptionsV2 {
 } SidereonEmissionMediaOptionsV2;
 
 /**
+ * A departure from the format that the reader read through.
+ */
+typedef struct SidereonNavDeparture {
+    /**
+     * Line of the file, from 1.
+     */
+    size_t line;
+    /**
+     * Satellite token of the block; empty for a header record.
+     */
+    struct SidereonSatelliteToken satellite;
+    /**
+     * SidereonNavParseErrorKind value.
+     */
+    uint32_t kind;
+} SidereonNavDeparture;
+
+/**
  * Calendar date and time as written in a RINEX navigation record body.
  * Mirrors `sidereon_core::rinex::nav::NavEpoch`.
  */
@@ -15758,6 +15970,20 @@ typedef struct SidereonBroadcastRecord {
     struct SidereonStatedNavFields stated;
 } SidereonBroadcastRecord;
 
+/**
+ * Function of the caller that decides whether a broadcast record stays.
+ *
+ * Set `out_keep` to true to keep `record`; it is false when the function is
+ * called. Return 0. Any other value ends the call with
+ * SIDEREON_STATUS_INVALID_ARGUMENT and the product keeps all of its records.
+ *
+ * The function is called on the thread of the caller, once for a record. It must
+ * not throw a C++ exception and must not use or free the product.
+ */
+typedef int32_t (*SidereonBroadcastRecordFilter)(void *user_data,
+                                                 const struct SidereonBroadcastRecord *record,
+                                                 bool *out_keep);
+
 typedef struct SidereonEphemerisSampleRow {
     struct SidereonSatelliteToken sat_id;
     double epoch_j2000_s;
@@ -15767,6 +15993,71 @@ typedef struct SidereonEphemerisSampleRow {
     bool has_clock_s;
     double clock_s;
 } SidereonEphemerisSampleRow;
+
+/**
+ * One SBAS record: an Earth-fixed state at a reference epoch and a clock of first
+ * order.
+ */
+typedef struct SidereonSbasRecord {
+    /**
+     * Satellite token; S20 is PRN 120.
+     */
+    struct SidereonSatelliteToken sat_id;
+    /**
+     * Reference epoch in GPS time.
+     */
+    struct SidereonNavEpoch epoch;
+    /**
+     * Clock bias, seconds.
+     */
+    double af0_s;
+    /**
+     * Clock drift, seconds per second.
+     */
+    double af1_s_s;
+    /**
+     * Whether message_frame_time_s is present.
+     */
+    bool has_message_frame_time_s;
+    /**
+     * Transmission time of the message as stated, seconds of the GPS week.
+     * sidereon_broadcast_ephemeris_transmission_times tells a stated time from a
+     * known one.
+     */
+    double message_frame_time_s;
+    /**
+     * Position at the reference epoch, metres.
+     */
+    double pos_m[3];
+    /**
+     * Velocity at the reference epoch, metres per second.
+     */
+    double vel_m_s[3];
+    /**
+     * Acceleration, metres per second squared.
+     */
+    double acc_m_s2[3];
+    /**
+     * Health; 0 is healthy.
+     */
+    double health;
+    /**
+     * Whether ura_m is present.
+     */
+    bool has_ura_m;
+    /**
+     * Accuracy as stated, metres.
+     */
+    double ura_m;
+    /**
+     * Whether iodn is present.
+     */
+    bool has_iodn;
+    /**
+     * Issue of the navigation data.
+     */
+    double iodn;
+} SidereonSbasRecord;
 
 typedef struct SidereonBroadcastOptionsV1 {
     /**
@@ -15779,6 +16070,20 @@ typedef struct SidereonBroadcastOptionsV1 {
     uint32_t beidou_first;
     uint32_t beidou_second;
 } SidereonBroadcastOptionsV1;
+
+/**
+ * A navigation block that the reader could not read.
+ */
+typedef struct SidereonSkippedNavRecord {
+    /**
+     * Line of the file, from 1.
+     */
+    size_t line;
+    /**
+     * Satellite token of the block; empty for lines that belong to no record.
+     */
+    struct SidereonSatelliteToken satellite;
+} SidereonSkippedNavRecord;
 
 /**
  * A broadcast transmission time has independent stated and usable values.
@@ -15890,6 +16195,63 @@ typedef struct SidereonBroadcastFitOptions {
      */
     size_t max_nfev;
 } SidereonBroadcastFitOptions;
+
+/**
+ * Values that follow from the fields of a GLONASS record.
+ */
+typedef struct SidereonGlonassRecordValues {
+    /**
+     * Whether the record states a healthy satellite.
+     */
+    bool is_healthy;
+    /**
+     * Reference epoch in GPS time, seconds past J2000.
+     */
+    double toe_gpst_j2000_s;
+    /**
+     * Whether single_frequency_group_delay_s is present.
+     */
+    bool has_single_frequency_group_delay_s;
+    /**
+     * Group delay that a single-frequency pseudorange model subtracts from the
+     * clock, seconds.
+     */
+    double single_frequency_group_delay_s;
+    /**
+     * Whether l1_l2_group_delay_s is present.
+     */
+    bool has_l1_l2_group_delay_s;
+    /**
+     * Group delay difference of L1 and L2, seconds. Absent where the field is
+     * blank or states an unknown value.
+     */
+    double l1_l2_group_delay_s;
+    /**
+     * Whether message_frame_time_s is present.
+     */
+    bool has_message_frame_time_s;
+    /**
+     * Message frame time, seconds. Absent where the field is blank or states an
+     * unknown value.
+     */
+    double message_frame_time_s;
+    /**
+     * Whether status_flags is present.
+     */
+    bool has_status_flags;
+    /**
+     * Status flags as bits.
+     */
+    uint32_t status_flags;
+    /**
+     * Whether health_flags is present.
+     */
+    bool has_health_flags;
+    /**
+     * Health flags as bits.
+     */
+    uint32_t health_flags;
+} SidereonGlonassRecordValues;
 
 /**
  * Predictor options. Initialize with sidereon_observables_options_init for the
@@ -26493,6 +26855,21 @@ typedef struct SidereonScalarKalmanGains {
     double rate_gain;
 } SidereonScalarKalmanGains;
 
+/**
+ * The area a broadcast Klobuchar set is for, by the geodetic position of the receiver. The
+ * limits belong to the area.
+ */
+typedef struct SidereonKlobucharArea {
+    /**
+     * Least and greatest longitude, degrees.
+     */
+    double longitude_deg[2];
+    /**
+     * Least and greatest latitude, degrees.
+     */
+    double latitude_deg[2];
+} SidereonKlobucharArea;
+
 typedef struct SidereonLambdaSearchOptionsV1 {
     /**
      * Total iteration budget, including recovery. Defaults to 1,000,000.
@@ -33397,6 +33774,433 @@ typedef struct SidereonRinexLintSummary {
     bool is_clean;
     bool decoded_from_crinex;
 } SidereonRinexLintSummary;
+
+/**
+ * A RINEX 4 Earth orientation frame. The three values of a parameter are the value,
+ * its rate per day and its rate of change per day squared.
+ */
+typedef struct SidereonRinexNavEarthOrientation {
+    /**
+     * Satellite that sent the parameters; empty where the marker of the frame states only the
+     * system.
+     */
+    struct SidereonSatelliteToken satellite;
+    /**
+     * SidereonGnssSystem value of the marker. It is that of satellite where there is one.
+     */
+    uint32_t system;
+    /**
+     * Message token of the frame, as CNVX.
+     */
+    char message_token[16];
+    /**
+     * Reference epoch.
+     */
+    struct SidereonNavEpoch reference_epoch;
+    /**
+     * Whether each of xp_arcsec is present.
+     */
+    bool has_xp[3];
+    /**
+     * Pole x, arcseconds.
+     */
+    double xp_arcsec[3];
+    /**
+     * Whether each of yp_arcsec is present.
+     */
+    bool has_yp[3];
+    /**
+     * Pole y, arcseconds.
+     */
+    double yp_arcsec[3];
+    /**
+     * Whether each of dut1_s is present.
+     */
+    bool has_dut1[3];
+    /**
+     * UT1 minus UTC, seconds.
+     */
+    double dut1_s[3];
+    /**
+     * Transmission time as stated, seconds of the week.
+     */
+    double transmission_time_sow;
+} SidereonRinexNavEarthOrientation;
+
+/**
+ * One entry of the body of a navigation file.
+ */
+typedef struct SidereonRinexNavEntry {
+    /**
+     * Line of the file, from 1; 0 for an entry made in code.
+     */
+    size_t line;
+    /**
+     * SidereonRinexNavEntryKind value.
+     */
+    uint32_t kind;
+    /**
+     * SidereonRinexNavItem value.
+     */
+    uint32_t item;
+    /**
+     * Whether system is present.
+     */
+    bool has_system;
+    /**
+     * SidereonGnssSystem value of the satellite.
+     */
+    uint32_t system;
+    /**
+     * SidereonNavParseErrorKind value of a malformed block; 0 for other entries.
+     */
+    uint32_t error_kind;
+    /**
+     * Number of departures from the format that the reader read through in the
+     * entry. sidereon_rinex_nav_file_departure lists those of the file.
+     */
+    size_t departure_count;
+} SidereonRinexNavEntry;
+
+/**
+ * The record LEAP SECONDS of a header.
+ */
+typedef struct SidereonRinexNavLeapSeconds {
+    /**
+     * Whether the header has the record.
+     */
+    bool present;
+    /**
+     * Leap seconds now.
+     */
+    int64_t current;
+    /**
+     * Whether delta_future is present.
+     */
+    bool has_delta_future;
+    /**
+     * Leap seconds after the next or last change.
+     */
+    int64_t delta_future;
+    /**
+     * Whether week is present.
+     */
+    bool has_week;
+    /**
+     * Week of the change.
+     */
+    int64_t week;
+    /**
+     * Whether day is present.
+     */
+    bool has_day;
+    /**
+     * Day of the week of the change.
+     */
+    int64_t day;
+    /**
+     * Time system, as GPS or BDT; empty where the record states none.
+     */
+    char time_system[8];
+} SidereonRinexNavLeapSeconds;
+
+/**
+ * Values of the header of a navigation file. The other records of the header are
+ * read with sidereon_rinex_nav_file_header_text, _iono_rows and
+ * _time_system_corrections.
+ */
+typedef struct SidereonRinexNavHeader {
+    /**
+     * Major version, 2 to 4.
+     */
+    uint8_t version_major;
+    /**
+     * Minor version, the two digits after the point: 4 for 3.04.
+     */
+    uint8_t version_minor;
+    /**
+     * Character of the file type: N, or G, H, J and L of RINEX 2.
+     */
+    uint32_t file_type;
+    /**
+     * Character of the satellite system, as M for a mixed file; 0 where the header
+     * states none.
+     */
+    uint32_t satellite_system;
+    /**
+     * The record LEAP SECONDS.
+     */
+    struct SidereonRinexNavLeapSeconds leap_seconds;
+    /**
+     * Ionosphere coefficients of the header records. A set of zeros is present here.
+     * The header has no set of the BeiDou global model.
+     */
+    struct SidereonIonoCorrections iono;
+    /**
+     * Whether the lines of the file end in carriage return and line feed.
+     */
+    bool crlf;
+    /**
+     * Whether the last line ends with a line end.
+     */
+    bool final_newline;
+} SidereonRinexNavHeader;
+
+/**
+ * One record of ionosphere coefficients in a header.
+ */
+typedef struct SidereonRinexNavIonoRow {
+    /**
+     * Label: GPSA, GPSB, GAL, QZSA, QZSB, BDSA, BDSB, IRNA or IRNB. The RINEX 2
+     * records ION ALPHA and ION BETA are GPSA and GPSB.
+     */
+    char label[8];
+    /**
+     * Whether each of values is present.
+     */
+    bool has_value[4];
+    /**
+     * The coefficients.
+     */
+    double values[4];
+    /**
+     * Character of the time of transmission, as A; 0 where there is none.
+     */
+    uint32_t time_mark;
+    /**
+     * Satellite that sent the coefficients; empty where there is none.
+     */
+    char satellite[8];
+} SidereonRinexNavIonoRow;
+
+/**
+ * What an ionosphere frame of the NavIC L1 message states beside its coefficients.
+ */
+typedef struct SidereonRinexNavIonosphereArea {
+    /**
+     * Whether issue_of_data is present.
+     */
+    bool has_issue_of_data;
+    /**
+     * Issue of data.
+     */
+    double issue_of_data;
+    /**
+     * Whether area is present.
+     */
+    bool has_area;
+    /**
+     * Area that the set is for.
+     */
+    struct SidereonKlobucharArea area;
+} SidereonRinexNavIonosphereArea;
+
+/**
+ * A RINEX 4 ionosphere frame.
+ */
+typedef struct SidereonRinexNavIonosphereFrame {
+    /**
+     * Satellite that sent the coefficients; empty where the marker of the frame states only the
+     * system.
+     */
+    struct SidereonSatelliteToken satellite;
+    /**
+     * SidereonGnssSystem value of the marker. It is that of satellite where there is one.
+     */
+    uint32_t system;
+    /**
+     * Message token of the frame, as LNAV, D1D2, IFNV, CNVX or L1NV.
+     */
+    char message_token[16];
+    /**
+     * Transmission epoch in the time scale of the system.
+     */
+    struct SidereonNavEpoch transmission_epoch;
+    /**
+     * SidereonRinexNavIonosphereModel value.
+     */
+    uint32_t model;
+    /**
+     * Whether each of values is present.
+     */
+    bool has_value[15];
+    /**
+     * The values in the order that the model gives.
+     */
+    double values[15];
+    /**
+     * Whether region_code is present.
+     */
+    bool has_region_code;
+    /**
+     * Area that a Klobuchar set of QZSS is for: 0 the wide area, 1 the area around Japan.
+     * A frame states it as the ninth value, or as the subtype WIDE or JAPN of its marker
+     * where there is no ninth value.
+     */
+    double region_code;
+} SidereonRinexNavIonosphereFrame;
+
+/**
+ * One region of a NavIC NeQuick-N frame.
+ */
+typedef struct SidereonRinexNavNequickRegion {
+    /**
+     * a0 in sfu, a1 in sfu per degree and a2 in sfu per degree squared of the effective
+     * ionisation level a0 + a1 m + a2 m^2 at the modified dip latitude m in degrees.
+     */
+    double coefficients[3];
+    /**
+     * Whether disturbance_flag is present.
+     */
+    bool has_disturbance_flag;
+    /**
+     * Disturbance flag as stated. 0 warns of a large error of the coefficients.
+     */
+    double disturbance_flag;
+    /**
+     * Least and greatest longitude of the region, degrees.
+     */
+    double longitude_deg[2];
+    /**
+     * Least and greatest modified dip latitude of the region, degrees.
+     */
+    double modip_deg[2];
+} SidereonRinexNavNequickRegion;
+
+/**
+ * A NavIC NeQuick-N ionosphere frame, the subtype NEQN of the message L1NV. No solve uses
+ * its model.
+ */
+typedef struct SidereonRinexNavNavicNequick {
+    /**
+     * Satellite that sent the parameters; empty where the marker of the frame states only
+     * the system.
+     */
+    struct SidereonSatelliteToken satellite;
+    /**
+     * Transmission epoch in NavIC time.
+     */
+    struct SidereonNavEpoch transmission_epoch;
+    /**
+     * Whether issue_of_data is present.
+     */
+    bool has_issue_of_data;
+    /**
+     * Issue of data.
+     */
+    double issue_of_data;
+    /**
+     * The three regions in the order of the frame.
+     */
+    struct SidereonRinexNavNequickRegion regions[3];
+} SidereonRinexNavNavicNequick;
+
+/**
+ * A RINEX 4 system time offset frame.
+ */
+typedef struct SidereonRinexNavSystemTimeOffset {
+    /**
+     * Satellite that sent the parameters; empty where the marker of the frame states only the
+     * system.
+     */
+    struct SidereonSatelliteToken satellite;
+    /**
+     * SidereonGnssSystem value of the marker. It is that of satellite where there is one.
+     */
+    uint32_t system;
+    /**
+     * Message token of the frame, as LNAV.
+     */
+    char message_token[16];
+    /**
+     * Reference epoch of the polynomial.
+     */
+    struct SidereonNavEpoch reference_epoch;
+    /**
+     * Type, as GPUT.
+     */
+    char offset_code[24];
+    /**
+     * SBAS identifier; empty where there is none.
+     */
+    char sbas_id[24];
+    /**
+     * UTC identifier, as UTC(USNO); empty where there is none.
+     */
+    char utc_id[24];
+    /**
+     * Transmission time as stated, seconds of the week.
+     * sidereon_rinex_nav_frame_transmission_times tells a stated time from a known
+     * one.
+     */
+    double transmission_time_sow;
+    /**
+     * Offset, seconds.
+     */
+    double a0_s;
+    /**
+     * Whether a1_s_s is present.
+     */
+    bool has_a1_s_s;
+    /**
+     * Drift, seconds per second.
+     */
+    double a1_s_s;
+    /**
+     * Whether a2_s_s2 is present.
+     */
+    bool has_a2_s_s2;
+    /**
+     * Change of the drift, seconds per second squared.
+     */
+    double a2_s_s2;
+} SidereonRinexNavSystemTimeOffset;
+
+/**
+ * One time system correction in a header.
+ */
+typedef struct SidereonRinexNavTimeSystemCorrection {
+    /**
+     * Type, as GPUT or GAGP. The RINEX 2 record DELTA-UTC is GPUT.
+     */
+    char code[8];
+    /**
+     * Offset, seconds.
+     */
+    double a0_s;
+    /**
+     * Whether a1_s_s is present.
+     */
+    bool has_a1_s_s;
+    /**
+     * Drift, seconds per second.
+     */
+    double a1_s_s;
+    /**
+     * Whether reference_time_s is present.
+     */
+    bool has_reference_time_s;
+    /**
+     * Reference time, seconds of the week.
+     */
+    double reference_time_s;
+    /**
+     * Whether reference_week is present.
+     */
+    bool has_reference_week;
+    /**
+     * Reference week.
+     */
+    double reference_week;
+    /**
+     * Source, as G10 or EGNOS; empty where there is none.
+     */
+    char source[16];
+    /**
+     * UTC identifier; empty where there is none.
+     */
+    char utc_id[8];
+} SidereonRinexNavTimeSystemCorrection;
 
 /**
  * One carrier-phase row with carrier metadata.
@@ -45577,6 +46381,27 @@ enum SidereonStatus sidereon_broadcast_comparison_compare_window(const struct Si
                                                                  struct SidereonBroadcastComparison **out_report);
 
 /**
+ * sidereon_broadcast_comparison_compare_window with the most epochs that the window
+ * may have. An empty list of satellites is refused.
+ *
+ * Safety: broadcast and precise must be live handles; satellites must point to
+ * satellite_count null-terminated tokens; window must point to a window; out_report
+ * must be writable. Release the report with sidereon_broadcast_comparison_free.
+ */
+enum SidereonStatus sidereon_broadcast_comparison_compare_window_with_limit(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                            const struct SidereonSp3 *precise,
+                                                                            const char *const *satellites,
+                                                                            size_t satellite_count,
+                                                                            const struct SidereonCompareWindow *window,
+                                                                            uint64_t max_epochs,
+                                                                            struct SidereonBroadcastComparison **out_report);
+
+/**
+ * Return the most epochs that sidereon_broadcast_comparison_compare_window takes.
+ */
+uint64_t sidereon_broadcast_comparison_default_max_epochs(void);
+
+/**
  * Release a broadcast-comparison report handle. Passing NULL is a no-op.
  *
  * Safety: report must be a handle from sidereon_broadcast_comparison_compare or
@@ -45612,6 +46437,25 @@ enum SidereonStatus sidereon_broadcast_comparison_satellite(const struct Sidereo
  */
 enum SidereonStatus sidereon_broadcast_comparison_satellite_count(const struct SidereonBroadcastComparison *report,
                                                                   size_t *out_count);
+
+/**
+ * Copy the epochs of a comparison window: from its start in steps to its end, with
+ * the end itself as the last epoch. They are the epochs that
+ * sidereon_broadcast_comparison_compare_window compares, except across a leap
+ * second of a product in UTC or GLONASS time: here a day has 86400 s.
+ *
+ * The window is refused when it has more than max_epochs epochs, when it ends before
+ * it starts, and when a step or a half step is not positive.
+ *
+ * Safety: window must point to a window; out must point to len entries or be NULL
+ * when len is 0; out_written and out_required must point to size_t values.
+ */
+enum SidereonStatus sidereon_broadcast_comparison_window_epochs(const struct SidereonCompareWindow *window,
+                                                                uint64_t max_epochs,
+                                                                struct SidereonCompareEpoch *out,
+                                                                size_t len,
+                                                                size_t *out_written,
+                                                                size_t *out_required);
 
 /**
  * Solve Kepler's equation for the eccentric anomaly (radians). Writes the
@@ -45680,6 +46524,28 @@ enum SidereonStatus sidereon_broadcast_emission_media_batch_at_j2000_s_v2(const 
                                                                           bool *out_has_troposphere_delays_m,
                                                                           enum SidereonEmissionMediaStatus *out_statuses,
                                                                           enum SidereonStatus *out_result_statuses);
+
+/**
+ * Copy one departure from the format that the reader read through, by its place in
+ * the order of the file.
+ *
+ * Safety: broadcast must be a live handle and out_departure must be writable.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_departure(const struct SidereonBroadcastEphemeris *broadcast,
+                                                           size_t index,
+                                                           struct SidereonNavDeparture *out_departure);
+
+/**
+ * Copy the text of a departure, UTF-8 without a terminator.
+ *
+ * Safety: as for sidereon_broadcast_ephemeris_skipped_message.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_departure_message(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                   size_t index,
+                                                                   uint8_t *out,
+                                                                   size_t len,
+                                                                   size_t *out_written,
+                                                                   size_t *out_required);
 
 /**
  * Append validated BeiDou CNAV or NavIC L1 records to a broadcast ephemeris
@@ -45766,6 +46632,18 @@ enum SidereonStatus sidereon_broadcast_ephemeris_glonass_records(const struct Si
  */
 enum SidereonStatus sidereon_broadcast_ephemeris_iono_corrections(const struct SidereonBroadcastEphemeris *broadcast,
                                                                   struct SidereonIonoCorrections *out);
+
+/**
+ * Copy the broadcast ionosphere coefficients in effect at an instant, GPS time in
+ * seconds past J2000: those of the header, each set replaced by the RINEX 4
+ * ionosphere frame of its system transmitted latest at or before the instant.
+ * sidereon_broadcast_ephemeris_iono_corrections takes the latest of all frames.
+ *
+ * Safety: broadcast must be a live handle and out must be writable.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_iono_corrections_at(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                     double t_j2000_s,
+                                                                     struct SidereonIonoCorrections *out);
 
 /**
  * Return the optional GPS-minus-UTC leap-second header value. `out_present`
@@ -45870,6 +46748,34 @@ enum SidereonStatus sidereon_broadcast_ephemeris_records_full(const struct Sider
                                                               size_t *out_required);
 
 /**
+ * Write how many blocks of the navigation file the reader could not read and left
+ * out, and how many departures from the format it read through.
+ *
+ * Safety: broadcast must be a live handle; out_skipped and out_departures must be
+ * writable.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_report_counts(const struct SidereonBroadcastEphemeris *broadcast,
+                                                               size_t *out_skipped,
+                                                               size_t *out_departures);
+
+/**
+ * Keep only the records of the product that a function of the caller accepts.
+ *
+ * The function sees the records of sidereon_broadcast_ephemeris_records_full, and
+ * the Galileo F/NAV records that the product holds for the choice of a group delay.
+ * GLONASS, SBAS, BeiDou CNAV and NavIC L1 records stay. The selection policy still
+ * applies to the records kept, so an unhealthy record that the function accepts is
+ * left out where the policy leaves it out. A source made from the product before
+ * this call keeps all of its records.
+ *
+ * Safety: broadcast must be a live handle that no other thread uses; filter must be
+ * a function as SidereonBroadcastRecordFilter describes it.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_retain(struct SidereonBroadcastEphemeris *broadcast,
+                                                        SidereonBroadcastRecordFilter filter,
+                                                        void *user_data);
+
+/**
  * Sample a loaded broadcast-navigation source over a regular grid.
  *
  * Safety: broadcast must be a live handle; satellites points to satellite_count
@@ -45886,6 +46792,39 @@ enum SidereonStatus sidereon_broadcast_ephemeris_sample(const struct SidereonBro
                                                         size_t len,
                                                         size_t *out_written,
                                                         size_t *out_required);
+
+/**
+ * Write the number of records that sidereon_broadcast_ephemeris_sbas_records copies.
+ *
+ * Safety: broadcast must be a live handle and out_count must be writable.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_sbas_record_count(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                   size_t *out_count);
+
+/**
+ * Copy the SBAS records of the product.
+ *
+ * Safety: broadcast must be a live handle; out must point to len entries or be NULL
+ * when len is 0; out_written and out_required must point to size_t values.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_sbas_records(const struct SidereonBroadcastEphemeris *broadcast,
+                                                              struct SidereonSbasRecord *out,
+                                                              size_t len,
+                                                              size_t *out_written,
+                                                              size_t *out_required);
+
+/**
+ * Copy the GPS LNAV record with an issue of data ephemeris that holds at an instant,
+ * GPS time in seconds past J2000. *out_found is false where there is none.
+ *
+ * Safety: as for sidereon_broadcast_ephemeris_select_record_at.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_select_by_iode_at(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                   const char *sat_id,
+                                                                   uint8_t iode,
+                                                                   double t_j2000_s,
+                                                                   bool *out_found,
+                                                                   struct SidereonBroadcastRecord *out_record);
 
 enum SidereonStatus sidereon_broadcast_ephemeris_select_by_issue(const struct SidereonBroadcastEphemeris *broadcast,
                                                                  const char *sat_id,
@@ -45924,6 +46863,21 @@ enum SidereonStatus sidereon_broadcast_ephemeris_select_modern_record_at(const s
                                                                          struct SidereonModernBroadcastRecord *out_record,
                                                                          bool *out_present);
 
+/**
+ * Copy the record that the product uses for a satellite at an instant, GPS time in
+ * seconds past J2000. *out_found is false where no record holds then, and for
+ * GLONASS and SBAS, whose records have no Keplerian elements. BeiDou CNAV and NavIC
+ * L1 records are selected with sidereon_broadcast_ephemeris_select_modern_record_at.
+ *
+ * Safety: broadcast must be a live handle, sat_id a null-terminated satellite token;
+ * out_found and out_record must be writable.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_select_record_at(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                  const char *sat_id,
+                                                                  double t_j2000_s,
+                                                                  bool *out_found,
+                                                                  struct SidereonBroadcastRecord *out_record);
+
 enum SidereonStatus sidereon_broadcast_ephemeris_set_nav_message_preference(struct SidereonBroadcastEphemeris *broadcast,
                                                                             uint32_t preference);
 
@@ -45933,6 +46887,63 @@ enum SidereonStatus sidereon_broadcast_ephemeris_set_nav_message_preference(stru
  */
 enum SidereonStatus sidereon_broadcast_ephemeris_set_options_v1(struct SidereonBroadcastEphemeris *broadcast,
                                                                 const struct SidereonBroadcastOptionsV1 *options);
+
+/**
+ * Write the group delay in seconds that a single-frequency solve applies to a
+ * satellite at an instant, GPS time in seconds past J2000, from the record that the
+ * product uses then. The clock of the product does not include it; a
+ * single-frequency pseudorange model subtracts it from that clock. *out_present is
+ * false where no record holds, where a GLONASS record states no delay, and for SBAS.
+ *
+ * Safety: broadcast must be a live handle, sat_id a null-terminated satellite token;
+ * out_present and out_value_s must be writable.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_single_frequency_group_delay_s(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                                const char *sat_id,
+                                                                                double t_j2000_s,
+                                                                                bool *out_present,
+                                                                                double *out_value_s);
+
+/**
+ * Copy one block that the reader left out, by its place in the order of the file.
+ *
+ * Safety: broadcast must be a live handle and out_skipped must be writable.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_skipped(const struct SidereonBroadcastEphemeris *broadcast,
+                                                         size_t index,
+                                                         struct SidereonSkippedNavRecord *out_skipped);
+
+/**
+ * Copy the text that says why a block was left out, UTF-8 without a terminator.
+ *
+ * Safety: broadcast must be a live handle; out must point to len bytes or be NULL
+ * when len is 0; out_written and out_required must point to size_t values.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_skipped_message(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                 size_t index,
+                                                                 uint8_t *out,
+                                                                 size_t len,
+                                                                 size_t *out_written,
+                                                                 size_t *out_required);
+
+/**
+ * Write the Earth-fixed position in metres and the clock in seconds of a GPS
+ * satellite from the LNAV record with an issue of data ephemeris, at an instant in
+ * GPS time, seconds past J2000. The clock leaves out the group delay, as the other
+ * states of the product do. *out_found is false where no record with the issue holds
+ * then.
+ *
+ * Safety: broadcast must be a live handle, sat_id a null-terminated satellite token;
+ * out_position_ecef_m must hold 3 doubles; out_found and out_clock_s must be
+ * writable.
+ */
+enum SidereonStatus sidereon_broadcast_ephemeris_state_by_iode_at(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                  const char *sat_id,
+                                                                  uint8_t iode,
+                                                                  double t_j2000_s,
+                                                                  bool *out_found,
+                                                                  double *out_position_ecef_m,
+                                                                  double *out_clock_s);
 
 /**
  * Copy transmission times in store order within each record kind. Unknown
@@ -46002,6 +47013,43 @@ enum SidereonStatus sidereon_broadcast_fit_options_for_message(uint32_t message,
                                                                struct SidereonBroadcastFitOptions *out);
 
 /**
+ * Write the clock bias of a GLONASS record at a time of the satellite clock, GPS
+ * time in seconds past J2000.
+ *
+ * Safety: record must point to a record and out_clock_bias_s must be writable.
+ */
+enum SidereonStatus sidereon_broadcast_glonass_record_clock_bias_s(const struct SidereonGlonassRecord *record,
+                                                                   double t_sv_gpst_j2000_s,
+                                                                   double *out_clock_bias_s);
+
+/**
+ * Write the values that follow from the fields of a GLONASS record: its health, its
+ * reference epoch in GPS time, its group delays and its flags as bits.
+ *
+ * Safety: record must point to a record and out_values must be writable.
+ */
+enum SidereonStatus sidereon_broadcast_glonass_record_values(const struct SidereonGlonassRecord *record,
+                                                             struct SidereonGlonassRecordValues *out_values);
+
+/**
+ * Write the group delay in seconds that a single-frequency user of a message
+ * applies, out of the delays of a record: TGD of GPS, QZSS and NavIC LNAV, BGD
+ * E5b/E1 of Galileo I/NAV, BGD E5a/E1 of Galileo F/NAV, TGD1 of BeiDou, and TGD
+ * less the L1 C/A correction of a CNAV message. *out_present is false where the
+ * delays do not have the term.
+ *
+ * system is a SidereonGnssSystem value and message a SidereonNavMessage value.
+ *
+ * Safety: delays must point to a set of delays; out_present and out_value_s must be
+ * writable.
+ */
+enum SidereonStatus sidereon_broadcast_group_delay_for_message(const struct SidereonBroadcastGroupDelays *delays,
+                                                               uint32_t system,
+                                                               uint32_t message,
+                                                               bool *out_present,
+                                                               double *out_value_s);
+
+/**
  * Checked legacy BeiDou D1/D2 code correction in metres
  * (`BroadcastGroupDelays::try_beidou_code_delay_m`). Returns a typed
  * `missing_broadcast_group_delay` engine error under
@@ -46014,6 +47062,16 @@ enum SidereonStatus sidereon_broadcast_fit_options_for_message(uint32_t message,
 enum SidereonStatus sidereon_broadcast_group_delays_try_beidou_code_delay_m(const struct SidereonBroadcastGroupDelays *delays,
                                                                             uint32_t signal,
                                                                             double *out_delay_m);
+
+/**
+ * Write whether a satellite is a BeiDou satellite in a geostationary orbit, whose
+ * broadcast orbit is evaluated in a rotated frame. It is false for a satellite of
+ * another system.
+ *
+ * Safety: sat_id must be a null-terminated satellite token and out_is_geo must be
+ * writable.
+ */
+enum SidereonStatus sidereon_broadcast_is_beidou_geo(const char *sat_id, bool *out_is_geo);
 
 /**
  * Evaluate a broadcast ephemeris at a J2000 second for one satellite, writing
@@ -46239,6 +47297,41 @@ enum SidereonStatus sidereon_broadcast_satellite_state(const struct SidereonKepl
                                                        double tgd_s,
                                                        bool is_geo,
                                                        struct SidereonSatelliteState *out);
+
+/**
+ * Evaluate the orbit and clock of a GPS or QZSS CNAV message at one instant.
+ *
+ * adot_m_s is the rate of the semi-major axis and delta_n0_dot_rad_s2 the rate of
+ * the mean motion difference, the adot_m_s and delta_n0_dot_rad_s2 of
+ * SidereonBroadcastCnavParameters. tgd_s is subtracted from the clock; pass 0 for a
+ * clock without a group delay. sidereon_broadcast_satellite_state is the function
+ * for the other messages.
+ *
+ * Safety: elements, clock and consts must point to their structs; out must be
+ * writable.
+ */
+enum SidereonStatus sidereon_broadcast_satellite_state_cnav(const struct SidereonKeplerianElements *elements,
+                                                            double adot_m_s,
+                                                            double delta_n0_dot_rad_s2,
+                                                            const struct SidereonClockPolynomial *clock,
+                                                            const struct SidereonConstellationConstants *consts,
+                                                            double t_sow_s,
+                                                            double tgd_s,
+                                                            struct SidereonSatelliteState *out);
+
+/**
+ * Write the Earth-fixed position in metres and the clock bias in seconds that an
+ * SBAS record gives at an instant, GPS time in seconds past J2000. The record is
+ * evaluated at any distance from its reference epoch; the product itself uses it
+ * only near that epoch.
+ *
+ * Safety: record must point to a record; out_position_ecef_m must hold 3 doubles
+ * and out_clock_s must be writable.
+ */
+enum SidereonStatus sidereon_broadcast_sbas_record_position_clock(const struct SidereonSbasRecord *record,
+                                                                  double t_j2000_s,
+                                                                  double *out_position_ecef_m,
+                                                                  double *out_clock_s);
 
 enum SidereonStatus sidereon_broadcast_state_at_epoch_queries(const struct SidereonBroadcastEphemeris *broadcast,
                                                               const char *sat_id,
@@ -61426,6 +62519,16 @@ enum SidereonStatus sidereon_kalman_cv_steady_state_gains(double tracking_index,
                                                           struct SidereonScalarKalmanGains *out_gains);
 
 /**
+ * Whether a receiver is in the area of a Klobuchar set. An area with a limit that is not
+ * finite or with a least limit above the greatest is refused.
+ *
+ * Safety: area and receiver must point to their structures; out_contains must be writable.
+ */
+enum SidereonStatus sidereon_klobuchar_area_contains(const struct SidereonKlobucharArea *area,
+                                                     const struct SidereonGeodetic *receiver,
+                                                     bool *out_contains);
+
+/**
  * Standalone GPS broadcast Klobuchar ionospheric group delay in native units (meters).
  *
  * `t_gps_s` is the second of the day in GPS time, not in UTC. The angles are in
@@ -62627,6 +63730,11 @@ enum SidereonStatus sidereon_modern_broadcast_record_navic_l5_code_delay_s(const
 /**
  * Serialize one `SidereonModernBroadcastRecord` as a single RINEX 4 ephemeris
  * frame (`ModernBroadcastRecord::to_rinex`).
+ *
+ * A `toc`, `toe`, `clock.toc_sow` or `elements.toe_sow` that is not the instant
+ * the frame states by `clock_epoch` and the time of week gives
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`, because the frame would read back with
+ * other instants.
  *
  * Safety: `record` points to a readable `SidereonModernBroadcastRecord`;
  * `out` follows the standard caller-buffer and count-query contract.
@@ -70811,9 +71919,449 @@ enum SidereonStatus sidereon_rinex_lint_summary(const struct SidereonRinexLintRe
                                                 struct SidereonRinexLintSummary *out_summary);
 
 /**
+ * Copy the GPS, QZSS, Galileo, BeiDou or NavIC record of an entry. An entry that
+ * holds something else is refused.
+ *
+ * Safety: file must be a live handle and out_record must be writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_broadcast_record(const struct SidereonRinexNavFile *file,
+                                                             size_t index,
+                                                             struct SidereonBroadcastRecord *out_record);
+
+/**
+ * Copy one departure from the format that the reader read through.
+ *
+ * Safety: file must be a live handle and out_departure must be writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_departure(const struct SidereonRinexNavFile *file,
+                                                      size_t index,
+                                                      struct SidereonNavDeparture *out_departure);
+
+/**
+ * Write how many departures from the format the reader read through: those of the
+ * header, which come first in the list, and all of them.
+ *
+ * Safety: file must be a live handle; out_header_count and out_count must be
+ * writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_departure_count(const struct SidereonRinexNavFile *file,
+                                                            size_t *out_header_count,
+                                                            size_t *out_count);
+
+/**
+ * Copy the text of a departure, UTF-8 without a terminator.
+ *
+ * Safety: file must be a live handle; out must point to len bytes or be NULL when len
+ * is 0; out_written and out_required must point to size_t values.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_departure_message(const struct SidereonRinexNavFile *file,
+                                                              size_t index,
+                                                              uint8_t *out,
+                                                              size_t len,
+                                                              size_t *out_written,
+                                                              size_t *out_required);
+
+/**
+ * Copy the Earth orientation frame of an entry. An entry that holds something else is
+ * refused.
+ *
+ * Safety: file must be a live handle and out_frame must be writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_earth_orientation(const struct SidereonRinexNavFile *file,
+                                                              size_t index,
+                                                              struct SidereonRinexNavEarthOrientation *out_frame);
+
+/**
+ * Write the file as text. The header and every entry that were read and not changed
+ * come back as they were, byte for byte; the others are formatted from their values.
+ * An entry that the version of the file cannot hold is refused.
+ *
+ * Safety: file must be a live handle; out must point to len bytes or be NULL when len
+ * is 0; out_written and out_required must point to size_t values.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_encode(const struct SidereonRinexNavFile *file,
+                                                   uint8_t *out,
+                                                   size_t len,
+                                                   size_t *out_written,
+                                                   size_t *out_required);
+
+/**
+ * Describe one entry of the file, by its place in the file.
+ *
+ * Safety: file must be a live handle and out_entry must be writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_entry(const struct SidereonRinexNavFile *file,
+                                                  size_t index,
+                                                  struct SidereonRinexNavEntry *out_entry);
+
+/**
+ * Write the number of entries of the file.
+ *
+ * Safety: file must be a live handle and out_count must be writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_entry_count(const struct SidereonRinexNavFile *file,
+                                                        size_t *out_count);
+
+/**
+ * Copy a text of an entry, UTF-8 without a terminator. kind is a
+ * SidereonRinexNavEntryText value. *out_present is false where the entry has no such
+ * text.
+ *
+ * Safety: file must be a live handle; out_present must be writable; out must point to
+ * len bytes or be NULL when len is 0; out_written and out_required must point to
+ * size_t values.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_entry_text(const struct SidereonRinexNavFile *file,
+                                                       size_t index,
+                                                       uint32_t kind,
+                                                       bool *out_present,
+                                                       uint8_t *out,
+                                                       size_t len,
+                                                       size_t *out_written,
+                                                       size_t *out_required);
+
+/**
+ * Release a navigation file. Passing NULL is a no-op.
+ *
+ * Safety: file must be NULL or a live handle that was not released.
+ */
+void sidereon_rinex_nav_file_free(struct SidereonRinexNavFile *file);
+
+/**
+ * Copy the GLONASS record of an entry. An entry that holds something else is refused.
+ *
+ * Safety: file must be a live handle and out_record must be writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_glonass_record(const struct SidereonRinexNavFile *file,
+                                                           size_t index,
+                                                           struct SidereonGlonassRecord *out_record);
+
+/**
+ * Copy the values of the header.
+ *
+ * Safety: file must be a live handle and out_header must be writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_header(const struct SidereonRinexNavFile *file,
+                                                   struct SidereonRinexNavHeader *out_header);
+
+/**
+ * Copy one text of the header, UTF-8 without a terminator. kind is a
+ * SidereonRinexNavHeaderText value.
+ *
+ * Safety: file must be a live handle; out must point to len bytes or be NULL when len
+ * is 0; out_written and out_required must point to size_t values.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_header_text(const struct SidereonRinexNavFile *file,
+                                                        uint32_t kind,
+                                                        size_t index,
+                                                        uint8_t *out,
+                                                        size_t len,
+                                                        size_t *out_written,
+                                                        size_t *out_required);
+
+/**
+ * Write how many texts of a kind the header has. kind is a
+ * SidereonRinexNavHeaderText value.
+ *
+ * Safety: file must be a live handle and out_count must be writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_header_text_count(const struct SidereonRinexNavFile *file,
+                                                              uint32_t kind,
+                                                              size_t *out_count);
+
+/**
+ * Copy the ionosphere records of the header in order, with every repeated label.
+ *
+ * Safety: file must be a live handle; out must point to len entries or be NULL when
+ * len is 0; out_written and out_required must point to size_t values.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_iono_rows(const struct SidereonRinexNavFile *file,
+                                                      struct SidereonRinexNavIonoRow *out,
+                                                      size_t len,
+                                                      size_t *out_written,
+                                                      size_t *out_required);
+
+/**
+ * Read the issue of data and the area that the ionosphere frame of an entry states. Only
+ * a Klobuchar frame of the NavIC message L1NV has them; both are absent for the other
+ * ionosphere frames, and the area where one of its limits is blank. An entry that holds
+ * something else is refused.
+ *
+ * Safety: file must be a live handle and out_area must be writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_ionosphere_area(const struct SidereonRinexNavFile *file,
+                                                            size_t index,
+                                                            struct SidereonRinexNavIonosphereArea *out_area);
+
+/**
+ * Copy the ionosphere frame of an entry. An entry that holds something else is
+ * refused.
+ *
+ * Safety: file must be a live handle and out_frame must be writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_ionosphere_frame(const struct SidereonRinexNavFile *file,
+                                                             size_t index,
+                                                             struct SidereonRinexNavIonosphereFrame *out_frame);
+
+/**
+ * Copy the BeiDou CNAV or NavIC L1 record of an entry. An entry that holds something
+ * else is refused.
+ *
+ * Safety: file must be a live handle and out_record must be writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_modern_record(const struct SidereonRinexNavFile *file,
+                                                          size_t index,
+                                                          struct SidereonModernBroadcastRecord *out_record);
+
+/**
+ * Copy the NavIC NeQuick-N ionosphere frame of an entry. An entry that holds something
+ * else is refused.
+ *
+ * Safety: file must be a live handle and out_frame must be writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_navic_nequick(const struct SidereonRinexNavFile *file,
+                                                          size_t index,
+                                                          struct SidereonRinexNavNavicNequick *out_frame);
+
+/**
+ * Make a navigation file without entries: file type N, mixed satellite system,
+ * lines that end in a line feed. The version is stated as its number and the two
+ * digits after the point, 4 and 2 for 4.02.
+ *
+ * Safety: out_file must be writable. Release the file with
+ * sidereon_rinex_nav_file_free.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_new(uint8_t version_major,
+                                                uint8_t version_minor,
+                                                struct SidereonRinexNavFile **out_file);
+
+/**
+ * Read a whole navigation file of RINEX 2, 3 or 4. A block that does not read does
+ * not end the call: it is an entry whose item is Malformed, and what the reader read
+ * through is listed by sidereon_rinex_nav_file_departure. Only a file without a
+ * version record or without the end of its header is refused.
+ *
+ * Safety: data must point to data_len bytes; out_file must be writable. Release the
+ * file with sidereon_rinex_nav_file_free.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_parse(const uint8_t *data,
+                                                  size_t data_len,
+                                                  struct SidereonRinexNavFile **out_file);
+
+/**
+ * Append a GPS, QZSS, Galileo, BeiDou or NavIC record. The version of the file must
+ * have the message of the record: CNAV and CNAV2 of GPS and QZSS need RINEX 4.
+ *
+ * A field that states a value which the version has no place for, or would state
+ * differently, is refused with its name, and nothing is appended: a Galileo group delay
+ * of a GPS record, or a toc with a fraction of a second. To write the record without that
+ * value, clear the field. Coefficients are rounded to the digits of their column.
+ *
+ * Safety: file must be a live handle that no other thread uses; record must point to
+ * a record.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_push_broadcast_record(struct SidereonRinexNavFile *file,
+                                                                  const struct SidereonBroadcastRecord *record);
+
+/**
+ * Append a copy of an entry of another file, or of the file itself, with its text. It
+ * is how a block that is kept as text gets into a file: read the text with
+ * sidereon_rinex_nav_file_parse and copy its entry. The version of the file must hold
+ * it.
+ *
+ * Safety: file must be a live handle that no other thread uses; source must be a live
+ * handle and may be file.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_push_copy(struct SidereonRinexNavFile *file,
+                                                      const struct SidereonRinexNavFile *source,
+                                                      size_t index);
+
+/**
+ * Append an Earth orientation frame. The file must be RINEX 4.
+ *
+ * Safety: file must be a live handle that no other thread uses; frame must point to a
+ * frame.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_push_earth_orientation(struct SidereonRinexNavFile *file,
+                                                                   const struct SidereonRinexNavEarthOrientation *frame);
+
+/**
+ * Append a GLONASS record. The status flags, the L1-L2 delay, the URAI and the health
+ * flags need RINEX 3.05 or later: in an earlier version a record that states one of them
+ * is refused with the name of the field. Clear the field to write the record without it.
+ *
+ * Safety: file must be a live handle that no other thread uses; record must point to
+ * a record.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_push_glonass_record(struct SidereonRinexNavFile *file,
+                                                                const struct SidereonGlonassRecord *record);
+
+/**
+ * Append an ionosphere frame. The file must be RINEX 4, and the satellite system and
+ * message token must be those that carry the model: Klobuchar in LNAV and CNVX of GPS
+ * and QZSS, D1D2 of BeiDou and LNAV and L1NV of NavIC, NeQuick G in IFNV of Galileo, and
+ * the BeiDou global model in CNVX of BeiDou. A value that the frame has no place for is
+ * refused.
+ *
+ * Safety: file must be a live handle that no other thread uses; frame must point to a
+ * frame.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_push_ionosphere_frame(struct SidereonRinexNavFile *file,
+                                                                  const struct SidereonRinexNavIonosphereFrame *frame);
+
+/**
+ * Append a BeiDou CNAV or NavIC L1 record. The file must be RINEX 4.
+ *
+ * Safety: file must be a live handle that no other thread uses; record must point to
+ * a record.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_push_modern_record(struct SidereonRinexNavFile *file,
+                                                               const struct SidereonModernBroadcastRecord *record);
+
+/**
+ * Append a NavIC NeQuick-N ionosphere frame. The file must be RINEX 4.
+ *
+ * Safety: file must be a live handle that no other thread uses; frame must point to a
+ * frame.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_push_navic_nequick(struct SidereonRinexNavFile *file,
+                                                               const struct SidereonRinexNavNavicNequick *frame);
+
+/**
+ * Append an SBAS record. A field that the version of the file has no place for is refused
+ * as by sidereon_rinex_nav_file_push_broadcast_record.
+ *
+ * Safety: file must be a live handle that no other thread uses; record must point to
+ * a record.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_push_sbas_record(struct SidereonRinexNavFile *file,
+                                                             const struct SidereonSbasRecord *record);
+
+/**
+ * Append a system time offset frame. The file must be RINEX 4.
+ *
+ * Safety: file must be a live handle that no other thread uses; frame must point to a
+ * frame.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_push_system_time_offset(struct SidereonRinexNavFile *file,
+                                                                    const struct SidereonRinexNavSystemTimeOffset *frame);
+
+/**
+ * Take one entry out of the file. The entries after it move one place forward.
+ *
+ * Safety: file must be a live handle that no other thread uses.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_remove_entry(struct SidereonRinexNavFile *file,
+                                                         size_t index);
+
+/**
+ * Copy the SBAS record of an entry. An entry that holds something else is refused.
+ *
+ * Safety: file must be a live handle and out_record must be writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_sbas_record(const struct SidereonRinexNavFile *file,
+                                                        size_t index,
+                                                        struct SidereonSbasRecord *out_record);
+
+/**
+ * Set the values of the header. Read the header first and change the values in it;
+ * the comments and other records stay.
+ *
+ * The ionosphere records are written from iono when it differs from what the records
+ * of the header state, so their times of transmission and satellites are lost then;
+ * sidereon_rinex_nav_file_set_iono_rows sets the records themselves. A value that the
+ * version has no room for is refused and the file stays as it is. The entries are
+ * written in the new version, and sidereon_rinex_nav_file_encode refuses one that it
+ * cannot hold.
+ *
+ * Safety: file must be a live handle that no other thread uses; header must point to
+ * a header.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_set_header(struct SidereonRinexNavFile *file,
+                                                       const struct SidereonRinexNavHeader *header);
+
+/**
+ * Set the comments or the other records of the header in the place of those it has.
+ * kind is Comment or OtherRecord of SidereonRinexNavHeaderText. NULL with a count of
+ * 0 takes them all out; an empty list that is not NULL is refused.
+ *
+ * A comment has at most 60 characters. An other record is a whole line with its label
+ * from column 61. A record that the header has a field of its own for is refused, as
+ * is a text that the header would not give back as it is.
+ *
+ * Safety: file must be a live handle that no other thread uses; texts must point to
+ * count null-terminated UTF-8 texts or be NULL.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_set_header_texts(struct SidereonRinexNavFile *file,
+                                                             uint32_t kind,
+                                                             const char *const *texts,
+                                                             size_t count);
+
+/**
+ * Set the ionosphere records of the header in the place of those it has, and with
+ * them the coefficient sets of sidereon_rinex_nav_file_header: a later row of a label
+ * replaces an earlier one. A row without a coefficient that its set needs is refused,
+ * and so is one that the record or the version of the file cannot hold; the file stays
+ * as it is then. NULL with a count of 0 takes the records all out; an empty list that is
+ * not NULL is refused.
+ *
+ * Safety: file must be a live handle that no other thread uses; rows must point to
+ * count rows or be NULL.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_set_iono_rows(struct SidereonRinexNavFile *file,
+                                                          const struct SidereonRinexNavIonoRow *rows,
+                                                          size_t count);
+
+/**
+ * Set the record PGM / RUN BY / DATE. NULL for all three texts takes the record out;
+ * NULL for some of them is refused. A text of more than 20 characters is refused.
+ *
+ * Safety: file must be a live handle that no other thread uses; each text must be
+ * NULL or null-terminated UTF-8.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_set_program(struct SidereonRinexNavFile *file,
+                                                        const char *program,
+                                                        const char *run_by,
+                                                        const char *date);
+
+/**
+ * Set the time system corrections of the header in the place of those it has. NULL
+ * with a count of 0 takes them all out; an empty list that is not NULL is refused.
+ *
+ * Safety: file must be a live handle that no other thread uses; corrections must
+ * point to count corrections or be NULL.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_set_time_system_corrections(struct SidereonRinexNavFile *file,
+                                                                        const struct SidereonRinexNavTimeSystemCorrection *corrections,
+                                                                        size_t count);
+
+/**
+ * Copy the system time offset frame of an entry. An entry that holds something else
+ * is refused.
+ *
+ * Safety: file must be a live handle and out_frame must be writable.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_system_time_offset(const struct SidereonRinexNavFile *file,
+                                                               size_t index,
+                                                               struct SidereonRinexNavSystemTimeOffset *out_frame);
+
+/**
+ * Copy the time system corrections of the header in order.
+ *
+ * Safety: as for sidereon_rinex_nav_file_iono_rows.
+ */
+enum SidereonStatus sidereon_rinex_nav_file_time_system_corrections(const struct SidereonRinexNavFile *file,
+                                                                    struct SidereonRinexNavTimeSystemCorrection *out,
+                                                                    size_t len,
+                                                                    size_t *out_written,
+                                                                    size_t *out_required);
+
+/**
  * Read the transmission times of RINEX 4 system time offset and Earth
  * orientation frames, in original file order. Record indices refer to body
  * entries, including entries of other kinds. Stated sentinel values are kept.
+ * The satellite of a frame whose marker states only the system is the letter of the
+ * system alone.
  */
 enum SidereonStatus sidereon_rinex_nav_frame_transmission_times(const uint8_t *data,
                                                                 size_t data_len,

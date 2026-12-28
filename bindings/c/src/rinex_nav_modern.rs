@@ -1,8 +1,8 @@
 use super::*;
 use sidereon_core::rinex::nav::{
-    encode_nav_file, parse_nav_file, BeidouCnavFields, BeidouSatelliteType, BeidouSppSignal,
-    ModernBroadcastRecord, ModernNavMessage, ModernNavParameters, NavEntry, NavEpoch, NavFile,
-    NavHeader, NavVersion, NavicL1Fields,
+    encode_nav_file, parse_nav_file, BeidouCnavFields, BeidouSatelliteType, ModernBroadcastRecord,
+    ModernNavMessage, ModernNavParameters, NavEntry, NavEpoch, NavFile, NavHeader, NavVersion,
+    NavicL1Fields,
 };
 
 /// A modern RINEX 4 navigation message with its own ephemeris layout.
@@ -225,7 +225,7 @@ pub struct SidereonRinexNavModernRecords {
     records: Vec<ModernBroadcastRecord>,
 }
 
-fn empty_modern_broadcast_record() -> SidereonModernBroadcastRecord {
+pub(crate) fn empty_modern_broadcast_record() -> SidereonModernBroadcastRecord {
     SidereonModernBroadcastRecord {
         satellite_id: satellite_token_from_text(""),
         message: 0,
@@ -298,7 +298,7 @@ fn record_rinex_nav_core_error(op: &str, err: CoreError) -> SidereonStatus {
     SidereonStatus::InvalidArgument
 }
 
-fn record_rinex_nav_parse_error(
+pub(crate) fn record_rinex_nav_parse_error(
     op: &str,
     err: sidereon_core::rinex::nav::NavParseError,
 ) -> SidereonStatus {
@@ -311,7 +311,7 @@ fn record_rinex_nav_parse_error(
     SidereonStatus::InvalidArgument
 }
 
-fn record_rinex_nav_write_error(
+pub(crate) fn record_rinex_nav_write_error(
     op: &str,
     err: sidereon_core::rinex::nav::NavWriteError,
 ) -> SidereonStatus {
@@ -527,7 +527,7 @@ fn navic_l1_fields_to_c(f: NavicL1Fields) -> SidereonNavicL1Fields {
     }
 }
 
-fn modern_record_to_c(record: &ModernBroadcastRecord) -> SidereonModernBroadcastRecord {
+pub(crate) fn modern_record_to_c(record: &ModernBroadcastRecord) -> SidereonModernBroadcastRecord {
     let (parameters_kind, beidou, navic) = match record.parameters {
         ModernNavParameters::Beidou(f) => (
             SidereonModernNavParametersKind::Beidou as u32,
@@ -653,7 +653,7 @@ fn seed_modern_broadcast_record() -> ModernBroadcastRecord {
     .expect("static modern broadcast seed is valid")
 }
 
-fn modern_record_from_c_raw(
+pub(crate) fn modern_record_from_c_raw(
     op: &str,
     c: &SidereonModernBroadcastRecord,
 ) -> Result<ModernBroadcastRecord, SidereonStatus> {
@@ -942,6 +942,11 @@ pub unsafe extern "C" fn sidereon_modern_broadcast_record_from_rinex(
 
 /// Serialize one `SidereonModernBroadcastRecord` as a single RINEX 4 ephemeris
 /// frame (`ModernBroadcastRecord::to_rinex`).
+///
+/// A `toc`, `toe`, `clock.toc_sow` or `elements.toe_sow` that is not the instant
+/// the frame states by `clock_epoch` and the time of week gives
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`, because the frame would read back with
+/// other instants.
 ///
 /// Safety: `record` points to a readable `SidereonModernBroadcastRecord`;
 /// `out` follows the standard caller-buffer and count-query contract.
@@ -1485,11 +1490,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_from_modern_records(
             out_broadcast,
             SidereonBroadcastEphemeris {
                 inner: Arc::new(inner),
-                nav_text: Box::<str>::from(""),
-                extra_modern: core_records,
-                from_modern_only: true,
                 leap_seconds: None,
-                beidou_signals: (BeidouSppSignal::B1i, BeidouSppSignal::B3i),
             },
         );
         SidereonStatus::Ok
@@ -1575,18 +1576,9 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_extend_modern_records(
         for record in records {
             core_records.push(c_try!(modern_record_from_c_raw(OP, record)));
         }
-        if let Some(inner) = Arc::get_mut(&mut broadcast.inner) {
-            c_try!(inner
-                .extend_modern_records(core_records.iter().cloned())
-                .map_err(|err| record_rinex_nav_core_error(OP, err)));
-        } else {
-            let mut inner = c_try!(crate::broadcast::rebuild_broadcast_inner(OP, broadcast));
-            c_try!(inner
-                .extend_modern_records(core_records.iter().cloned())
-                .map_err(|err| record_rinex_nav_core_error(OP, err)));
-            broadcast.inner = Arc::new(inner);
-        }
-        broadcast.extra_modern.extend(core_records);
+        c_try!(Arc::make_mut(&mut broadcast.inner)
+            .extend_modern_records(core_records)
+            .map_err(|err| record_rinex_nav_core_error(OP, err)));
         SidereonStatus::Ok
     })
 }
@@ -1703,6 +1695,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_select_modern_by_issue_at(
 mod tests {
     use super::*;
     use crate::engine_error::{snapshot_engine_error_for_test, SidereonEngineErrorFamily};
+    use sidereon_core::rinex::nav::BeidouSppSignal;
     use std::ffi::CString;
 
     const BEIDOU_RNX: &str = include_str!("../tests/fixtures/rinex_nav_modern/beidou.rnx");
@@ -2545,6 +2538,29 @@ mod tests {
                 SidereonStatus::InvalidArgument
             );
             assert!(snapshot_engine_error_for_test().is_none());
+
+            // Instants other than those the frame states are refused.
+            for change in [
+                |r: &mut SidereonModernBroadcastRecord| r.toc.tow_s += 60.0,
+                |r: &mut SidereonModernBroadcastRecord| r.toe.tow_s += 60.0,
+                |r: &mut SidereonModernBroadcastRecord| r.clock.toc_sow += 60.0,
+                |r: &mut SidereonModernBroadcastRecord| r.elements.toe_sow += 60.0,
+            ] {
+                let mut other = cnv1;
+                change(&mut other);
+                let (mut w, mut r) = (7, 7);
+                assert_eq!(
+                    sidereon_modern_broadcast_record_to_rinex(
+                        &other,
+                        ptr::null_mut(),
+                        0,
+                        &mut w,
+                        &mut r
+                    ),
+                    SidereonStatus::InvalidArgument
+                );
+                assert_eq!((w, r), (0, 0));
+            }
 
             // Invalid clock_epoch fails to_rinex with NavWriteError::NotRepresentable.
             let mut bad_epoch = cnv1;

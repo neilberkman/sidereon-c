@@ -1373,4 +1373,10 @@ include = [
     "SidereonSp3DataType",
     "SidereonSp3HeaderText",
     "SidereonSpaceWeatherProduct",
+    "SidereonNavParseErrorKind",
+    "SidereonRinexNavEntryKind",
+    "SidereonRinexNavItem",
+    "SidereonRinexNavHeaderText",
+    "SidereonRinexNavEntryText",
+    "SidereonRinexNavIonosphereModel",
 ]

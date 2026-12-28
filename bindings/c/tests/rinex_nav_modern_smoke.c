@@ -87,6 +87,106 @@ static void check_engine_error(
     free(payload);
 }
 
+/* Keeps the records of the satellite system whose letter user_data points to. */
+static int32_t keep_system(void *user_data, const SidereonBroadcastRecord *record,
+                           bool *out_keep) {
+    *out_keep = record->sat_id.bytes[0] == *(const char *)user_data;
+    return 0;
+}
+
+/* A whole file comes back byte for byte, and a new file is made of its entries, an
+ * SBAS record and a header of its own. */
+static void whole_file(const uint8_t *data, size_t len) {
+    SidereonRinexNavFile *file = NULL;
+    check_ok(sidereon_rinex_nav_file_parse(data, len, &file), "nav_file_parse");
+    size_t written = 0, required = 0;
+    check_ok(sidereon_rinex_nav_file_encode(file, NULL, 0, &written, &required), "encode size");
+    if (required != len) {
+        fail("a file that is not changed keeps its size");
+    }
+    uint8_t *text = (uint8_t *)malloc(required);
+    if (text == NULL) {
+        fail("malloc");
+    }
+    check_ok(sidereon_rinex_nav_file_encode(file, text, required, &written, &required), "encode");
+    if (written != len || memcmp(text, data, len) != 0) {
+        fail("a file that is not changed comes back byte for byte");
+    }
+    free(text);
+
+    size_t count = 0, modern = 0, header_departures = 0, departures = 0;
+    check_ok(sidereon_rinex_nav_file_entry_count(file, &count), "entry_count");
+    check_ok(sidereon_rinex_nav_file_departure_count(file, &header_departures, &departures),
+             "departure_count");
+    SidereonRinexNavFile *built = NULL;
+    check_ok(sidereon_rinex_nav_file_new(4, 2, &built), "nav_file_new");
+    for (size_t i = 0; i < count; i++) {
+        SidereonRinexNavEntry entry;
+        check_ok(sidereon_rinex_nav_file_entry(file, i, &entry), "entry");
+        if (entry.item == SIDEREON_RINEX_NAV_ITEM_MODERN_RECORD) {
+            SidereonModernBroadcastRecord record;
+            check_ok(sidereon_rinex_nav_file_modern_record(file, i, &record), "modern_record");
+            check_ok(sidereon_rinex_nav_file_push_modern_record(built, &record), "push modern");
+            modern++;
+        }
+    }
+    if (count == 0 || modern != count || departures != 0) {
+        fail("the station file holds BeiDou CNAV records alone");
+    }
+
+    SidereonSbasRecord sbas;
+    memset(&sbas, 0, sizeof(sbas));
+    memcpy(sbas.sat_id.bytes, "S20", 3);
+    sbas.epoch.year = 2026;
+    sbas.epoch.month = 6;
+    sbas.epoch.day = 29;
+    sbas.pos_m[0] = -24000000.0;
+    sbas.pos_m[1] = 34500000.0;
+    sbas.vel_m_s[2] = 0.5;
+    check_ok(sidereon_rinex_nav_file_push_sbas_record(built, &sbas), "push sbas");
+    SidereonRinexNavHeader header;
+    check_ok(sidereon_rinex_nav_file_header(built, &header), "header");
+    header.leap_seconds.present = true;
+    header.leap_seconds.current = 18;
+    check_ok(sidereon_rinex_nav_file_set_header(built, &header), "set_header");
+    check_ok(sidereon_rinex_nav_file_set_program(built, "maker", "agency", ""), "set_program");
+    const char *comments[2] = {"first", "second"};
+    check_ok(sidereon_rinex_nav_file_set_header_texts(
+                 built, SIDEREON_RINEX_NAV_HEADER_TEXT_COMMENT, comments, 2),
+             "set comments");
+    check_ok(sidereon_rinex_nav_file_encode(built, NULL, 0, &written, &required), "built size");
+    text = (uint8_t *)malloc(required);
+    if (text == NULL) {
+        fail("malloc");
+    }
+    check_ok(sidereon_rinex_nav_file_encode(built, text, required, &written, &required), "built");
+
+    SidereonBroadcastEphemeris *product = NULL;
+    check_ok(sidereon_broadcast_ephemeris_parse_nav(text, written, &product), "parse built");
+    size_t sbas_count = 0;
+    check_ok(sidereon_broadcast_ephemeris_sbas_record_count(product, &sbas_count), "sbas count");
+    SidereonSbasRecord read;
+    check_ok(sidereon_broadcast_ephemeris_sbas_records(product, &read, 1, &written, &required),
+             "sbas records");
+    double position[3], clock = 1.0;
+    check_ok(sidereon_broadcast_sbas_record_position_clock(&read, 835963210.0, position, &clock),
+             "sbas position");
+    /* 2026-06-29 00:00:00 is 835963200 s after J2000. */
+    if (sbas_count != 1 || position[0] != -24000000.0 || fabs(position[2] - 5.0) > 1e-9 ||
+        clock != 0.0) {
+        fail("the SBAS record of the built file");
+    }
+    char system = 'G';
+    check_ok(sidereon_broadcast_ephemeris_retain(product, keep_system, &system), "retain");
+    if (sidereon_broadcast_ephemeris_retain(product, NULL, NULL) != SIDEREON_STATUS_NULL_POINTER) {
+        fail("a filter is required");
+    }
+    sidereon_broadcast_ephemeris_free(product);
+    free(text);
+    sidereon_rinex_nav_file_free(built);
+    sidereon_rinex_nav_file_free(file);
+}
+
 int main(int argc, char **argv) {
     if (argc != 4) {
         fprintf(stderr, "usage: %s <beidou.rnx> <navic.rnx> <station.rnx>\n", argv[0]);
@@ -310,6 +410,8 @@ int main(int argc, char **argv) {
     sidereon_broadcast_ephemeris_free(store);
     sidereon_rinex_nav_modern_records_free(navic_list);
     sidereon_rinex_nav_modern_records_free(bds_list);
+    whole_file(station_buf, station_len);
+
     free(station_buf);
     free(navic_buf);
     free(beidou_buf);
