@@ -847,15 +847,8 @@ pub unsafe extern "C" fn sidereon_rinex_obs_values(
         let values: Vec<SidereonRinexObsValue> = rows
             .into_iter()
             .flat_map(|(sat, rows)| {
-                rows.into_iter().map(move |row| SidereonRinexObsValue {
-                    sat_id: satellite_token(sat),
-                    code: rinex_obs_code_to_c(&row.code),
-                    kind: rinex_obs_kind_to_c(row.kind),
-                    has_value: row.value.is_some(),
-                    value: row.value.unwrap_or(0.0),
-                    lli: row.lli.map(i32::from).unwrap_or(-1),
-                    ssi: row.ssi.map(i32::from).unwrap_or(-1),
-                })
+                rows.into_iter()
+                    .map(move |row| rinex_obs_value_to_c(sat, &row))
             })
             .collect();
         c_try!(copy_prefix_to_c(
@@ -2955,7 +2948,9 @@ pub unsafe extern "C" fn sidereon_rinex_nav_records_item(
 /// Encode an arbitrary caller-supplied full NAV record list. The list is
 /// validated by the public BroadcastStore constructor before delegation to the
 /// core `encode_nav` writer, preventing an invalid CNAV record from reaching a
-/// panic-only encoder path.
+/// panic-only encoder path. A record that states a value the format has no place for, or
+/// would state differently, is refused with the name of the field; clear it to write the
+/// record without it.
 ///
 /// Safety: records points to `record_count` readable full records (or is NULL
 /// when the count is zero); out follows the standard variable-output contract.
@@ -3448,6 +3443,8 @@ pub struct SidereonRinexRepairOptions {
     pub set_time_of_last_obs: bool,
     pub set_obs_counts: bool,
     pub drop_empty_records: bool,
+    /// Sort the epochs by time and join those of one time. Events and cycle slip records
+    /// keep their place: only the epochs between two of them are sorted and joined.
     pub sort_records: bool,
     pub drop_unsupported: bool,
 }
@@ -4078,6 +4075,21 @@ pub unsafe extern "C" fn sidereon_crinex_encode(
     })
 }
 
+pub(crate) fn rinex_obs_value_to_c(
+    sat: GnssSatelliteId,
+    row: &sidereon_core::rinex::observations::ObservationValueRow,
+) -> SidereonRinexObsValue {
+    SidereonRinexObsValue {
+        sat_id: satellite_token(sat),
+        code: rinex_obs_code_to_c(&row.code),
+        kind: rinex_obs_kind_to_c(row.kind),
+        has_value: row.value.is_some(),
+        value: row.value.unwrap_or(0.0),
+        lli: row.lli.map(i32::from).unwrap_or(-1),
+        ssi: row.ssi.map(i32::from).unwrap_or(-1),
+    }
+}
+
 fn rinex_obs_kind_to_c(kind: RinexObservationKind) -> u32 {
     match kind {
         RinexObservationKind::Pseudorange => SidereonRinexObsKind::Pseudorange as u32,
@@ -4151,7 +4163,7 @@ fn rinex_obs_header_to_c(header: &ObsHeader) -> SidereonRinexObsHeader {
     out
 }
 
-fn rinex_obs_error(fn_name: &str, err: CoreError) -> SidereonStatus {
+pub(crate) fn rinex_obs_error(fn_name: &str, err: CoreError) -> SidereonStatus {
     set_last_error(format!("{fn_name}: {err}"));
     SidereonStatus::InvalidArgument
 }

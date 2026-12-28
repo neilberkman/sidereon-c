@@ -116,6 +116,16 @@
 
 #define BIAS_TEXT_C_BYTES (MAX_BIAS_TEXT_BYTES + 1)
 
+/**
+ * Bytes of the picoseconds of a compressed file, with the final zero.
+ */
+#define CRINEX_PICOSECONDS_C_BYTES 6
+
+/**
+ * Bytes of a satellite as a compressed file writes it, with the final zero.
+ */
+#define CRINEX_SATELLITE_C_BYTES 4
+
 #define DISTRIBUTION_URL_C_BYTES 1024
 
 #define FORMAT_VERSION_C_BYTES 16
@@ -11859,6 +11869,64 @@ typedef uint32_t SidereonSsrDiscontinuity;
 #endif // __cplusplus
 
 /**
+ * Text of a header change.
+ */
+enum SidereonRinexObsHeaderChangeText
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * Name of the field.
+     */
+    SIDEREON_RINEX_OBS_HEADER_CHANGE_TEXT_FIELD = 0,
+    /**
+     * Value before the change.
+     */
+    SIDEREON_RINEX_OBS_HEADER_CHANGE_TEXT_OLD_VALUE = 1,
+    /**
+     * Value after the change.
+     */
+    SIDEREON_RINEX_OBS_HEADER_CHANGE_TEXT_NEW_VALUE = 2,
+    /**
+     * What is unusual about the value that was accepted.
+     */
+    SIDEREON_RINEX_OBS_HEADER_CHANGE_TEXT_WARNING = 3,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonRinexObsHeaderChangeText SidereonRinexObsHeaderChangeText;
+#else
+typedef uint32_t SidereonRinexObsHeaderChangeText;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
+ * Version of a compressed file.
+ */
+enum SidereonCrinexVersion
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * CRINEX 1.0, for RINEX 2.
+     */
+    SIDEREON_CRINEX_VERSION_V1 = 1,
+    /**
+     * CRINEX 3.0 and 3.1, for RINEX 3 and 4.
+     */
+    SIDEREON_CRINEX_VERSION_V3 = 3,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonCrinexVersion SidereonCrinexVersion;
+#else
+typedef uint32_t SidereonCrinexVersion;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
  * Combined Allan-family estimator curves. Opaque to C. Create with
  * sidereon_clock_compute_allan_deviations and release with
  * sidereon_clock_allan_deviation_curves_free.
@@ -12050,6 +12118,11 @@ typedef struct SidereonConstellationValidation SidereonConstellationValidation;
 typedef struct SidereonCovarianceEphemeris SidereonCovarianceEphemeris;
 
 typedef struct SidereonCoverageGrid SidereonCoverageGrid;
+
+/**
+ * A compressed observation file as records. Release it with sidereon_crinex_stream_free.
+ */
+typedef struct SidereonCrinexStream SidereonCrinexStream;
 
 /**
  * Owned dated catalog (`DatedCatalog` or `Vec<DatedRecord>`) returned by
@@ -12811,6 +12884,11 @@ typedef struct SidereonRinexObs SidereonRinexObs;
  * complete ordered change tree, and every typed refusal text payload.
  */
 typedef struct SidereonRinexObsDowngradeResult SidereonRinexObsDowngradeResult;
+
+/**
+ * The header fields that an edit changed.
+ */
+typedef struct SidereonRinexObsHeaderChanges SidereonRinexObsHeaderChanges;
 
 /**
  * An owned record of one RINEX observation write: the text on success, or the
@@ -19805,6 +19883,121 @@ typedef struct SidereonGroundStation {
      */
     double altitude_m;
 } SidereonGroundStation;
+
+/**
+ * One epoch of a compressed file.
+ */
+typedef struct SidereonCrinexEpoch {
+    /**
+     * Whether the epoch is an event. It then has `event_line_count` lines and nothing
+     * of the fields below them.
+     */
+    bool is_event;
+    /**
+     * Bytes of the epoch line (sidereon_crinex_stream_epoch_line, line 0).
+     */
+    size_t epoch_line_len;
+    /**
+     * Number of lines after the epoch line of an event.
+     */
+    size_t event_line_count;
+    /**
+     * Number of satellites.
+     */
+    size_t satellite_count;
+    /**
+     * Whether `clock` is stated.
+     */
+    bool has_clock;
+    /**
+     * Receiver clock offset as the integer that the file has: in units of 1e-12 s
+     * for RINEX 3 and 4, and of 1e-9 s for RINEX 2.
+     */
+    int64_t clock;
+    /**
+     * Whether `picoseconds` is stated.
+     */
+    bool has_picoseconds;
+    /**
+     * The five digits of the picoseconds, null-terminated.
+     */
+    char picoseconds[CRINEX_PICOSECONDS_C_BYTES];
+} SidereonCrinexEpoch;
+
+/**
+ * Size of a compressed file.
+ */
+typedef struct SidereonCrinexStreamInfo {
+    /**
+     * SidereonCrinexVersion value.
+     */
+    uint32_t version;
+    /**
+     * Number of lines of the RINEX header, END OF HEADER included.
+     */
+    size_t header_line_count;
+    /**
+     * Number of epochs, events included.
+     */
+    size_t epoch_count;
+} SidereonCrinexStreamInfo;
+
+/**
+ * One value of a compressed file.
+ */
+typedef struct SidereonCrinexValue {
+    /**
+     * Whether the value is there. A blank field has none.
+     */
+    bool has_value;
+    /**
+     * Value in thousandths of its unit.
+     */
+    int64_t milli;
+} SidereonCrinexValue;
+
+/**
+ * One satellite for sidereon_crinex_stream_push_epoch.
+ */
+typedef struct SidereonCrinexSatelliteRecord {
+    /**
+     * Null-terminated satellite as in the epoch line.
+     */
+    const char *satellite;
+    /**
+     * Values in the order of the header.
+     */
+    const struct SidereonCrinexValue *values;
+    /**
+     * Number of `values`.
+     */
+    size_t value_count;
+    /**
+     * Null-terminated loss-of-lock and signal-strength digits, two for each value and blank
+     * where there is none. Blanks at the end can be left out; NULL for none at all.
+     */
+    const char *flags;
+} SidereonCrinexSatelliteRecord;
+
+/**
+ * One satellite of an epoch of a compressed file.
+ */
+typedef struct SidereonCrinexSatellite {
+    /**
+     * Satellite as the file writes it, null-terminated. The letter of a RINEX 2 file can
+     * be blank.
+     */
+    char satellite[CRINEX_SATELLITE_C_BYTES];
+    /**
+     * Number of values (sidereon_crinex_stream_values).
+     */
+    size_t value_count;
+    /**
+     * Bytes of the loss-of-lock and signal-strength digits, two for each value
+     * (sidereon_crinex_stream_flags).
+     */
+    size_t flags_len;
+} SidereonCrinexSatellite;
 
 /**
  * Cycle-slip thresholds, mirroring
@@ -35464,6 +35657,168 @@ typedef struct SidereonRinexObsDowngradeOutcome {
 } SidereonRinexObsDowngradeOutcome;
 
 /**
+ * Changes of the header of an observation file. A NULL text and a false flag leave a field
+ * as it is. sidereon_rinex_obs_header_edit_init changes nothing.
+ */
+typedef struct SidereonRinexObsHeaderEdit {
+    /**
+     * MARKER NAME.
+     */
+    const char *marker_name;
+    /**
+     * MARKER NUMBER.
+     */
+    const char *marker_number;
+    /**
+     * Whether the marker number is removed; not together with `marker_number`.
+     */
+    bool clear_marker_number;
+    /**
+     * MARKER TYPE.
+     */
+    const char *marker_type;
+    /**
+     * Observer of OBSERVER / AGENCY.
+     */
+    const char *observer;
+    /**
+     * Agency of OBSERVER / AGENCY.
+     */
+    const char *agency;
+    /**
+     * Receiver type. The three receiver fields are one record and are replaced together:
+     * with a type, a NULL number or version is written blank; without one they are
+     * refused.
+     */
+    const char *receiver_type;
+    /**
+     * Receiver number.
+     */
+    const char *receiver_number;
+    /**
+     * Receiver version.
+     */
+    const char *receiver_version;
+    /**
+     * Antenna type. With a type, a NULL number is written blank; a number without a type is
+     * refused.
+     */
+    const char *antenna_type;
+    /**
+     * Antenna number.
+     */
+    const char *antenna_number;
+    /**
+     * Whether `antenna_height_m` is read.
+     */
+    bool has_antenna_height_m;
+    /**
+     * Height of the antenna above the marker, metres.
+     */
+    double antenna_height_m;
+    /**
+     * Whether `antenna_eccentricity_en_m` is read.
+     */
+    bool has_antenna_eccentricity_en_m;
+    /**
+     * East and north offset of the antenna, metres.
+     */
+    double antenna_eccentricity_en_m[2];
+    /**
+     * Whether `approx_position_m` is read.
+     */
+    bool has_approx_position_m;
+    /**
+     * Approximate position, Earth-fixed metres.
+     */
+    double approx_position_m[3];
+} SidereonRinexObsHeaderEdit;
+
+/**
+ * One labelled raw RINEX observation value.
+ */
+typedef struct SidereonRinexObsValue {
+    /**
+     * Satellite token.
+     */
+    struct SidereonSatelliteToken sat_id;
+    /**
+     * RINEX observation code.
+     */
+    char code[RINEX_OBS_CODE_C_BYTES];
+    /**
+     * Observation kind as SidereonRinexObsKind.
+     */
+    uint32_t kind;
+    /**
+     * Whether value is present. False means the field was blank.
+     */
+    bool has_value;
+    /**
+     * Parsed value when present.
+     */
+    double value;
+    /**
+     * Loss-of-lock indicator, or -1 when absent.
+     */
+    int32_t lli;
+    /**
+     * Signal-strength indicator, or -1 when absent.
+     */
+    int32_t ssi;
+} SidereonRinexObsValue;
+
+/**
+ * One epoch of an observation file with everything that its first line states.
+ */
+typedef struct SidereonRinexObsEpochV2 {
+    /**
+     * Whether `epoch` is stated. An event may leave it blank.
+     */
+    bool has_epoch;
+    /**
+     * Civil epoch in the time scale of the file; zeros where it is not stated.
+     */
+    struct SidereonCalendarEpoch epoch;
+    /**
+     * Epoch flag: 0 good, 1 power failure, 6 cycle slips, any other an event.
+     */
+    uint8_t flag;
+    /**
+     * Number of satellites with observations.
+     */
+    size_t satellite_count;
+    /**
+     * Whether `receiver_clock_offset_s` is stated.
+     */
+    bool has_receiver_clock_offset_s;
+    /**
+     * Receiver clock offset in seconds.
+     */
+    double receiver_clock_offset_s;
+    /**
+     * Whether `picoseconds` is stated.
+     */
+    bool has_picoseconds;
+    /**
+     * Picoseconds after the last digit of the seconds.
+     */
+    uint32_t picoseconds;
+    /**
+     * Number of satellites or records that the line states.
+     */
+    size_t declared_record_count;
+    /**
+     * Number of event records (sidereon_rinex_obs_epoch_event_record).
+     */
+    size_t event_record_count;
+    /**
+     * Number of satellites with cycle slips (sidereon_rinex_obs_epoch_cycle_slips).
+     */
+    size_t cycle_slip_satellite_count;
+} SidereonRinexObsEpochV2;
+
+/**
  * One parsed RINEX observation epoch summary.
  */
 typedef struct SidereonRinexObsEpoch {
@@ -35588,6 +35943,24 @@ typedef struct SidereonRinexObsPseudorange {
 } SidereonRinexObsPseudorange;
 
 /**
+ * Observation codes of one system.
+ */
+typedef struct SidereonRinexObsCodeSelection {
+    /**
+     * SidereonGnssSystem value.
+     */
+    uint32_t system;
+    /**
+     * Null-terminated codes, such as "C1C".
+     */
+    const char *const *codes;
+    /**
+     * Number of `codes`.
+     */
+    size_t code_count;
+} SidereonRinexObsCodeSelection;
+
+/**
  * One RINEX receiver-clock phase-deviation sample in seconds.
  */
 typedef struct SidereonClockPhaseSample {
@@ -35600,40 +35973,6 @@ typedef struct SidereonClockPhaseSample {
      */
     double phase_s;
 } SidereonClockPhaseSample;
-
-/**
- * One labelled raw RINEX observation value.
- */
-typedef struct SidereonRinexObsValue {
-    /**
-     * Satellite token.
-     */
-    struct SidereonSatelliteToken sat_id;
-    /**
-     * RINEX observation code.
-     */
-    char code[RINEX_OBS_CODE_C_BYTES];
-    /**
-     * Observation kind as SidereonRinexObsKind.
-     */
-    uint32_t kind;
-    /**
-     * Whether value is present. False means the field was blank.
-     */
-    bool has_value;
-    /**
-     * Parsed value when present.
-     */
-    double value;
-    /**
-     * Loss-of-lock indicator, or -1 when absent.
-     */
-    int32_t lli;
-    /**
-     * Signal-strength indicator, or -1 when absent.
-     */
-    int32_t ssi;
-} SidereonRinexObsValue;
 
 /**
  * The complete outcome of one RINEX observation write: the fixed-width part of
@@ -35669,6 +36008,10 @@ typedef struct SidereonRinexRepairOptions {
     bool set_time_of_last_obs;
     bool set_obs_counts;
     bool drop_empty_records;
+    /**
+     * Sort the epochs by time and join those of one time. Events and cycle slip records
+     * keep their place: only the epochs between two of them are sorted and joined.
+     */
     bool sort_records;
     bool drop_unsupported;
 } SidereonRinexRepairOptions;
@@ -44709,6 +45052,90 @@ typedef struct SidereonTecGridOutcome {
 } SidereonTecGridOutcome;
 
 /**
+ * Function of the caller that converts an Earth-fixed position to geodetic coordinates.
+ *
+ * `position_ecef_m` has 3 doubles in metres. `out_lon_lat_alt` receives the longitude and
+ * the latitude in degrees and the altitude; it holds NaN when the function is called. An
+ * answer with a NaN for the point where the ray meets the shell makes the call go on at the
+ * place of the receiver, for which the function is then called.
+ *
+ * Return 0. Any other value ends the call with `SIDEREON_STATUS_INVALID_ARGUMENT`; the
+ * value is in the message. The function must not throw a C++ exception and must not free a
+ * handle that the call uses.
+ */
+typedef int32_t (*SidereonEcefToGeodeticFunction)(void *user_data,
+                                                  const double *position_ecef_m,
+                                                  double *out_lon_lat_alt);
+
+/**
+ * Options of the slant functions of a TEC grid. Fill it with
+ * sidereon_tec_grid_slant_options_init.
+ */
+typedef struct SidereonTecGridSlantOptions {
+    /**
+     * Smallest elevation of the mapping, radians. A lower satellite takes this one.
+     */
+    double min_elevation_rad;
+    /**
+     * Radius of the Earth, metres.
+     */
+    double earth_radius_m;
+    /**
+     * Height of the shell above `earth_radius_m`, metres.
+     */
+    double shell_height_m;
+    /**
+     * Altitude in metres for the place of the receiver, where the point on the shell has no
+     * coordinates.
+     */
+    double nan_pierce_point_height_m;
+    /**
+     * SidereonIonexMissingNodePolicy value.
+     */
+    uint32_t missing_node_policy;
+    /**
+     * Converts positions to geodetic coordinates, or NULL for the WGS84 ellipsoid.
+     */
+    SidereonEcefToGeodeticFunction to_geodetic;
+    /**
+     * Passed to every call of `to_geodetic` as it is.
+     */
+    void *user_data;
+} SidereonTecGridSlantOptions;
+
+/**
+ * Slant delay of a code.
+ */
+typedef struct SidereonTecGridSlantDelay {
+    /**
+     * Delay in metres, positive.
+     */
+    double delay_m;
+    /**
+     * Nodes without a value that the policy Renormalize left out.
+     */
+    struct SidereonIonexNodeGap degraded;
+} SidereonTecGridSlantDelay;
+
+/**
+ * Vertical and slant TEC.
+ */
+typedef struct SidereonTecGridSlantTec {
+    /**
+     * Vertical TEC where the ray meets the shell, TECU.
+     */
+    double vtec_tecu;
+    /**
+     * TEC along the ray, TECU.
+     */
+    double stec_tecu;
+    /**
+     * Nodes without a value that the policy Renormalize left out.
+     */
+    struct SidereonIonexNodeGap degraded;
+} SidereonTecGridSlantTec;
+
+/**
  * One phase-code leveling input sample. This plain C value has value equality.
  */
 typedef struct SidereonTecLevelingSample {
@@ -51671,6 +52098,168 @@ enum SidereonStatus sidereon_crinex_encode(const uint8_t *data,
                                            size_t *out_required);
 
 /**
+ * Read epoch `epoch_index`.
+ *
+ * Safety: `stream` is a live handle; `out` points to a SidereonCrinexEpoch.
+ */
+enum SidereonStatus sidereon_crinex_stream_epoch(const struct SidereonCrinexStream *stream,
+                                                 size_t epoch_index,
+                                                 struct SidereonCrinexEpoch *out);
+
+/**
+ * Copy a line of epoch `epoch_index`, not null-terminated: the epoch line for
+ * `line_index` 0, and from 1 the lines of an event.
+ *
+ * Safety: `stream` is a live handle; `out` points to `len` bytes or is NULL when `len` is
+ * 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_crinex_stream_epoch_line(const struct SidereonCrinexStream *stream,
+                                                      size_t epoch_index,
+                                                      size_t line_index,
+                                                      uint8_t *out,
+                                                      size_t len,
+                                                      size_t *out_written,
+                                                      size_t *out_required);
+
+/**
+ * Copy the loss-of-lock and signal-strength digits of a satellite, two for each value and
+ * blank where there is none, not null-terminated.
+ *
+ * Safety: `stream` is a live handle; `out` points to `len` bytes or is NULL when `len` is
+ * 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_crinex_stream_flags(const struct SidereonCrinexStream *stream,
+                                                 size_t epoch_index,
+                                                 size_t satellite_index,
+                                                 uint8_t *out,
+                                                 size_t len,
+                                                 size_t *out_written,
+                                                 size_t *out_required);
+
+/**
+ * Release a compressed file. NULL is ignored.
+ *
+ * Safety: `stream` is a handle from sidereon_crinex_stream_parse or
+ * sidereon_crinex_stream_new, or NULL.
+ */
+void sidereon_crinex_stream_free(struct SidereonCrinexStream *stream);
+
+/**
+ * Copy line `line_index` of the RINEX header, not null-terminated.
+ *
+ * Safety: `stream` is a live handle; `out` points to `len` bytes or is NULL when `len` is
+ * 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_crinex_stream_header_line(const struct SidereonCrinexStream *stream,
+                                                       size_t line_index,
+                                                       uint8_t *out,
+                                                       size_t len,
+                                                       size_t *out_written,
+                                                       size_t *out_required);
+
+/**
+ * Read the version and the size of a compressed file.
+ *
+ * Safety: `stream` is a live handle; `out` points to a SidereonCrinexStreamInfo.
+ */
+enum SidereonStatus sidereon_crinex_stream_info(const struct SidereonCrinexStream *stream,
+                                                struct SidereonCrinexStreamInfo *out);
+
+/**
+ * Start a compressed file without epochs. `version` is a SidereonCrinexVersion value and
+ * `header` the RINEX header, whose last line is END OF HEADER.
+ *
+ * Safety: `header` points to `len` readable bytes; `out_stream` points to a
+ * SidereonCrinexStream*.
+ */
+enum SidereonStatus sidereon_crinex_stream_new(uint32_t version,
+                                               const uint8_t *header,
+                                               size_t len,
+                                               struct SidereonCrinexStream **out_stream);
+
+/**
+ * Read a compressed observation file as records.
+ *
+ * Safety: `data` points to `len` readable bytes; `out_stream` points to a
+ * SidereonCrinexStream*.
+ */
+enum SidereonStatus sidereon_crinex_stream_parse(const uint8_t *data,
+                                                 size_t len,
+                                                 struct SidereonCrinexStream **out_stream);
+
+/**
+ * Add an epoch with observations. `epoch_line` is the epoch line of the RINEX file with
+ * the satellites after it, as sidereon_crinex_stream_epoch_line copies it. A record that
+ * the format cannot hold, or that disagrees with the epoch line, is refused and the stream
+ * stays as it was.
+ *
+ * `clock` is NULL without a receiver clock offset and `picoseconds` NULL without
+ * picoseconds, which are five digits.
+ *
+ * Safety: `stream` is a live handle that no other thread uses during the call;
+ * `epoch_line` is a null-terminated string; `clock` is NULL or points to an integer;
+ * `picoseconds` is NULL or a null-terminated string; `satellites` points to
+ * `satellite_count` entries with live texts and values or is NULL when it is 0.
+ */
+enum SidereonStatus sidereon_crinex_stream_push_epoch(struct SidereonCrinexStream *stream,
+                                                      const char *epoch_line,
+                                                      const int64_t *clock,
+                                                      const char *picoseconds,
+                                                      const struct SidereonCrinexSatelliteRecord *satellites,
+                                                      size_t satellite_count);
+
+/**
+ * Add an event: its epoch line and the lines after it, header records or comments. An
+ * event that the format cannot hold is refused and the stream stays as it was.
+ *
+ * Safety: `stream` is a live handle that no other thread uses during the call;
+ * `epoch_line` is a null-terminated string; `lines` points to `line_count` null-terminated
+ * strings or is NULL when it is 0.
+ */
+enum SidereonStatus sidereon_crinex_stream_push_event(struct SidereonCrinexStream *stream,
+                                                      const char *epoch_line,
+                                                      const char *const *lines,
+                                                      size_t line_count);
+
+/**
+ * Read satellite `satellite_index` of an epoch, in the order of the epoch line.
+ *
+ * Safety: `stream` is a live handle; `out` points to a SidereonCrinexSatellite.
+ */
+enum SidereonStatus sidereon_crinex_stream_satellite(const struct SidereonCrinexStream *stream,
+                                                     size_t epoch_index,
+                                                     size_t satellite_index,
+                                                     struct SidereonCrinexSatellite *out);
+
+/**
+ * Write the records as a compressed file, not null-terminated. Every epoch starts new
+ * differences, so the bytes differ from those of the file that was read, and
+ * sidereon_crinex_decode gives the same RINEX text for both.
+ *
+ * Safety: `stream` is a live handle; `out` points to `len` bytes or is NULL when `len` is
+ * 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_crinex_stream_to_text(const struct SidereonCrinexStream *stream,
+                                                   uint8_t *out,
+                                                   size_t len,
+                                                   size_t *out_written,
+                                                   size_t *out_required);
+
+/**
+ * Copy the values of a satellite in the order of the codes of the header.
+ *
+ * Safety: `stream` is a live handle; `out` points to `len` entries or is NULL when `len`
+ * is 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_crinex_stream_values(const struct SidereonCrinexStream *stream,
+                                                  size_t epoch_index,
+                                                  size_t satellite_index,
+                                                  struct SidereonCrinexValue *out,
+                                                  size_t len,
+                                                  size_t *out_written,
+                                                  size_t *out_required);
+
+/**
  * Propagate a rotating-frame relative state using the closed-form Hill (1878)
  * / Clohessy-Wiltshire (1960) equations for circular chief mean motion
  * `mean_motion_rad_s` (rad/s) and elapsed time `dt_s` (s). Extreme-scale states
@@ -54666,7 +55255,9 @@ enum SidereonStatus sidereon_empirical_rtn_acceleration_with_zero_terms(const st
  * Encode an arbitrary caller-supplied full NAV record list. The list is
  * validated by the public BroadcastStore constructor before delegation to the
  * core `encode_nav` writer, preventing an invalid CNAV record from reaching a
- * panic-only encoder path.
+ * panic-only encoder path. A record that states a value the format has no place for, or
+ * would state differently, is refused with the name of the field; clear it to write the
+ * record without it.
  *
  * Safety: records points to `record_count` readable full records (or is NULL
  * when the count is zero); out follows the standard variable-output contract.
@@ -65658,6 +66249,33 @@ enum SidereonStatus sidereon_moving_baseline_solution_epoch_count(const struct S
 void sidereon_moving_baseline_solution_free(struct SidereonMovingBaselineSolution *solution);
 
 /**
+ * Root mean square in metres of the multipath of one arc after its mean is taken out. The
+ * phase of the arc must be without a cycle slip. An empty arc is refused.
+ *
+ * Safety: `multipath_m` points to `count` doubles; `out_rms_m` points to a double.
+ */
+enum SidereonStatus sidereon_multipath_arc_rms_m(const double *multipath_m,
+                                                 size_t count,
+                                                 double *out_rms_m);
+
+/**
+ * The multipath combination of one band in metres, from its pseudorange and phase and the
+ * phase of a second band, all in metres. It has the bias of the ambiguities, which
+ * sidereon_multipath_arc_rms_m takes out with the mean of an arc.
+ *
+ * Values that are not finite, frequencies that are not positive and equal frequencies are
+ * refused.
+ *
+ * Safety: `out_multipath_m` points to a double.
+ */
+enum SidereonStatus sidereon_multipath_combination_m(double pseudorange_m,
+                                                     double phase_m,
+                                                     double other_phase_m,
+                                                     double frequency_hz,
+                                                     double other_frequency_hz,
+                                                     double *out_multipath_m);
+
+/**
  * Release a lenient NAV parse handle. Passing NULL is a no-op.
  *
  * Safety: parse is NULL or a live handle from
@@ -74229,6 +74847,23 @@ enum SidereonStatus sidereon_rinex_obs_downgrade_to_rinex2(const struct Sidereon
                                                            struct SidereonRinexObsDowngradeResult **out_result);
 
 /**
+ * Change the header of an observation file. Every value is checked first: one that the
+ * format cannot hold refuses the call, and nothing changes. An edit that states nothing is
+ * refused.
+ *
+ * `*out_changes` receives the fields that were changed; release it with
+ * sidereon_rinex_obs_header_changes_free. It is empty when every value was the same
+ * before. sidereon_rinex_obs_to_rinex_text writes the file.
+ *
+ * Safety: `obs` is a live handle that no other thread uses during the call; `edit` points
+ * to a SidereonRinexObsHeaderEdit with live texts; `out_changes` points to a
+ * SidereonRinexObsHeaderChanges*.
+ */
+enum SidereonStatus sidereon_rinex_obs_edit_header(struct SidereonRinexObs *obs,
+                                                   const struct SidereonRinexObsHeaderEdit *edit,
+                                                   struct SidereonRinexObsHeaderChanges **out_changes);
+
+/**
  * Write the number of epoch records (file order, event records included) to
  * *out_count.
  *
@@ -74237,6 +74872,46 @@ enum SidereonStatus sidereon_rinex_obs_downgrade_to_rinex2(const struct Sidereon
  */
 enum SidereonStatus sidereon_rinex_obs_epoch_count(const struct SidereonRinexObs *obs,
                                                    size_t *out_count);
+
+/**
+ * Copy the cycle slips of an epoch with flag 6, one entry for each satellite and code of
+ * the header. `value` of an entry is the slip, in cycles for a phase, and not an
+ * observation. Any other epoch has none.
+ *
+ * Safety: `obs` is a live handle; `out` points to `len` entries or is NULL when `len` is
+ * 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_rinex_obs_epoch_cycle_slips(const struct SidereonRinexObs *obs,
+                                                         size_t epoch_index,
+                                                         struct SidereonRinexObsValue *out,
+                                                         size_t len,
+                                                         size_t *out_written,
+                                                         size_t *out_required);
+
+/**
+ * Copy record `record_index` of an event as the file has it, not null-terminated: header
+ * records and comments.
+ *
+ * Safety: `obs` is a live handle; `out` points to `len` bytes or is NULL when `len` is 0;
+ * `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_rinex_obs_epoch_event_record(const struct SidereonRinexObs *obs,
+                                                          size_t epoch_index,
+                                                          size_t record_index,
+                                                          uint8_t *out,
+                                                          size_t len,
+                                                          size_t *out_written,
+                                                          size_t *out_required);
+
+/**
+ * Read epoch `epoch_index` with its receiver clock offset, its picoseconds and the number
+ * of its event records and cycle slips.
+ *
+ * Safety: `obs` is a live handle; `out` points to a SidereonRinexObsEpochV2.
+ */
+enum SidereonStatus sidereon_rinex_obs_epoch_v2(const struct SidereonRinexObs *obs,
+                                                size_t epoch_index,
+                                                struct SidereonRinexObsEpochV2 *out);
 
 /**
  * Copy parsed epoch summaries in file order. Uses the variable-length output
@@ -74282,6 +74957,39 @@ enum SidereonStatus sidereon_rinex_obs_header_at(const struct SidereonRinexObs *
                                                  struct SidereonRinexObsHeader *out_header);
 
 /**
+ * Number of changed header fields.
+ *
+ * Safety: `changes` is a live handle; `out_count` points to a size_t.
+ */
+enum SidereonStatus sidereon_rinex_obs_header_changes_count(const struct SidereonRinexObsHeaderChanges *changes,
+                                                            size_t *out_count);
+
+/**
+ * Release the changes of a header. NULL is ignored.
+ *
+ * Safety: `changes` is a handle from sidereon_rinex_obs_edit_header or NULL.
+ */
+void sidereon_rinex_obs_header_changes_free(struct SidereonRinexObsHeaderChanges *changes);
+
+/**
+ * Copy a text of change `index`, not null-terminated. `part` is a
+ * SidereonRinexObsHeaderChangeText value. `*out_present` is false for a value that was
+ * not there and for a change without a warning.
+ *
+ * Safety: `changes` is a live handle; `out_present` points to a bool; `out` points to
+ * `len` bytes or is NULL when `len` is 0; `out_written` and `out_required` point to size_t
+ * values.
+ */
+enum SidereonStatus sidereon_rinex_obs_header_changes_text(const struct SidereonRinexObsHeaderChanges *changes,
+                                                           size_t index,
+                                                           uint32_t part,
+                                                           bool *out_present,
+                                                           uint8_t *out,
+                                                           size_t len,
+                                                           size_t *out_written,
+                                                           size_t *out_required);
+
+/**
  * Copy complete RINEX observation headers as stable JSON. The output contains
  * every detached segment from the public header timeline, including the file
  * header at epoch zero and headers introduced by events. Optional values are
@@ -74302,6 +75010,13 @@ enum SidereonStatus sidereon_rinex_obs_header_details_json(const struct Sidereon
                                                            size_t len,
                                                            size_t *out_written,
                                                            size_t *out_required);
+
+/**
+ * Fill `*out` with an edit that changes nothing.
+ *
+ * Safety: `out` points to a SidereonRinexObsHeaderEdit.
+ */
+enum SidereonStatus sidereon_rinex_obs_header_edit_init(struct SidereonRinexObsHeaderEdit *out);
 
 /**
  * Copy every detached header-timeline segment in file order. The first row is
@@ -74377,6 +75092,27 @@ enum SidereonStatus sidereon_rinex_obs_pseudoranges(const struct SidereonRinexOb
                                                     size_t len,
                                                     size_t *out_written,
                                                     size_t *out_required);
+
+/**
+ * sidereon_rinex_obs_pseudoranges for stated codes. The codes of a selection are tried in
+ * their order, and a satellite takes the first one with a value at this epoch.
+ *
+ * With `keep_defaults` a system that no selection names keeps the codes that
+ * sidereon_rinex_obs_pseudoranges uses for it; without it such a system is left out, and at
+ * least one selection is required. The header does not have to declare every code.
+ *
+ * Safety: as for sidereon_rinex_obs_values_with_filter; `out` points to `len`
+ * SidereonRinexObsPseudorange entries or is NULL when `len` is 0.
+ */
+enum SidereonStatus sidereon_rinex_obs_pseudoranges_with_policy(const struct SidereonRinexObs *obs,
+                                                                size_t epoch_index,
+                                                                const struct SidereonRinexObsCodeSelection *selections,
+                                                                size_t selection_count,
+                                                                bool keep_defaults,
+                                                                struct SidereonRinexObsPseudorange *out,
+                                                                size_t len,
+                                                                size_t *out_written,
+                                                                size_t *out_required);
 
 /**
  * Extract RINEX receiver-clock offsets as phase deviations in seconds. Event
@@ -74458,6 +75194,24 @@ enum SidereonStatus sidereon_rinex_obs_values(const struct SidereonRinexObs *obs
                                               size_t len,
                                               size_t *out_written,
                                               size_t *out_required);
+
+/**
+ * sidereon_rinex_obs_values for stated systems and codes, in the order of the header. A
+ * selection with NULL `codes` keeps every code of its system, and a system that no
+ * selection names is left out. NULL `selections` keep everything.
+ *
+ * Safety: `obs` is a live handle; `selections` points to `selection_count` entries with
+ * live texts or is NULL when it is 0; `out` points to `len` entries or is NULL when `len`
+ * is 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_rinex_obs_values_with_filter(const struct SidereonRinexObs *obs,
+                                                          size_t epoch_index,
+                                                          const struct SidereonRinexObsCodeSelection *selections,
+                                                          size_t selection_count,
+                                                          struct SidereonRinexObsValue *out,
+                                                          size_t len,
+                                                          size_t *out_written,
+                                                          size_t *out_required);
 
 /**
  * Write the parsed RINEX version (e.g. 3.05) to *out_version.
@@ -89175,6 +89929,49 @@ enum SidereonStatus sidereon_tec_grid_result_get_reason(const struct SidereonTec
                                                         size_t len,
                                                         size_t *out_written,
                                                         size_t *out_required);
+
+/**
+ * Delay of a code at `frequency_hz` between a satellite and a receiver, from the slant TEC
+ * of sidereon_tec_grid_slant_tec.
+ *
+ * Safety: as for sidereon_tec_grid_slant_tec.
+ */
+enum SidereonStatus sidereon_tec_grid_slant_delay(const struct SidereonTecGrid *grid,
+                                                  int64_t unix_nanos,
+                                                  double frequency_hz,
+                                                  const double *satellite_ecef_m,
+                                                  const double *receiver_ecef_m,
+                                                  const struct SidereonTecGridSlantOptions *options,
+                                                  struct SidereonTecGridSlantDelay *out,
+                                                  struct SidereonTecGridError *out_error);
+
+/**
+ * Fill `*out` with the default options: a smallest elevation of 5 degrees, the default
+ * shell, no value where a node is missing, and WGS84.
+ *
+ * Safety: `out` points to a SidereonTecGridSlantOptions.
+ */
+enum SidereonStatus sidereon_tec_grid_slant_options_init(struct SidereonTecGridSlantOptions *out);
+
+/**
+ * Vertical and slant TEC between a satellite and a receiver at `unix_nanos`, nanoseconds
+ * since 1970-01-01 as the epochs of the grid. The ray meets a thin shell, the grid is read
+ * there, and the elevation at the receiver gives the mapping. A NULL `options` takes the
+ * defaults.
+ *
+ * `*out_error` describes what the grid refused and has the kind None in every other case.
+ *
+ * Safety: `grid` is a live handle; the positions point to 3 doubles; `options` is NULL or
+ * points to a SidereonTecGridSlantOptions whose function can be called; `out` and
+ * `out_error` point to one value of their type.
+ */
+enum SidereonStatus sidereon_tec_grid_slant_tec(const struct SidereonTecGrid *grid,
+                                                int64_t unix_nanos,
+                                                const double *satellite_ecef_m,
+                                                const double *receiver_ecef_m,
+                                                const struct SidereonTecGridSlantOptions *options,
+                                                struct SidereonTecGridSlantTec *out,
+                                                struct SidereonTecGridError *out_error);
 
 /**
  * Copy the per-node presence flags of a standalone TecGrid, in the same flat
