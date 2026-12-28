@@ -20,58 +20,10 @@ pub enum SidereonBroadcastReasonKind {
 /// sidereon_broadcast_ephemeris_free.
 pub struct SidereonBroadcastEphemeris {
     pub(crate) inner: Arc<BroadcastEphemeris>,
-    pub(crate) nav_text: Box<str>,
-    pub(crate) extra_modern: Vec<sidereon_core::rinex::nav::ModernBroadcastRecord>,
-    pub(crate) from_modern_only: bool,
     // BroadcastStore intentionally keeps this header value private. Keep the
     // parsed header value beside the public store handle so the C surface does
     // not replace an optional value with a sentinel.
     pub(crate) leap_seconds: Option<f64>,
-    pub(crate) beidou_signals: (BeidouSppSignal, BeidouSppSignal),
-}
-
-pub(crate) fn rebuild_broadcast_inner(
-    op: &str,
-    broadcast: &SidereonBroadcastEphemeris,
-) -> Result<BroadcastEphemeris, SidereonStatus> {
-    let mut inner = if broadcast.from_modern_only {
-        BroadcastEphemeris::new(Vec::new()).map_err(|e| {
-            crate::engine_error::record_engine_error(
-                crate::engine_error::SidereonEngineErrorFamily::RinexNav,
-                op,
-                crate::engine_error::core_error_value(&e),
-            );
-            extra_invalid_arg(op, e)
-        })?
-    } else {
-        BroadcastEphemeris::from_nav(&broadcast.nav_text).map_err(|e| {
-            crate::engine_error::record_engine_error(
-                crate::engine_error::SidereonEngineErrorFamily::Facade,
-                op,
-                crate::engine_error::facade_error_value(&sidereon::Error::RinexNav(e.clone())),
-            );
-            extra_invalid_arg(op, e)
-        })?
-    };
-    if !broadcast.extra_modern.is_empty() {
-        inner
-            .extend_modern_records(broadcast.extra_modern.iter().cloned())
-            .map_err(|e| {
-                crate::engine_error::record_engine_error(
-                    crate::engine_error::SidereonEngineErrorFamily::RinexNav,
-                    op,
-                    crate::engine_error::core_error_value(&e),
-                );
-                extra_invalid_arg(op, e)
-            })?;
-    }
-    inner.set_message_preference(broadcast.inner.message_preference());
-    inner.set_selection_policy(broadcast.inner.selection_policy());
-    let (first, second) = broadcast.beidou_signals;
-    inner
-        .set_beidou_spp_signals(first, second)
-        .map_err(|e| extra_invalid_arg(op, e))?;
-    Ok(inner)
 }
 
 #[no_mangle]
@@ -463,11 +415,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_parse_nav(
                 out_broadcast,
                 SidereonBroadcastEphemeris {
                     inner: Arc::new(inner),
-                    nav_text: text.into(),
-                    extra_modern: Vec::new(),
-                    from_modern_only: false,
                     leap_seconds,
-                    beidou_signals: (BeidouSppSignal::B1i, BeidouSppSignal::B3i),
                 },
             );
             SidereonStatus::Ok
@@ -539,11 +487,7 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_load_nav(
                 out_broadcast,
                 SidereonBroadcastEphemeris {
                     inner: Arc::new(inner),
-                    nav_text: source.into(),
-                    extra_modern: Vec::new(),
-                    from_modern_only: false,
                     leap_seconds,
-                    beidou_signals: (BeidouSppSignal::B1i, BeidouSppSignal::B3i),
                 },
             );
             SidereonStatus::Ok
@@ -816,7 +760,7 @@ pub struct SidereonBroadcastComparison {
 /// A caller's split Julian date in the header time scale of the SP3 product.
 /// The accepted range of the two parts stays that of `JulianDateSplit::new`; a
 /// pair that stores a `:60` label is kept, any other is normalized.
-fn precise_split_from_c(
+pub(crate) fn precise_split_from_c(
     fn_name: &str,
     product: &sidereon_core::ephemeris::Sp3,
     jd_whole: f64,
@@ -2713,15 +2657,9 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_set_nav_message_preference
                 return SidereonStatus::InvalidArgument;
             }
         };
-        if let Some(inner) = Arc::get_mut(&mut broadcast.inner) {
-            inner.set_message_preference(preference);
-        } else {
-            // Existing orbit sources keep the navigation data and
-            // preference they were constructed with.
-            let mut inner = c_try!(rebuild_broadcast_inner(OP, broadcast));
-            inner.set_message_preference(preference);
-            broadcast.inner = Arc::new(inner);
-        }
+        // Existing orbit sources keep the navigation data and
+        // preference they were constructed with.
+        Arc::make_mut(&mut broadcast.inner).set_message_preference(preference);
         SidereonStatus::Ok
     })
 }
@@ -3212,7 +3150,7 @@ pub(crate) fn empty_glonass_record() -> SidereonGlonassRecord {
     }
 }
 
-fn nav_message_from_c(
+pub(crate) fn nav_message_from_c(
     fn_name: &str,
     message: u32,
 ) -> Result<sidereon_core::rinex::nav::NavMessage, SidereonStatus> {
@@ -4153,20 +4091,11 @@ pub unsafe extern "C" fn sidereon_broadcast_ephemeris_set_options_v1(
         };
         let first = c_try!(beidou_signal(OP, options.beidou_first));
         let second = c_try!(beidou_signal(OP, options.beidou_second));
-        if let Some(inner) = Arc::get_mut(&mut broadcast.inner) {
-            c_try!(inner
-                .set_beidou_spp_signals(first, second)
-                .map_err(|e| extra_invalid_arg(OP, e)));
-            inner.set_selection_policy(policy);
-        } else {
-            let mut inner = c_try!(rebuild_broadcast_inner(OP, broadcast));
-            c_try!(inner
-                .set_beidou_spp_signals(first, second)
-                .map_err(|e| extra_invalid_arg(OP, e)));
-            inner.set_selection_policy(policy);
-            broadcast.inner = Arc::new(inner);
-        }
-        broadcast.beidou_signals = (first, second);
+        let inner = Arc::make_mut(&mut broadcast.inner);
+        c_try!(inner
+            .set_beidou_spp_signals(first, second)
+            .map_err(|e| extra_invalid_arg(OP, e)));
+        inner.set_selection_policy(policy);
         SidereonStatus::Ok
     })
 }
@@ -4302,7 +4231,11 @@ fn transmission_time(
     known: Option<f64>,
 ) -> SidereonBroadcastTransmissionTime {
     SidereonBroadcastTransmissionTime {
-        satellite: satellite_token(satellite),
+        satellite: match satellite.prn {
+            // The marker of a system frame can state the system alone.
+            0 => satellite_token_from_text(&satellite.system.letter().to_string()),
+            _ => satellite_token(satellite),
+        },
         record_kind: kind,
         record_index: index as u64,
         has_stated: u8::from(stated.is_some()),
@@ -4400,6 +4333,8 @@ fn broadcast_beidou_group_delays_match_engine() {
 /// Read the transmission times of RINEX 4 system time offset and Earth
 /// orientation frames, in original file order. Record indices refer to body
 /// entries, including entries of other kinds. Stated sentinel values are kept.
+/// The satellite of a frame whose marker states only the system is the letter of the
+/// system alone.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_rinex_nav_frame_transmission_times(
     data: *const u8,
