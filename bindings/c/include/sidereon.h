@@ -35478,6 +35478,24 @@ typedef struct SidereonReducedOrbitDriftSummary {
 } SidereonReducedOrbitDriftSummary;
 
 /**
+ * The satellite that a fit or a drift samples. Exactly one of sp3 and tle is stated.
+ */
+typedef struct SidereonReducedOrbitSource {
+    /**
+     * SP3 product, sampled in the time scale of its header.
+     */
+    const struct SidereonSp3 *sp3;
+    /**
+     * Satellite of the SP3 product, null-terminated; NULL with tle.
+     */
+    const char *sat_id;
+    /**
+     * SGP4 satellite, sampled in UTC.
+     */
+    const struct SidereonTle *tle;
+} SidereonReducedOrbitSource;
+
+/**
  * Source-backed reduced-orbit drift options.
  */
 typedef struct SidereonReducedOrbitSourceDriftOptions {
@@ -76364,10 +76382,32 @@ enum SidereonStatus sidereon_reduced_orbit_drift_report_summary(const struct Sid
                                                                 struct SidereonReducedOrbitDriftSummary *out_summary);
 
 /**
+ * Compare a reduced orbit with an SP3 or SGP4 satellite, with the rule of
+ * sidereon_reduced_orbit_fit_with_validity for instants outside the UT1 table. scale is
+ * the SidereonTimeScale of the epoch of the elements; one that is not that of the source
+ * is refused. max_steps as sidereon_reduced_orbit_fit_source_with_validity.
+ *
+ * Safety: elements and options must point to their structures; source must point to a
+ * structure with live handles; out_report must point to handle storage; out_degraded must
+ * be NULL or writable.
+ */
+enum SidereonStatus sidereon_reduced_orbit_drift_source_with_validity(const struct SidereonReducedOrbitElements *elements,
+                                                                      uint32_t scale,
+                                                                      const struct SidereonReducedOrbitSource *source,
+                                                                      const struct SidereonReducedOrbitSourceDriftOptions *options,
+                                                                      uint64_t max_steps,
+                                                                      bool permissive_ut1,
+                                                                      struct SidereonReducedOrbitDriftReport **out_report,
+                                                                      uint32_t *out_degraded);
+
+/**
  * Evaluate reduced-orbit drift by sampling one satellite from an SP3 product.
  * Delegates to sidereon_core::orbit::drift_reduced_orbit_source. On success
  * writes a newly owned drift report handle.
  * A step of the window at which the source has no position is an error.
+ * The epoch of the elements is read in the time scale of the SP3 header;
+ * sidereon_reduced_orbit_drift_source_with_validity takes its scale and refuses another
+ * one.
  *
  * Safety: elements must point to a SidereonReducedOrbitElements; sp3 must be a
  * live handle; sat_id must be a null-terminated satellite token; options must
@@ -76385,6 +76425,9 @@ enum SidereonStatus sidereon_reduced_orbit_drift_sp3_source(const struct Sidereo
  * to sidereon_core::orbit::drift_reduced_orbit_source. On success writes a newly
  * owned drift report handle.
  * A step of the window at which the source has no position is an error.
+ * The epoch of the elements is read in UTC;
+ * sidereon_reduced_orbit_drift_source_with_validity takes its scale and refuses another
+ * one.
  *
  * Safety: elements must point to a SidereonReducedOrbitElements; tle must be a
  * live handle; options must point to SidereonReducedOrbitSourceDriftOptions;
@@ -76394,6 +76437,24 @@ enum SidereonStatus sidereon_reduced_orbit_drift_tle_source(const struct Sidereo
                                                             const struct SidereonTle *tle,
                                                             const struct SidereonReducedOrbitSourceDriftOptions *options,
                                                             struct SidereonReducedOrbitDriftReport **out_report);
+
+/**
+ * Compare a reduced orbit with samples as sidereon_reduced_orbit_drift, with the rule of
+ * sidereon_reduced_orbit_fit_with_validity for samples outside the UT1 table. Release the
+ * report with sidereon_reduced_orbit_drift_report_free.
+ *
+ * Safety: elements must point to its structure; truth must point to count
+ * SidereonEcefSample; out_report must point to handle storage; out_degraded must be NULL
+ * or writable.
+ */
+enum SidereonStatus sidereon_reduced_orbit_drift_with_validity(const struct SidereonReducedOrbitElements *elements,
+                                                               const struct SidereonEcefSample *truth,
+                                                               size_t count,
+                                                               uint32_t scale,
+                                                               double threshold_m,
+                                                               bool permissive_ut1,
+                                                               struct SidereonReducedOrbitDriftReport **out_report,
+                                                               uint32_t *out_degraded);
 
 /**
  * Fit a reduced-orbit model to ECEF/ITRF samples. Delegates to
@@ -76452,6 +76513,23 @@ enum SidereonStatus sidereon_reduced_orbit_fit_piecewise(const struct SidereonEc
                                                          struct SidereonReducedOrbitPiecewise **out);
 
 /**
+ * Fit a piecewise reduced orbit to samples of an SP3 or SGP4 satellite. The other
+ * arguments follow sidereon_reduced_orbit_fit_source_with_validity.
+ *
+ * Safety: source must point to a structure with live handles; options and out_stats must
+ * point to their structures; out_piecewise must point to handle storage; out_degraded must
+ * be NULL or writable.
+ */
+enum SidereonStatus sidereon_reduced_orbit_fit_piecewise_source_with_validity(const struct SidereonReducedOrbitSource *source,
+                                                                              const struct SidereonReducedOrbitSourceFitOptions *options,
+                                                                              double segment_s,
+                                                                              uint64_t max_steps,
+                                                                              bool permissive_ut1,
+                                                                              struct SidereonReducedOrbitPiecewise **out_piecewise,
+                                                                              struct SidereonReducedOrbitPiecewiseSourceFitStats *out_stats,
+                                                                              uint32_t *out_degraded);
+
+/**
  * Fit a piecewise reduced-orbit model by sampling one satellite from an SP3
  * product. Delegates to sidereon_core::orbit::fit_piecewise_reduced_orbit_source.
  * A step of the window at which the source has no position is an error.
@@ -76482,6 +76560,42 @@ enum SidereonStatus sidereon_reduced_orbit_fit_piecewise_tle_source(const struct
                                                                     struct SidereonReducedOrbitPiecewiseSourceFitStats *out_stats);
 
 /**
+ * Fit a piecewise reduced orbit as sidereon_reduced_orbit_fit_piecewise, with the rule of
+ * sidereon_reduced_orbit_fit_with_validity for samples outside the UT1 table.
+ *
+ * Safety: samples must point to count SidereonEcefSample; t0 and t1 must point to their
+ * structures; out must point to handle storage; out_degraded must be NULL or writable.
+ */
+enum SidereonStatus sidereon_reduced_orbit_fit_piecewise_with_validity(const struct SidereonEcefSample *samples,
+                                                                       size_t count,
+                                                                       uint32_t scale,
+                                                                       uint32_t model,
+                                                                       const struct SidereonCalendarEpoch *t0,
+                                                                       const struct SidereonCalendarEpoch *t1,
+                                                                       int64_t segment_s,
+                                                                       bool permissive_ut1,
+                                                                       struct SidereonReducedOrbitPiecewise **out,
+                                                                       uint32_t *out_degraded);
+
+/**
+ * Fit a reduced orbit to samples of an SP3 or SGP4 satellite, with the rule of
+ * sidereon_reduced_orbit_fit_with_validity for instants outside the UT1 table. A step of
+ * the window at which the source has no position is an error, as is a window of more than
+ * max_steps steps; 0 takes the limit of the engine. The epoch of the elements is in the
+ * time scale of the source.
+ *
+ * Safety: source must point to a structure with live handles; options, out_elements and
+ * out_stats must point to their structures; out_degraded must be NULL or writable.
+ */
+enum SidereonStatus sidereon_reduced_orbit_fit_source_with_validity(const struct SidereonReducedOrbitSource *source,
+                                                                    const struct SidereonReducedOrbitSourceFitOptions *options,
+                                                                    uint64_t max_steps,
+                                                                    bool permissive_ut1,
+                                                                    struct SidereonReducedOrbitElements *out_elements,
+                                                                    struct SidereonReducedOrbitSourceFitStats *out_stats,
+                                                                    uint32_t *out_degraded);
+
+/**
  * Fit a reduced-orbit model by sampling one satellite from an SP3 product.
  * Delegates to sidereon_core::orbit::fit_reduced_orbit_source.
  * A step of the window at which the source has no position is an error.
@@ -76510,6 +76624,24 @@ enum SidereonStatus sidereon_reduced_orbit_fit_tle_source(const struct SidereonT
                                                           struct SidereonReducedOrbitSourceFitStats *out_stats);
 
 /**
+ * Fit a reduced orbit as sidereon_reduced_orbit_fit, with a rule for samples outside the
+ * UT1 table: they are refused with permissive_ut1 false, and used with the long-term UT1
+ * with true. `*out_degraded` is the SidereonUt1Degradation of the first such sample; it
+ * may be NULL.
+ *
+ * Safety: samples must point to count SidereonEcefSample; out_elements and out_stats
+ * must point to their structures; out_degraded must be NULL or writable.
+ */
+enum SidereonStatus sidereon_reduced_orbit_fit_with_validity(const struct SidereonEcefSample *samples,
+                                                             size_t count,
+                                                             uint32_t scale,
+                                                             uint32_t model,
+                                                             bool permissive_ut1,
+                                                             struct SidereonReducedOrbitElements *out_elements,
+                                                             struct SidereonReducedOrbitFitStats *out_stats,
+                                                             uint32_t *out_degraded);
+
+/**
  * Evaluate piecewise model-vs-truth drift. Truth samples outside model coverage
  * are skipped by the core. On success writes a drift report handle; release it
  * with sidereon_reduced_orbit_drift_report_free.
@@ -76524,10 +76656,29 @@ enum SidereonStatus sidereon_reduced_orbit_piecewise_drift(const struct Sidereon
                                                            struct SidereonReducedOrbitDriftReport **out_report);
 
 /**
+ * Compare a piecewise reduced orbit with an SP3 or SGP4 satellite. An orbit that was
+ * fitted in another time scale than that of the source is refused. The other arguments
+ * follow sidereon_reduced_orbit_drift_source_with_validity.
+ *
+ * Safety: piecewise must be a live handle; source must point to a structure with live
+ * handles; options must point to its structure; out_report must point to handle storage;
+ * out_degraded must be NULL or writable.
+ */
+enum SidereonStatus sidereon_reduced_orbit_piecewise_drift_source_with_validity(const struct SidereonReducedOrbitPiecewise *piecewise,
+                                                                                const struct SidereonReducedOrbitSource *source,
+                                                                                const struct SidereonReducedOrbitSourceDriftOptions *options,
+                                                                                uint64_t max_steps,
+                                                                                bool permissive_ut1,
+                                                                                struct SidereonReducedOrbitDriftReport **out_report,
+                                                                                uint32_t *out_degraded);
+
+/**
  * Evaluate a piecewise model's drift by sampling one satellite from an SP3
  * product. Delegates to
  * sidereon_core::orbit::drift_piecewise_reduced_orbit_source.
  * A step of the window at which the source has no position is an error.
+ * So is a model that was fitted in another time scale than that of the source: the
+ * scale of the SP3 header, or UTC.
  *
  * Safety: piecewise and sp3 must be live handles; sat_id must be a
  * null-terminated satellite token; options and out_report must point to their
@@ -76543,6 +76694,8 @@ enum SidereonStatus sidereon_reduced_orbit_piecewise_drift_sp3_source(const stru
  * Evaluate a piecewise model's drift by sampling a TLE/SGP4 source in UTC.
  * Delegates to sidereon_core::orbit::drift_piecewise_reduced_orbit_source.
  * A step of the window at which the source has no position is an error.
+ * So is a model that was fitted in another time scale than that of the source: the
+ * scale of the SP3 header, or UTC.
  *
  * Safety: piecewise and tle must be live handles; options and out_report must
  * point to their documented storage.
@@ -76551,6 +76704,22 @@ enum SidereonStatus sidereon_reduced_orbit_piecewise_drift_tle_source(const stru
                                                                       const struct SidereonTle *tle,
                                                                       const struct SidereonReducedOrbitSourceDriftOptions *options,
                                                                       struct SidereonReducedOrbitDriftReport **out_report);
+
+/**
+ * Compare a piecewise reduced orbit with samples as
+ * sidereon_reduced_orbit_piecewise_drift, with the rule of
+ * sidereon_reduced_orbit_fit_with_validity for samples outside the UT1 table.
+ *
+ * Safety: piecewise must be a live handle; truth must point to count SidereonEcefSample;
+ * out_report must point to handle storage; out_degraded must be NULL or writable.
+ */
+enum SidereonStatus sidereon_reduced_orbit_piecewise_drift_with_validity(const struct SidereonReducedOrbitPiecewise *piecewise,
+                                                                         const struct SidereonEcefSample *truth,
+                                                                         size_t count,
+                                                                         double threshold_m,
+                                                                         bool permissive_ut1,
+                                                                         struct SidereonReducedOrbitDriftReport **out_report,
+                                                                         uint32_t *out_degraded);
 
 /**
  * Release a piecewise reduced-orbit handle. Passing NULL is a no-op.
@@ -76594,6 +76763,36 @@ enum SidereonStatus sidereon_reduced_orbit_piecewise_position_velocity(const str
                                                                        uint32_t frame,
                                                                        double *out_pos,
                                                                        double *out_vel);
+
+/**
+ * Evaluate a piecewise reduced orbit as sidereon_reduced_orbit_piecewise_position_velocity,
+ * with the rule of sidereon_reduced_orbit_position_with_validity.
+ *
+ * Safety: piecewise must be a live handle; epoch must point to its structure;
+ * out_position_m and out_velocity_m_s must each point to three doubles; out_degraded must
+ * be NULL or writable.
+ */
+enum SidereonStatus sidereon_reduced_orbit_piecewise_position_velocity_with_validity(const struct SidereonReducedOrbitPiecewise *piecewise,
+                                                                                     const struct SidereonCalendarEpoch *epoch,
+                                                                                     uint32_t frame,
+                                                                                     bool permissive_ut1,
+                                                                                     double *out_position_m,
+                                                                                     double *out_velocity_m_s,
+                                                                                     uint32_t *out_degraded);
+
+/**
+ * Evaluate a piecewise reduced orbit as sidereon_reduced_orbit_piecewise_position, with
+ * the rule of sidereon_reduced_orbit_position_with_validity.
+ *
+ * Safety: piecewise must be a live handle; epoch must point to its structure;
+ * out_position_m must point to three doubles; out_degraded must be NULL or writable.
+ */
+enum SidereonStatus sidereon_reduced_orbit_piecewise_position_with_validity(const struct SidereonReducedOrbitPiecewise *piecewise,
+                                                                            const struct SidereonCalendarEpoch *epoch,
+                                                                            uint32_t frame,
+                                                                            bool permissive_ut1,
+                                                                            double *out_position_m,
+                                                                            uint32_t *out_degraded);
 
 /**
  * Copy fitted piecewise segment metadata. Uses the variable-length output
@@ -76668,6 +76867,40 @@ enum SidereonStatus sidereon_reduced_orbit_position_velocity_gcrs_at_offset(cons
                                                                             uint32_t scale,
                                                                             double *out_position_m,
                                                                             double *out_velocity_m_s);
+
+/**
+ * Evaluate a reduced orbit as sidereon_reduced_orbit_position_velocity, with the rule of
+ * sidereon_reduced_orbit_position_with_validity.
+ *
+ * Safety: elements and epoch must point to their structures; out_position_m and
+ * out_velocity_m_s must each point to three doubles; out_degraded must be NULL or
+ * writable.
+ */
+enum SidereonStatus sidereon_reduced_orbit_position_velocity_with_validity(const struct SidereonReducedOrbitElements *elements,
+                                                                           const struct SidereonCalendarEpoch *epoch,
+                                                                           uint32_t scale,
+                                                                           uint32_t frame,
+                                                                           bool permissive_ut1,
+                                                                           double *out_position_m,
+                                                                           double *out_velocity_m_s,
+                                                                           uint32_t *out_degraded);
+
+/**
+ * Evaluate a reduced orbit as sidereon_reduced_orbit_position, with a rule for an epoch
+ * outside the UT1 table. Only the Earth-fixed frame reads UT1: with permissive_ut1 false
+ * such an epoch is refused, with true the long-term UT1 is used and `*out_degraded` is
+ * its SidereonUt1Degradation; it may be NULL. out_position_m takes three values, metres.
+ *
+ * Safety: elements and epoch must point to their structures; out_position_m must point to
+ * three doubles; out_degraded must be NULL or writable.
+ */
+enum SidereonStatus sidereon_reduced_orbit_position_with_validity(const struct SidereonReducedOrbitElements *elements,
+                                                                  const struct SidereonCalendarEpoch *epoch,
+                                                                  uint32_t scale,
+                                                                  uint32_t frame,
+                                                                  bool permissive_ut1,
+                                                                  double *out_position_m,
+                                                                  uint32_t *out_degraded);
 
 /**
  * Fill *out with the engine's defaults: no override, which selects the solver

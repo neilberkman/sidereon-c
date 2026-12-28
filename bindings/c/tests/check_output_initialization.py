@@ -45,6 +45,11 @@ ELEMENTS = {
         "sidereon_iers2010_earth_orientation_provider_itrf_to_gcrf_state_km_at_tdb_seconds":
             "out_position_km out_velocity_km_s",
         "sidereon_sbas_geo_state_at": "out_position_ecef_m",
+        "sidereon_reduced_orbit_piecewise_position_velocity_with_validity":
+            "out_position_m out_velocity_m_s",
+        "sidereon_reduced_orbit_piecewise_position_with_validity": "out_position_m",
+        "sidereon_reduced_orbit_position_velocity_with_validity": "out_position_m out_velocity_m_s",
+        "sidereon_reduced_orbit_position_with_validity": "out_position_m",
         "sidereon_antenna_pco": "out_neu",
         "sidereon_body_ellipsoid_nearest_point": "out_nearest_km",
         "sidereon_body_ellipsoid_surface_intercept": "out_point_km",
