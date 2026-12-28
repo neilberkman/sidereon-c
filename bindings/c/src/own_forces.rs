@@ -1,5 +1,5 @@
 //! Difference quotients of an acceleration of the caller, a gravity field from own
-//! coefficients, and the coefficient corrections of the solid Earth tides.
+//! coefficients, and the coefficient corrections of the solid Earth tides and the pole tide.
 
 use super::*;
 use crate::covariance::map_propagation_error;
@@ -13,8 +13,8 @@ use crate::gravity_field::{
 };
 use sidereon_core::astro::error::PropagationError;
 use sidereon_core::astro::forces::{
-    difference_quotient_partials, ForceModel, SolidEarthTideGravity, SphericalHarmonicCoefficient,
-    SphericalHarmonicGravity,
+    difference_quotient_partials, ForceModel, SolidEarthPoleTideGravity, SolidEarthTideGravity,
+    SphericalHarmonicCoefficient, SphericalHarmonicGravity,
 };
 use sidereon_core::astro::propagator::PropagationContext;
 use std::ffi::c_void;
@@ -485,6 +485,71 @@ pub unsafe extern "C" fn sidereon_solid_earth_tide_coefficient_corrections_for_b
         *out = coefficient_rows(c_try!(tide
             .coefficient_corrections_for_body_fixed_bodies(sun, moon)
             .map_err(|error| map_propagation_error(OP, error))));
+        SidereonStatus::Ok
+    })
+}
+
+/// Create the solid Earth pole tide gravity model with own constants of the Earth.
+/// sidereon_solid_earth_pole_tide_gravity_new takes those of the EGM96 field.
+///
+/// Safety: out is writable handle storage. Release the handle with
+/// sidereon_force_model_free.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solid_earth_pole_tide_gravity_new_with_constants(
+    mu_earth_km3_s2: f64,
+    reference_radius_km: f64,
+    out: *mut *mut SidereonForceModel,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solid_earth_pole_tide_gravity_new_with_constants";
+    clear_outputs!([out], []);
+    write_guarded_force_model(
+        OP,
+        out,
+        || Ok(()),
+        || {
+            for (value, name) in [
+                (mu_earth_km3_s2, "mu_earth_km3_s2"),
+                (reference_radius_km, "reference_radius_km"),
+            ] {
+                if !(value.is_finite() && value > 0.0) {
+                    return Err(extra_invalid_arg(
+                        OP,
+                        format!("{name} must be finite and above 0"),
+                    ));
+                }
+            }
+            Ok(Arc::new(SolidEarthPoleTideGravity::new(
+                mu_earth_km3_s2,
+                reference_radius_km,
+            )))
+        },
+    )
+}
+
+/// Correction of the solid Earth pole tide to the fully normalized coefficients of degree
+/// 2 and order 1 of the gravity field, from the time scales of an instant and the polar
+/// motion in arcseconds. It does not depend on the constants of the field.
+///
+/// Safety: ts points to a SidereonTimeScales; out is writable and apart from it.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_solid_earth_pole_tide_coefficient_correction(
+    ts: *const crate::time::SidereonTimeScales,
+    xp_arcsec: f64,
+    yp_arcsec: f64,
+    out: *mut SidereonSphericalHarmonicCoefficient,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_solid_earth_pole_tide_coefficient_correction";
+    clear_outputs!([out], [ts]);
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let ts = c_try!(c_try!(require_ref(ts, OP, "ts")).to_core(OP));
+        let pole = c_try!(crate::frame::polar_motion_from_arcsec(
+            OP, xp_arcsec, yp_arcsec
+        ));
+        *out = c_try!(SolidEarthPoleTideGravity::default()
+            .coefficient_correction(ts, pole)
+            .map_err(|error| map_propagation_error(OP, error)))
+        .into();
         SidereonStatus::Ok
     })
 }

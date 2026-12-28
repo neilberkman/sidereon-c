@@ -113,6 +113,7 @@
 - `sidereon_acceleration_difference_quotient_partials` and `sidereon_force_model_difference_quotient_partials`: the partial derivatives of an acceleration of the caller, or of a force model, by difference quotients.
 - `sidereon_spherical_harmonic_gravity_from_coefficients` and `sidereon_spherical_harmonic_gravity_info`: a gravity field from own coefficients, and the constants of a field.
 - `SidereonSolidEarthTideOptions`: solid Earth tides with own constants, by `sidereon_solid_earth_tide_gravity_new_with_options`. `sidereon_solid_earth_tide_coefficient_corrections_at_epoch` and `sidereon_solid_earth_tide_coefficient_corrections_for_bodies` give the corrections of the coefficients.
+- `sidereon_solid_earth_pole_tide_coefficient_correction` gives the correction of the pole tide to the coefficients of degree 2 and order 1, and `sidereon_solid_earth_pole_tide_gravity_new_with_constants` its force with own constants of the Earth.
 - `sidereon_atmosphere_nrlmsise00_detailed`: the densities of the species, the temperature of the exosphere and own switches of NRLMSISE-00. `sidereon_atmosphere_local_solar_time` gives the local solar time.
 - `sidereon_nmea_write_gga_fields`: a GGA sentence with the altitude above mean sea level and the geoid separation. `sidereon_nmea_write_gns`, `sidereon_nmea_write_hdt`, `sidereon_nmea_write_ths`, `sidereon_nmea_write_rot` and `sidereon_nmea_write_proprietary` write the other sentences from own values.
 - `sidereon_nmea_accumulator_new_with_options`: an accumulator with a start date and a limit of sentences for an epoch.
