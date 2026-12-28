@@ -10,6 +10,7 @@ binding_root="$(cd "${here}/.." && pwd)"
 cd "${binding_root}"
 python3 "${here}/check_time_conversions.py"
 cargo build --release
+"${here}/run_interface.sh" cases
 
 target_dir="$(cargo metadata --format-version 1 --quiet \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"

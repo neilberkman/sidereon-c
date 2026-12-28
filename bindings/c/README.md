@@ -1474,6 +1474,16 @@ and `fixtures/clk/synthetic_rinex_clock.clk`,
 and `fixtures/dted/tiles`, and `format_contracts_smoke` with
 `fixtures/antex/igs20_wettzell_trim.atx`.
 
+The engine carries test cases that all its packages share, as JSON files in the
+folder `interface` of `sidereon-core`. `tests/run_interface.sh cases` runs each
+through the public header and compares every result bit for bit. What the C
+interface does not offer yet is listed with the reason in
+`interface/case-exceptions.tsv`; an entry that is no longer needed fails the run.
+With case ids as further arguments it runs those cases and prints the results.
+`SIDEREON_CORE_DIR` names another folder of the crate than that of the locked
+dependency. A new call of the shared cases gets an adapter in
+`tests/interface/adapters.h`.
+
 The smoke scripts compile with `-ffp-contract=off`, so C arithmetic that
 forms an input the tests compare against engine output (the WTZR antenna
 reference point, for one) rounds each operation separately, as Rust does.
