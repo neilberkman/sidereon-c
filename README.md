@@ -482,7 +482,7 @@ int main(void) {
         return 1;
     }
     printf("ECEF m  %.3f %.3f %.3f\n", xyz[0], xyz[1], xyz[2]);
-    /* ~4484128 550582 4487561 */
+    /* 4484140.358 550576.574 4487570.622 */
 
     sidereon_spp_solution_free(sol);
     sidereon_sp3_free(sp3);
