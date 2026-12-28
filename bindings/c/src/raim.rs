@@ -343,7 +343,12 @@ pub(crate) unsafe fn raim_weights_from_c(
             let mut map = BTreeMap::new();
             for row in rows {
                 let sat = parse_satellite_token(fn_name, row.sat_id)?;
-                map.insert(sat.to_string(), row.weight);
+                if map.insert(sat.to_string(), row.weight).is_some() {
+                    return Err(extra_invalid_arg(
+                        fn_name,
+                        format!("weights states {sat} more than once"),
+                    ));
+                }
             }
             Ok(RaimWeights::BySatellite(map))
         }

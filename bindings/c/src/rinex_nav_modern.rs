@@ -2993,7 +2993,10 @@ mod tests {
             sidereon_core::astro::time::RtklibEpoch::new(t_rx_j2000_s.floor() as i64, 0.0).unwrap();
         let core_rtklib = solve_rtklib(
             &core_store,
-            &core_inputs,
+            &SolveInputs {
+                met: SurfaceMet::UNSTATED,
+                ..core_inputs.clone()
+            },
             rtk_epoch,
             RtklibSppOptions::default(),
         )

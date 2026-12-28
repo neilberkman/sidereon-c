@@ -286,6 +286,8 @@ impl Scene {
             RECEIVER[2] + 15.0,
             0.0,
         ];
+        base.ionosphere = false;
+        base.troposphere = false;
         base.with_geodetic = true;
         inputs
     }

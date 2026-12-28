@@ -21,8 +21,8 @@ pub const SIDEREON_ATMOSPHERE_AP_ARRAY_LEN: usize = 7;
 /// is false the scalar `ap` drives the daily magnetic forcing (`switches[9] = 1`);
 /// when true, `ap_array` supplies the 7-element 3-hour `Ap` history and
 /// `sidereon_atmosphere_nrlmsise00` evaluates `gtd7d` in Ap-history mode
-/// (`switches[9] = -1`). Source the quiet-Sun defaults for `f107`, `f107a`, and
-/// `ap` from `sidereon_atmosphere_input_default`.
+/// (`switches[9] = -1`). `f107`, `f107a` and `ap` have to be stated;
+/// `sidereon_atmosphere_reference_indices` gives those of a quiet Sun.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonAtmosphereInput {
@@ -57,12 +57,11 @@ pub struct SidereonAtmosphereInput {
     pub ap_array: [f64; SIDEREON_ATMOSPHERE_AP_ARRAY_LEN],
 }
 
-/// An NRLMSISE-00 input prefilled with the engine's reference quiet-Sun
-/// geomagnetic defaults (f107, f107a, ap from
-/// sidereon_core::astro::atmosphere::{DEFAULT_F107, DEFAULT_F107A, DEFAULT_AP}),
-/// has_lst and has_ap_array cleared, and the epoch/location fields zeroed for the
-/// caller to fill (`doy` must be set to `1..=366` before calling
-/// `sidereon_atmosphere_nrlmsise00`).
+/// An NRLMSISE-00 input with has_lst and has_ap_array cleared, and the epoch and
+/// location fields zeroed for the caller to fill (`doy` must be set to `1..=366`
+/// before calling `sidereon_atmosphere_nrlmsise00`). `f107`, `f107a` and `ap` are NaN:
+/// the density depends on them by factors, so a value left out is refused as not
+/// finite. `sidereon_atmosphere_reference_indices` gives values for a quiet Sun.
 #[no_mangle]
 pub extern "C" fn sidereon_atmosphere_input_default() -> SidereonAtmosphereInput {
     SidereonAtmosphereInput {
@@ -74,9 +73,9 @@ pub extern "C" fn sidereon_atmosphere_input_default() -> SidereonAtmosphereInput
         lon_deg: 0.0,
         has_lst: false,
         lst: 0.0,
-        f107: DEFAULT_F107,
-        f107a: DEFAULT_F107A,
-        ap: DEFAULT_AP,
+        f107: f64::NAN,
+        f107a: f64::NAN,
+        ap: f64::NAN,
         has_ap_array: false,
         ap_array: [0.0; SIDEREON_ATMOSPHERE_AP_ARRAY_LEN],
     }
@@ -220,6 +219,15 @@ mod tests {
     use serde_json::Value;
     use std::ptr;
 
+    fn quiet_sun_input() -> SidereonAtmosphereInput {
+        SidereonAtmosphereInput {
+            f107: DEFAULT_F107,
+            f107a: DEFAULT_F107A,
+            ap: DEFAULT_AP,
+            ..sidereon_atmosphere_input_default()
+        }
+    }
+
     #[test]
     fn table_driven_atmosphere_error_mapping() {
         use sidereon_core::astro::atmosphere::AtmosphereError as E;
@@ -264,7 +272,7 @@ mod tests {
 
         unsafe {
             // Seed real existing domain refusal immediately before valid success control
-            let mut bad_input = sidereon_atmosphere_input_default();
+            let mut bad_input = quiet_sun_input();
             bad_input.year = 2024;
             bad_input.doy = 100;
             bad_input.sec = 3600.0;
@@ -291,7 +299,7 @@ mod tests {
             assert!(info.payload_len > 0);
 
             // Valid success control clears TLS error
-            let mut input = sidereon_atmosphere_input_default();
+            let mut input = quiet_sun_input();
             input.year = 2024;
             input.doy = 100;
             input.sec = 3600.0;
@@ -325,7 +333,7 @@ mod tests {
 
         // Real public refusal 1: out-of-domain altitude (-10 km)
         unsafe {
-            let mut input = sidereon_atmosphere_input_default();
+            let mut input = quiet_sun_input();
             input.year = 2024;
             input.doy = 100;
             input.sec = 3600.0;
@@ -374,7 +382,7 @@ mod tests {
 
         // Real public refusal 2: non-finite input altitude (NaN)
         unsafe {
-            let mut input = sidereon_atmosphere_input_default();
+            let mut input = quiet_sun_input();
             input.year = 2024;
             input.doy = 100;
             input.sec = 3600.0;
@@ -428,7 +436,7 @@ mod tests {
 
         unsafe {
             // Seed error via real refusal
-            let mut input = sidereon_atmosphere_input_default();
+            let mut input = quiet_sun_input();
             input.year = 2024;
             input.doy = 100;
             input.sec = 3600.0;
@@ -556,7 +564,7 @@ mod tests {
             assert_eq!(payload["error"]["fields"]["field"], expected_field);
         };
 
-        let mut base = sidereon_atmosphere_input_default();
+        let mut base = quiet_sun_input();
         base.year = 2024;
         base.doy = 100;
         base.sec = 3600.0;
@@ -619,7 +627,7 @@ mod tests {
 
     #[test]
     fn atmosphere_returns_every_finite_result() {
-        let mut input = sidereon_atmosphere_input_default();
+        let mut input = quiet_sun_input();
         input.year = 2024;
         input.doy = 172;
         input.sec = 29000.0;
@@ -673,7 +681,7 @@ mod tests {
     fn atmosphere_ap_history_matches_engine_gtd7d_and_differs_from_scalar_ap() {
         clear_engine_error();
 
-        let mut quiet = sidereon_atmosphere_input_default();
+        let mut quiet = quiet_sun_input();
         quiet.year = 2020;
         quiet.doy = 175;
         quiet.sec = 43200.0;

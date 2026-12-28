@@ -738,11 +738,13 @@ position and velocity evaluation.
   `sidereon_{broadcast,sp3,precise_interpolant,precise_ephemeris_samples,precise_artifact_source,sbas,ssr}_velocity_selected_at_epoch_query`
   and `sidereon_broadcast_record_velocity_at_epoch_queries`.
 - **Galileo corrections.** `sidereon_rinex_spp_options_v2_default()` selects
-  GPS Klobuchar. Set `galileo_ionosphere` to
-  `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` for
+  NeQuick-G where the navigation product states GAL coefficients, and GPS
+  Klobuchar otherwise. Set `galileo_ionosphere` to
+  `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` or
+  `SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR` to state one for
   `sidereon_spp_inputs_from_rinex_obs_v2`, `sidereon_solve_spp_from_rinex_obs_v2`
-  or `sidereon_spp_inputs_from_rtcm_msm`. Corrected Galileo measurements
-  require GAL coefficients. `sidereon_rinex_spp_inputs_solve` retains the
+  or `sidereon_spp_inputs_from_rtcm_msm`. With NeQuick-G stated, corrected
+  Galileo measurements require GAL coefficients. `sidereon_rinex_spp_inputs_solve` retains the
   selected model for each epoch.
   NeQuick-G is exact by default. The solves ending in
   `_with_nequick_g_arithmetic` take `SIDEREON_NEQUICK_G_ARITHMETIC_FAST` for a

@@ -1021,9 +1021,9 @@ pub struct SidereonRtkArcPositionEntry {
     pub pos: [f64; 3],
 }
 
-/// One raw RTK arc epoch, mirroring sidereon_core::rtk_filter::RtkArcEpoch. The
-/// per-receiver position arrays default to `satellite_positions` when their count
-/// is zero.
+/// One raw RTK arc epoch, mirroring sidereon_core::rtk_filter::RtkArcEpoch. A
+/// per-receiver position array that is NULL takes `satellite_positions`; an empty one
+/// (not NULL, count 0) is refused.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonRtkArcEpoch {
@@ -1039,11 +1039,11 @@ pub struct SidereonRtkArcEpoch {
     pub satellite_positions: *const SidereonRtkArcPositionEntry,
     /// Number of shared positions.
     pub satellite_position_count: usize,
-    /// Transmit-time base satellite ECEF positions; empty defaults to the shared map.
+    /// Transmit-time base satellite ECEF positions, or NULL for the shared ones.
     pub base_satellite_positions: *const SidereonRtkArcPositionEntry,
     /// Number of base positions.
     pub base_satellite_position_count: usize,
-    /// Transmit-time rover satellite ECEF positions; empty defaults to the shared map.
+    /// Transmit-time rover satellite ECEF positions, or NULL for the shared ones.
     pub rover_satellite_positions: *const SidereonRtkArcPositionEntry,
     /// Number of rover positions.
     pub rover_satellite_position_count: usize,
@@ -1570,11 +1570,13 @@ pub struct SidereonRtkDualFrequencyArcEpoch {
     pub satellite_positions: *const SidereonRtkArcPositionEntry,
     /// Number of shared positions.
     pub satellite_position_count: usize,
-    /// Transmit-time base satellite ECEF positions; empty defaults to shared.
+    /// Transmit-time base satellite ECEF positions; NULL takes the shared ones,
+    /// an empty list is refused.
     pub base_satellite_positions: *const SidereonRtkArcPositionEntry,
     /// Number of base positions.
     pub base_satellite_position_count: usize,
-    /// Transmit-time rover satellite ECEF positions; empty defaults to shared.
+    /// Transmit-time rover satellite ECEF positions; NULL takes the shared ones,
+    /// an empty list is refused.
     pub rover_satellite_positions: *const SidereonRtkArcPositionEntry,
     /// Number of rover positions.
     pub rover_satellite_position_count: usize,
@@ -5984,6 +5986,51 @@ pub unsafe extern "C" fn sidereon_solve_static_reference_station_rinex_v2(
     )
 }
 
+/// Evaluate `$body` with `$source` bound to a source that assembles RINEX epochs. The
+/// corrected broadcast ephemerides bring the GLONASS channels and the coefficients of
+/// their navigation product.
+macro_rules! with_station_source {
+    ($any:expr, |$source:ident| $body:expr) => {{
+        use sidereon_core::positioning::RinexSppSource;
+        let stated = match $any {
+            AnySource::Ionosphere(stated) => Some(stated.as_ref()),
+            _ => None,
+        };
+        macro_rules! over {
+            ($product:expr) => {
+                match stated {
+                    Some(stated) => {
+                        let with_sets = stated.over($product);
+                        let $source = &with_sets;
+                        $body
+                    }
+                    None => {
+                        let $source = $product;
+                        $body
+                    }
+                }
+            };
+        }
+        match $any.product() {
+            AnySource::Sp3(product) => over!(*product),
+            AnySource::Broadcast(product) => over!(*product),
+            AnySource::Functions(product) => over!(product),
+            AnySource::Sbas(parts, product) => {
+                let product = RinexSppSource::with_broadcast_context(product, parts.broadcast());
+                over!(&product)
+            }
+            AnySource::Ssr(broadcast, product, _) => {
+                let product = RinexSppSource::with_broadcast_context(product, *broadcast);
+                over!(&product)
+            }
+            other => {
+                let product = RinexSppSource::new(other.both());
+                over!(&product)
+            }
+        }
+    }};
+}
+
 pub(crate) unsafe fn static_reference_station_rinex_impl(
     fn_name: &str,
     source: SourceArg,
@@ -6036,23 +6083,11 @@ pub(crate) unsafe fn static_reference_station_rinex_impl(
         let solved = c_try!(source.run(fn_name, |any| {
             let (reference, rover) = (&reference_obs.inner, &rover_obs.inner);
             let position = config.reference_position_m;
-            match any {
-                AnySource::Sp3(source) => Ok(solve_static_reference_station_rinex(
-                    *source, reference, rover, position, &options,
-                )),
-                AnySource::Broadcast(source) => Ok(solve_static_reference_station_rinex(
-                    *source, reference, rover, position, &options,
-                )),
-                AnySource::Functions(source) => Ok(solve_static_reference_station_rinex(
-                    source, reference, rover, position, &options,
-                )),
-                _ => Err(extra_invalid_arg(
-                    fn_name,
-                    "source must be an SP3 product, broadcast ephemerides or functions",
-                )),
-            }
+            with_station_source!(any, |source| solve_static_reference_station_rinex(
+                source, reference, rover, position, &options,
+            ))
         }));
-        match c_try!(solved) {
+        match solved {
             Ok(inner) => {
                 write_boxed_handle(
                     out_solution,
@@ -7066,13 +7101,13 @@ unsafe fn rtk_dual_frequency_arc_epochs_from_c(
             epoch.satellite_position_count,
             &format!("epochs[{idx}].satellite_positions"),
         )?;
-        let base_satellite_positions_m = rtk_arc_positions_from_c(
+        let base_satellite_positions_m = rtk_receiver_positions_from_c(
             fn_name,
             epoch.base_satellite_positions,
             epoch.base_satellite_position_count,
             &format!("epochs[{idx}].base_satellite_positions"),
         )?;
-        let rover_satellite_positions_m = rtk_arc_positions_from_c(
+        let rover_satellite_positions_m = rtk_receiver_positions_from_c(
             fn_name,
             epoch.rover_satellite_positions,
             epoch.rover_satellite_position_count,

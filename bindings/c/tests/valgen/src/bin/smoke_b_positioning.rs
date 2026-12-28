@@ -9,9 +9,9 @@ use shared::*;
 use sidereon_core::ephemeris::{BroadcastEphemeris, BroadcastSelectionPolicy, Sp3};
 use sidereon_core::positioning::{
     solve_broadcast, solve_spp_from_rinex_obs, solve_with_fallback, solve_with_policy,
-    spp_inputs_from_rinex_obs, BroadcastReason, Corrections, FixSource, KlobucharCoeffs,
-    Observation, PseudorangeCode, QzssClock, ReceiverSolution, RinexSppOptions, RobustConfig,
-    SolveInputs, SolvePolicy, SourcedSolution, SurfaceMet, TroposphereModel,
+    spp_inputs_from_rinex_obs, BroadcastReason, Corrections, FixSource, GalileoIonosphereModel,
+    KlobucharCoeffs, Observation, PseudorangeCode, QzssClock, ReceiverSolution, RinexSppOptions,
+    RobustConfig, SolveInputs, SolvePolicy, SourcedSolution, SurfaceMet, TroposphereModel,
 };
 use sidereon_core::quality::SolutionValidationOptions;
 use sidereon_core::rinex::observations::ObservationFile;
@@ -163,6 +163,7 @@ fn rinex_spp() {
         troposphere: true,
     };
     options.met = SurfaceMet::default();
+    options.galileo_ionosphere = GalileoIonosphereModel::GpsKlobuchar;
     let assembled = spp_inputs_from_rinex_obs(&obs, &nav, &options).expect("assembled inputs");
     define_typed(
         &format!("{P}_RINEX_RAW_EPOCHS"),

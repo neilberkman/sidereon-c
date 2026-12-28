@@ -4303,9 +4303,6 @@ pub unsafe extern "C" fn sidereon_sp3_align_clock_reference(
     )
 }
 
-/// Initialize SP3 merge options with engine defaults.
-///
-/// Safety: out_options must point to a SidereonSp3MergeOptions.
 /// Fill *out_options with sidereon-core's ContinuityOptions::for_orbit_class:
 /// the class speed bound, the hold-out residual tolerance that follows the orbit
 /// (residual_tolerance_enabled 2) and the default gap threshold. orbit_class is a SidereonSp3OrbitClass value.
@@ -4326,6 +4323,28 @@ pub unsafe extern "C" fn sidereon_sp3_continuity_options_for_orbit_class(
     })
 }
 
+/// Refuse the options that sidereon_sp3_merge refuses, without the products: a caller
+/// who fetches them can check the options first.
+///
+/// Safety: options must point to an initialized SidereonSp3MergeOptions.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sp3_merge_options_validate(
+    options: *const SidereonSp3MergeOptions,
+) -> SidereonStatus {
+    const FN_NAME: &str = "sidereon_sp3_merge_options_validate";
+    sp3_operation_boundary(FN_NAME, SidereonStatus::Panic, || {
+        c_try!(require_ref(options, FN_NAME, "options"));
+        let options = c_try!(sp3_merge_options_from_c(FN_NAME, options));
+        match options.validate() {
+            Ok(()) => SidereonStatus::Ok,
+            Err(error) => extra_invalid_arg(FN_NAME, error),
+        }
+    })
+}
+
+/// Initialize SP3 merge options with engine defaults.
+///
+/// Safety: out_options must point to a SidereonSp3MergeOptions.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_sp3_merge_options_init(
     out_options: *mut SidereonSp3MergeOptions,

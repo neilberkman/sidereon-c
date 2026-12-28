@@ -5,13 +5,16 @@
 use super::*;
 use crate::precise::precise_source_error_to_status;
 use crate::sbas::{sbas_solve_mode_from_c, SidereonSbasCorrectionStore};
+use crate::solve_defaults::SidereonBroadcastIonosphere;
 use crate::ssr::{ssr_fallback_from_c, ssr_size_policy_from_c, SidereonSsrCorrectionStore};
 use crate::ssr_records::ssr_options_from_c;
 use sidereon_core::astro::time::{ExactEpoch, ExactEpochQuery, Validated};
+use sidereon_core::atmosphere::NequickGArithmetic;
 use sidereon_core::ephemeris::PositionOptionalClock;
 use sidereon_core::geometry::ObservableState;
 use sidereon_core::positioning::{
-    ClockRelativity, EphemerisSource, RinexSppAssemblySource, RinexSppSource,
+    BroadcastIonosphere, ClockRelativity, EphemerisSource, NequickGArithmeticSource,
+    RinexSppAssemblySource, RinexSppSource,
 };
 use sidereon_core::sbas::{
     SbasCorrectedEphemeris, SbasCorrectedEphemerisOwned, SbasCorrectionStore, SbasSolveMode,
@@ -198,6 +201,10 @@ pub struct SidereonEphemerisSourceRefV2 {
     /// More options when `base.kind == SsrCorrected`, or NULL for none. Another kind is
     /// refused with them.
     pub ssr_options: *const SidereonSsrSourceOptions,
+    /// Ionosphere coefficients for the position solves over the source, or NULL for those
+    /// of its product. They take the place of all sets of the product, at every epoch;
+    /// coefficients in the inputs of a solve come first.
+    pub ionosphere: *const SidereonBroadcastIonosphere,
 }
 
 /// Position and optional clock returned by
@@ -385,6 +392,42 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_ref_ssr(
     })
 }
 
+/// `sidereon_ephemeris_source_ref_ssr` with the largest age of a correction that the store
+/// takes at the time of this call (`sidereon_ssr_store_staleness_s`).
+///
+/// Safety: as sidereon_ephemeris_source_ref_ssr.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ephemeris_source_ref_ssr_with_store_staleness(
+    broadcast: *const SidereonBroadcastEphemeris,
+    store: *const SidereonSsrCorrectionStore,
+    missing_action: u32,
+    allow_regional_provider: bool,
+    regional_provider_id: u16,
+    size_policy: u32,
+    out: *mut SidereonEphemerisSourceRef,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ephemeris_source_ref_ssr_with_store_staleness";
+    clear_outputs!([out], [broadcast, store]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(require_uninit_out(out, OP, "out"));
+        let staleness_s = c_try!(require_ref(store, OP, "store"))
+            .inner
+            .staleness()
+            .max_staleness_s;
+        sidereon_ephemeris_source_ref_ssr(
+            broadcast,
+            store,
+            staleness_s,
+            missing_action,
+            allow_regional_provider,
+            regional_provider_id,
+            size_policy,
+            out,
+        )
+    })
+}
+
 /// Initialize a `SidereonEphemerisSourceRefV2` with the source that a
 /// `SidereonEphemerisSourceRef` describes. Its handles are borrowed likewise.
 ///
@@ -408,6 +451,7 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_ref_v2_init(
                 base,
                 functions: ptr::null(),
                 ssr_options: ptr::null(),
+                ionosphere: ptr::null(),
             }
         });
         out.write(value);
@@ -447,6 +491,7 @@ pub unsafe extern "C" fn sidereon_ephemeris_source_ref_v2_functions(
             base,
             functions,
             ssr_options: ptr::null(),
+            ionosphere: ptr::null(),
         });
         SidereonStatus::Ok
     })
@@ -778,6 +823,12 @@ pub(crate) struct SbasParts<'a> {
     mode: SbasSolveMode,
 }
 
+impl SbasParts<'_> {
+    pub(crate) fn broadcast(&self) -> &BroadcastEphemeris {
+        self.broadcast
+    }
+}
+
 /// The engine source behind a `SidereonEphemerisSourceRef`.
 pub(crate) enum AnySource<'a> {
     Sp3(&'a Sp3),
@@ -788,6 +839,8 @@ pub(crate) enum AnySource<'a> {
     /// With the place for the mark of the long-term UT1, or NULL.
     Ssr(&'a BroadcastEphemeris, SsrCorrectedEphemeris<'a>, *mut u32),
     Functions(FunctionSource<'a>),
+    /// Any of the others with the ionosphere coefficients of the caller.
+    Ionosphere(Box<IonosphereSource<'a>>),
 }
 
 /// Evaluate `$body` with `$source` bound to the concrete engine source, for
@@ -815,10 +868,86 @@ macro_rules! on_source {
             AnySource::Sbas(_, $source) => $body,
             AnySource::Ssr(_, $source, _) => $body,
             AnySource::Functions($source) => $body,
+            AnySource::Ionosphere(stated) => {
+                let $source = stated.source();
+                $body
+            }
         }
     }};
 }
 pub(crate) use on_source;
+
+/// The interfaces that every source has.
+pub(crate) trait BothSources: EphemerisSource + ObservableEphemerisSource {}
+impl<S: EphemerisSource + ObservableEphemerisSource> BothSources for S {}
+
+type WithIonosphere<'a, S> = NequickGArithmeticSource<'a, S>;
+
+/// A source with the ionosphere coefficients of the caller.
+pub(crate) struct IonosphereSource<'a> {
+    /// Refers to `product`, which it does not outlive.
+    source: WithIonosphere<'a, dyn BothSources + 'a>,
+    /// From `Box::into_raw`; released by `Drop`.
+    product: *mut AnySource<'a>,
+    sets: BroadcastIonosphere,
+}
+
+impl Drop for IonosphereSource<'_> {
+    fn drop(&mut self) {
+        // SAFETY: `product` comes from `Box::into_raw` and is released once. `source` is
+        // not used after this and has no destructor.
+        drop(unsafe { Box::from_raw(self.product) });
+    }
+}
+
+impl<'a> IonosphereSource<'a> {
+    fn new(product: AnySource<'a>, sets: BroadcastIonosphere) -> Self {
+        let product = Box::into_raw(Box::new(product));
+        // SAFETY: the place stays allocated and unmoved until `Drop`, nothing changes it
+        // meanwhile, and `source` leaves this structure only for its own lifetime.
+        let both: &'a (dyn BothSources + 'a) = unsafe { (*product).both() };
+        Self {
+            source: with_ionosphere(both, sets),
+            product,
+            sets,
+        }
+    }
+
+    pub(crate) fn source<'s>(&'s self) -> &'s WithIonosphere<'s, dyn BothSources + 's>
+    where
+        'a: 's,
+    {
+        &self.source
+    }
+
+    fn product(&self) -> &AnySource<'a> {
+        // SAFETY: allocated until `Drop`, and never changed.
+        unsafe { &*self.product }
+    }
+
+    pub(crate) fn over<'s, S: ?Sized>(&self, source: &'s S) -> WithIonosphere<'s, S> {
+        with_ionosphere(source, self.sets)
+    }
+}
+
+fn with_ionosphere<S: ?Sized>(source: &S, sets: BroadcastIonosphere) -> WithIonosphere<'_, S> {
+    NequickGArithmeticSource::new(source, NequickGArithmetic::default())
+        .with_broadcast_ionosphere(sets)
+}
+
+impl<'a> AnySource<'a> {
+    pub(crate) fn both(&self) -> &(dyn BothSources + '_) {
+        on_source!(self, |source| source)
+    }
+
+    /// The source without the ionosphere coefficients of the caller.
+    pub(crate) fn product(&self) -> &AnySource<'a> {
+        match self {
+            AnySource::Ionosphere(stated) => stated.product(),
+            other => other,
+        }
+    }
+}
 
 impl AnySource<'_> {
     pub(crate) fn ephemeris(&self) -> &dyn EphemerisSource {
@@ -832,7 +961,7 @@ impl AnySource<'_> {
     /// Whether the source can be read by several threads. Functions of the
     /// caller are called on the thread of the call only.
     pub(crate) fn is_shared(&self) -> bool {
-        !matches!(self, AnySource::Functions(_))
+        !matches!(self.product(), AnySource::Functions(_))
     }
 
     /// Run `body` with the source in its form for several threads. None for a
@@ -841,12 +970,23 @@ impl AnySource<'_> {
         &self,
         body: impl FnOnce(&(dyn EphemerisSource + Sync)) -> T,
     ) -> Option<T> {
-        Some(match self {
-            AnySource::Sp3(source) => body(*source),
-            AnySource::Broadcast(source) => body(*source),
-            AnySource::Interpolant(source) => body(*source),
-            AnySource::Artifact(source) => body(*source),
-            AnySource::Sbas(parts, _) => body(
+        let mut body = Some(body);
+        let mut result = None;
+        self.visit_shared(&mut |source| {
+            if let Some(body) = body.take() {
+                result = Some(body(source));
+            }
+        });
+        result
+    }
+
+    fn visit_shared(&self, visit: &mut dyn FnMut(&(dyn EphemerisSource + Sync))) {
+        match self {
+            AnySource::Sp3(source) => visit(*source),
+            AnySource::Broadcast(source) => visit(*source),
+            AnySource::Interpolant(source) => visit(*source),
+            AnySource::Artifact(source) => visit(*source),
+            AnySource::Sbas(parts, _) => visit(
                 &SbasCorrectedEphemerisOwned::new(
                     parts.broadcast.clone(),
                     Arc::new(parts.store.clone()),
@@ -854,9 +994,12 @@ impl AnySource<'_> {
                 )
                 .with_mode(parts.mode),
             ),
-            AnySource::Ssr(_, source, _) => body(source),
-            AnySource::Functions(_) => return None,
-        })
+            AnySource::Ssr(_, source, _) => visit(source),
+            AnySource::Functions(_) => {}
+            AnySource::Ionosphere(stated) => stated
+                .product()
+                .visit_shared(&mut |source| visit(&stated.over(source))),
+        }
     }
 
     /// The satellites the source has states of, in their order in the source.
@@ -871,6 +1014,7 @@ impl AnySource<'_> {
             AnySource::Interpolant(interpolant) => Some(interpolant.satellites().collect()),
             AnySource::Artifact(artifact) => Some(artifact.satellites().to_vec()),
             AnySource::Functions(_) => None,
+            AnySource::Ionosphere(stated) => stated.product().satellites(),
         }
     }
 }
@@ -901,6 +1045,22 @@ fn broadcast_satellites(broadcast: &BroadcastEphemeris) -> Vec<GnssSatelliteId> 
 }
 
 unsafe fn any_source<'a>(
+    fn_name: &str,
+    source: *const SidereonEphemerisSourceRef,
+) -> Result<AnySource<'a>, SidereonStatus> {
+    let product = product_source(fn_name, source)?;
+    Ok(
+        match source_ref_v2(source).and_then(|source| source.ionosphere.as_ref()) {
+            Some(sets) => {
+                let sets = crate::solve_defaults::ionosphere_from_c(fn_name, sets)?;
+                AnySource::Ionosphere(Box::new(IonosphereSource::new(product, sets)))
+            }
+            None => product,
+        },
+    )
+}
+
+unsafe fn product_source<'a>(
     fn_name: &str,
     source: *const SidereonEphemerisSourceRef,
 ) -> Result<AnySource<'a>, SidereonStatus> {
@@ -1028,7 +1188,7 @@ unsafe fn checked<T>(
     body: impl FnOnce(&AnySource<'_>) -> T,
 ) -> Result<T, SidereonStatus> {
     let value = body(any);
-    match any {
+    match any.product() {
         AnySource::Functions(functions) => functions.check(fn_name)?,
         AnySource::Ssr(_, corrected, ut1_departure) => {
             if let (Some(out), Some(reason)) = (ut1_departure.as_mut(), corrected.ut1_departure()) {
@@ -1165,12 +1325,18 @@ pub(crate) unsafe fn with_ephemeris_source<R>(
 ) -> Result<R, SidereonStatus> {
     let any = any_source(fn_name, source)?;
     let context = (*source).rinex_broadcast_context.as_ref();
-    checked(fn_name, &any, |any| match context {
-        Some(context) => f(&RinexSppSource::with_broadcast_context(
-            any.ephemeris(),
-            context.inner.as_ref(),
-        )),
-        None => f(any.ephemeris()),
+    checked(fn_name, &any, |any| match (context, any) {
+        (Some(context), any) => {
+            let product = RinexSppSource::with_broadcast_context(
+                any.product().ephemeris(),
+                context.inner.as_ref(),
+            );
+            match any {
+                AnySource::Ionosphere(stated) => f(&stated.over(&product)),
+                _ => f(&product),
+            }
+        }
+        (None, any) => f(any.ephemeris()),
     })
 }
 
@@ -1205,15 +1371,37 @@ pub(crate) unsafe fn with_rinex_spp_assembly_source<R, V: RinexSppSourceVisitor<
 ) -> Result<R, SidereonStatus> {
     let any = any_source(fn_name, source)?;
     let context = (*source).rinex_broadcast_context.as_ref();
-    checked(fn_name, &any, |any| match (context, any) {
-        (Some(context), any) => visitor.visit(&RinexSppSource::with_broadcast_context(
-            any.ephemeris(),
-            context.inner.as_ref(),
-        )),
-        (None, AnySource::Broadcast(broadcast)) => visitor.visit(*broadcast),
-        (None, AnySource::Sp3(sp3)) => visitor.visit(*sp3),
-        (None, any) => visitor.visit(&RinexSppSource::new(any.ephemeris())),
+    checked(fn_name, &any, |any| {
+        let stated = match any {
+            AnySource::Ionosphere(stated) => Some(stated.as_ref()),
+            _ => None,
+        };
+        let product = any.product();
+        match (context, product) {
+            (Some(context), _) => visit_rinex(
+                visitor,
+                stated,
+                &RinexSppSource::with_broadcast_context(
+                    product.ephemeris(),
+                    context.inner.as_ref(),
+                ),
+            ),
+            (None, AnySource::Broadcast(broadcast)) => visit_rinex(visitor, stated, *broadcast),
+            (None, AnySource::Sp3(sp3)) => visit_rinex(visitor, stated, *sp3),
+            (None, _) => visit_rinex(visitor, stated, &RinexSppSource::new(product.ephemeris())),
+        }
     })
+}
+
+fn visit_rinex<R, V: RinexSppSourceVisitor<R>, S: EphemerisSource + RinexSppAssemblySource>(
+    visitor: V,
+    stated: Option<&IonosphereSource<'_>>,
+    source: &S,
+) -> R {
+    match stated {
+        Some(stated) => visitor.visit(&stated.over(source)),
+        None => visitor.visit(source),
+    }
 }
 
 pub(crate) unsafe fn position_optional_clock_selected_at_j2000_s_common<

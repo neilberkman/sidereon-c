@@ -1711,9 +1711,11 @@ pub unsafe extern "C" fn sidereon_sbas_store_has_usable_iono_grid(
 }
 
 /// `sidereon_spp_inputs_init` for a solve with the corrections of an SBAS GEO.
-/// Writes `t_rx_j2000_s` and switches the ionosphere correction on where the store
-/// has a usable grid of the GEO at that time, which is part of the corrections the
-/// GEO broadcasts. A value set afterwards applies as it is.
+/// Writes `t_rx_j2000_s`. The ionosphere correction is on, as `sidereon_spp_inputs_init`
+/// has it: with the grid of the GEO where the inputs of the solve state it
+/// (`sidereon_sbas_store_iono_grid`), otherwise with the coefficients of the navigation
+/// product. `sidereon_sbas_store_has_usable_iono_grid` tells whether the store has a
+/// usable grid at that time. A value set afterwards applies as it is.
 ///
 /// Safety: `store` must be a live handle; `geo_sat_id` must be a bounded
 /// null-terminated satellite token; `out_inputs` must point to writable storage for
@@ -1730,23 +1732,12 @@ pub unsafe extern "C" fn sidereon_spp_inputs_init_for_sbas(
         let out = c_try!(require_uninit_out(out_inputs, OP, "out_inputs"));
         let mut inputs = default_spp_inputs_v2().base;
         out.write(inputs);
-        let store = c_try!(require_ref(store, OP, "store"));
-        let geo = c_try!(parse_satellite_token(OP, geo_sat_id));
+        c_try!(require_ref(store, OP, "store"));
+        c_try!(parse_satellite_token(OP, geo_sat_id));
         if !t_rx_j2000_s.is_finite() {
             return extra_invalid_arg(OP, "t_rx_j2000_s must be finite");
         }
-        let broadcast = c_try!(
-            sidereon_core::ephemeris::BroadcastEphemeris::new(Vec::new())
-                .map_err(|error| extra_invalid_arg(OP, error))
-        );
-        let mut solve = SolveInputs {
-            t_rx_j2000_s,
-            ..SolveInputs::default()
-        };
-        SbasCorrectedEphemeris::new(&broadcast, &store.inner, geo)
-            .apply_ionosphere(&mut solve, None);
         inputs.t_rx_j2000_s = t_rx_j2000_s;
-        inputs.ionosphere = solve.corrections.ionosphere;
         (*out_inputs) = inputs;
         SidereonStatus::Ok
     })
@@ -2980,7 +2971,7 @@ pub(crate) mod sbas_mask_c_tests {
     }
 
     #[test]
-    fn a_usable_grid_switches_the_ionosphere_of_the_inputs_on() {
+    fn inputs_for_sbas_correct_the_ionosphere() {
         let store = store_with_grid(2400, 2.0);
         // J2000 is second 561 600 of GPS week 1042.
         let grid_t = f64::from(2400 - 1042) * 604_800.0 + 2.0 - 561_600.0;
@@ -2997,7 +2988,7 @@ pub(crate) mod sbas_mask_c_tests {
             );
             let inputs: SidereonSppInputs = inputs.assume_init();
             assert_eq!(inputs.t_rx_j2000_s, t);
-            assert_eq!(inputs.ionosphere, usable);
+            assert!(inputs.ionosphere && inputs.troposphere);
             assert_eq!(
                 usable,
                 store.inner.has_usable_iono_grid(

@@ -448,8 +448,9 @@ pub unsafe extern "C" fn sidereon_nmea_gga_options_init(
     })
 }
 
-/// Fill *out with the engine's defaults: no observations, corrections off and
-/// the single-frequency code.
+/// Fill *out with the engine's defaults: no observations, both corrections on
+/// and the single-frequency code. The GPS set is not stated, so a solve takes that of the
+/// navigation product.
 ///
 /// Safety: out must point to writable storage for a SidereonRtklibSppInputs.
 #[no_mangle]

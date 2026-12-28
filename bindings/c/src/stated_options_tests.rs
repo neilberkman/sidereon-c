@@ -9,7 +9,7 @@ use crate::sp3::*;
 use crate::spp::*;
 use sidereon_core::positioning::EphemerisSource;
 
-const SP3: &[u8] = include_bytes!("../tests/fixtures/sp3/made_up_day_20201770000_01D_05M.sp3");
+const SP3: &[u8] = include_bytes!("../tests/fixtures/sp3/GRG0MGXFIN_20201760000_01D_15M_ORB.SP3");
 const STATION: [f64; 3] = [3_582_105.0, 532_589.0, 5_232_754.0];
 
 unsafe fn init<T>(function: unsafe extern "C" fn(*mut T) -> SidereonStatus) -> T {
@@ -86,8 +86,10 @@ fn solutions_name_extrapolated_satellites() {
             inputs.observations = observations.as_ptr();
             inputs.observation_count = observations.len();
             inputs.t_rx_j2000_s = t;
-            inputs.day_of_year = 177.0;
+            inputs.day_of_year = 176.0;
             inputs.initial_guess = [STATION[0], STATION[1], STATION[2], 0.0];
+            inputs.ionosphere = false;
+            inputs.troposphere = false;
             let mut solution = ptr::null_mut();
             ok(sidereon_solve_spp(sp3, &inputs, &mut solution));
             let used: Vec<String> = (&*solution)

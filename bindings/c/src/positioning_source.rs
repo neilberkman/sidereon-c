@@ -133,7 +133,12 @@ pub(crate) unsafe fn solve_spp_stated(
     let arithmetic = crate::ionex::nequick_g_arithmetic_from_c(fn_name, nequick_g_arithmetic)?;
     let inputs = require_ref(inputs, fn_name, "inputs")?;
     let solve_inputs = crate::spp::build_spp_solve_inputs_v3(fn_name, inputs)?;
-    crate::spp::reject_unused_nequick_g_arithmetic(fn_name, arithmetic, [&solve_inputs])?;
+    crate::spp::reject_unused_nequick_g_arithmetic_with_source(
+        fn_name,
+        arithmetic,
+        source,
+        &solve_inputs,
+    )?;
     let policy = crate::solve::solve_policy_from_c(fn_name, &inputs.base.policy)?;
     let solved = crate::ephemeris_source::with_ephemeris_source(fn_name, source, |source| {
         solve(

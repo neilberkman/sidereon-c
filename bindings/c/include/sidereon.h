@@ -5986,7 +5986,7 @@ typedef enum SidereonRelposStatus {
  */
 typedef enum SidereonGalileoIonosphereModel {
     /**
-     * Apply GPS broadcast Klobuchar coefficients.
+     * Apply the GPS Klobuchar set, whatever the navigation product has.
      */
     SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR = 0,
     /**
@@ -5994,7 +5994,48 @@ typedef enum SidereonGalileoIonosphereModel {
      * Corrected Galileo measurements require GAL coefficients.
      */
     SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G = 1,
+    /**
+     * NeQuick-G in an epoch where the navigation product has GAL coefficients, and the
+     * GPS Klobuchar set in one without. The default of
+     * sidereon_rinex_spp_options_v2_default; a struct filled with zeros states
+     * `GpsKlobuchar`.
+     */
+    SIDEREON_GALILEO_IONOSPHERE_MODEL_BROADCAST = 2,
 } SidereonGalileoIonosphereModel;
+
+/**
+ * Model that corrected the ionosphere of a system in a position solve.
+ */
+typedef enum SidereonAppliedIonosphere {
+    /**
+     * Klobuchar with the GPS set, scaled from L1.
+     */
+    SIDEREON_APPLIED_IONOSPHERE_GPS_KLOBUCHAR = 0,
+    /**
+     * Klobuchar with the BeiDou set, scaled from B1I.
+     */
+    SIDEREON_APPLIED_IONOSPHERE_BEIDOU_KLOBUCHAR = 1,
+    /**
+     * NeQuick-G with the Galileo coefficients.
+     */
+    SIDEREON_APPLIED_IONOSPHERE_NEQUICK_G = 2,
+    /**
+     * Klobuchar with the QZSS set for the wide area, scaled from L1.
+     */
+    SIDEREON_APPLIED_IONOSPHERE_QZSS_WIDE_AREA_KLOBUCHAR = 3,
+    /**
+     * Klobuchar with the QZSS set for the area around Japan, scaled from L1.
+     */
+    SIDEREON_APPLIED_IONOSPHERE_QZSS_JAPAN_AREA_KLOBUCHAR = 4,
+    /**
+     * Klobuchar with the NavIC set, scaled from L5.
+     */
+    SIDEREON_APPLIED_IONOSPHERE_NAVIC_KLOBUCHAR = 5,
+    /**
+     * The SBAS ionosphere grid.
+     */
+    SIDEREON_APPLIED_IONOSPHERE_SBAS_GRID = 6,
+} SidereonAppliedIonosphere;
 
 /**
  * The arithmetic that evaluates NeQuick-G. Both codes follow the same equations
@@ -13701,6 +13742,25 @@ typedef struct SidereonPlanetaryEvent {
     double elongation_deg;
 } SidereonPlanetaryEvent;
 
+/**
+ * Default steps and tolerance for the arguments of the almanac searches.
+ */
+typedef struct SidereonAlmanacSearchDefaults {
+    /**
+     * Step of the searches for seasons, moon phases, eclipses and planetary events,
+     * seconds.
+     */
+    double step_seconds;
+    /**
+     * Step of the search for meridian transits, seconds.
+     */
+    double transit_step_seconds;
+    /**
+     * Tolerance of the time of an event, seconds.
+     */
+    double time_tolerance_seconds;
+} SidereonAlmanacSearchDefaults;
+
 typedef struct SidereonSeasonEvent {
     int64_t time_unix_us;
     enum SidereonSeasonKind kind;
@@ -14558,8 +14618,8 @@ typedef struct SidereonAraimSummary {
  * is false the scalar `ap` drives the daily magnetic forcing (`switches[9] = 1`);
  * when true, `ap_array` supplies the 7-element 3-hour `Ap` history and
  * `sidereon_atmosphere_nrlmsise00` evaluates `gtd7d` in Ap-history mode
- * (`switches[9] = -1`). Source the quiet-Sun defaults for `f107`, `f107a`, and
- * `ap` from `sidereon_atmosphere_input_default`.
+ * (`switches[9] = -1`). `f107`, `f107a` and `ap` have to be stated;
+ * `sidereon_atmosphere_reference_indices` gives those of a quiet Sun.
  */
 typedef struct SidereonAtmosphereInput {
     /**
@@ -14632,6 +14692,24 @@ typedef struct SidereonAtmosphereOutput {
      */
     double temperature_k;
 } SidereonAtmosphereOutput;
+
+/**
+ * Reference indices of NRLMSISE-00 for a quiet Sun.
+ */
+typedef struct SidereonAtmosphereReferenceIndices {
+    /**
+     * Daily F10.7 solar flux.
+     */
+    double f107;
+    /**
+     * 81-day average F10.7 solar flux.
+     */
+    double f107a;
+    /**
+     * Daily magnetic index Ap.
+     */
+    double ap;
+} SidereonAtmosphereReferenceIndices;
 
 /**
  * A satellite topocentric azimuth and elevation pair in radians. Compare fields by value.
@@ -17347,6 +17425,56 @@ typedef struct SidereonGlonassRecordValues {
 } SidereonGlonassRecordValues;
 
 /**
+ * Full precision, scale-tagged clock epoch. For `JulianDate`, the nanosecond
+ * pair is zero; for `Nanos`, the Julian fields are zero. The signed 128-bit
+ * value is transported losslessly as two's-complement high/low words. Where a
+ * record has no instant (its product's time system resolves to no time scale),
+ * the owning struct's presence flag is false and both Julian fields are NaN.
+ */
+typedef struct SidereonClockEpoch {
+    /**
+     * TimeScale code.
+     */
+    uint32_t scale;
+    /**
+     * SidereonRinexClockInstantRepresentation code.
+     */
+    uint32_t representation;
+    /**
+     * Whole Julian date for the JulianDate representation.
+     */
+    double jd_whole;
+    /**
+     * Residual Julian-day fraction for the JulianDate representation.
+     */
+    double jd_fraction;
+    /**
+     * Signed high 64 bits of the Nanos representation.
+     */
+    int64_t nanos_high;
+    /**
+     * Low 64 bits of the Nanos representation.
+     */
+    uint64_t nanos_low;
+} SidereonClockEpoch;
+
+/**
+ * Broadcast model for sidereon_broadcast_ionosphere_delay_m. Exactly one of the two sets
+ * is `present`.
+ */
+typedef struct SidereonBroadcastIonosphereModel {
+    /**
+     * Klobuchar with these coefficients. Eight zeros stand for those of 2004-01-01, as in
+     * sidereon_klobuchar_native.
+     */
+    struct SidereonKlobucharAlphaBeta klobuchar;
+    /**
+     * The compact Galileo model with these coefficients.
+     */
+    struct SidereonGalileoNequickCoeffs galileo_nequick;
+} SidereonBroadcastIonosphereModel;
+
+/**
  * Predictor options. Initialize with sidereon_observables_options_init for the
  * engine defaults (L1 carrier, light-time and Sagnac corrections on).
  */
@@ -17554,40 +17682,6 @@ typedef struct SidereonMediaPredictedObservables {
      */
     struct SidereonAppliedMediaCorrections media;
 } SidereonMediaPredictedObservables;
-
-/**
- * Full precision, scale-tagged clock epoch. For `JulianDate`, the nanosecond
- * pair is zero; for `Nanos`, the Julian fields are zero. The signed 128-bit
- * value is transported losslessly as two's-complement high/low words. Where a
- * record has no instant (its product's time system resolves to no time scale),
- * the owning struct's presence flag is false and both Julian fields are NaN.
- */
-typedef struct SidereonClockEpoch {
-    /**
-     * TimeScale code.
-     */
-    uint32_t scale;
-    /**
-     * SidereonRinexClockInstantRepresentation code.
-     */
-    uint32_t representation;
-    /**
-     * Whole Julian date for the JulianDate representation.
-     */
-    double jd_whole;
-    /**
-     * Residual Julian-day fraction for the JulianDate representation.
-     */
-    double jd_fraction;
-    /**
-     * Signed high 64 bits of the Nanos representation.
-     */
-    int64_t nanos_high;
-    /**
-     * Low 64 bits of the Nanos representation.
-     */
-    uint64_t nanos_low;
-} SidereonClockEpoch;
 
 /**
  * Position and optional clock returned by
@@ -20662,19 +20756,27 @@ typedef struct SidereonSppInputs {
      */
     double initial_guess[4];
     /**
-     * Apply the ionosphere (Klobuchar) correction.
+     * Correct the ionosphere. The init functions set it; in a struct filled with zeros
+     * it is false. It must be false with the pseudorange code
+     * SIDEREON_PSEUDORANGE_CODE_IONOSPHERE_FREE, which has no ionosphere delay left.
      */
     bool ionosphere;
     /**
-     * Apply the troposphere correction.
+     * Correct the troposphere. The init functions set it; in a struct filled with zeros
+     * it is false.
      */
     bool troposphere;
     /**
-     * Klobuchar alpha coefficients.
+     * Alpha coefficients of the GPS Klobuchar set. Eight zeros in alpha and beta, as the
+     * init functions write them, state no set: a solve takes that of the navigation
+     * product at reception. Where the product has none either and a satellite needs it,
+     * the solve is refused with SIDEREON_STATUS_SOLVE and the field `klobuchar` in the
+     * payload of sidereon_last_engine_error_payload.
+     * sidereon_klobuchar_gps_2004_01_01 gives a set to state then.
      */
     double klobuchar_alpha[4];
     /**
-     * Klobuchar beta coefficients.
+     * Beta coefficients of the GPS Klobuchar set.
      */
     double klobuchar_beta[4];
     /**
@@ -20821,11 +20923,10 @@ typedef struct SidereonSppInputsV2 {
      */
     struct SidereonSppInputs base;
     /**
-     * Whether BeiDou-specific Klobuchar coefficients are supplied. Supplied ones
-     * are always used. Without them, a solve over a broadcast product uses the
-     * BeiDou coefficients of that product valid at reception. Where the product
-     * has none, or only sets of eight zeros, and over any other ephemeris, the GPS
-     * coefficients are applied to BeiDou.
+     * Whether BeiDou Klobuchar coefficients are supplied. Their delay is that on B1I.
+     * Without them, or with eight zeros, a solve over a broadcast product takes the
+     * BeiDou coefficients of that product valid at reception. Where the product has
+     * none, and over any other ephemeris, BeiDou takes the GPS coefficients.
      */
     bool beidou_klobuchar_enabled;
     /**
@@ -20892,7 +20993,10 @@ typedef struct SidereonSppInputsV3 {
      */
     struct SidereonSppInputsV2 base;
     /**
-     * Optional Galileo NeQuick-G coefficients (applied when `present` is true).
+     * Galileo NeQuick-G coefficients. With `present` false a solve takes those of the
+     * navigation product at reception, and the GPS Klobuchar set where it has none.
+     * `sidereon_galileo_nequick_use_gps_klobuchar` states the GPS set for Galileo
+     * whatever the product has.
      */
     struct SidereonGalileoNequickCoeffs galileo_nequick;
     /**
@@ -21930,6 +22034,76 @@ typedef struct SidereonEarthOrientation {
 } SidereonEarthOrientation;
 
 /**
+ * The area a broadcast Klobuchar set is for, by the geodetic position of the receiver. The
+ * limits belong to the area.
+ */
+typedef struct SidereonKlobucharArea {
+    /**
+     * Least and greatest longitude, degrees.
+     */
+    double longitude_deg[2];
+    /**
+     * Least and greatest latitude, degrees.
+     */
+    double latitude_deg[2];
+} SidereonKlobucharArea;
+
+/**
+ * The Klobuchar set of the NavIC L1 message with the area the message states for it.
+ */
+typedef struct SidereonNavicL1Klobuchar {
+    /**
+     * The set, whose delay is that on L5.
+     */
+    struct SidereonKlobucharAlphaBeta coefficients;
+    /**
+     * The area of the set.
+     */
+    struct SidereonKlobucharArea area;
+} SidereonNavicL1Klobuchar;
+
+/**
+ * Broadcast ionosphere coefficients for the solves over a
+ * SidereonEphemerisSourceRefV2, in place of those of its product. A set with `present`
+ * false is not stated, and neither is a Klobuchar set of eight zeros.
+ */
+typedef struct SidereonBroadcastIonosphere {
+    /**
+     * GPS set, on L1. It serves every system without a set of its own.
+     */
+    struct SidereonKlobucharAlphaBeta gps;
+    /**
+     * BeiDou set, on B1I.
+     */
+    struct SidereonKlobucharAlphaBeta beidou;
+    /**
+     * Galileo NeQuick-G coefficients.
+     */
+    struct SidereonGalileoNequickCoeffs galileo;
+    /**
+     * QZSS set for receivers from 60 degrees south to 60 degrees north and from 90 to 180
+     * degrees east, on L1.
+     */
+    struct SidereonKlobucharAlphaBeta qzss_wide_area;
+    /**
+     * QZSS set for receivers from 22 to 50 degrees north and from 110 to 160 degrees
+     * east, on L1. It comes before the one for the wide area.
+     */
+    struct SidereonKlobucharAlphaBeta qzss_japan_area;
+    /**
+     * NavIC set for receivers from the equator to 40 degrees north and from 60 to 105
+     * degrees east, on L5.
+     */
+    struct SidereonKlobucharAlphaBeta navic;
+    /**
+     * NavIC set of the L1 message for receivers in the area it states, on L5 too. Inside
+     * its area it comes before navic. It is not stated where coefficients.present is
+     * false; its area is not read then.
+     */
+    struct SidereonNavicL1Klobuchar navic_l1;
+} SidereonBroadcastIonosphere;
+
+/**
  * State of one satellite that a `SidereonEphemerisStateFunction` writes. All
  * bytes are zero when the function is called, so a value left out is not stated.
  */
@@ -22097,6 +22271,12 @@ typedef struct SidereonEphemerisSourceRefV2 {
      * refused with them.
      */
     const struct SidereonSsrSourceOptions *ssr_options;
+    /**
+     * Ionosphere coefficients for the position solves over the source, or NULL for those
+     * of its product. They take the place of all sets of the product, at every epoch;
+     * coefficients in the inputs of a solve come first.
+     */
+    const struct SidereonBroadcastIonosphere *ionosphere;
 } SidereonEphemerisSourceRefV2;
 
 /**
@@ -24090,7 +24270,8 @@ typedef struct SidereonRtkDualFrequencyArcEpoch {
      */
     size_t satellite_position_count;
     /**
-     * Transmit-time base satellite ECEF positions; empty defaults to shared.
+     * Transmit-time base satellite ECEF positions; NULL takes the shared ones,
+     * an empty list is refused.
      */
     const struct SidereonRtkArcPositionEntry *base_satellite_positions;
     /**
@@ -24098,7 +24279,8 @@ typedef struct SidereonRtkDualFrequencyArcEpoch {
      */
     size_t base_satellite_position_count;
     /**
-     * Transmit-time rover satellite ECEF positions; empty defaults to shared.
+     * Transmit-time rover satellite ECEF positions; NULL takes the shared ones,
+     * an empty list is refused.
      */
     const struct SidereonRtkArcPositionEntry *rover_satellite_positions;
     /**
@@ -28248,21 +28430,6 @@ typedef struct SidereonScalarKalmanGains {
     double rate_gain;
 } SidereonScalarKalmanGains;
 
-/**
- * The area a broadcast Klobuchar set is for, by the geodetic position of the receiver. The
- * limits belong to the area.
- */
-typedef struct SidereonKlobucharArea {
-    /**
-     * Least and greatest longitude, degrees.
-     */
-    double longitude_deg[2];
-    /**
-     * Least and greatest latitude, degrees.
-     */
-    double latitude_deg[2];
-} SidereonKlobucharArea;
-
 typedef struct SidereonLambdaSearchOptionsV1 {
     /**
      * Total iteration budget, including recovery. Defaults to 1,000,000.
@@ -29996,12 +30163,35 @@ typedef struct SidereonNtripEventInfo {
     uint16_t http_status;
 } SidereonNtripEventInfo;
 
+/**
+ * Position that a client sends to a caster. Fill it with
+ * sidereon_ntrip_gga_position_init and set the place: a struct filled with zeros sends
+ * quality 0, no fix, with 0 satellites, on which a caster may give no stream.
+ */
 typedef struct SidereonNtripGgaPosition {
+    /**
+     * Latitude, degrees.
+     */
     double lat_deg;
+    /**
+     * Longitude, degrees, positive east.
+     */
     double lon_deg;
+    /**
+     * Height, metres.
+     */
     double height_m;
+    /**
+     * Fix quality of the GGA sentence.
+     */
     uint8_t fix_quality;
+    /**
+     * Number of satellites in use.
+     */
     uint8_t num_satellites;
+    /**
+     * Horizontal dilution of precision.
+     */
     double hdop;
 } SidereonNtripGgaPosition;
 
@@ -36306,12 +36496,13 @@ typedef struct SidereonSignalPolicyEntry {
      */
     uint32_t system;
     /**
-     * Array of NUL-terminated RINEX observation code strings (e.g. `"C1W"`,
-     * `"C1C"`, `"C1"`, `"P1"`). May be NULL when `code_count == 0`.
+     * Array of NUL-terminated RINEX pseudorange codes of the system (e.g. `"C1W"`,
+     * `"C1C"`, `"C1"`, `"P1"`), each at most once.
      */
     const char *const *codes;
     /**
-     * Number of entries in `codes`.
+     * Number of entries in `codes`, at least 1. To leave out a system, state the
+     * satellites of the others.
      */
     size_t code_count;
 } SidereonSignalPolicyEntry;
@@ -39430,15 +39621,19 @@ typedef struct SidereonRtklibSppInputs {
      */
     double initial_position_m[3];
     /**
-     * Apply GPS Klobuchar ionosphere correction.
+     * Correct the ionosphere of every system with the GPS Klobuchar set.
+     * sidereon_rtklib_spp_inputs_init sets it; in a struct filled with zeros it is false.
      */
     bool ionosphere;
     /**
-     * Apply standard-atmosphere Saastamoinen troposphere correction.
+     * Correct the troposphere with Saastamoinen and the standard atmosphere.
+     * sidereon_rtklib_spp_inputs_init sets it; in a struct filled with zeros it is false.
      */
     bool troposphere;
     /**
-     * GPS Klobuchar alpha coefficients.
+     * Alpha coefficients of the GPS Klobuchar set. Eight zeros in alpha and beta state no
+     * set: the solve takes that of the navigation product at reception, and is refused
+     * where it has none. RTKLIB takes the set of sidereon_klobuchar_gps_2004_01_01 there.
      */
     double klobuchar_alpha[4];
     /**
@@ -41576,9 +41771,9 @@ typedef struct SidereonKeplerSolution {
 } SidereonKeplerSolution;
 
 /**
- * One raw RTK arc epoch, mirroring sidereon_core::rtk_filter::RtkArcEpoch. The
- * per-receiver position arrays default to `satellite_positions` when their count
- * is zero.
+ * One raw RTK arc epoch, mirroring sidereon_core::rtk_filter::RtkArcEpoch. A
+ * per-receiver position array that is NULL takes `satellite_positions`; an empty one
+ * (not NULL, count 0) is refused.
  */
 typedef struct SidereonRtkArcEpoch {
     /**
@@ -41606,7 +41801,7 @@ typedef struct SidereonRtkArcEpoch {
      */
     size_t satellite_position_count;
     /**
-     * Transmit-time base satellite ECEF positions; empty defaults to the shared map.
+     * Transmit-time base satellite ECEF positions, or NULL for the shared ones.
      */
     const struct SidereonRtkArcPositionEntry *base_satellite_positions;
     /**
@@ -41614,7 +41809,7 @@ typedef struct SidereonRtkArcEpoch {
      */
     size_t base_satellite_position_count;
     /**
-     * Transmit-time rover satellite ECEF positions; empty defaults to the shared map.
+     * Transmit-time rover satellite ECEF positions, or NULL for the shared ones.
      */
     const struct SidereonRtkArcPositionEntry *rover_satellite_positions;
     /**
@@ -41728,7 +41923,9 @@ typedef struct SidereonStaticPositionEpoch {
  */
 typedef struct SidereonStaticPositionOptions {
     /**
-     * Initial shared receiver ECEF position in meters.
+     * Initial shared receiver ECEF position in meters. Zeros, as the init functions write
+     * them, state none: the solve starts at the position of the first epoch's
+     * `initial_guess`.
      */
     double initial_position_m[3];
     /**
@@ -41765,8 +41962,9 @@ typedef struct SidereonStaticPositionOptionsV2 {
  * not count for the troposphere model, nor one without a QZSS pseudorange for the QZSS
  * clock. Robust reweighting is stated in the solve options only;
  * `inputs.base.robust_enabled` is refused. The start is
- * `SidereonStaticPositionOptions.initial_position_m`; of `inputs.base.base.initial_guess`
- * only the clock is read.
+ * `SidereonStaticPositionOptions.initial_position_m`, and the position in
+ * `inputs.base.base.initial_guess` of the first epoch where that is zero. Of the other
+ * epochs only the clock of `initial_guess` is read.
  */
 typedef struct SidereonStaticPositionEpochV3 {
     /**
@@ -43751,6 +43949,20 @@ typedef struct SidereonRtcmSppEpochTime {
     double t_rx_j2000_s;
     struct SidereonCalendarEpoch epoch;
 } SidereonRtcmSppEpochTime;
+
+/**
+ * The ionosphere model of one system in a position solution.
+ */
+typedef struct SidereonSystemIonosphere {
+    /**
+     * SidereonGnssSystem code.
+     */
+    uint32_t system;
+    /**
+     * SidereonAppliedIonosphere code.
+     */
+    uint32_t model;
+} SidereonSystemIonosphere;
 
 /**
  * Iteration, convergence, correction, and validation metadata for SPP.
@@ -45979,6 +46191,43 @@ typedef struct SidereonUt1CoverageInfo {
 } SidereonUt1CoverageInfo;
 
 /**
+ * The values of a finished position solution that
+ * sidereon_validate_solution_values checks.
+ */
+typedef struct SidereonSolutionValues {
+    /**
+     * Receiver position, Earth-fixed, metres.
+     */
+    double position_ecef_m[3];
+    /**
+     * Residuals of the used satellites after the fit, metres.
+     */
+    const double *residuals_m;
+    /**
+     * Number of residuals.
+     */
+    size_t residual_count;
+    /**
+     * Whether `pdop` is stated. Without it the geometry counts as rank deficient, which
+     * is refused.
+     */
+    bool has_pdop;
+    /**
+     * Position dilution of precision.
+     */
+    double pdop;
+    /**
+     * Whether `single_clock_gdop` is stated. A limit of the GDOP refuses values without
+     * it.
+     */
+    bool has_single_clock_gdop;
+    /**
+     * Geometric dilution of precision with one receiver clock.
+     */
+    double single_clock_gdop;
+} SidereonSolutionValues;
+
+/**
  * State and state-transition matrix at one variational output epoch.
  */
 typedef struct SidereonVariationalState {
@@ -46233,6 +46482,11 @@ enum SidereonStatus sidereon_almanac_planetary_events(const struct SidereonSpk *
                                                       size_t len,
                                                       size_t *out_written,
                                                       size_t *out_required);
+
+/**
+ * The default steps and tolerance for the arguments of the almanac searches.
+ */
+struct SidereonAlmanacSearchDefaults sidereon_almanac_search_defaults(void);
 
 enum SidereonStatus sidereon_almanac_seasons(const struct SidereonSpk *spk,
                                              int64_t start_unix_us,
@@ -47075,12 +47329,11 @@ enum SidereonStatus sidereon_araim_with_algorithm(const struct SidereonAraimGeom
                                                   struct SidereonAraimResult **out_result);
 
 /**
- * An NRLMSISE-00 input prefilled with the engine's reference quiet-Sun
- * geomagnetic defaults (f107, f107a, ap from
- * sidereon_core::astro::atmosphere::{DEFAULT_F107, DEFAULT_F107A, DEFAULT_AP}),
- * has_lst and has_ap_array cleared, and the epoch/location fields zeroed for the
- * caller to fill (`doy` must be set to `1..=366` before calling
- * `sidereon_atmosphere_nrlmsise00`).
+ * An NRLMSISE-00 input with has_lst and has_ap_array cleared, and the epoch and
+ * location fields zeroed for the caller to fill (`doy` must be set to `1..=366`
+ * before calling `sidereon_atmosphere_nrlmsise00`). `f107`, `f107a` and `ap` are NaN:
+ * the density depends on them by factors, so a value left out is refused as not
+ * finite. `sidereon_atmosphere_reference_indices` gives values for a quiet Sun.
  */
 struct SidereonAtmosphereInput sidereon_atmosphere_input_default(void);
 
@@ -47111,6 +47364,12 @@ struct SidereonAtmosphereInput sidereon_atmosphere_input_default(void);
  */
 enum SidereonStatus sidereon_atmosphere_nrlmsise00(const struct SidereonAtmosphereInput *input,
                                                    struct SidereonAtmosphereOutput *out);
+
+/**
+ * The reference indices of NRLMSISE-00 for a quiet Sun, for a caller who has no indices
+ * of the day. The density depends on them by factors.
+ */
+struct SidereonAtmosphereReferenceIndices sidereon_atmosphere_reference_indices(void);
 
 /**
  * Compute topocentric azimuth and elevation in radians using RTKLIB's
@@ -49244,6 +49503,24 @@ enum SidereonStatus sidereon_broadcast_group_delay_for_message(const struct Side
 enum SidereonStatus sidereon_broadcast_group_delays_try_beidou_code_delay_m(const struct SidereonBroadcastGroupDelays *delays,
                                                                             uint32_t signal,
                                                                             double *out_delay_m);
+
+/**
+ * Write the ionosphere delay of a signal under a broadcast model, metres.
+ *
+ * The Klobuchar model converts the epoch to GPS time and the Galileo model to Galileo
+ * System Time, so that one instant has one delay in every time scale. State the epoch in
+ * the scale it is in, and do not convert it before.
+ *
+ * Safety: receiver, epoch and model must point to their structures; out_delay_m must be
+ * writable.
+ */
+enum SidereonStatus sidereon_broadcast_ionosphere_delay_m(const struct SidereonGeodetic *receiver,
+                                                          double elevation_rad,
+                                                          double azimuth_rad,
+                                                          const struct SidereonClockEpoch *epoch,
+                                                          double frequency_hz,
+                                                          const struct SidereonBroadcastIonosphereModel *model,
+                                                          double *out_delay_m);
 
 /**
  * Write whether a satellite is a BeiDou satellite in a geostationary orbit, whose
@@ -55633,6 +55910,17 @@ enum SidereonStatus sidereon_ephemeris_sample_with_source(const struct SidereonE
                                                           size_t *out_required);
 
 /**
+ * Read the sets that a solve over a source takes at an instant, GPS time in seconds
+ * past J2000: those of the navigation product, or those stated in the reference. A
+ * source without a product states none.
+ *
+ * Safety: source must point to a live reference; out must be writable.
+ */
+enum SidereonStatus sidereon_ephemeris_source_ionosphere_at(const struct SidereonEphemerisSourceRef *source,
+                                                            double t_gpst_j2000_s,
+                                                            struct SidereonBroadcastIonosphere *out);
+
+/**
  * Predict observables for many `(satellite, receiver, epoch)` requests from
  * any ephemeris source described by `SidereonEphemerisSourceRef` (SP3,
  * broadcast, precise interpolant, precise artifact, SBAS, or SSR). Delegates
@@ -55732,6 +56020,20 @@ enum SidereonStatus sidereon_ephemeris_source_ref_ssr(const struct SidereonBroad
                                                       uint16_t regional_provider_id,
                                                       uint32_t size_policy,
                                                       struct SidereonEphemerisSourceRef *out);
+
+/**
+ * `sidereon_ephemeris_source_ref_ssr` with the largest age of a correction that the store
+ * takes at the time of this call (`sidereon_ssr_store_staleness_s`).
+ *
+ * Safety: as sidereon_ephemeris_source_ref_ssr.
+ */
+enum SidereonStatus sidereon_ephemeris_source_ref_ssr_with_store_staleness(const struct SidereonBroadcastEphemeris *broadcast,
+                                                                           const struct SidereonSsrCorrectionStore *store,
+                                                                           uint32_t missing_action,
+                                                                           bool allow_regional_provider,
+                                                                           uint16_t regional_provider_id,
+                                                                           uint32_t size_policy,
+                                                                           struct SidereonEphemerisSourceRef *out);
 
 /**
  * Initialize a `SidereonEphemerisSourceRefV2` with functions of the caller.
@@ -56857,10 +57159,10 @@ enum SidereonStatus sidereon_fde_solve_broadcast_v2(const struct SidereonBroadca
  * `sidereon_fde_solve_broadcast_v2` with a choice of the NeQuick-G arithmetic,
  * a `SidereonNequickGArithmetic` code. `sidereon_fde_solve_broadcast_v2` is
  * exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
- * NeQuick-G is evaluated where `inputs.galileo_nequick.present` is set, the
- * ionosphere is corrected and no SBAS grid is given. Where the ionosphere is
- * corrected without it, the fast code is refused with
- * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * NeQuick-G is evaluated where the ionosphere is corrected without an SBAS
+ * grid and the inputs or the navigation product state Galileo coefficients.
+ * Where the ionosphere is corrected without them, the fast code is refused
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_fde_solve_broadcast_v2`.
  */
@@ -56930,10 +57232,10 @@ enum SidereonStatus sidereon_fde_solve_with_source(const struct SidereonEphemeri
  * `sidereon_fde_solve_with_source` with a choice of the NeQuick-G arithmetic,
  * a `SidereonNequickGArithmetic` code. `sidereon_fde_solve_with_source` is
  * exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
- * NeQuick-G is evaluated where `inputs.galileo_nequick.present` is set, the
- * ionosphere is corrected and no SBAS grid is given. Where the ionosphere is
- * corrected without it, the fast code is refused with
- * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * NeQuick-G is evaluated where the ionosphere is corrected without an SBAS
+ * grid and the inputs or the navigation product state Galileo coefficients.
+ * Where the ionosphere is corrected without them, the fast code is refused
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_fde_solve_with_source`.
  */
@@ -59574,6 +59876,15 @@ enum SidereonStatus sidereon_galileo_nequick_g_native(double ai0,
                                                       double day_of_year,
                                                       double frequency_hz,
                                                       double *out_delay_m);
+
+/**
+ * Write the value for `galileo_nequick` that states the GPS Klobuchar set for Galileo,
+ * whatever the navigation product has. Pass it on as it is: its coefficients are a
+ * marker and not a model.
+ *
+ * Safety: out must be writable.
+ */
+enum SidereonStatus sidereon_galileo_nequick_use_gps_klobuchar(struct SidereonGalileoNequickCoeffs *out);
 
 /**
  * Return default `SidereonGapFitOptions` matching `GapFitOptions::default()`.
@@ -65280,6 +65591,15 @@ enum SidereonStatus sidereon_klobuchar_area_contains(const struct SidereonKlobuc
                                                      bool *out_contains);
 
 /**
+ * Write the GPS Klobuchar coefficients of 2004-01-01, which RTKLIB takes where it has no
+ * set. They are an average ionosphere and not that of the day. A solve takes them only
+ * where they are stated.
+ *
+ * Safety: out must be writable.
+ */
+enum SidereonStatus sidereon_klobuchar_gps_2004_01_01(struct SidereonKlobucharAlphaBeta *out);
+
+/**
  * Standalone GPS broadcast Klobuchar ionospheric group delay in native units (meters).
  *
  * `t_gps_s` is the second of the day in GPS time, not in UTC. The angles are in
@@ -67459,6 +67779,14 @@ enum SidereonStatus sidereon_ntrip_events_sourcetable(const struct SidereonNtrip
                                                       size_t index,
                                                       struct SidereonNtripSourcetable **out_table);
 
+/**
+ * Fill *out with the defaults: quality 1, 10 satellites and an HDOP of 1, at latitude,
+ * longitude and height 0, which the caller sets.
+ *
+ * Safety: out must be writable.
+ */
+enum SidereonStatus sidereon_ntrip_gga_position_init(struct SidereonNtripGgaPosition *out);
+
 enum SidereonStatus sidereon_ntrip_machine_connection_request(struct SidereonNtripMachine *machine,
                                                               struct SidereonNtripBytes **out_bytes);
 
@@ -67927,6 +68255,11 @@ enum SidereonStatus sidereon_ocean_tide_loading_rtklib(const double *station_ece
                                                        double fhr,
                                                        const struct SidereonOceanLoadingBlq *blq,
                                                        double *out_m);
+
+/**
+ * The version of a new OEM, as a null-terminated text that is never released.
+ */
+const char *sidereon_oem_default_version(void);
 
 /**
  * Release an OEM handle from a sidereon_oem_parse_* call. Passing NULL is a
@@ -68519,6 +68852,11 @@ enum SidereonStatus sidereon_omm_with_ccsds_header(const struct SidereonOmm *omm
                                                    const uint8_t *originator,
                                                    size_t originator_len,
                                                    struct SidereonOmm **out);
+
+/**
+ * The version of a new OPM, as a null-terminated text that is never released.
+ */
+const char *sidereon_opm_default_version(void);
 
 /**
  * Release an OPM handle from a sidereon_opm_parse_* call. Passing NULL is a
@@ -71121,6 +71459,18 @@ enum SidereonStatus sidereon_ppp_kinematic_update_summary_used_satellite(const s
 enum SidereonStatus sidereon_ppp_measurement_weights_equal(const struct SidereonPppMeasurementWeights *left,
                                                            const struct SidereonPppMeasurementWeights *right,
                                                            bool *out_equal);
+
+/**
+ * Write the weights for code and phase noise stated as standard deviations in metres. A
+ * weight is the inverse of the standard deviation; one that is not finite and positive is
+ * refused.
+ *
+ * Safety: out must be writable.
+ */
+enum SidereonStatus sidereon_ppp_measurement_weights_from_sigmas(double code_sigma_m,
+                                                                 double phase_sigma_m,
+                                                                 bool elevation_weighting,
+                                                                 struct SidereonPppMeasurementWeights *out);
 
 /**
  * Initialize PPP measurement weights with engine binding defaults.
@@ -75644,7 +75994,9 @@ enum SidereonStatus sidereon_rinex_obs_pseudoranges(const struct SidereonRinexOb
  *
  * With `keep_defaults` a system that no selection names keeps the codes that
  * sidereon_rinex_obs_pseudoranges uses for it; without it such a system is left out, and at
- * least one selection is required. The header does not have to declare every code.
+ * least one selection is required. A list without a code, a code twice and what is no
+ * pseudorange code of the system are refused. The header does not have to declare every
+ * code.
  *
  * Safety: as for sidereon_rinex_obs_values_with_filter; `out` points to `len`
  * SidereonRinexObsPseudorange entries or is NULL when `len` is 0.
@@ -76177,9 +76529,10 @@ enum SidereonStatus sidereon_robust_fde_solve_broadcast_v2(const struct Sidereon
  * arithmetic, a `SidereonNequickGArithmetic` code.
  * `sidereon_robust_fde_solve_broadcast_v2` is exact. An unknown code is
  * refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
- * where `inputs.galileo_nequick.present` is set, the ionosphere is corrected
- * and no SBAS grid is given. Where the ionosphere is corrected without it, the
- * fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * where the ionosphere is corrected without an SBAS grid and the inputs or the
+ * navigation product state Galileo coefficients. Where the ionosphere is
+ * corrected without them, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_robust_fde_solve_broadcast_v2`.
  */
@@ -76238,10 +76591,11 @@ enum SidereonStatus sidereon_robust_fde_solve_with_source(const struct SidereonE
  * `sidereon_robust_fde_solve_with_source` with a choice of the NeQuick-G
  * arithmetic, a `SidereonNequickGArithmetic` code.
  * `sidereon_robust_fde_solve_with_source` is exact. An unknown code is refused
- * with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
- * `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
- * SBAS grid is given. Where the ionosphere is corrected without it, the fast
- * code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
+ * ionosphere is corrected without an SBAS grid and the inputs or the
+ * navigation product state Galileo coefficients. Where the ionosphere is
+ * corrected without them, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_robust_fde_solve_with_source`.
  */
@@ -79559,8 +79913,9 @@ enum SidereonStatus sidereon_rtklib_satellite_system(size_t sat,
                                                      uint16_t *out_prn);
 
 /**
- * Fill *out with the engine's defaults: no observations, corrections off and
- * the single-frequency code.
+ * Fill *out with the engine's defaults: no observations, both corrections on
+ * and the single-frequency code. The GPS set is not stated, so a solve takes that of the
+ * navigation product.
  *
  * Safety: out must point to writable storage for a SidereonRtklibSppInputs.
  */
@@ -83359,9 +83714,9 @@ enum SidereonStatus sidereon_solve_broadcast_with_doppler_velocity_v3(const stru
  * NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
  * `sidereon_solve_broadcast_with_doppler_velocity_v3` is exact. An unknown
  * code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is
- * evaluated where `inputs.galileo_nequick.present` is set, the ionosphere is
- * corrected and no SBAS grid is given. Where the ionosphere is corrected
- * without it, the fast code is refused with
+ * evaluated where the ionosphere is corrected without an SBAS grid and the
+ * inputs or the navigation product state Galileo coefficients. Where the
+ * ionosphere is corrected without them, the fast code is refused with
  * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_solve_broadcast_with_doppler_velocity_v3`.
@@ -84203,9 +84558,10 @@ enum SidereonStatus sidereon_solve_spp_from_rinex_obs_v2(const struct SidereonBr
  * arithmetic, a `SidereonNequickGArithmetic` code.
  * `sidereon_solve_spp_from_rinex_obs_v2` is exact. An unknown code is refused
  * with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
- * options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and the
- * ionosphere correction. Where the ionosphere is corrected without it, the
- * fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * options correct the ionosphere with `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G`,
+ * or with `SIDEREON_GALILEO_IONOSPHERE_MODEL_BROADCAST` in epochs where the product
+ * has Galileo coefficients. With `SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR`
+ * the fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: handles must be live, options and policy readable or NULL, and output writable.
  */
@@ -84237,9 +84593,10 @@ enum SidereonStatus sidereon_solve_spp_from_rinex_obs_v3(const struct SidereonBr
  * arithmetic, a `SidereonNequickGArithmetic` code.
  * `sidereon_solve_spp_from_rinex_obs_v3` is exact. An unknown code is refused
  * with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
- * options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and the
- * ionosphere correction. Where the ionosphere is corrected without it, the
- * fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * options correct the ionosphere with `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G`,
+ * or with `SIDEREON_GALILEO_IONOSPHERE_MODEL_BROADCAST` in epochs where the product
+ * has Galileo coefficients. With `SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR`
+ * the fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: handles must be live, `options` and `policy` readable or NULL, and
  * `out_solutions` writable.
@@ -84309,8 +84666,10 @@ enum SidereonStatus sidereon_solve_spp_from_rinex_obs_with_source_v2(const struc
  * NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
  * `sidereon_solve_spp_from_rinex_obs_with_source_v2` is exact. An unknown code
  * is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
- * where the options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and
- * the ionosphere correction. Where the ionosphere is corrected without it, the
+ * where the options correct the ionosphere with
+ * `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G`, or with
+ * `SIDEREON_GALILEO_IONOSPHERE_MODEL_BROADCAST` in epochs where the source has
+ * Galileo coefficients. With `SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR` the
  * fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: handles must be live, `source`, `options`, and `policy` readable
@@ -84347,8 +84706,10 @@ enum SidereonStatus sidereon_solve_spp_from_rinex_obs_with_source_v3(const struc
  * NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
  * `sidereon_solve_spp_from_rinex_obs_with_source_v3` is exact. An unknown code
  * is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
- * where the options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and
- * the ionosphere correction. Where the ionosphere is corrected without it, the
+ * where the options correct the ionosphere with
+ * `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G`, or with
+ * `SIDEREON_GALILEO_IONOSPHERE_MODEL_BROADCAST` in epochs where the source has
+ * Galileo coefficients. With `SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR` the
  * fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: handles must be live, `source`, `options`, and `policy` readable
@@ -84405,6 +84766,7 @@ enum SidereonStatus sidereon_solve_spp_v3(const struct SidereonEphemerisSourceRe
 /**
  * Solve a single SPP epoch at an exact receive epoch against any ephemeris
  * source described by `SidereonEphemerisSourceRef` using `SidereonSppInputsV3`.
+ * `receive_epoch` takes the place of `t_rx_j2000_s` in `inputs`, which is not read.
  *
  * Safety: `source`, `inputs`, and `receive_epoch` must point to live/readable
  * values; `out_solution` must point to writable storage.
@@ -84418,10 +84780,11 @@ enum SidereonStatus sidereon_solve_spp_v3_at_exact_epoch(const struct SidereonEp
  * `sidereon_solve_spp_v3_at_exact_epoch` with a choice of the NeQuick-G
  * arithmetic, a `SidereonNequickGArithmetic` code.
  * `sidereon_solve_spp_v3_at_exact_epoch` is exact. An unknown code is refused
- * with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
- * `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
- * SBAS grid is given. Where the ionosphere is corrected without it, the fast
- * code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
+ * ionosphere is corrected without an SBAS grid and the inputs or the
+ * navigation product state Galileo coefficients. Where the ionosphere is
+ * corrected without them, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: `source`, `inputs`, and `receive_epoch` must point to live/readable
  * values; `out_solution` must point to writable storage.
@@ -84436,9 +84799,9 @@ enum SidereonStatus sidereon_solve_spp_v3_at_exact_epoch_with_nequick_g_arithmet
  * `sidereon_solve_spp_v3` with a choice of the NeQuick-G arithmetic, a
  * `SidereonNequickGArithmetic` code. `sidereon_solve_spp_v3` is exact. An
  * unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G
- * is evaluated where `inputs.galileo_nequick.present` is set, the ionosphere
- * is corrected and no SBAS grid is given. Where the ionosphere is corrected
- * without it, the fast code is refused with
+ * is evaluated where the ionosphere is corrected without an SBAS grid and the
+ * inputs or the navigation product state Galileo coefficients. Where the
+ * ionosphere is corrected without them, the fast code is refused with
  * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_solve_spp_v3`.
@@ -84547,9 +84910,10 @@ enum SidereonStatus sidereon_solve_spp_with_placement_pseudoranges(const struct 
  * NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
  * `sidereon_solve_spp_with_placement_pseudoranges` is exact. An unknown code
  * is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
- * where `inputs.galileo_nequick.present` is set, the ionosphere is corrected
- * and no SBAS grid is given. Where the ionosphere is corrected without it, the
- * fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * where the ionosphere is corrected without an SBAS grid and the inputs or the
+ * navigation product state Galileo coefficients. Where the ionosphere is
+ * corrected without them, the fast code is refused with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: as `sidereon_solve_spp_with_placement_pseudoranges`.
  */
@@ -84643,10 +85007,10 @@ enum SidereonStatus sidereon_solve_static_position_broadcast_v3(const struct Sid
  * arithmetic, a `SidereonNequickGArithmetic` code.
  * `sidereon_solve_static_position_broadcast_v3` is exact. An unknown code is
  * refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every
- * epoch. NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
- * corrects the ionosphere and has no SBAS grid. Where the ionosphere is
- * corrected without it, the fast code is refused with
- * `SIDEREON_STATUS_INVALID_ARGUMENT`.
+ * epoch. NeQuick-G is evaluated where an epoch corrects the ionosphere without
+ * an SBAS grid and its inputs or the navigation product state Galileo
+ * coefficients. Where the ionosphere is corrected without them, the fast code
+ * is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
  *
  * Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
  * entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -85451,9 +85815,6 @@ enum SidereonStatus sidereon_sp3_comment(const struct SidereonSp3 *sp3,
 enum SidereonStatus sidereon_sp3_comment_count(const struct SidereonSp3 *sp3, size_t *out_count);
 
 /**
- * Initialize SP3 merge options with engine defaults.
- *
- * Safety: out_options must point to a SidereonSp3MergeOptions.
  * Fill *out_options with sidereon-core's ContinuityOptions::for_orbit_class:
  * the class speed bound, the hold-out residual tolerance that follows the orbit
  * (residual_tolerance_enabled 2) and the default gap threshold. orbit_class is a SidereonSp3OrbitClass value.
@@ -86274,7 +86635,20 @@ enum SidereonStatus sidereon_sp3_merge_input_identity_v2(const struct SidereonSp
                                                          const struct SidereonSp3OrbitResidualTolerance *verify_orbit_tolerance,
                                                          struct SidereonSp3MergeInputIdentity **out_identity);
 
+/**
+ * Initialize SP3 merge options with engine defaults.
+ *
+ * Safety: out_options must point to a SidereonSp3MergeOptions.
+ */
 enum SidereonStatus sidereon_sp3_merge_options_init(struct SidereonSp3MergeOptions *out_options);
+
+/**
+ * Refuse the options that sidereon_sp3_merge refuses, without the products: a caller
+ * who fetches them can check the options first.
+ *
+ * Safety: options must point to an initialized SidereonSp3MergeOptions.
+ */
+enum SidereonStatus sidereon_sp3_merge_options_validate(const struct SidereonSp3MergeOptions *options);
 
 /**
  * Copy the agreement statistics of every accepted cell, in output (epoch,
@@ -87957,7 +88331,7 @@ enum SidereonStatus sidereon_spp_inputs_from_rinex_obs_with_source_v3(const stru
                                                                       struct SidereonRinexSppInputs **out_inputs);
 
 /**
- * Assemble MSM messages using RINEX 3.05 signal priorities. Mapped messages
+ * Assemble MSM messages with the default signal priorities for RTCM. Mapped messages
  * are grouped by reference station, system, and epoch tag in stream order.
  * UTC mappings accept valid positive leap seconds and refuse skipped labels.
  * Release with sidereon_rinex_spp_inputs_free.
@@ -88021,9 +88395,11 @@ enum SidereonStatus sidereon_spp_inputs_init(struct SidereonSppInputs *out_input
 
 /**
  * `sidereon_spp_inputs_init` for a solve with the corrections of an SBAS GEO.
- * Writes `t_rx_j2000_s` and switches the ionosphere correction on where the store
- * has a usable grid of the GEO at that time, which is part of the corrections the
- * GEO broadcasts. A value set afterwards applies as it is.
+ * Writes `t_rx_j2000_s`. The ionosphere correction is on, as `sidereon_spp_inputs_init`
+ * has it: with the grid of the GEO where the inputs of the solve state it
+ * (`sidereon_sbas_store_iono_grid`), otherwise with the coefficients of the navigation
+ * product. `sidereon_sbas_store_has_usable_iono_grid` tells whether the store has a
+ * usable grid at that time. A value set afterwards applies as it is.
  *
  * Safety: `store` must be a live handle; `geo_sat_id` must be a bounded
  * null-terminated satellite token; `out_inputs` must point to writable storage for
@@ -88116,6 +88492,19 @@ void sidereon_spp_solution_free(struct SidereonSppSolution *sol);
 enum SidereonStatus sidereon_spp_solution_geodetic(const struct SidereonSppSolution *sol,
                                                    struct SidereonGeodetic *out_geodetic,
                                                    bool *out_present);
+
+/**
+ * Copy the ionosphere model of every used system of a position solution, in the order of
+ * the used satellites. The list is empty where the solve did not correct the ionosphere.
+ *
+ * Safety: solution must be a live handle; out must point to len entries, or be NULL
+ * with len 0 for a size query; out_written and out_required must be writable.
+ */
+enum SidereonStatus sidereon_spp_solution_ionosphere_models(const struct SidereonSppSolution *solution,
+                                                            struct SidereonSystemIonosphere *out,
+                                                            size_t len,
+                                                            size_t *out_written,
+                                                            size_t *out_required);
 
 /**
  * Copy solver metadata into *out_metadata.
@@ -88872,8 +89261,27 @@ enum SidereonStatus sidereon_ssr_store_query_phase_bias(const struct SidereonSsr
                                                         struct SidereonSsrBiasQueryResult *out,
                                                         struct SidereonSsrPhaseContinuityToken **out_token);
 
+/**
+ * Set the largest age of a correction that the store takes, seconds, also for its VTEC
+ * models. A value that is negative or no number is refused.
+ *
+ * Safety: store must be a live handle that no other call uses meanwhile.
+ */
+enum SidereonStatus sidereon_ssr_store_set_staleness_s(struct SidereonSsrCorrectionStore *store,
+                                                       double staleness_s);
+
 enum SidereonStatus sidereon_ssr_store_set_vtec_max_age(struct SidereonSsrCorrectionStore *store,
                                                         double max_age_s);
+
+/**
+ * The largest age of a correction that the store takes, seconds. The functions with an
+ * argument `staleness_s` take this value there to follow the store. It is infinite for a
+ * store that takes corrections of any age.
+ *
+ * Safety: store must be a live handle; out must be writable.
+ */
+enum SidereonStatus sidereon_ssr_store_staleness_s(const struct SidereonSsrCorrectionStore *store,
+                                                   double *out);
 
 enum SidereonStatus sidereon_ssr_store_ura_index(const struct SidereonSsrCorrectionStore *store,
                                                  const char *sat_id,
@@ -88937,6 +89345,12 @@ struct SidereonStalenessPolicy sidereon_staleness_policy_default(void);
  * A staleness policy with a cap expressed in seconds.
  */
 struct SidereonStalenessPolicy sidereon_staleness_policy_seconds(double seconds);
+
+/**
+ * The range in kilometres that standard magnitudes of satellites refer to: the usual
+ * `reference_range_km` of sidereon_satellite_visual_magnitude.
+ */
+double sidereon_standard_magnitude_range_km(void);
 
 /**
  * Copy an initial-state parameter name in covariance order. The UTF-8 name
@@ -89724,6 +90138,11 @@ enum SidereonStatus sidereon_tdm_comments(const struct SidereonTdm *tdm,
 enum SidereonStatus sidereon_tdm_create(const uint8_t *version,
                                         size_t version_len,
                                         struct SidereonTdm **out_tdm);
+
+/**
+ * The version of a new TDM, as a null-terminated text that is never released.
+ */
+const char *sidereon_tdm_default_version(void);
 
 /**
  * Copy one departure as UTF-8 JSON containing its kind, typed fields, and message.
@@ -92667,6 +93086,16 @@ enum SidereonStatus sidereon_utc_to_tai_jd(double part1, double part2, double *o
  */
 enum SidereonStatus sidereon_validate_receiver_solution(const struct SidereonSppSolution *solution,
                                                         const struct SidereonSolutionValidationOptions *options);
+
+/**
+ * Apply the plausibility checks of sidereon_validate_receiver_solution to the values of a
+ * solution whose handle is no longer there. The status and the error are the same.
+ *
+ * Safety: values must point to a SidereonSolutionValues with residual_count residuals;
+ * options must point to a SidereonSolutionValidationOptions.
+ */
+enum SidereonStatus sidereon_validate_solution_values(const struct SidereonSolutionValues *values,
+                                                      const struct SidereonSolutionValidationOptions *options);
 
 /**
  * Compute the elapsed TT seconds for the requested absolute TDB epoch.

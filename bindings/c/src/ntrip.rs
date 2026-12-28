@@ -90,15 +90,47 @@ pub struct SidereonNtripConfig {
     pub gga_interval_s: f64,
 }
 
+/// Position that a client sends to a caster. Fill it with
+/// sidereon_ntrip_gga_position_init and set the place: a struct filled with zeros sends
+/// quality 0, no fix, with 0 satellites, on which a caster may give no stream.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonNtripGgaPosition {
+    /// Latitude, degrees.
     pub lat_deg: f64,
+    /// Longitude, degrees, positive east.
     pub lon_deg: f64,
+    /// Height, metres.
     pub height_m: f64,
+    /// Fix quality of the GGA sentence.
     pub fix_quality: u8,
+    /// Number of satellites in use.
     pub num_satellites: u8,
+    /// Horizontal dilution of precision.
     pub hdop: f64,
+}
+
+/// Fill *out with the defaults: quality 1, 10 satellites and an HDOP of 1, at latitude,
+/// longitude and height 0, which the caller sets.
+///
+/// Safety: out must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ntrip_gga_position_init(
+    out: *mut SidereonNtripGgaPosition,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ntrip_gga_position_init";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let defaults = sidereon_core::ntrip::GgaPosition::default();
+        c_try!(require_uninit_out(out, OP, "out")).write(SidereonNtripGgaPosition {
+            lat_deg: defaults.lat_deg,
+            lon_deg: defaults.lon_deg,
+            height_m: defaults.height_m,
+            fix_quality: defaults.fix_quality,
+            num_satellites: defaults.num_satellites,
+            hdop: defaults.hdop,
+        });
+        SidereonStatus::Ok
+    })
 }
 
 #[repr(C)]

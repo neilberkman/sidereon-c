@@ -533,6 +533,66 @@ static bool policy_options(Case *self, struct SidereonSppSolvePolicy *out) {
     return gdop || pdop;
 }
 
+static const Choice systems[] = {
+    {"G", SIDEREON_GNSS_SYSTEM_GPS},     {"R", SIDEREON_GNSS_SYSTEM_GLONASS},
+    {"E", SIDEREON_GNSS_SYSTEM_GALILEO}, {"C", SIDEREON_GNSS_SYSTEM_BEI_DOU},
+    {"J", SIDEREON_GNSS_SYSTEM_QZSS},    {"I", SIDEREON_GNSS_SYSTEM_NAVIC},
+    {"S", SIDEREON_GNSS_SYSTEM_SBAS},
+};
+
+static uint32_t system_code(Case *self, const char *letter) {
+    for (size_t i = 0; i < sizeof systems / sizeof systems[0]; i++) {
+        if (strcmp(systems[i].label, letter) == 0) {
+            return systems[i].code;
+        }
+    }
+    json_die("%s: no system %s", self->id, letter);
+    return 0;
+}
+
+static const char *letter_of_system(Case *self, uint32_t code) {
+    for (size_t i = 0; i < sizeof systems / sizeof systems[0]; i++) {
+        if (systems[i].code == code) {
+            return systems[i].label;
+        }
+    }
+    json_die("%s: system %u has no letter", self->id, code);
+    return NULL;
+}
+
+/* The model that corrected each used system, by the letter of the system. */
+static Json *ionosphere_models(Case *self, const struct SidereonSppSolution *solution) {
+    static const Choice models[] = {
+        {"gps_klobuchar", SIDEREON_APPLIED_IONOSPHERE_GPS_KLOBUCHAR},
+        {"beidou_klobuchar", SIDEREON_APPLIED_IONOSPHERE_BEIDOU_KLOBUCHAR},
+        {"nequick_g", SIDEREON_APPLIED_IONOSPHERE_NEQUICK_G},
+        {"qzss_wide_area_klobuchar", SIDEREON_APPLIED_IONOSPHERE_QZSS_WIDE_AREA_KLOBUCHAR},
+        {"qzss_japan_area_klobuchar", SIDEREON_APPLIED_IONOSPHERE_QZSS_JAPAN_AREA_KLOBUCHAR},
+        {"navic_klobuchar", SIDEREON_APPLIED_IONOSPHERE_NAVIC_KLOBUCHAR},
+        {"sbas_grid", SIDEREON_APPLIED_IONOSPHERE_SBAS_GRID},
+    };
+    struct SidereonSystemIonosphere rows[MAX_ROWS];
+    size_t count = 0;
+    size_t required = 0;
+    Json *out = json_new(J_OBJECT);
+    must(self, sidereon_spp_solution_ionosphere_models(solution, rows, MAX_ROWS, &count,
+                                                       &required));
+    for (size_t i = 0; i < count; i++) {
+        const char *letter = letter_of_system(self, rows[i].system);
+        const char *model = NULL;
+        for (size_t j = 0; j < sizeof models / sizeof models[0]; j++) {
+            if (models[j].code == rows[i].model) {
+                model = models[j].label;
+            }
+        }
+        if (model == NULL) {
+            json_die("%s: ionosphere model %u is not known", self->id, rows[i].model);
+        }
+        json_append(out, letter, json_of_text(model));
+    }
+    return out;
+}
+
 /* Reads the solution results and frees the solution. */
 static void solution_values(Case *self, struct SidereonSppSolution *solution) {
     double position[3];
@@ -574,6 +634,7 @@ static void solution_values(Case *self, struct SidereonSppSolution *solution) {
     must(self, sidereon_spp_solution_metadata(solution, &metadata));
     case_value(self, "converged", json_of_bool(metadata.converged));
     case_value(self, "ionosphere_applied", json_of_bool(metadata.ionosphere_applied));
+    case_value(self, "ionosphere_models", ionosphere_models(self, solution));
     case_value(self, "troposphere_applied", json_of_bool(metadata.troposphere_applied));
     case_value(self, "redundancy", json_of_integer(metadata.redundancy));
     if (sidereon_spp_solution_dop(solution, &dop) == SIDEREON_STATUS_OK) {
@@ -809,6 +870,13 @@ static bool row_inputs(Case *self, const Json *epoch, RowInputs *out) {
         inputs->galileo_nequick =
             (struct SidereonGalileoNequickCoeffs){true, nequick[0], nequick[1], nequick[2]};
     }
+    const char *galileo = take_text(self, self->options, "galileo_ionosphere");
+    if (galileo != NULL) {
+        if (strcmp(galileo, "gps_klobuchar") != 0) {
+            json_die("%s: galileo_ionosphere has no value %s for rows", self->id, galileo);
+        }
+        must(self, sidereon_galileo_nequick_use_gps_klobuchar(&inputs->galileo_nequick));
+    }
     const Json *channels = take_kind(self, self->options, "glonass_channels", J_ARRAY);
     for (const Json *item = channels != NULL ? channels->first : NULL; item != NULL;
          item = item->next) {
@@ -1005,6 +1073,30 @@ static void dop_from_line_of_sight(Case *self) {
     case_value(self, "tdop", json_of_f64(dop.tdop));
 }
 
+static enum SidereonStatus pseudoranges_of_signals(Case *self,
+                                                   const struct SidereonRinexObs *observations,
+                                                   size_t epoch_index, const Json *signals,
+                                                   struct SidereonRinexObsPseudorange *rows,
+                                                   size_t *count, size_t *required) {
+    struct SidereonRinexObsCodeSelection selections[sizeof systems / sizeof systems[0]];
+    size_t selected = 0;
+    for (const Json *item = signals->first; item != NULL; item = item->next) {
+        const Json *list = take_kind(self, signals, item->key, J_ARRAY);
+        const char **codes = json_alloc(MAX_ROWS * sizeof *codes);
+        if (selected == sizeof systems / sizeof systems[0]) {
+            json_die("%s: too many systems", self->id);
+        }
+        selections[selected++] = (struct SidereonRinexObsCodeSelection){
+            system_code(self, item->key), codes, texts(self, list, codes)};
+    }
+    enum SidereonStatus status = sidereon_rinex_obs_pseudoranges_with_policy(
+        observations, epoch_index, selections, selected, true, rows, MAX_ROWS, count, required);
+    for (size_t i = 0; i < selected; i++) {
+        free((void *)selections[i].codes);
+    }
+    return status;
+}
+
 static void rinex_obs_pseudoranges(Case *self) {
     int64_t epoch_index = 0;
     size_t epochs = 0;
@@ -1014,8 +1106,13 @@ static void rinex_obs_pseudoranges(Case *self) {
         size_t count = 0;
         size_t required = 0;
         must(self, sidereon_rinex_obs_epoch_count(observations, &epochs));
-        enum SidereonStatus status = sidereon_rinex_obs_pseudoranges(
-            observations, (size_t)epoch_index, rows, MAX_ROWS, &count, &required);
+        const Json *signals = take_kind(self, self->options, "signals", J_OBJECT);
+        enum SidereonStatus status =
+            signals != NULL
+                ? pseudoranges_of_signals(self, observations, (size_t)epoch_index, signals, rows,
+                                          &count, &required)
+                : sidereon_rinex_obs_pseudoranges(observations, (size_t)epoch_index, rows,
+                                                  MAX_ROWS, &count, &required);
         if (status == SIDEREON_STATUS_OK) {
             Json *satellites = json_new(J_ARRAY);
             Json *ranges = json_new(J_ARRAY);
@@ -1027,6 +1124,8 @@ static void rinex_obs_pseudoranges(Case *self) {
             case_value(self, "pseudoranges_m", ranges);
         } else if ((size_t)epoch_index >= epochs) {
             no_such_epoch(self);
+        } else if (signals != NULL && status == SIDEREON_STATUS_INVALID_ARGUMENT) {
+            case_error(self, "invalid_input", "signals");
         } else {
             refuse(self, status, "no_solution");
         }
@@ -1157,11 +1256,24 @@ static void raim_check(Case *self) {
     must(self, sidereon_fde_options_init(&defaults));
     take_double(self, self->options, "p_fa", &defaults.p_fa);
     TAKE_CHOICE(self, self->options, "weights", weights, &defaults.weights_mode);
+    struct SidereonFdeRaimWeight stated[MAX_ROWS];
+    size_t stated_count = 0;
+    const Json *by_satellite = take_kind(self, self->options, "satellite_weights", J_OBJECT);
+    if (by_satellite != NULL) {
+        defaults.weights_mode = SIDEREON_RAIM_WEIGHTS_MODE_BY_SATELLITE;
+        for (Json *item = by_satellite->first; item != NULL; item = item->next) {
+            if (stated_count == MAX_ROWS || item->key == NULL) {
+                json_die("%s: at most %d weights by satellite are expected", self->id, MAX_ROWS);
+            }
+            stated[stated_count].sat_id = item->key;
+            take_double(self, by_satellite, item->key, &stated[stated_count++].weight);
+        }
+    }
     defaults.n_systems_enabled =
         take_integer(self, self->options, "system_count", &defaults.n_systems);
     enum SidereonStatus status = sidereon_raim(
         satellites, residuals, has_variances ? variances : NULL, count, defaults.p_fa,
-        defaults.weights_mode, NULL, 0, defaults.n_systems_enabled, defaults.n_systems, &result);
+        defaults.weights_mode, stated_count > 0 ? stated : NULL, stated_count, defaults.n_systems_enabled, defaults.n_systems, &result);
     if (status != SIDEREON_STATUS_OK) {
         case_error(self, kind_of_status(status, "no_solution"), quality_field());
         return;
@@ -1174,6 +1286,67 @@ static void raim_check(Case *self) {
     case_value(self, "testable", json_of_bool(result.testable));
     case_value(self, "worst_satellite",
                result.has_worst_sat ? json_of_text(result.worst_sat) : json_new(J_NULL));
+}
+
+static void quality_check_solution(Case *self) {
+    struct SidereonSolutionValues values = {0};
+    struct SidereonSolutionValidationOptions options;
+    double residuals[MAX_ROWS];
+    if (!need_doubles(self, self->input, "position_m", values.position_ecef_m, 3) ||
+        !need_series(self, "residuals_m", residuals, &values.residual_count)) {
+        return;
+    }
+    values.residuals_m = residuals;
+    values.has_pdop = take_double(self, self->input, "pdop", &values.pdop);
+    values.has_single_clock_gdop =
+        take_double(self, self->input, "gdop", &values.single_clock_gdop);
+    must(self, sidereon_solution_validation_options_init(&options));
+    if (take_double(self, self->options, "max_pdop", &options.max_pdop)) {
+        options.has_max_pdop = true;
+    }
+    if (take_double(self, self->options, "max_gdop", &options.max_gdop)) {
+        options.has_max_gdop = true;
+    }
+    if (sidereon_validate_solution_values(&values, &options) == SIDEREON_STATUS_OK) {
+        case_value(self, "accepted", json_of_bool(true));
+    } else {
+        case_error(self, "no_solution", NULL);
+    }
+}
+
+static void almanac_seasons(Case *self) {
+    static const char *const names[] = {
+        [SIDEREON_SEASON_KIND_MARCH_EQUINOX] = "march_equinox",
+        [SIDEREON_SEASON_KIND_JUNE_SOLSTICE] = "june_solstice",
+        [SIDEREON_SEASON_KIND_SEPTEMBER_EQUINOX] = "september_equinox",
+        [SIDEREON_SEASON_KIND_DECEMBER_SOLSTICE] = "december_solstice",
+    };
+    struct SidereonAlmanacSearchDefaults search = sidereon_almanac_search_defaults();
+    struct SidereonSeasonEvent rows[MAX_ROWS];
+    int64_t start = 0;
+    int64_t end = 0;
+    size_t count = 0;
+    size_t required = 0;
+    if (!need_unix_us(self, "start", &start) || !need_unix_us(self, "end", &end)) {
+        return;
+    }
+    take_double(self, self->options, "step_s", &search.step_seconds);
+    take_double(self, self->options, "time_tolerance_s", &search.time_tolerance_seconds);
+    enum SidereonStatus status =
+        sidereon_almanac_seasons(NULL, start, end, search.step_seconds,
+                                 search.time_tolerance_seconds, rows, MAX_ROWS, &count, &required);
+    if (status != SIDEREON_STATUS_OK) {
+        refuse_recorded(self, status, "no_solution");
+        return;
+    }
+    Json *kinds = json_new(J_ARRAY);
+    Json *times = json_new(J_ARRAY);
+    for (size_t i = 0; i < count; i++) {
+        json_append(kinds, NULL, json_of_text(names[rows[i].kind]));
+        json_append(times, NULL, json_of_integer(rows[i].time_unix_us));
+    }
+    case_value(self, "kinds", kinds);
+    case_value(self, "times_unix_us", times);
 }
 
 static void raim_chi2_inv(Case *self) {
@@ -1313,22 +1486,6 @@ static void sp3_position(Case *self) {
         }
     }
     sidereon_sp3_free(product);
-}
-
-static uint32_t system_code(Case *self, const char *letter) {
-    static const Choice systems[] = {
-        {"G", SIDEREON_GNSS_SYSTEM_GPS},     {"R", SIDEREON_GNSS_SYSTEM_GLONASS},
-        {"E", SIDEREON_GNSS_SYSTEM_GALILEO}, {"C", SIDEREON_GNSS_SYSTEM_BEI_DOU},
-        {"J", SIDEREON_GNSS_SYSTEM_QZSS},    {"I", SIDEREON_GNSS_SYSTEM_NAVIC},
-        {"S", SIDEREON_GNSS_SYSTEM_SBAS},
-    };
-    for (size_t i = 0; i < sizeof systems / sizeof systems[0]; i++) {
-        if (strcmp(systems[i].label, letter) == 0) {
-            return systems[i].code;
-        }
-    }
-    json_die("%s: no system %s", self->id, letter);
-    return 0;
 }
 
 static bool merge_options(Case *self, struct SidereonSp3MergeOptions *out, uint32_t *systems) {
@@ -1731,24 +1888,24 @@ static void ionosphere_klobuchar_delay(Case *self) {
     delay_value(self, status, delay);
 }
 
-/* The C function takes the time as the second of the day and the day of the year. The
- * model reads them on the scale the time is stated in, so nothing is converted. */
 static void ionosphere_galileo_nequick_delay(Case *self) {
     Ray ray;
     double coefficients[3];
     struct SidereonClockEpoch time;
-    double second_of_day = 0.0;
-    double day_of_year = 0.0;
+    struct SidereonBroadcastIonosphereModel model = {0};
     double delay = 0.0;
     if (!need_ray(self, &ray) ||
         !need_doubles(self, self->input, "coefficients", coefficients, 3) ||
         !need_time(self, "time", &time)) {
         return;
     }
-    day_fields(self, &time, &second_of_day, &day_of_year);
-    enum SidereonStatus status = sidereon_galileo_nequick_g_native(
-        coefficients[0], coefficients[1], coefficients[2], ray.latitude_deg, ray.longitude_deg,
-        ray.elevation_deg, second_of_day, day_of_year, ray.frequency_hz, &delay);
+    const struct SidereonGeodetic receiver = {ray.latitude_deg * DEGREE,
+                                              ray.longitude_deg * DEGREE, 0.0};
+    model.galileo_nequick = (struct SidereonGalileoNequickCoeffs){
+        true, coefficients[0], coefficients[1], coefficients[2]};
+    enum SidereonStatus status = sidereon_broadcast_ionosphere_delay_m(
+        &receiver, ray.elevation_deg * DEGREE, ray.azimuth_deg * DEGREE, &time, ray.frequency_hz,
+        &model, &delay);
     delay_value(self, status, delay);
 }
 
@@ -2013,6 +2170,7 @@ static void propagation_covariance(Case *self) {
 #define CONTENT "file text "
 #define TIME "civil second scale "
 #define UTC_TIME "unix_us scale "
+#define SYSTEMS "G R E C J I S"
 
 typedef struct {
     const char *call;
@@ -2040,19 +2198,19 @@ static const AdapterEntry adapters[] = {
      "relative_humidity troposphere_model robust huber_k scale_floor_m "
      "max_outer outer_tol_m initial_position_m max_pdop max_gdop klobuchar "
      "beidou_klobuchar alpha beta galileo_nequick glonass_channels slot "
-     "channel"},
+     "channel galileo_ionosphere"},
     {"static.solve", static_solve,
      CONTENT TIME "navigation epochs time observations satellite pseudorange_m",
      "ionosphere troposphere weather pressure_hpa temperature_k "
      "relative_humidity troposphere_model robust huber_k scale_floor_m "
      "max_outer outer_tol_m initial_position_m klobuchar beidou_klobuchar "
-     "alpha beta galileo_nequick glonass_channels slot channel"},
+     "alpha beta galileo_nequick galileo_ionosphere glonass_channels slot channel"},
     {"dop.from_line_of_sight", dop_from_line_of_sight,
      "lines_of_sight weights latitude_deg longitude_deg",
      ""},
     {"rinex_obs.pseudoranges", rinex_obs_pseudoranges,
      CONTENT "observations epoch_index",
-     ""},
+     "signals " SYSTEMS},
     {"combinations.ionosphere_free", combinations_ionosphere_free,
      "observation_1_m observation_2_m frequency_1_hz frequency_2_hz",
      ""},
@@ -2062,7 +2220,7 @@ static const AdapterEntry adapters[] = {
      "relative_humidity troposphere_model robust huber_k scale_floor_m "
      "max_outer outer_tol_m initial_position_m max_pdop max_gdop klobuchar "
      "beidou_klobuchar alpha beta galileo_nequick glonass_channels slot "
-     "channel p_fa max_exclusions max_exclusion_rms_m"},
+     "channel galileo_ionosphere p_fa max_exclusions max_exclusion_rms_m"},
     {"velocity.solve_doppler", velocity_solve_doppler,
      CONTENT TIME "navigation time receiver_position_m observations satellite doppler_hz "
      "carrier_hz satellite_clock_drift_s_s",
@@ -2072,7 +2230,13 @@ static const AdapterEntry adapters[] = {
      ""},
     {"raim.check", raim_check,
      "satellites residuals_m variances_m2",
-     "p_fa weights system_count"},
+     "p_fa weights satellite_weights system_count G01 G02 G03 G04 G05 G06"},
+    {"quality.check_solution", quality_check_solution,
+     "position_m residuals_m pdop gdop",
+     "max_pdop max_gdop"},
+    {"almanac.seasons", almanac_seasons,
+     UTC_TIME "start end",
+     "step_s time_tolerance_s"},
     {"raim.chi2_inv", raim_chi2_inv,
      "probability degrees_of_freedom",
      ""},

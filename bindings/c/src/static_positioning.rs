@@ -43,8 +43,9 @@ pub const SIDEREON_STATIC_POSITION_EPOCH_V3_ABI_VERSION: u32 = 1;
 /// not count for the troposphere model, nor one without a QZSS pseudorange for the QZSS
 /// clock. Robust reweighting is stated in the solve options only;
 /// `inputs.base.robust_enabled` is refused. The start is
-/// `SidereonStaticPositionOptions.initial_position_m`; of `inputs.base.base.initial_guess`
-/// only the clock is read.
+/// `SidereonStaticPositionOptions.initial_position_m`, and the position in
+/// `inputs.base.base.initial_guess` of the first epoch where that is zero. Of the other
+/// epochs only the clock of `initial_guess` is read.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonStaticPositionEpochV3 {
@@ -90,7 +91,9 @@ pub unsafe extern "C" fn sidereon_static_position_epoch_v3_init(
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonStaticPositionOptions {
-    /// Initial shared receiver ECEF position in meters.
+    /// Initial shared receiver ECEF position in meters. Zeros, as the init functions write
+    /// them, state none: the solve starts at the position of the first epoch's
+    /// `initial_guess`.
     pub initial_position_m: [f64; 3],
     /// Whether to include the geodetic position in the result. The init functions
     /// set it; in a struct filled with zeros it is false.
@@ -663,10 +666,10 @@ pub unsafe extern "C" fn sidereon_solve_static_position_broadcast_v3(
 /// arithmetic, a `SidereonNequickGArithmetic` code.
 /// `sidereon_solve_static_position_broadcast_v3` is exact. An unknown code is
 /// refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The choice holds for every
-/// epoch. NeQuick-G is evaluated where an epoch has `galileo_nequick.present`,
-/// corrects the ionosphere and has no SBAS grid. Where the ionosphere is
-/// corrected without it, the fast code is refused with
-/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// epoch. NeQuick-G is evaluated where an epoch corrects the ionosphere without
+/// an SBAS grid and its inputs or the navigation product state Galileo
+/// coefficients. Where the ionosphere is corrected without them, the fast code
+/// is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: `broadcast` must be a live handle; `epochs` points to `epoch_count`
 /// entries or is NULL when `epoch_count == 0`; `options` may be NULL;
@@ -788,6 +791,7 @@ pub(crate) unsafe fn solve_static_position_v3_common<E: EphemerisSource + ?Sized
         out_error,
         nequick_g_arithmetic_from_c(fn_name, nequick_g_arithmetic)
     ));
+    let plain_source = source;
     let source = NequickGArithmeticSource::new(source, arithmetic);
     let solve_options = match options.as_ref() {
         Some(value) => {
@@ -824,7 +828,12 @@ pub(crate) unsafe fn solve_static_position_v3_common<E: EphemerisSource + ?Sized
             epochs.iter().map(|epoch| {
                 (
                     epoch.corrections.ionosphere,
-                    epoch.galileo_nequick.is_some() && epoch.sbas_iono.is_none(),
+                    epoch.sbas_iono.is_none()
+                        && crate::spp::takes_nequick_g(
+                            plain_source,
+                            epoch.galileo_nequick,
+                            epoch.t_rx_j2000_s,
+                        ),
                 )
             })
         )
@@ -1653,6 +1662,16 @@ impl<'a> StaticSharedSettings<'a> {
     }
 }
 
+/// The options with the initial guess of the first epoch as the start where they state
+/// none.
+fn with_start(options: CoreStaticSolveOptions, guess: Option<[f64; 4]>) -> CoreStaticSolveOptions {
+    let first = guess.map(|initial_guess| SolveInputs {
+        initial_guess,
+        ..SolveInputs::default()
+    });
+    options.with_start_of_first_epoch(first.as_slice())
+}
+
 unsafe fn static_epochs_from_c(
     fn_name: &str,
     epochs: *const SidereonStaticPositionEpoch,
@@ -1661,6 +1680,7 @@ unsafe fn static_epochs_from_c(
 ) -> Result<(Vec<CoreStaticEpoch>, CoreStaticSolveOptions), SidereonStatus> {
     let raw = require_slice(epochs, epoch_count, fn_name, "epochs")?;
     let mut out = Vec::with_capacity(raw.len());
+    let mut start = None;
     let mut shared = StaticSharedSettings::new(fn_name, &options);
     for (idx, epoch) in raw.iter().enumerate() {
         shared.reject_robust(idx, &epoch.inputs)?;
@@ -1680,11 +1700,12 @@ unsafe fn static_epochs_from_c(
             epoch.weight_count,
             epoch.inputs.base.observation_count,
         )?;
+        start.get_or_insert(solve_inputs.initial_guess);
         let mut core_epoch = CoreStaticEpoch::from_solve_inputs(solve_inputs);
         core_epoch.weights = weights;
         out.push(core_epoch);
     }
-    let options = shared.apply(options, &out)?;
+    let options = shared.apply(with_start(options, start), &out)?;
     Ok((out, options))
 }
 
@@ -1714,6 +1735,7 @@ unsafe fn static_epochs_v3_from_c(
 ) -> Result<(Vec<CoreStaticEpoch>, CoreStaticSolveOptions), SidereonStatus> {
     let raw = require_slice(epochs, epoch_count, fn_name, "epochs")?;
     let mut out = Vec::with_capacity(raw.len());
+    let mut start = None;
     let mut shared = StaticSharedSettings::new(fn_name, &solve_options);
     for (idx, epoch) in raw.iter().enumerate() {
         if epoch.abi_version != SIDEREON_STATIC_POSITION_EPOCH_V3_ABI_VERSION {
@@ -1734,11 +1756,12 @@ unsafe fn static_epochs_v3_from_c(
             epoch.weight_count,
             epoch.inputs.base.base.observation_count,
         )?;
+        start.get_or_insert(solve_inputs.initial_guess);
         let mut core_epoch = CoreStaticEpoch::from_solve_inputs(solve_inputs);
         core_epoch.weights = weights;
         out.push(core_epoch);
     }
-    let options = shared.apply(solve_options, &out)?;
+    let options = shared.apply(with_start(solve_options, start), &out)?;
     Ok((out, options))
 }
 
@@ -2763,6 +2786,8 @@ mod tests {
             ep.inputs.base.base.day_of_year = 176.0;
             ep.inputs.base.base.ionosphere = true;
             ep.inputs.base.base.troposphere = true;
+            ep.inputs.base.base.klobuchar_alpha = KlobucharCoeffs::GPS_2004_01_01.alpha;
+            ep.inputs.base.base.klobuchar_beta = KlobucharCoeffs::GPS_2004_01_01.beta;
             ep.inputs.galileo_nequick = SidereonGalileoNequickCoeffs {
                 present: true,
                 ai0: 63.7,
@@ -2790,6 +2815,7 @@ mod tests {
                     ionosphere: true,
                     troposphere: true,
                 },
+                klobuchar: KlobucharCoeffs::GPS_2004_01_01,
                 galileo_nequick: Some(GalileoNequickCoeffs {
                     ai0: 63.7,
                     ai1: 0.0,
@@ -2878,6 +2904,7 @@ mod tests {
             bc_ep.inputs.galileo_nequick.present = false;
             let core_bc_si = SolveInputs {
                 observations: bc_obs,
+                corrections: Corrections::NONE,
                 t_rx_j2000_s: t_rx_bc,
                 t_rx_second_of_day_s: 3600.0,
                 day_of_year: 176.0,
