@@ -246,6 +246,11 @@ static void refuse_described(Case *self, const Json *error, const char *otherwis
         {"unsupported", "unsupported", NULL},
         {"invalid_precision", "invalid_input", "fractional_digits"},
         {"undefined_frame", "no_solution", NULL},
+        {"degenerate_geometry_rank_deficient", "no_solution", NULL},
+        {"degenerate_geometry_gdop", "no_solution", NULL},
+        {"degenerate_geometry_pdop", "no_solution", NULL},
+        {"implausible_position", "no_solution", NULL},
+        {"no_convergence", "no_solution", NULL},
         {"invalid_input", "invalid_input", NULL},
         {"ut1_outside_coverage", "unsupported", NULL},
     };
@@ -1308,11 +1313,12 @@ static void quality_check_solution(Case *self) {
     if (take_double(self, self->options, "max_gdop", &options.max_gdop)) {
         options.has_max_gdop = true;
     }
-    if (sidereon_validate_solution_values(&values, &options) == SIDEREON_STATUS_OK) {
-        case_value(self, "accepted", json_of_bool(true));
-    } else {
-        case_error(self, "no_solution", NULL);
+    enum SidereonStatus status = sidereon_validate_solution_values(&values, &options);
+    if (status != SIDEREON_STATUS_OK) {
+        refuse_recorded(self, status, "no_solution");
+        return;
     }
+    case_value(self, "accepted", json_of_bool(true));
 }
 
 static void almanac_seasons(Case *self) {
