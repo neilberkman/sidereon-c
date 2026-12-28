@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The shared interface cases of the engine.
+# The coverage check and the shared interface cases of the engine.
 #
+#   run_interface.sh check    compare interface/coverage.tsv with the header
 #   run_interface.sh cases    run the cases against the release library, which has
 #                             to be built; further arguments are case ids
 set -euo pipefail
@@ -10,6 +11,9 @@ binding_root="$(cd "${here}/.." && pwd)"
 repo_root="$(cd "${binding_root}/../.." && pwd)"
 
 case "${1:-}" in
+check)
+    exec python3 "${here}/check_interface.py"
+    ;;
 cases)
     shift
     interface_dir="$(python3 "${here}/interface_files.py")"
@@ -26,7 +30,7 @@ cases)
         "${repo_root}/interface/case-exceptions.tsv" "$@"
     ;;
 *)
-    echo "usage: run_interface.sh cases [case id...]" >&2
+    echo "usage: run_interface.sh check | cases [case id...]" >&2
     exit 2
     ;;
 esac
