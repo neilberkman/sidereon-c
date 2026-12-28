@@ -4280,7 +4280,8 @@ pub unsafe extern "C" fn sidereon_celestrak_gp_record_tle(
         write_boxed_handle(
             out,
             crate::tle::SidereonTle {
-                elements: parsed.elements,
+                id: parsed.elements.catalog_number.clone(),
+                elements: Some(parsed.elements),
                 satellite,
                 checksum_warnings: parsed.checksum_warnings,
             },

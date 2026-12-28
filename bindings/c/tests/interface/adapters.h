@@ -252,6 +252,7 @@ static void refuse_described(Case *self, const Json *error, const char *otherwis
     /* The names of the C interface that differ from those of the cases. */
     static const char *const names[][2] = {
         {"coarse_step_seconds", "step_s"},
+        {"element.eccentricity", "eccentricity"},
         {"step_seconds", "step_s"},
         {"time_tolerance_seconds", "time_tolerance_s"},
         {"end_time", "end"},
@@ -2033,8 +2034,8 @@ static void pass_values(Case *self, const struct SidereonExactPassList *passes) 
     case_value(self, "max_elevation_deg", elevation);
 }
 
-static void passes_find(Case *self) {
-    struct SidereonTle *tle = tle_handle(self);
+/* The passes of a satellite in the window of the case; consumes the handle. */
+static void satellite_passes(Case *self, struct SidereonTle *tle) {
     struct SidereonGroundStation station;
     int64_t start = 0;
     int64_t end = 0;
@@ -2058,8 +2059,54 @@ static void passes_find(Case *self) {
     sidereon_tle_free(tle);
 }
 
+static void passes_find(Case *self) {
+    satellite_passes(self, tle_handle(self));
+}
+
 static void passes_find_elements(Case *self) {
-    case_unsupported(self, "pass search for an element set without a TLE");
+    static const Choice modes[] = {
+        {"improved", SIDEREON_TLE_OPS_MODE_IMPROVED},
+        {"afspc", SIDEREON_TLE_OPS_MODE_AFSPC},
+    };
+    const Json *given = need_kind(self, self->input, "elements", J_OBJECT);
+    const Json *epoch = given != NULL ? need_kind(self, given, "epoch", J_OBJECT) : NULL;
+    const char *scale = epoch != NULL ? need_text(self, epoch, "scale") : NULL;
+    int64_t unix_us = 0;
+    struct SidereonOmmElementSet elements = {0};
+    struct SidereonGroundStation station;
+    int64_t start = 0;
+    int64_t end = 0;
+    if (!need_station(self, &station) || !need_unix_us(self, "start", &start) ||
+        !need_unix_us(self, "end", &end) || scale == NULL || !need_integer(self, epoch, "unix_us", &unix_us) ||
+        !need_double(self, given, "bstar", &elements.bstar) ||
+        !need_double(self, given, "eccentricity", &elements.eccentricity) ||
+        !need_double(self, given, "inclination_deg", &elements.inclination_deg) ||
+        !need_double(self, given, "right_ascension_deg", &elements.right_ascension_deg) ||
+        !need_double(self, given, "argument_of_perigee_deg", &elements.argument_of_perigee_deg) ||
+        !need_double(self, given, "mean_anomaly_deg", &elements.mean_anomaly_deg) ||
+        !need_double(self, given, "mean_motion_rev_per_day", &elements.mean_motion_rev_per_day)) {
+        return;
+    }
+    if (strcmp(scale, "UTC") != 0) {
+        json_die("%s: the epoch is not in UTC", self->id);
+    }
+    struct SidereonClockEpoch instant;
+    must(self,
+         sidereon_instant_from_unix_microseconds(SIDEREON_TIME_SCALE_UTC, unix_us, &instant));
+    must(self, sidereon_instant_to_julian_date_split(&instant, &elements.epoch_whole,
+                                                     &elements.epoch_fraction));
+    uint32_t mode = sidereon_tle_ops_mode_default();
+    TAKE_CHOICE(self, self->options, "mode", modes, &mode);
+    struct SidereonSgp4Satellite *satellite = NULL;
+    struct SidereonTle *tle = NULL;
+    enum SidereonStatus status = sidereon_sgp4_satellite_from_elements(&elements, mode, &satellite);
+    if (status != SIDEREON_STATUS_OK) {
+        refuse_recorded(self, status, "invalid_input");
+        return;
+    }
+    must(self, sidereon_tle_from_sgp4_satellite(satellite, "elements", &tle));
+    sidereon_sgp4_satellite_free(satellite);
+    satellite_passes(self, tle);
 }
 
 /* ---- numerical propagation ---- */

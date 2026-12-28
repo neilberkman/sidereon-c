@@ -596,7 +596,7 @@ pub(crate) fn default_pc_method() -> u32 {
     pc_method_to_c(PcMethod::default()) as u32
 }
 
-fn pc_method_to_c(method: PcMethod) -> SidereonPcMethod {
+pub(crate) fn pc_method_to_c(method: PcMethod) -> SidereonPcMethod {
     match method {
         PcMethod::FosterEqualArea => SidereonPcMethod::FosterEqualArea,
         PcMethod::FosterNumerical => SidereonPcMethod::FosterNumerical,
@@ -1273,6 +1273,87 @@ pub unsafe extern "C" fn sidereon_find_tca_conjunctions_with_propagated_covarian
     })
 }
 
+/// The options of a propagated covariance with their force model and integrator.
+pub(crate) unsafe fn propagated_covariance_options_from_c(
+    operation: &str,
+    pc_options: &SidereonTcaPropagatedCovariancePcOptions,
+    force_options: *const SidereonTcaForceOptions,
+    process_noise: Option<sidereon_core::astro::propagator::ProcessNoise>,
+) -> Result<core_tca::TcaPropagatedCovariancePcOptions, SidereonStatus> {
+    let method = pc_method_from_c(operation, pc_options.method)?;
+    let force_model = if let Some(options) = force_options.as_ref() {
+        let mut config = crate::ephemeris::default_state_propagation_config();
+        config.force_model = pc_options.force_model;
+        config.force_components = options.force_components;
+        config.mu_km3_s2_enabled = pc_options.mu_km3_s2_enabled;
+        config.mu_km3_s2 = pc_options.mu_km3_s2;
+        let tide = gravity_tide_system_from_c(operation, options.gravity_tide_system)?;
+        let mut model = propagation_force_model_kind_from_c(operation, &config, tide)?;
+        crate::force_models::configure_radiation(
+            operation,
+            &mut model,
+            options.solar_shadow,
+            options.earth_radiation_pressure,
+        )?;
+        model
+    } else {
+        force_model_kind_from_c(
+            operation,
+            pc_options.force_model,
+            pc_options.mu_km3_s2_enabled,
+            pc_options.mu_km3_s2,
+        )?
+    };
+    let integrator = propagation_integrator_from_c(operation, pc_options.integrator)?;
+    let covariance = |name: &str, values: [[f64; 6]; 6]| {
+        Covariance6::try_from_matrix(values)
+            .map_err(|err| extra_invalid_arg(operation, format!("{name}: {err:?}")))
+    };
+    let primary_covariance0 = covariance("primary_covariance0", pc_options.primary_covariance0)?;
+    let secondary_covariance0 =
+        covariance("secondary_covariance0", pc_options.secondary_covariance0)?;
+    let mut options = core_tca::TcaPropagatedCovariancePcOptions::new(
+        pc_options.hard_body_radius_km,
+        method,
+        primary_covariance0,
+        secondary_covariance0,
+    );
+    options.force_model = force_model;
+    options.integrator = integrator;
+    options.integrator_options = IntegratorOptions::default()
+        .with_method(propagation_method(pc_options.integrator))
+        .with_abs_tol(pc_options.abs_tol)
+        .with_rel_tol(pc_options.rel_tol)
+        .with_initial_step(pc_options.initial_step_s)
+        .with_min_step(pc_options.min_step_s)
+        .with_max_step(pc_options.max_step_s)
+        .with_max_steps(pc_options.max_steps)
+        .with_dense_output(false);
+    options.process_noise =
+        process_noise.unwrap_or(sidereon_core::astro::propagator::ProcessNoise::None);
+    Ok(options)
+}
+
+/// The options of the second version, whose version number and process noise are checked.
+pub(crate) unsafe fn propagated_covariance_options_v2_from_c(
+    operation: &str,
+    pc_options: *const SidereonTcaPropagatedCovariancePcOptionsV2,
+    force_options: *const SidereonTcaForceOptions,
+) -> Result<core_tca::TcaPropagatedCovariancePcOptions, SidereonStatus> {
+    let options = require_ref(pc_options, operation, "pc_options")?;
+    if options.abi_version != SIDEREON_TCA_PROPAGATED_COVARIANCE_PC_OPTIONS_V2_ABI {
+        return Err(extra_invalid_arg(
+            operation,
+            format!(
+                "unsupported SidereonTcaPropagatedCovariancePcOptionsV2 abi_version {}",
+                options.abi_version
+            ),
+        ));
+    }
+    let noise = crate::covariance::process_noise_from_c(operation, options.process_noise)?;
+    propagated_covariance_options_from_c(operation, &options.base, force_options, Some(noise))
+}
+
 #[allow(clippy::too_many_arguments)]
 unsafe fn sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_impl(
     operation: &str,
@@ -1309,70 +1390,12 @@ unsafe fn sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_im
         ));
         let tca_options = c_try!(require_ref(tca_options, operation, "tca_options"));
         let pc_options = c_try!(require_ref(pc_options, operation, "pc_options"));
-        let method = c_try!(pc_method_from_c(operation, pc_options.method));
-        let force_model = if let Some(options) = force_options.as_ref() {
-            let mut config = crate::ephemeris::default_state_propagation_config();
-            config.force_model = pc_options.force_model;
-            config.force_components = options.force_components;
-            config.mu_km3_s2_enabled = pc_options.mu_km3_s2_enabled;
-            config.mu_km3_s2 = pc_options.mu_km3_s2;
-            let tide = c_try!(gravity_tide_system_from_c(
-                operation,
-                options.gravity_tide_system
-            ));
-            let mut model = c_try!(propagation_force_model_kind_from_c(
-                operation, &config, tide
-            ));
-            c_try!(crate::force_models::configure_radiation(
-                operation,
-                &mut model,
-                options.solar_shadow,
-                options.earth_radiation_pressure
-            ));
-            model
-        } else {
-            c_try!(force_model_kind_from_c(
-                operation,
-                pc_options.force_model,
-                pc_options.mu_km3_s2_enabled,
-                pc_options.mu_km3_s2,
-            ))
-        };
-        let integrator = c_try!(propagation_integrator_from_c(
+        let prop_options = c_try!(propagated_covariance_options_from_c(
             operation,
-            pc_options.integrator
+            pc_options,
+            force_options,
+            process_noise
         ));
-        let primary_covariance0 = c_try!(Covariance6::try_from_matrix(
-            pc_options.primary_covariance0
-        )
-        .map_err(|err| { extra_invalid_arg(operation, format!("primary_covariance0: {err:?}")) }));
-        let secondary_covariance0 = c_try!(Covariance6::try_from_matrix(
-            pc_options.secondary_covariance0
-        )
-        .map_err(|err| {
-            extra_invalid_arg(operation, format!("secondary_covariance0: {err:?}"))
-        }));
-        let integrator_options = IntegratorOptions::default()
-            .with_method(propagation_method(pc_options.integrator))
-            .with_abs_tol(pc_options.abs_tol)
-            .with_rel_tol(pc_options.rel_tol)
-            .with_initial_step(pc_options.initial_step_s)
-            .with_min_step(pc_options.min_step_s)
-            .with_max_step(pc_options.max_step_s)
-            .with_max_steps(pc_options.max_steps)
-            .with_dense_output(false);
-
-        let mut prop_options = core_tca::TcaPropagatedCovariancePcOptions::new(
-            pc_options.hard_body_radius_km,
-            method,
-            primary_covariance0,
-            secondary_covariance0,
-        );
-        prop_options.force_model = force_model;
-        prop_options.integrator = integrator;
-        prop_options.integrator_options = integrator_options;
-        prop_options.process_noise =
-            process_noise.unwrap_or(sidereon_core::astro::propagator::ProcessNoise::None);
         let conjunctions =
             match core_tca::find_tca_conjunctions_with_propagated_covariance_from_tles(
                 core_tca::TcaTle::new(&p1, &p2),
@@ -1728,7 +1751,7 @@ impl SidereonTcaConjunction {
     }
 }
 
-fn map_tca_error(fn_name: &str, err: core_tca::TcaError) -> SidereonStatus {
+pub(crate) fn map_tca_error(fn_name: &str, err: core_tca::TcaError) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::Tca,
         fn_name,
@@ -1740,7 +1763,9 @@ fn map_tca_error(fn_name: &str, err: core_tca::TcaError) -> SidereonStatus {
     )
 }
 
-fn tca_finder_options_from_c(o: &SidereonTcaFinderOptions) -> core_tca::TcaFinderOptions {
+pub(crate) fn tca_finder_options_from_c(
+    o: &SidereonTcaFinderOptions,
+) -> core_tca::TcaFinderOptions {
     core_tca::TcaFinderOptions::default()
         .with_coarse_step_seconds(o.coarse_step_seconds)
         .with_time_tolerance_seconds(o.time_tolerance_seconds)
@@ -1760,7 +1785,7 @@ fn tca_pc_options_from_c(
     ))
 }
 
-fn tca_pc_options_v2_from_c(
+pub(crate) fn tca_pc_options_v2_from_c(
     fn_name: &str,
     o: &SidereonTcaPcOptionsV2,
 ) -> Result<core_tca::TcaPcOptions, SidereonStatus> {
@@ -1795,7 +1820,7 @@ unsafe fn tca_secondary_lines_from_c(
     Ok(out)
 }
 
-fn pc_method_from_c(fn_name: &str, method: u32) -> Result<PcMethod, SidereonStatus> {
+pub(crate) fn pc_method_from_c(fn_name: &str, method: u32) -> Result<PcMethod, SidereonStatus> {
     match method {
         v if v == SidereonPcMethod::FosterEqualArea as u32 => Ok(PcMethod::FosterEqualArea),
         v if v == SidereonPcMethod::FosterNumerical as u32 => Ok(PcMethod::FosterNumerical),
@@ -2282,8 +2307,9 @@ pub struct SidereonTcaCatalogScreeningReport {
     errors: Vec<(usize, serde_json::Value)>,
 }
 
-/// Screen every unordered pair in a catalog. Invalid TLE or SGP4 records
-/// appear in the report's satellite errors. Hit indices refer to input rows.
+/// Screen every unordered pair in a catalog. Invalid TLE or SGP4 records, also lines that
+/// are empty, longer than 128 bytes or not valid UTF-8, appear in the report's satellite
+/// errors. A NULL line or name ends the call. Hit indices refer to input rows.
 /// NULL options use the default finder, grid memory budget and serial execution.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_screen_tca_catalog(
@@ -2308,64 +2334,112 @@ pub unsafe extern "C" fn sidereon_screen_tca_catalog(
         let mut errors = Vec::new();
         for (index, row) in rows.iter().enumerate() {
             let name = c_try!(parse_bounded_c_string(OP, "name", row.name, 1024));
-            let line1 = c_try!(tle_line_from_c(OP, "line1", row.line1));
-            let line2 = c_try!(tle_line_from_c(OP, "line2", row.line2));
             let mode = c_try!(tle_ops_mode_from_c(OP, row.opsmode));
-            match sidereon_tle::parse(&line1, &line2)
-                .and_then(|value| value.elements.to_element_set())
-            {
+            let line1 = c_try!(catalog_line(OP, "line1", row.line1));
+            let line2 = c_try!(catalog_line(OP, "line2", row.line2));
+            let elements = line1.and_then(|line1| {
+                let line2 = line2?;
+                sidereon_tle::parse(&line1, &line2)
+                    .and_then(|value| value.elements.to_element_set())
+                    .map_err(|error| error.to_string())
+            });
+            match elements {
                 Ok(elements) => {
                     entries.push(core_tca::TcaCatalogEntry::new(name, elements).with_opsmode(mode));
                     indices.push(index);
                 }
-                Err(error) => errors.push((
+                Err(message) => errors.push((
                     index,
-                    json!({
-                        "index": index, "name": name, "kind": "tle", "message": error.to_string(),
-                    }),
+                    json!({"index": index, "name": name, "kind": "tle", "message": message}),
                 )),
             }
         }
-        let options = options
-            .as_ref()
-            .copied()
-            .unwrap_or_else(|| sidereon_tca_catalog_screening_options_v1_default());
-        let memory =
-            c_try!(usize::try_from(options.max_grid_memory_bytes)
-                .map_err(|e| extra_invalid_arg(OP, e)));
-        let config = core_tca::TcaCatalogScreeningOptions::new()
-            .with_finder(tca_finder_options_from_c(&options.finder))
-            .with_max_grid_memory_bytes(memory);
-        let window = core_tca::TcaWindow::new(
-            TcaJulianDate(window_start_jd_whole, window_start_jd_fraction),
-            TcaJulianDate(window_end_jd_whole, window_end_jd_fraction),
+        let window = tca_window(
+            window_start_jd_whole,
+            window_start_jd_fraction,
+            window_end_jd_whole,
+            window_end_jd_fraction,
         );
-        let evaluate = match options.parallel {
-            0 => core_tca::screen_tca_catalog_serial,
-            1 => core_tca::screen_tca_catalog_parallel,
-            _ => return extra_invalid_arg(OP, "invalid parallel flag"),
-        };
-        let core = c_try!(
-            evaluate(&entries, window, miss_distance_threshold_km, config)
-                .map_err(|e| map_tca_error(OP, e))
-        );
-        errors.extend(core.errors.iter().map(|error| {
-            let index = indices[error.index];
-            (index, json!({
-                "index": index, "name": error.name, "kind": "sgp4",
-                "error": crate::tle::sgp4_error_value(&error.error), "message": error.error.to_string(),
-            }))
-        }));
-        errors.sort_by_key(|(index, _)| *index);
-        write_boxed_handle(
-            out,
-            SidereonTcaCatalogScreeningReport {
-                core,
-                indices,
-                errors,
-            },
-        );
+        let report = c_try!(screen_catalog_entries(
+            OP,
+            &entries,
+            indices,
+            errors,
+            window,
+            miss_distance_threshold_km,
+            options
+        ));
+        write_boxed_handle(out, report);
         SidereonStatus::Ok
+    })
+}
+
+pub(crate) fn tca_window(
+    start_whole: f64,
+    start_fraction: f64,
+    end_whole: f64,
+    end_fraction: f64,
+) -> core_tca::TcaWindow {
+    core_tca::TcaWindow::new(
+        TcaJulianDate(start_whole, start_fraction),
+        TcaJulianDate(end_whole, end_fraction),
+    )
+}
+
+/// The text of a catalog line, or what is wrong with it. NULL is an error of the call.
+unsafe fn catalog_line(
+    fn_name: &str,
+    arg_name: &str,
+    line: *const c_char,
+) -> Result<Result<String, String>, SidereonStatus> {
+    if line.is_null() {
+        set_last_error(format!("{fn_name}: null {arg_name}"));
+        return Err(SidereonStatus::NullPointer);
+    }
+    Ok(bounded_c_text(line, MAX_TLE_LINE_BYTES)
+        .map_err(|(_, reason)| format!("{arg_name} {reason}")))
+}
+
+/// Screen all pairs. `indices` has the row of each entry in the list of the caller, and
+/// `errors` the rows without an entry.
+pub(crate) unsafe fn screen_catalog_entries(
+    fn_name: &str,
+    entries: &[core_tca::TcaCatalogEntry],
+    indices: Vec<usize>,
+    mut errors: Vec<(usize, serde_json::Value)>,
+    window: core_tca::TcaWindow,
+    miss_distance_threshold_km: f64,
+    options: *const SidereonTcaCatalogScreeningOptionsV1,
+) -> Result<SidereonTcaCatalogScreeningReport, SidereonStatus> {
+    use serde_json::json;
+    let options = options
+        .as_ref()
+        .copied()
+        .unwrap_or_else(|| sidereon_tca_catalog_screening_options_v1_default());
+    let memory = usize::try_from(options.max_grid_memory_bytes)
+        .map_err(|error| extra_invalid_arg(fn_name, error))?;
+    let config = core_tca::TcaCatalogScreeningOptions::new()
+        .with_finder(tca_finder_options_from_c(&options.finder))
+        .with_max_grid_memory_bytes(memory);
+    let evaluate = match options.parallel {
+        0 => core_tca::screen_tca_catalog_serial,
+        1 => core_tca::screen_tca_catalog_parallel,
+        _ => return Err(extra_invalid_arg(fn_name, "invalid parallel flag")),
+    };
+    let core = evaluate(entries, window, miss_distance_threshold_km, config)
+        .map_err(|error| map_tca_error(fn_name, error))?;
+    errors.extend(core.errors.iter().map(|error| {
+        let index = indices[error.index];
+        (index, json!({
+            "index": index, "name": error.name, "kind": "sgp4",
+            "error": crate::tle::sgp4_error_value(&error.error), "message": error.error.to_string(),
+        }))
+    }));
+    errors.sort_by_key(|(index, _)| *index);
+    Ok(SidereonTcaCatalogScreeningReport {
+        core,
+        indices,
+        errors,
     })
 }
 

@@ -2986,6 +2986,10 @@ typedef enum SidereonEngineErrorFamily {
      */
     SIDEREON_ENGINE_ERROR_FAMILY_COMMON_ISSUE = 113,
     /**
+     * Refused elements of an SGP4 satellite.
+     */
+    SIDEREON_ENGINE_ERROR_FAMILY_SGP4 = 114,
+    /**
      * A family introduced by a later library version.
      */
     SIDEREON_ENGINE_ERROR_FAMILY_UNKNOWN = 999,
@@ -6792,6 +6796,50 @@ typedef enum SidereonSp3AccuracyRoundingPolicy SidereonSp3AccuracyRoundingPolicy
 typedef uint32_t SidereonSp3AccuracyRoundingPolicy;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
+
+/**
+ * Whether a satellite is visible at one instant, or its error.
+ */
+typedef enum SidereonVisibility {
+    /**
+     * Below the least elevation.
+     */
+    SIDEREON_VISIBILITY_HIDDEN = 0,
+    /**
+     * At or above the least elevation.
+     */
+    SIDEREON_VISIBILITY_VISIBLE = 1,
+    /**
+     * The satellite has no position at the instant.
+     */
+    SIDEREON_VISIBILITY_FAILED = 2,
+} SidereonVisibility;
+
+/**
+ * Why a source has no position at a step.
+ */
+typedef enum SidereonOrbitSourceStepKind {
+    /**
+     * The position is there.
+     */
+    SIDEREON_ORBIT_SOURCE_STEP_KIND_POSITION = 0,
+    /**
+     * The label of the step names no instant of UTC.
+     */
+    SIDEREON_ORBIT_SOURCE_STEP_KIND_NO_INSTANT = 1,
+    /**
+     * The SP3 product has no position.
+     */
+    SIDEREON_ORBIT_SOURCE_STEP_KIND_SP3 = 2,
+    /**
+     * SGP4 refused the epoch.
+     */
+    SIDEREON_ORBIT_SOURCE_STEP_KIND_SGP4 = 3,
+    /**
+     * The state has no conversion to the Earth-fixed frame.
+     */
+    SIDEREON_ORBIT_SOURCE_STEP_KIND_FRAME = 4,
+} SidereonOrbitSourceStepKind;
 
 /**
  * Observation value convention for a velocity solve.
@@ -12116,6 +12164,12 @@ typedef struct SidereonBroadcastEphemeris SidereonBroadcastEphemeris;
 typedef struct SidereonBrouwerLyddanePropagator SidereonBrouwerLyddanePropagator;
 
 /**
+ * Rows of a screening of state vectors. Opaque to C. Release with
+ * sidereon_catalog_screening_free.
+ */
+typedef struct SidereonCatalogScreening SidereonCatalogScreening;
+
+/**
  * A parsed Conjunction Data Message. Opaque to C. Create with
  * sidereon_cdm_parse_kvn or sidereon_cdm_parse_xml; release with
  * sidereon_cdm_free.
@@ -12687,6 +12741,11 @@ typedef struct SidereonOrbitScoreReport SidereonOrbitScoreReport;
  * Owned orbit-source handle. Backing products are retained independently.
  */
 typedef struct SidereonOrbitSource SidereonOrbitSource;
+
+/**
+ * The steps of a source. Opaque to C. Release with sidereon_orbit_source_steps_free.
+ */
+typedef struct SidereonOrbitSourceSteps SidereonOrbitSourceSteps;
 
 /**
  * Stateful GNSS attitude provider retaining Orekit 13.1.10's turn-span cache
@@ -13279,7 +13338,7 @@ typedef struct SidereonScenarioSimulation SidereonScenarioSimulation;
 typedef struct SidereonSgp4DecayLatch SidereonSgp4DecayLatch;
 
 /**
- * A propagation-ready SGP4 satellite initialized directly from an OMM.
+ * A propagation-ready SGP4 satellite from an OMM, a TLE handle or own elements.
  */
 typedef struct SidereonSgp4Satellite SidereonSgp4Satellite;
 
@@ -13506,6 +13565,7 @@ typedef struct SidereonTecSamplesResult SidereonTecSamplesResult;
 /**
  * A parsed TLE and initialized SGP4 satellite. Opaque to C. Create with
  * sidereon_tle_load and release with sidereon_tle_free.
+ * sidereon_tle_from_sgp4_satellite makes one without lines.
  */
 typedef struct SidereonTle SidereonTle;
 
@@ -13602,6 +13662,12 @@ typedef struct SidereonVariationalTrajectory SidereonVariationalTrajectory;
  * sidereon_solve_velocity and release with sidereon_velocity_solution_free.
  */
 typedef struct SidereonVelocitySolution SidereonVelocitySolution;
+
+/**
+ * The satellites that are visible at one instant, with the outcome of each. Opaque to C.
+ * Release with sidereon_visibility_outcomes_free.
+ */
+typedef struct SidereonVisibilityOutcomes SidereonVisibilityOutcomes;
 
 /**
  * Constellation visibility snapshot at one instant. Opaque to C. Create with
@@ -18498,6 +18564,89 @@ typedef struct SidereonCandidateWalkStep {
 } SidereonCandidateWalkStep;
 
 /**
+ * Options for sidereon_screen_state_vector_catalog.
+ */
+typedef struct SidereonCatalogScreeningOptions {
+    /**
+     * Largest distance of a pair, km.
+     */
+    double miss_threshold_km;
+    /**
+     * Least collision probability of a row. A pair whose probability cannot be computed
+     * stays in the result.
+     */
+    double pc_threshold;
+    /**
+     * SidereonPcMethod code.
+     */
+    uint32_t method;
+} SidereonCatalogScreeningOptions;
+
+/**
+ * A pair of a state vector catalog.
+ */
+typedef struct SidereonCatalogPair {
+    /**
+     * Index of the first object.
+     */
+    size_t first_index;
+    /**
+     * Index of the second object, larger than the first.
+     */
+    size_t second_index;
+    /**
+     * Distance, km.
+     */
+    double miss_km;
+} SidereonCatalogPair;
+
+/**
+ * Collision probability result, mirroring
+ * sidereon_core::astro::conjunction::CollisionPc.
+ */
+typedef struct SidereonCollisionPc {
+    /**
+     * Probability of collision.
+     */
+    double pc;
+    /**
+     * Miss distance, km.
+     */
+    double miss_km;
+    /**
+     * Relative speed, km/s.
+     */
+    double relative_speed_km_s;
+    /**
+     * Encounter-plane sigma along x, km.
+     */
+    double sigma_x_km;
+    /**
+     * Encounter-plane sigma along z, km.
+     */
+    double sigma_z_km;
+} SidereonCollisionPc;
+
+/**
+ * A row of sidereon_screen_state_vector_catalog.
+ */
+typedef struct SidereonCatalogScreeningRow {
+    /**
+     * The two objects and their distance.
+     */
+    struct SidereonCatalogPair pair;
+    /**
+     * Whether the collision probability is there. Without it
+     * sidereon_catalog_screening_error_payload has the reason.
+     */
+    bool has_probability;
+    /**
+     * Collision probability and its parts; zeros without one.
+     */
+    struct SidereonCollisionPc probability;
+} SidereonCatalogScreeningRow;
+
+/**
  * Versioned decode options for CCSDS CDS binary time codes.
  */
 typedef struct SidereonCcsdsCdsDecodeOptionsV1 {
@@ -18690,6 +18839,29 @@ typedef struct SidereonCcsdsCucTime {
      */
     uint64_t fine_fraction_low;
 } SidereonCcsdsCucTime;
+
+/**
+ * The state of the second object against the first in a CDM. A number that the message
+ * leaves out is NaN.
+ */
+typedef struct SidereonCdmRelativeState {
+    /**
+     * Distance at the closest approach, metres.
+     */
+    double miss_distance_m;
+    /**
+     * Relative speed at the closest approach, m/s.
+     */
+    double relative_speed_m_s;
+    /**
+     * Relative position, radial, transverse and normal to the first object, metres.
+     */
+    double position_rtn_m[3];
+    /**
+     * Relative velocity, radial, transverse and normal to the first object, m/s.
+     */
+    double velocity_rtn_m_s[3];
+} SidereonCdmRelativeState;
 
 /**
  * Detached numeric result of bridging an OMM into SGP4 elements.
@@ -19575,33 +19747,6 @@ typedef struct SidereonConjunctionState {
 } SidereonConjunctionState;
 
 /**
- * Collision probability result, mirroring
- * sidereon_core::astro::conjunction::CollisionPc.
- */
-typedef struct SidereonCollisionPc {
-    /**
-     * Probability of collision.
-     */
-    double pc;
-    /**
-     * Miss distance, km.
-     */
-    double miss_km;
-    /**
-     * Relative speed, km/s.
-     */
-    double relative_speed_km_s;
-    /**
-     * Encounter-plane sigma along x, km.
-     */
-    double sigma_x_km;
-    /**
-     * Encounter-plane sigma along z, km.
-     */
-    double sigma_z_km;
-} SidereonCollisionPc;
-
-/**
  * A satellite-tokened pseudorange observation for one carrier band.
  */
 typedef struct SidereonPseudorangeObservation {
@@ -20017,6 +20162,21 @@ typedef struct SidereonGroundStation {
      */
     double altitude_m;
 } SidereonGroundStation;
+
+/**
+ * Versioned look-angle validity options. Initialize with
+ * `sidereon_look_angle_options_v1_init` before overriding fields.
+ */
+typedef struct SidereonLookAngleOptionsV1 {
+    /**
+     * ABI version; must be `SIDEREON_LOOK_ANGLE_OPTIONS_V1_ABI` (1).
+     */
+    uint32_t abi_version;
+    /**
+     * UT1 validity mode: false selects Strict (default), true selects Permissive.
+     */
+    bool permissive_ut1;
+} SidereonLookAngleOptionsV1;
 
 /**
  * One epoch of a compressed file.
@@ -20573,6 +20733,48 @@ typedef struct SidereonDenseOutputCoverage {
     double start_tdb_seconds;
     double end_tdb_seconds;
 } SidereonDenseOutputCoverage;
+
+/**
+ * The rate of change of a Cartesian state.
+ */
+typedef struct SidereonStateDerivative {
+    /**
+     * Rate of the position, km/s.
+     */
+    double position_rate_km_s[3];
+    /**
+     * Rate of the velocity, km/s².
+     */
+    double velocity_rate_km_s2[3];
+} SidereonStateDerivative;
+
+/**
+ * One accepted step of the integration behind a continuous output.
+ */
+typedef struct SidereonDenseSegment {
+    /**
+     * Start of the step, TDB seconds past J2000.
+     */
+    double start_tdb_seconds;
+    /**
+     * Length of the step, seconds; negative in a propagation backwards.
+     */
+    double step_s;
+    /**
+     * State at the start.
+     */
+    struct SidereonCartesianState start;
+    /**
+     * State at the end.
+     */
+    struct SidereonCartesianState end;
+    /**
+     * Derivatives at the seven stages of the Dormand-Prince 5(4) step, per second of
+     * step_s. The integration counts the seconds since the start, so they differ from
+     * the derivatives there by the rounding of the epochs.
+     */
+    struct SidereonStateDerivative stages[7];
+} SidereonDenseSegment;
 
 typedef struct SidereonDenseQpConstraint {
     SidereonDenseQpConstraintKind kind;
@@ -23120,54 +23322,6 @@ typedef struct SidereonTcaCandidate {
 } SidereonTcaCandidate;
 
 /**
- * Collision-probability options for a TCA candidate, mirroring
- * sidereon_core::astro::tca::TcaPcOptions. When `use_default_covariance` is
- * true the fallback per-object position covariances are used and the matrix
- * fields are ignored. Caller-supplied `primary_covariance_km2` and
- * `secondary_covariance_km2` are read in GCRS (km^2), matching the frame into
- * which `sidereon_tca_collision_probability` rotates the TEME relative state;
- * rotate TEME position covariances at the TCA epoch with
- * `sidereon_tca_teme_to_gcrs_position_covariance` first.
- */
-typedef struct SidereonTcaPcOptions {
-    /**
-     * Hard-body radius, km.
-     */
-    double hard_body_radius_km;
-    /**
-     * One of SidereonPcMethod as uint32_t.
-     */
-    uint32_t method;
-    /**
-     * Use the fallback TCA position covariances.
-     */
-    bool use_default_covariance;
-    /**
-     * Primary GCRS position covariance, km^2 (row-major; not TEME).
-     */
-    double primary_covariance_km2[3][3];
-    /**
-     * Secondary GCRS position covariance, km^2 (row-major; not TEME).
-     */
-    double secondary_covariance_km2[3][3];
-} SidereonTcaPcOptions;
-
-/**
- * A TCA candidate paired with its collision probability, mirroring
- * sidereon_core::astro::tca::TcaConjunction.
- */
-typedef struct SidereonTcaConjunction {
-    /**
-     * Refined TCA candidate.
-     */
-    struct SidereonTcaCandidate candidate;
-    /**
-     * Collision probability at the TCA.
-     */
-    struct SidereonCollisionPc collision_probability;
-} SidereonTcaConjunction;
-
-/**
  * Collision-probability options for a TCA candidate with independent per-side
  * default-covariance flags, mirroring `sidereon_core::astro::tca::TcaPcOptions`.
  * Initialize with `sidereon_tca_pc_options_v2_init`.
@@ -23209,6 +23363,54 @@ typedef struct SidereonTcaPcOptionsV2 {
      */
     double secondary_covariance_km2[3][3];
 } SidereonTcaPcOptionsV2;
+
+/**
+ * A TCA candidate paired with its collision probability, mirroring
+ * sidereon_core::astro::tca::TcaConjunction.
+ */
+typedef struct SidereonTcaConjunction {
+    /**
+     * Refined TCA candidate.
+     */
+    struct SidereonTcaCandidate candidate;
+    /**
+     * Collision probability at the TCA.
+     */
+    struct SidereonCollisionPc collision_probability;
+} SidereonTcaConjunction;
+
+/**
+ * Collision-probability options for a TCA candidate, mirroring
+ * sidereon_core::astro::tca::TcaPcOptions. When `use_default_covariance` is
+ * true the fallback per-object position covariances are used and the matrix
+ * fields are ignored. Caller-supplied `primary_covariance_km2` and
+ * `secondary_covariance_km2` are read in GCRS (km^2), matching the frame into
+ * which `sidereon_tca_collision_probability` rotates the TEME relative state;
+ * rotate TEME position covariances at the TCA epoch with
+ * `sidereon_tca_teme_to_gcrs_position_covariance` first.
+ */
+typedef struct SidereonTcaPcOptions {
+    /**
+     * Hard-body radius, km.
+     */
+    double hard_body_radius_km;
+    /**
+     * One of SidereonPcMethod as uint32_t.
+     */
+    uint32_t method;
+    /**
+     * Use the fallback TCA position covariances.
+     */
+    bool use_default_covariance;
+    /**
+     * Primary GCRS position covariance, km^2 (row-major; not TEME).
+     */
+    double primary_covariance_km2[3][3];
+    /**
+     * Secondary GCRS position covariance, km^2 (row-major; not TEME).
+     */
+    double secondary_covariance_km2[3][3];
+} SidereonTcaPcOptions;
 
 /**
  * Propagated-covariance Pc options for a TCA candidate, mirroring
@@ -29075,21 +29277,6 @@ typedef struct SidereonSourceLocateOptions {
 } SidereonSourceLocateOptions;
 
 /**
- * Versioned look-angle validity options. Initialize with
- * `sidereon_look_angle_options_v1_init` before overriding fields.
- */
-typedef struct SidereonLookAngleOptionsV1 {
-    /**
-     * ABI version; must be `SIDEREON_LOOK_ANGLE_OPTIONS_V1_ABI` (1).
-     */
-    uint32_t abi_version;
-    /**
-     * UT1 validity mode: false selects Strict (default), true selects Permissive.
-     */
-    bool permissive_ut1;
-} SidereonLookAngleOptionsV1;
-
-/**
  * One topocentric look angle.
  */
 typedef struct SidereonLookAngle {
@@ -30421,6 +30608,28 @@ typedef struct SidereonBodySurfaceObservation {
 } SidereonBodySurfaceObservation;
 
 /**
+ * One state of an orbit message, in the frame and time system of its metadata.
+ */
+typedef struct SidereonOrbitMessageState {
+    /**
+     * Position, km.
+     */
+    double position_km[3];
+    /**
+     * Velocity, km/s.
+     */
+    double velocity_km_s[3];
+    /**
+     * Whether the message states an acceleration.
+     */
+    bool has_acceleration;
+    /**
+     * Acceleration, km/s². Zeros without one.
+     */
+    double acceleration_km_s2[3];
+} SidereonOrbitMessageState;
+
+/**
  * Source position of one parsed OMM record. Values compare field by field.
  */
 typedef struct SidereonOmmRecordSpan {
@@ -31114,6 +31323,42 @@ typedef struct SidereonOrbitSourceState {
      */
     struct SidereonOptionalOrbitScalar clock_s;
 } SidereonOrbitSourceState;
+
+/**
+ * Sampling window and cadence for source-backed reduced-orbit drivers.
+ */
+typedef struct SidereonReducedOrbitSourceSampling {
+    /**
+     * Inclusive sample window start.
+     */
+    struct SidereonCalendarEpoch t0;
+    /**
+     * Inclusive sample window end.
+     */
+    struct SidereonCalendarEpoch t1;
+    /**
+     * Sampling cadence, seconds.
+     */
+    double cadence_s;
+} SidereonReducedOrbitSourceSampling;
+
+/**
+ * One step of a source.
+ */
+typedef struct SidereonOrbitSourceStep {
+    /**
+     * Epoch in the time scale of the source: that of the SP3 header, UTC for SGP4.
+     */
+    struct SidereonCalendarEpoch epoch;
+    /**
+     * SidereonOrbitSourceStepKind code.
+     */
+    uint32_t kind;
+    /**
+     * Earth-fixed position, metres; zeros without one.
+     */
+    double position_ecef_m[3];
+} SidereonOrbitSourceStep;
 
 /**
  * One observation of an Earth-fixed orbit trajectory.
@@ -34429,24 +34674,6 @@ typedef struct SidereonReducedOrbitDriftSummary {
      */
     size_t threshold_index;
 } SidereonReducedOrbitDriftSummary;
-
-/**
- * Sampling window and cadence for source-backed reduced-orbit drivers.
- */
-typedef struct SidereonReducedOrbitSourceSampling {
-    /**
-     * Inclusive sample window start.
-     */
-    struct SidereonCalendarEpoch t0;
-    /**
-     * Inclusive sample window end.
-     */
-    struct SidereonCalendarEpoch t1;
-    /**
-     * Sampling cadence, seconds.
-     */
-    double cadence_s;
-} SidereonReducedOrbitSourceSampling;
 
 /**
  * Source-backed reduced-orbit drift options.
@@ -41012,18 +41239,26 @@ typedef struct SidereonScenarioTerms {
 } SidereonScenarioTerms;
 
 /**
- * One borrowed TLE pair for a TCA secondary catalog.
+ * An object of a state vector catalog, all in one inertial frame at one instant.
  */
-typedef struct SidereonTcaTlePair {
+typedef struct SidereonCatalogStateVector {
     /**
-     * Null-terminated TLE line 1.
+     * Position, km.
      */
-    const char *line1;
+    double position_km[3];
     /**
-     * Null-terminated TLE line 2.
+     * Velocity, km/s.
      */
-    const char *line2;
-} SidereonTcaTlePair;
+    double velocity_km_s[3];
+    /**
+     * Position covariance, km².
+     */
+    double covariance_km2[3][3];
+    /**
+     * Radius of the object, km. The radii of a pair are added.
+     */
+    double hard_body_radius_km;
+} SidereonCatalogStateVector;
 
 /**
  * One threshold-screening hit, mirroring
@@ -41039,6 +41274,20 @@ typedef struct SidereonTcaScreeningHit {
      */
     struct SidereonTcaCandidate candidate;
 } SidereonTcaScreeningHit;
+
+/**
+ * One borrowed TLE pair for a TCA secondary catalog.
+ */
+typedef struct SidereonTcaTlePair {
+    /**
+     * Null-terminated TLE line 1.
+     */
+    const char *line1;
+    /**
+     * Null-terminated TLE line 2.
+     */
+    const char *line2;
+} SidereonTcaTlePair;
 
 /**
  * Named TLE input. Name and both lines are NUL-terminated UTF-8 strings.
@@ -41076,6 +41325,34 @@ typedef struct SidereonTcaScreeningConjunctionHit {
      */
     struct SidereonTcaConjunction conjunction;
 } SidereonTcaScreeningConjunctionHit;
+
+/**
+ * A satellite with the covariance of its state at the epoch of its elements.
+ */
+typedef struct SidereonTcaSatelliteWithCovariance {
+    /**
+     * The satellite, which stays with the caller.
+     */
+    const struct SidereonSgp4Satellite *satellite;
+    /**
+     * Covariance of the TEME state, km², km²/s and km²/s², by rows.
+     */
+    double covariance0[6][6];
+} SidereonTcaSatelliteWithCovariance;
+
+/**
+ * A named satellite of a catalog for sidereon_screen_tca_satellite_catalog.
+ */
+typedef struct SidereonTcaCatalogSatellite {
+    /**
+     * Null-terminated name of at most 1024 bytes.
+     */
+    const char *name;
+    /**
+     * The satellite, which stays with the caller.
+     */
+    const struct SidereonSgp4Satellite *satellite;
+} SidereonTcaCatalogSatellite;
 
 /**
  * Staleness provenance attached to every selection result and to a precise
@@ -45705,21 +45982,6 @@ typedef struct SidereonTleChecksumWarning {
 } SidereonTleChecksumWarning;
 
 /**
- * One rejected stretch of a TLE file.
- */
-typedef struct SidereonTleRejectedRecord {
-    /**
-     * One-based line number of the first rejected line: the name line when
-     * the record had one, otherwise its line 1 or line 2.
-     */
-    size_t line_number;
-    /**
-     * Why the lines were rejected.
-     */
-    enum SidereonTleRecordIssue issue;
-} SidereonTleRejectedRecord;
-
-/**
  * Parsed TLE element fields exposed as read-only metadata.
  */
 typedef struct SidereonTleMetadata {
@@ -45804,6 +46066,21 @@ typedef struct SidereonTleMetadata {
      */
     int32_t rev_number;
 } SidereonTleMetadata;
+
+/**
+ * One rejected stretch of a TLE file.
+ */
+typedef struct SidereonTleRejectedRecord {
+    /**
+     * One-based line number of the first rejected line: the name line when
+     * the record had one, otherwise its line 1 or line 2.
+     */
+    size_t line_number;
+    /**
+     * Why the lines were rejected.
+     */
+    enum SidereonTleRecordIssue issue;
+} SidereonTleRejectedRecord;
 
 /**
  * Snapshot of every named tolerance in `sidereon::tolerances`.
@@ -50198,6 +50475,46 @@ enum SidereonStatus sidereon_carrier_wide_lane_cycles(double phi1_cycles,
 enum SidereonStatus sidereon_carrier_wide_lane_wavelength(double f1_hz, double f2_hz, double *out);
 
 /**
+ * Copy the reason why a row has no collision probability as JSON, UTF-8 without a
+ * terminator. A row with one is refused. Variable-length output contract.
+ *
+ * Safety: screening is a live handle; out points to len bytes or is NULL when len is 0;
+ * out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_catalog_screening_error_payload(const struct SidereonCatalogScreening *screening,
+                                                             size_t row_index,
+                                                             uint8_t *out,
+                                                             size_t len,
+                                                             size_t *out_written,
+                                                             size_t *out_required);
+
+/**
+ * Release a screening. NULL is allowed.
+ *
+ * Safety: screening is a handle of sidereon_screen_state_vector_catalog or NULL.
+ */
+void sidereon_catalog_screening_free(struct SidereonCatalogScreening *screening);
+
+/**
+ * Fill the options with the defaults of the engine.
+ *
+ * Safety: out points to a SidereonCatalogScreeningOptions.
+ */
+enum SidereonStatus sidereon_catalog_screening_options_init(struct SidereonCatalogScreeningOptions *out);
+
+/**
+ * Copy the rows of a screening. Variable-length output contract.
+ *
+ * Safety: screening is a live handle; out points to len entries or is NULL when len is
+ * 0; out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_catalog_screening_rows(const struct SidereonCatalogScreening *screening,
+                                                    struct SidereonCatalogScreeningRow *out,
+                                                    size_t len,
+                                                    size_t *out_written,
+                                                    size_t *out_required);
+
+/**
  * Decide whether a catalog fetch asks its next source.
  *
  * `outcome` is one of SidereonProductSourceOutcome_*. Only `Rejected`,
@@ -50339,6 +50656,19 @@ enum SidereonStatus sidereon_ccsds_cuc_p_field_to_bytes(const struct SidereonCcs
 void sidereon_cdm_free(struct SidereonCdm *cdm);
 
 /**
+ * Make a CDM from the JSON object that sidereon_cdm_snapshot_json gives, or from own
+ * values in that form. A key may be left out where the message has no such item, and a
+ * list where it is empty. An unknown key, a missing item that every message has and a
+ * message that can be written neither as KVN nor as XML are refused. Release the handle
+ * with sidereon_cdm_free.
+ *
+ * Safety: data points to len readable bytes; out_cdm points to handle storage.
+ */
+enum SidereonStatus sidereon_cdm_from_snapshot_json(const uint8_t *data,
+                                                    size_t len,
+                                                    struct SidereonCdm **out_cdm);
+
+/**
  * Read the four optional numeric CDM scalars. Each out pointer receives the
  * value, or NaN when the field is absent in the message. Any out pointer may be
  * NULL to skip that field.
@@ -50415,6 +50745,32 @@ enum SidereonStatus sidereon_cdm_parse_kvn(const uint8_t *text,
 enum SidereonStatus sidereon_cdm_parse_xml(const uint8_t *text,
                                            size_t len,
                                            struct SidereonCdm **out_cdm);
+
+/**
+ * Read the relative state of a CDM.
+ *
+ * Safety: cdm is a live handle; out points to a SidereonCdmRelativeState.
+ */
+enum SidereonStatus sidereon_cdm_relative_state(const struct SidereonCdm *cdm,
+                                                struct SidereonCdmRelativeState *out);
+
+/**
+ * Copy a complete CDM as a JSON object, UTF-8 without a terminator. Its keys are the
+ * fields of the message with their units: the header, the relative state and the
+ * screening volume, and `object1` and `object2` with metadata, orbit determination
+ * (`od_parameters`), `additional_parameters`, `state` as `[[x, y, z], [vx, vy, vz]]` in
+ * km and km/s, and covariances in m², m²/s and m²/s² as lower triangles in the order of
+ * the message. An item that the message leaves out is null. The numbers keep every
+ * digit. Variable-length output contract.
+ *
+ * Safety: cdm is a live handle; out points to len writable bytes or is NULL when len is
+ * 0; out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_cdm_snapshot_json(const struct SidereonCdm *cdm,
+                                               uint8_t *out,
+                                               size_t len,
+                                               size_t *out_written,
+                                               size_t *out_required);
 
 /**
  * Read a CDM string field selected by SidereonCdmStringField into a caller
@@ -52537,6 +52893,25 @@ enum SidereonStatus sidereon_coverage_look_angles(const struct SidereonTle *cons
                                                   struct SidereonCoverageGrid **out_grid);
 
 /**
+ * Build a grid of look angles as sidereon_coverage_look_angles, with a stated treatment
+ * of an instant outside the UT1 table. NULL options refuse it: every cell has the error
+ * then. `*out_degraded` is the SidereonUt1Degradation of the instant; it may be NULL.
+ * Release the grid with sidereon_coverage_grid_free.
+ *
+ * Safety: tles points to tle_count live handles; stations points to station_count
+ * structures; options is NULL or points to its structure; out_degraded is NULL or, like
+ * out_grid, writable and disjoint.
+ */
+enum SidereonStatus sidereon_coverage_look_angles_with_validity(const struct SidereonTle *const *tles,
+                                                                size_t tle_count,
+                                                                const struct SidereonGroundStation *stations,
+                                                                size_t station_count,
+                                                                int64_t epoch_unix_us,
+                                                                const struct SidereonLookAngleOptionsV1 *options,
+                                                                uint32_t *out_degraded,
+                                                                struct SidereonCoverageGrid **out_grid);
+
+/**
  * Decode a CRINEX (Hatanaka-compressed) observation byte buffer into RINEX
  * observation text. The output is not null-terminated. Uses the variable-length
  * output contract documented at the top of the header: call once with out=NULL
@@ -53740,11 +54115,34 @@ enum SidereonStatus sidereon_dense_output_coverage_tdb_seconds(const struct Side
                                                                struct SidereonDenseOutputCoverage *out);
 
 /**
+ * Evaluate a continuous output at a TDB time in seconds past J2000. A time outside its
+ * coverage is refused.
+ *
+ * Safety: output is a live handle; out points to a SidereonCartesianState.
+ */
+enum SidereonStatus sidereon_dense_output_eval(const struct SidereonDenseOutput *output,
+                                               double tdb_seconds,
+                                               struct SidereonCartesianState *out);
+
+/**
  * Release a continuous propagation output handle.
  *
  * Safety: output is NULL or a live owned handle with no concurrent users.
  */
 void sidereon_dense_output_free(struct SidereonDenseOutput *output);
+
+/**
+ * Copy the integration steps of a continuous output in the order of the propagation.
+ * Variable-length output contract.
+ *
+ * Safety: output is a live handle; out points to len entries or is NULL when len is 0;
+ * out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_dense_output_segments(const struct SidereonDenseOutput *output,
+                                                   struct SidereonDenseSegment *out,
+                                                   size_t len,
+                                                   size_t *out_written,
+                                                   size_t *out_required);
 
 enum SidereonStatus sidereon_dense_qp_active_set(const struct SidereonDenseQp *solution,
                                                  struct SidereonDenseQpConstraint *out,
@@ -57286,6 +57684,26 @@ enum SidereonStatus sidereon_find_moon_transits(const struct SidereonGeodeticSta
                                                 size_t *out_required);
 
 /**
+ * Find the closest approaches of two satellites in a window, as
+ * sidereon_find_tca_candidates_from_tles. Variable-length output contract.
+ *
+ * Safety: primary and secondary are live handles; options points to its structure; out
+ * points to len entries or is NULL when len is 0; out_written and out_required point to
+ * size_t.
+ */
+enum SidereonStatus sidereon_find_tca_candidates(const struct SidereonSgp4Satellite *primary,
+                                                 const struct SidereonSgp4Satellite *secondary,
+                                                 double window_start_jd_whole,
+                                                 double window_start_jd_fraction,
+                                                 double window_end_jd_whole,
+                                                 double window_end_jd_fraction,
+                                                 const struct SidereonTcaFinderOptions *options,
+                                                 struct SidereonTcaCandidate *out,
+                                                 size_t len,
+                                                 size_t *out_written,
+                                                 size_t *out_required);
+
+/**
  * Find local TCA candidates between two satellites given by TLE strings, over a
  * search window expressed as split Julian dates. Variable-length output
  * contract. Delegates to
@@ -57308,6 +57726,27 @@ enum SidereonStatus sidereon_find_tca_candidates_from_tles(const char *primary_l
                                                            size_t len,
                                                            size_t *out_written,
                                                            size_t *out_required);
+
+/**
+ * Find the closest approaches of two satellites with their collision probabilities, as
+ * sidereon_find_tca_conjunctions_from_tles_v2. Variable-length output contract.
+ *
+ * Safety: primary and secondary are live handles; tca_options and pc_options point to
+ * their structures; out points to len entries or is NULL when len is 0; out_written and
+ * out_required point to size_t.
+ */
+enum SidereonStatus sidereon_find_tca_conjunctions(const struct SidereonSgp4Satellite *primary,
+                                                   const struct SidereonSgp4Satellite *secondary,
+                                                   double window_start_jd_whole,
+                                                   double window_start_jd_fraction,
+                                                   double window_end_jd_whole,
+                                                   double window_end_jd_fraction,
+                                                   const struct SidereonTcaFinderOptions *tca_options,
+                                                   const struct SidereonTcaPcOptionsV2 *pc_options,
+                                                   struct SidereonTcaConjunction *out,
+                                                   size_t len,
+                                                   size_t *out_written,
+                                                   size_t *out_required);
 
 /**
  * Find TCA candidates between two TLE strings and compute Pc in GCRS at each
@@ -57360,6 +57799,30 @@ enum SidereonStatus sidereon_find_tca_conjunctions_from_tles_v2(const char *prim
                                                                 size_t len,
                                                                 size_t *out_written,
                                                                 size_t *out_required);
+
+/**
+ * Find the closest approaches of two satellites with collision probabilities from state
+ * covariances that are propagated from the epochs of the elements, as
+ * sidereon_find_tca_conjunctions_with_propagated_covariance_from_tles_v2.
+ * Variable-length output contract.
+ *
+ * Safety: primary and secondary are live handles; tca_options and pc_options point to
+ * their structures; force_options is NULL or points to its structure; out points to len
+ * entries or is NULL when len is 0; out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_find_tca_conjunctions_with_propagated_covariance(const struct SidereonSgp4Satellite *primary,
+                                                                              const struct SidereonSgp4Satellite *secondary,
+                                                                              double window_start_jd_whole,
+                                                                              double window_start_jd_fraction,
+                                                                              double window_end_jd_whole,
+                                                                              double window_end_jd_fraction,
+                                                                              const struct SidereonTcaFinderOptions *tca_options,
+                                                                              const struct SidereonTcaPropagatedCovariancePcOptionsV2 *pc_options,
+                                                                              const struct SidereonTcaForceOptions *force_options,
+                                                                              struct SidereonTcaConjunction *out,
+                                                                              size_t len,
+                                                                              size_t *out_written,
+                                                                              size_t *out_required);
 
 /**
  * Find TCA candidates between two TLE strings and compute Pc after propagating
@@ -65880,6 +66343,19 @@ enum SidereonStatus sidereon_last_precise_interpolant_artifact_error_text(uint32
                                                                           size_t *out_required);
 
 /**
+ * Read whether the last propagation on this thread used a force at an instant outside
+ * the UT1 table: `*out_degraded` is the SidereonUt1Degradation of the first such instant.
+ * It covers the calls that take a SidereonPropagationContext, a
+ * SidereonStatePropagationEnvironment or a SidereonStatePropagationConfig. Only an Earth
+ * orientation provider with the permissive mode lets a propagation use such instants;
+ * otherwise the call is refused. Read it before the next one of these calls on the
+ * thread.
+ *
+ * Safety: out_degraded points to a uint32_t.
+ */
+enum SidereonStatus sidereon_last_propagation_ut1_degraded(uint32_t *out_degraded);
+
+/**
  * Read and retain the QualityError kind from the latest quality-producing
  * operation on this OS thread. Call immediately after that operation; other
  * operations do not clear this slot.
@@ -68270,6 +68746,19 @@ const char *sidereon_oem_default_version(void);
 void sidereon_oem_free(struct SidereonOem *oem);
 
 /**
+ * Make an OEM from the JSON object that sidereon_oem_snapshot_json gives, or from own
+ * values in that form. A key may be left out where the message has no such item, and a
+ * list where it is empty. An unknown key, a missing item that every message has and a
+ * message that can be written neither as KVN nor as XML are refused. Release the handle
+ * with sidereon_oem_free.
+ *
+ * Safety: data points to len readable bytes; out_oem points to handle storage.
+ */
+enum SidereonStatus sidereon_oem_from_snapshot_json(const uint8_t *data,
+                                                    size_t len,
+                                                    struct SidereonOem **out_oem);
+
+/**
  * Parse a CCSDS OEM in KVN (keyword=value) form. On success writes a newly
  * owned handle to *out_oem. Release it with sidereon_oem_free.
  *
@@ -68300,6 +68789,35 @@ enum SidereonStatus sidereon_oem_parse_xml(const uint8_t *data,
 enum SidereonStatus sidereon_oem_segment_count(const struct SidereonOem *oem, size_t *out_count);
 
 /**
+ * Copy the covariances of a segment, each as a symmetric matrix in km², km²/s and
+ * km²/s². The numbers are those of the message, which can fall short of a positive
+ * semidefinite matrix by their rounding; sidereon_covariance6_validate checks one.
+ * Variable-length output contract.
+ *
+ * Safety: oem is a live handle; out points to len entries or is NULL when len is 0;
+ * out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_oem_segment_covariances(const struct SidereonOem *oem,
+                                                     size_t segment_index,
+                                                     struct SidereonCovarianceMatrix6 *out,
+                                                     size_t len,
+                                                     size_t *out_written,
+                                                     size_t *out_required);
+
+/**
+ * Copy the states of a segment. Variable-length output contract.
+ *
+ * Safety: oem is a live handle; out points to len entries or is NULL when len is 0;
+ * out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_oem_segment_states(const struct SidereonOem *oem,
+                                                size_t segment_index,
+                                                struct SidereonOrbitMessageState *out,
+                                                size_t len,
+                                                size_t *out_written,
+                                                size_t *out_required);
+
+/**
  * Copy one retained malformed OEM state line as JSON detail, preserving its
  * one-based source line, zero-based segment index, trimmed original text, and
  * full typed parse reason. Uses the standard two-pass byte-copy contract.
@@ -68322,6 +68840,22 @@ enum SidereonStatus sidereon_oem_skipped_state(const struct SidereonOem *oem,
  */
 enum SidereonStatus sidereon_oem_skipped_state_count(const struct SidereonOem *oem,
                                                      size_t *out_count);
+
+/**
+ * Copy a complete OEM as a JSON object, UTF-8 without a terminator. `segments` has for
+ * each segment its `metadata`, `states`, `covariances` and comments, a covariance as the
+ * 21 numbers of its lower triangle by rows. An item that the message leaves out is null.
+ * The numbers keep every digit. The state lines that a reader skipped are not part of
+ * it; sidereon_oem_skipped_state gives them. Variable-length output contract.
+ *
+ * Safety: oem is a live handle; out points to len writable bytes or is NULL when len is
+ * 0; out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_oem_snapshot_json(const struct SidereonOem *oem,
+                                               uint8_t *out,
+                                               size_t len,
+                                               size_t *out_written,
+                                               size_t *out_required);
 
 /**
  * Serialize an OEM to KVN text. The output is not null-terminated. Uses the
@@ -68645,7 +69179,7 @@ enum SidereonStatus sidereon_omm_from_snapshot_json(const uint8_t *data,
 
 /**
  * Convert the parsed TLE into an independently owned OMM. A null name with
- * zero length selects no object name.
+ * zero length selects no object name. A handle without lines is refused.
  *
  * Safety: tle is live; name points to name_len bytes, or is NULL for zero;
  * out points to writable handle storage.
@@ -68854,6 +69388,16 @@ enum SidereonStatus sidereon_omm_with_ccsds_header(const struct SidereonOmm *omm
                                                    struct SidereonOmm **out);
 
 /**
+ * Read the covariance of an OPM as a symmetric matrix in km², km²/s and km²/s², with the
+ * numbers of the message as in sidereon_oem_segment_covariances. *out_present is false, and the matrix zero, where the message has none.
+ *
+ * Safety: opm is a live handle; out and out_present point to disjoint storage.
+ */
+enum SidereonStatus sidereon_opm_covariance(const struct SidereonOpm *opm,
+                                            bool *out_present,
+                                            struct SidereonCovarianceMatrix6 *out);
+
+/**
  * The version of a new OPM, as a null-terminated text that is never released.
  */
 const char *sidereon_opm_default_version(void);
@@ -68865,6 +69409,19 @@ const char *sidereon_opm_default_version(void);
  * Safety: opm must be NULL or a live handle that has not already been freed.
  */
 void sidereon_opm_free(struct SidereonOpm *opm);
+
+/**
+ * Make an OPM from the JSON object that sidereon_opm_snapshot_json gives, or from own
+ * values in that form. A key may be left out where the message has no such item, and a
+ * list where it is empty. An unknown key, a missing item that every message has and a
+ * message that can be written neither as KVN nor as XML are refused. Release the handle
+ * with sidereon_opm_free.
+ *
+ * Safety: data points to len readable bytes; out_opm points to handle storage.
+ */
+enum SidereonStatus sidereon_opm_from_snapshot_json(const uint8_t *data,
+                                                    size_t len,
+                                                    struct SidereonOpm **out_opm);
 
 /**
  * Parse a CCSDS OPM in KVN (keyword=value) form. On success writes a newly
@@ -68887,6 +69444,30 @@ enum SidereonStatus sidereon_opm_parse_kvn(const uint8_t *data,
 enum SidereonStatus sidereon_opm_parse_xml(const uint8_t *data,
                                            size_t len,
                                            struct SidereonOpm **out_opm);
+
+/**
+ * Copy a complete OPM as a JSON object, UTF-8 without a terminator: `metadata`, `state`,
+ * `keplerian` with `anomaly` as `{"true": deg}` or `{"mean": deg}`, `spacecraft`,
+ * `covariance` with the 21 numbers of its lower triangle by rows, `maneuvers` and
+ * `user_defined`. An item that the message leaves out is null. The numbers keep every
+ * digit. Variable-length output contract.
+ *
+ * Safety: opm is a live handle; out points to len writable bytes or is NULL when len is
+ * 0; out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_opm_snapshot_json(const struct SidereonOpm *opm,
+                                               uint8_t *out,
+                                               size_t len,
+                                               size_t *out_written,
+                                               size_t *out_required);
+
+/**
+ * Read the state of an OPM. It has no acceleration.
+ *
+ * Safety: opm is a live handle; out points to a SidereonOrbitMessageState.
+ */
+enum SidereonStatus sidereon_opm_state(const struct SidereonOpm *opm,
+                                       struct SidereonOrbitMessageState *out);
 
 /**
  * Serialize an OPM to KVN text. The output is not null-terminated. Uses the
@@ -69466,6 +70047,70 @@ enum SidereonStatus sidereon_orbit_source_state_at_j2000_s(const struct Sidereon
                                                            const char *satellite,
                                                            double epoch_j2000_s,
                                                            struct SidereonOrbitSourceState *out);
+
+/**
+ * Copy the reason why a step has no position as JSON with `kind`, `message` and, for
+ * SGP4, `error`; UTF-8 without a terminator. A step with a position is refused.
+ * Variable-length output contract.
+ *
+ * Safety: steps is a live handle; out points to len bytes or is NULL when len is 0;
+ * out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_orbit_source_steps_error_payload(const struct SidereonOrbitSourceSteps *steps,
+                                                              size_t index,
+                                                              uint8_t *out,
+                                                              size_t len,
+                                                              size_t *out_written,
+                                                              size_t *out_required);
+
+/**
+ * Release the steps of a source. NULL is allowed.
+ *
+ * Safety: steps is a handle of a sidereon_orbit_source_steps_from_* call or NULL.
+ */
+void sidereon_orbit_source_steps_free(struct SidereonOrbitSourceSteps *steps);
+
+/**
+ * Sample an SP3 satellite at the steps of a window, as the fits and drifts over a source
+ * do. A step without a position does not end the call; it has its reason instead.
+ * `max_steps` 0 takes the limit of the engine.
+ *
+ * Safety: sp3 is a live handle; sat_id is null-terminated within 8 bytes; sampling points
+ * to its structure; out points to handle storage.
+ */
+enum SidereonStatus sidereon_orbit_source_steps_from_sp3(const struct SidereonSp3 *sp3,
+                                                         const char *sat_id,
+                                                         const struct SidereonReducedOrbitSourceSampling *sampling,
+                                                         uint64_t max_steps,
+                                                         struct SidereonOrbitSourceSteps **out);
+
+/**
+ * Sample an SGP4 satellite at the steps of a window in UTC, as the fits and drifts over a
+ * source do. A step without a position does not end the call; it has its reason instead.
+ * `max_steps` 0 takes the limit of the engine. NULL options refuse a step outside the UT1
+ * table. `*out_degraded` is the SidereonUt1Degradation of the steps; it may be NULL.
+ *
+ * Safety: tle is a live handle; sampling points to its structure; options is NULL or
+ * points to its structure; out_degraded is NULL or, like out, writable and disjoint.
+ */
+enum SidereonStatus sidereon_orbit_source_steps_from_tle(const struct SidereonTle *tle,
+                                                         const struct SidereonReducedOrbitSourceSampling *sampling,
+                                                         uint64_t max_steps,
+                                                         const struct SidereonLookAngleOptionsV1 *options,
+                                                         uint32_t *out_degraded,
+                                                         struct SidereonOrbitSourceSteps **out);
+
+/**
+ * Copy the steps of a source. Variable-length output contract.
+ *
+ * Safety: steps is a live handle; out points to len entries or is NULL when len is 0;
+ * out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_orbit_source_steps_values(const struct SidereonOrbitSourceSteps *steps,
+                                                       struct SidereonOrbitSourceStep *out,
+                                                       size_t len,
+                                                       size_t *out_written,
+                                                       size_t *out_required);
 
 /**
  * Copy the sample epochs in order.
@@ -80095,7 +80740,8 @@ enum SidereonStatus sidereon_sagnac_rotate_ecef_m(const double *position_ecef_m,
  * carrying its own opsmode from sidereon_tle_load); the handles are borrowed,
  * not consumed, so the caller still owns and must free each one. Each
  * satellite's TLE-recorded NORAD catalog number is captured as its id (the id
- * reported by sidereon_satellite_constellation_visible), and the input order is
+ * reported by sidereon_satellite_constellation_visible), for a handle of
+ * sidereon_tle_from_sgp4_satellite the id stated there, and the input order is
  * preserved as the fleet order. On success writes a newly owned handle to
  * *out_constellation. Release it with sidereon_satellite_constellation_free.
  *
@@ -80292,6 +80938,15 @@ enum SidereonStatus sidereon_satellite_constellation_ground_tracks_track_len(con
                                                                              size_t *out_len);
 
 /**
+ * Read the SidereonUt1Degradation of the ground track of a satellite.
+ *
+ * Safety: tracks is a live handle; out_degraded points to a uint32_t.
+ */
+enum SidereonStatus sidereon_satellite_constellation_ground_tracks_ut1_degraded(const struct SidereonSatelliteConstellationGroundTracks *tracks,
+                                                                                size_t satellite_index,
+                                                                                uint32_t *out_degraded);
+
+/**
  * Copy the flattened satellite-major sub-satellite geodetic points from a
  * constellation ground-track result. Rows are concatenated in fleet order; use
  * sidereon_satellite_constellation_ground_tracks_track_len to recover
@@ -80307,6 +80962,24 @@ enum SidereonStatus sidereon_satellite_constellation_ground_tracks_values(const 
                                                                           size_t len,
                                                                           size_t *out_written,
                                                                           size_t *out_required);
+
+/**
+ * Compute the ground tracks of a constellation as
+ * sidereon_satellite_constellation_ground_tracks, with a stated treatment of instants
+ * outside the UT1 table. NULL options refuse them. A satellite that fails has an empty
+ * track and its error. sidereon_satellite_constellation_ground_tracks_ut1_degraded gives
+ * the SidereonUt1Degradation of each satellite. Release the tracks with
+ * sidereon_satellite_constellation_ground_tracks_free.
+ *
+ * Safety: constellation is a live handle; epochs_unix_us points to epoch_count int64_t
+ * values; options is NULL or points to its structure; out_tracks points to handle
+ * storage.
+ */
+enum SidereonStatus sidereon_satellite_constellation_ground_tracks_with_validity(const struct SidereonSatelliteConstellation *constellation,
+                                                                                 const int64_t *epochs_unix_us,
+                                                                                 size_t epoch_count,
+                                                                                 const struct SidereonLookAngleOptionsV1 *options,
+                                                                                 struct SidereonSatelliteConstellationGroundTracks **out_tracks);
 
 /**
  * Compute topocentric az/el/range arcs from a ground station for every satellite
@@ -80482,6 +81155,15 @@ enum SidereonStatus sidereon_satellite_constellation_passes_error_payload(const 
 void sidereon_satellite_constellation_passes_free(struct SidereonSatelliteConstellationPasses *passes);
 
 /**
+ * Read the SidereonUt1Degradation of the pass search of a satellite.
+ *
+ * Safety: passes is a live handle; out_degraded points to a uint32_t.
+ */
+enum SidereonStatus sidereon_satellite_constellation_passes_ut1_degraded(const struct SidereonSatelliteConstellationPasses *passes,
+                                                                         size_t satellite_index,
+                                                                         uint32_t *out_degraded);
+
+/**
  * Copy fleet pass rows. Uses the variable-length output contract documented at
  * the top of the header.
  *
@@ -80494,6 +81176,24 @@ enum SidereonStatus sidereon_satellite_constellation_passes_values(const struct 
                                                                    size_t len,
                                                                    size_t *out_written,
                                                                    size_t *out_required);
+
+/**
+ * Find the passes of a constellation as sidereon_satellite_constellation_passes, with a
+ * stated treatment of instants outside the UT1 table. `options` has the search options
+ * and `permissive_ut1`; NULL takes the defaults, which refuse such instants. A satellite
+ * that fails has no passes and its error.
+ * sidereon_satellite_constellation_passes_ut1_degraded gives the SidereonUt1Degradation
+ * of each satellite. Release the passes with sidereon_satellite_constellation_passes_free.
+ *
+ * Safety: constellation is a live handle; station points to its structure; options is
+ * NULL or points to its structure; out_passes points to handle storage.
+ */
+enum SidereonStatus sidereon_satellite_constellation_passes_with_validity(const struct SidereonSatelliteConstellation *constellation,
+                                                                          const struct SidereonGroundStation *station,
+                                                                          int64_t start_unix_us,
+                                                                          int64_t end_unix_us,
+                                                                          const struct SidereonExactPassOptionsV1 *options,
+                                                                          struct SidereonSatelliteConstellationPasses **out_passes);
 
 /**
  * Propagate the whole constellation over a shared UTC unix-microsecond epoch
@@ -80541,6 +81241,24 @@ enum SidereonStatus sidereon_satellite_constellation_visible(const struct Sidere
                                                              int64_t epoch_unix_us,
                                                              double min_elevation_deg,
                                                              struct SidereonVisibleList **out_visible);
+
+/**
+ * Find the visible satellites of a constellation as
+ * sidereon_satellite_constellation_visible, with a stated treatment of an instant outside
+ * the UT1 table. NULL options refuse it. `*out_degraded` is the SidereonUt1Degradation of
+ * the instant; it may be NULL. Release the list with sidereon_visible_list_free.
+ *
+ * Safety: constellation is a live handle; station points to its structure; options is
+ * NULL or points to its structure; out_degraded is NULL or, like out_visible, writable
+ * and disjoint.
+ */
+enum SidereonStatus sidereon_satellite_constellation_visible_with_validity(const struct SidereonSatelliteConstellation *constellation,
+                                                                           const struct SidereonGroundStation *station,
+                                                                           int64_t epoch_unix_us,
+                                                                           double min_elevation_deg,
+                                                                           const struct SidereonLookAngleOptionsV1 *options,
+                                                                           uint32_t *out_degraded,
+                                                                           struct SidereonVisibleList **out_visible);
 
 /**
  * Copy the evidence list of an owned `SidereonSatelliteEvent`.
@@ -82270,6 +82988,59 @@ enum SidereonStatus sidereon_scored_product_text(uint32_t value,
                                                  size_t *out_required);
 
 /**
+ * List the pairs of positions that are at most a distance apart, ordered by their
+ * indices. A number that is not finite is refused. Variable-length output contract.
+ *
+ * Safety: positions_km points to count positions; out points to len entries or is NULL
+ * when len is 0; out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_screen_catalog_pairs(const struct SidereonVector3 *positions_km,
+                                                  size_t count,
+                                                  double miss_threshold_km,
+                                                  struct SidereonCatalogPair *out,
+                                                  size_t len,
+                                                  size_t *out_written,
+                                                  size_t *out_required);
+
+/**
+ * Screen the pairs of a catalog of state vectors: those within `miss_threshold_km` with a
+ * collision probability of at least `pc_threshold`, the largest probability first. NULL
+ * options take the defaults. A number that is not finite in a position is refused. Give
+ * the handle back with sidereon_catalog_screening_free.
+ *
+ * Safety: objects points to count entries; options is NULL or points to its structure;
+ * out points to handle storage.
+ */
+enum SidereonStatus sidereon_screen_state_vector_catalog(const struct SidereonCatalogStateVector *objects,
+                                                         size_t count,
+                                                         const struct SidereonCatalogScreeningOptions *options,
+                                                         struct SidereonCatalogScreening **out);
+
+/**
+ * Screen a satellite against a list for approaches within a distance, as
+ * sidereon_screen_tca_candidates_from_tle_catalog. `parallel` uses several threads; the
+ * result is the same. Variable-length output contract.
+ *
+ * Safety: primary is a live handle; secondaries points to secondary_count live handles;
+ * options points to its structure; out points to len entries or is NULL when len is 0;
+ * out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_screen_tca_candidates(const struct SidereonSgp4Satellite *primary,
+                                                   const struct SidereonSgp4Satellite *const *secondaries,
+                                                   size_t secondary_count,
+                                                   double window_start_jd_whole,
+                                                   double window_start_jd_fraction,
+                                                   double window_end_jd_whole,
+                                                   double window_end_jd_fraction,
+                                                   double miss_distance_threshold_km,
+                                                   const struct SidereonTcaFinderOptions *options,
+                                                   bool parallel,
+                                                   struct SidereonTcaScreeningHit *out,
+                                                   size_t len,
+                                                   size_t *out_written,
+                                                   size_t *out_required);
+
+/**
  * Serially screen a primary TLE against a secondary TLE catalog for threshold
  * TCAs. Variable-length output contract. Delegates to
  * sidereon_core::astro::tca::screen_tca_candidates_from_tle_catalog_serial.
@@ -82295,8 +83066,9 @@ enum SidereonStatus sidereon_screen_tca_candidates_from_tle_catalog(const char *
                                                                     size_t *out_required);
 
 /**
- * Screen every unordered pair in a catalog. Invalid TLE or SGP4 records
- * appear in the report's satellite errors. Hit indices refer to input rows.
+ * Screen every unordered pair in a catalog. Invalid TLE or SGP4 records, also lines that
+ * are empty, longer than 128 bytes or not valid UTF-8, appear in the report's satellite
+ * errors. A NULL line or name ends the call. Hit indices refer to input rows.
  * NULL options use the default finder, grid memory budget and serial execution.
  */
 enum SidereonStatus sidereon_screen_tca_catalog(const struct SidereonTcaCatalogEntry *catalog,
@@ -82308,6 +83080,32 @@ enum SidereonStatus sidereon_screen_tca_catalog(const struct SidereonTcaCatalogE
                                                 double miss_distance_threshold_km,
                                                 const struct SidereonTcaCatalogScreeningOptionsV1 *options,
                                                 struct SidereonTcaCatalogScreeningReport **out);
+
+/**
+ * Screen a satellite against a list and compute the collision probability of each
+ * approach within a distance, as sidereon_screen_tca_conjunctions_from_tle_catalog_v2.
+ * `parallel` uses several threads; the result is the same. Variable-length output
+ * contract.
+ *
+ * Safety: primary is a live handle; secondaries points to secondary_count live handles;
+ * tca_options and pc_options point to their structures; out points to len entries or is
+ * NULL when len is 0; out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_screen_tca_conjunctions(const struct SidereonSgp4Satellite *primary,
+                                                     const struct SidereonSgp4Satellite *const *secondaries,
+                                                     size_t secondary_count,
+                                                     double window_start_jd_whole,
+                                                     double window_start_jd_fraction,
+                                                     double window_end_jd_whole,
+                                                     double window_end_jd_fraction,
+                                                     double miss_distance_threshold_km,
+                                                     const struct SidereonTcaFinderOptions *tca_options,
+                                                     const struct SidereonTcaPcOptionsV2 *pc_options,
+                                                     bool parallel,
+                                                     struct SidereonTcaScreeningConjunctionHit *out,
+                                                     size_t len,
+                                                     size_t *out_written,
+                                                     size_t *out_required);
 
 /**
  * Serially screen a primary TLE against a secondary TLE catalog and compute Pc
@@ -82365,6 +83163,54 @@ enum SidereonStatus sidereon_screen_tca_conjunctions_from_tle_catalog_v2(const c
                                                                          size_t len,
                                                                          size_t *out_written,
                                                                          size_t *out_required);
+
+/**
+ * Screen a satellite against a list and compute the collision probability of each
+ * approach within a distance, from state covariances that are propagated from the epochs
+ * of the elements. Each satellite states its own covariance: the two covariances of
+ * `pc_options` have to be zero, as its init function leaves them. `force_options` may be
+ * NULL. `parallel` uses several threads; the result is the same. Variable-length output
+ * contract.
+ *
+ * Safety: primary points to its structure and secondaries to secondary_count of them,
+ * each with a live handle; tca_options and pc_options point to their structures; out
+ * points to len entries or is NULL when len is 0; out_written and out_required point to
+ * size_t.
+ */
+enum SidereonStatus sidereon_screen_tca_conjunctions_with_propagated_covariance(const struct SidereonTcaSatelliteWithCovariance *primary,
+                                                                                const struct SidereonTcaSatelliteWithCovariance *secondaries,
+                                                                                size_t secondary_count,
+                                                                                double window_start_jd_whole,
+                                                                                double window_start_jd_fraction,
+                                                                                double window_end_jd_whole,
+                                                                                double window_end_jd_fraction,
+                                                                                double miss_distance_threshold_km,
+                                                                                const struct SidereonTcaFinderOptions *tca_options,
+                                                                                const struct SidereonTcaPropagatedCovariancePcOptionsV2 *pc_options,
+                                                                                const struct SidereonTcaForceOptions *force_options,
+                                                                                bool parallel,
+                                                                                struct SidereonTcaScreeningConjunctionHit *out,
+                                                                                size_t len,
+                                                                                size_t *out_written,
+                                                                                size_t *out_required);
+
+/**
+ * Screen every pair of a list of satellites, as sidereon_screen_tca_catalog. A satellite
+ * that SGP4 cannot propagate in the window is listed in the errors of the report. NULL
+ * options take the defaults. Release the report with sidereon_tca_catalog_report_free.
+ *
+ * Safety: catalog points to count entries, each with a text and a live handle; options
+ * is NULL or points to its structure; out points to handle storage.
+ */
+enum SidereonStatus sidereon_screen_tca_satellite_catalog(const struct SidereonTcaCatalogSatellite *catalog,
+                                                          size_t count,
+                                                          double window_start_jd_whole,
+                                                          double window_start_jd_fraction,
+                                                          double window_end_jd_whole,
+                                                          double window_end_jd_fraction,
+                                                          double miss_distance_threshold_km,
+                                                          const struct SidereonTcaCatalogScreeningOptionsV1 *options,
+                                                          struct SidereonTcaCatalogScreeningReport **out);
 
 /**
  * Initialize `SidereonSeasonOptions` with engine defaults (`SeasonOptions::default()`).
@@ -82556,6 +83402,14 @@ enum SidereonStatus sidereon_sgp4_fit_tle_with_subproblem(const struct SidereonS
 enum SidereonStatus sidereon_sgp4_last_error_info(struct SidereonSgp4ErrorInfo *out_info);
 
 /**
+ * Read the elements that a satellite was initialized from.
+ *
+ * Safety: satellite is a live handle; out points to a SidereonOmmElementSet.
+ */
+enum SidereonStatus sidereon_sgp4_satellite_element_set(const struct SidereonSgp4Satellite *satellite,
+                                                        struct SidereonOmmElementSet *out);
+
+/**
  * Read the initialized OMM satellite epoch as seconds from J2000.
  *
  * Safety: satellite is a live handle; out_epoch_j2000_s points to writable f64 storage.
@@ -82580,11 +83434,34 @@ enum SidereonStatus sidereon_sgp4_satellite_epoch_jd(const struct SidereonSgp4Sa
 void sidereon_sgp4_satellite_free(struct SidereonSgp4Satellite *satellite);
 
 /**
+ * Initialize an SGP4 satellite from an element set without TLE lines. The optional items
+ * count where their `_present` flag is true; sidereon_omm_to_element_set and
+ * sidereon_sgp4_satellite_element_set give such a set. opsmode is one of
+ * SidereonTleOpsMode_*. Release the handle with sidereon_sgp4_satellite_free.
+ *
+ * Safety: elements points to a SidereonOmmElementSet; out_satellite points to handle
+ * storage.
+ */
+enum SidereonStatus sidereon_sgp4_satellite_from_elements(const struct SidereonOmmElementSet *elements,
+                                                          uint32_t opsmode,
+                                                          struct SidereonSgp4Satellite **out_satellite);
+
+/**
  * Initialize an owned SGP4 satellite from an OMM's full core bridge.
  *
  * Safety: omm must be a live OMM handle; out_satellite points to writable handle storage.
  */
 enum SidereonStatus sidereon_sgp4_satellite_from_omm(const struct SidereonOmm *omm,
+                                                     struct SidereonSgp4Satellite **out_satellite);
+
+/**
+ * Make a satellite for the sidereon_sgp4_satellite_* functions from a TLE handle, with
+ * its elements and operation mode. The TLE stays with the caller. Release the new handle
+ * with sidereon_sgp4_satellite_free.
+ *
+ * Safety: tle is a live handle; out_satellite points to handle storage.
+ */
+enum SidereonStatus sidereon_sgp4_satellite_from_tle(const struct SidereonTle *tle,
                                                      struct SidereonSgp4Satellite **out_satellite);
 
 /**
@@ -89377,6 +90254,18 @@ size_t sidereon_state_parameter_name_count(void);
 enum SidereonStatus sidereon_state_propagation_config_init(struct SidereonStatePropagationConfig *out_config);
 
 /**
+ * Evaluate the equations of motion that the integrators solve: the derivative of a state
+ * under a force model. `context` may be NULL.
+ *
+ * Safety: model is a live handle; context is NULL or points to its structure with live
+ * handles; out points to a SidereonStateDerivative.
+ */
+enum SidereonStatus sidereon_state_propagation_derivative(const struct SidereonForceModel *model,
+                                                          struct SidereonCartesianState state,
+                                                          const struct SidereonPropagationContext *context,
+                                                          struct SidereonStateDerivative *out);
+
+/**
  * Evaluate the numerical state transition matrix at an absolute TDB epoch.
  *
  * Safety: config is readable, environment is NULL or readable with live
@@ -90020,6 +90909,21 @@ enum SidereonStatus sidereon_tca_collision_probability(const struct SidereonTcaC
 enum SidereonStatus sidereon_tca_collision_probability_v2(const struct SidereonTcaCandidate *candidate,
                                                           const struct SidereonTcaPcOptionsV2 *options,
                                                           struct SidereonTcaConjunction *out);
+
+/**
+ * The collision probability of a closest approach that is already known, from state
+ * covariances that are propagated from the epochs of the elements.
+ *
+ * Safety: primary and secondary are live handles; candidate and pc_options point to
+ * their structures; force_options is NULL or points to its structure; out points to a
+ * SidereonTcaConjunction.
+ */
+enum SidereonStatus sidereon_tca_collision_probability_with_propagated_covariance(const struct SidereonSgp4Satellite *primary,
+                                                                                  const struct SidereonSgp4Satellite *secondary,
+                                                                                  const struct SidereonTcaCandidate *candidate,
+                                                                                  const struct SidereonTcaPropagatedCovariancePcOptionsV2 *pc_options,
+                                                                                  const struct SidereonTcaForceOptions *force_options,
+                                                                                  struct SidereonTcaConjunction *out);
 
 /**
  * Fill *out_options with the engine default TCA finder options.
@@ -91647,6 +92551,26 @@ enum SidereonStatus sidereon_tle_batch_ground_tracks_values(const struct Sidereo
                                                             size_t *out_required);
 
 /**
+ * Compute ground tracks of several satellites as sidereon_tle_batch_ground_tracks, from
+ * TLE handles and with a stated treatment of instants outside the UT1 table. NULL options
+ * refuse them. `out_degraded` is NULL or has room for one SidereonUt1Degradation per
+ * satellite. The error of a satellite ends the call. Release the batch with
+ * sidereon_tle_batch_ground_tracks_free.
+ *
+ * Safety: tles points to tle_count live handles; epochs_unix_us points to epoch_count
+ * int64_t values; options is NULL or points to its structure; out_degraded is NULL or
+ * points to tle_count uint32_t values; out_batch points to handle storage.
+ */
+enum SidereonStatus sidereon_tle_batch_ground_tracks_with_validity(const struct SidereonTle *const *tles,
+                                                                   size_t tle_count,
+                                                                   const int64_t *epochs_unix_us,
+                                                                   size_t epoch_count,
+                                                                   const struct SidereonLookAngleOptionsV1 *options,
+                                                                   bool parallel,
+                                                                   uint32_t *out_degraded,
+                                                                   struct SidereonTleBatchGroundTracks **out_batch);
+
+/**
  * Compute topocentric look angles for a fleet of TLEs over a shared epoch
  * grid. When parallel is true the engine's rayon batch path is used. On
  * success writes a newly owned batch handle to *out_batch. Release it with
@@ -91792,6 +92716,33 @@ enum SidereonStatus sidereon_tle_checksum_warnings(const struct SidereonTle *tle
                                                    size_t len,
                                                    size_t *out_written,
                                                    size_t *out_required);
+
+/**
+ * Read the catalog number of a TLE field, in digits or in the Alpha-5 form. Blanks at
+ * both ends count for nothing.
+ *
+ * Safety: field is null-terminated within 32 bytes; out points to a uint32_t.
+ */
+enum SidereonStatus sidereon_tle_decode_catalog_number(const char *field, uint32_t *out);
+
+/**
+ * Write the two lines of an element set with their checksums. The texts of `elements`
+ * are null-terminated; an item whose `has_` flag is false stays blank. A value that its
+ * columns cannot hold is refused.
+ *
+ * Safety: elements points to a SidereonTleMetadata; out_lines points to a
+ * SidereonTleLines.
+ */
+enum SidereonStatus sidereon_tle_encode(const struct SidereonTleMetadata *elements,
+                                        struct SidereonTleLines *out_lines);
+
+/**
+ * Write a catalog number in the five characters of a TLE: digits up to 99999, and a
+ * letter with four digits (Alpha-5) up to 339999. A larger one is refused.
+ *
+ * Safety: out points to 6 writable bytes; the last one becomes the terminator.
+ */
+enum SidereonStatus sidereon_tle_encode_catalog_number(uint32_t catalog_number, char *out);
 
 /**
  * Write the number of successfully parsed satellites in a TLE file to
@@ -91964,6 +92915,24 @@ enum SidereonStatus sidereon_tle_find_passes(const struct SidereonTle *tle,
                                              struct SidereonPassList **out_passes);
 
 /**
+ * Find passes as sidereon_tle_find_passes, with a stated treatment of instants outside
+ * the UT1 table. `options` has the search options and `permissive_ut1`; NULL takes the
+ * defaults, which refuse such instants with SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE.
+ * `*out_degraded` is the SidereonUt1Degradation of the result; it may be NULL. Release
+ * the list with sidereon_pass_list_free.
+ *
+ * Safety: tle is a live handle; station and options point to their structures, options
+ * may be NULL; out_degraded is NULL or, like out_passes, writable and disjoint.
+ */
+enum SidereonStatus sidereon_tle_find_passes_with_validity(const struct SidereonTle *tle,
+                                                           const struct SidereonGroundStation *station,
+                                                           int64_t start_unix_us,
+                                                           int64_t end_unix_us,
+                                                           const struct SidereonExactPassOptionsV1 *options,
+                                                           uint32_t *out_degraded,
+                                                           struct SidereonPassList **out_passes);
+
+/**
  * Release a TLE handle. Null is a no-op. A non-null handle must come from
  * sidereon_tle_load and must be freed exactly once with this function.
  *
@@ -91971,6 +92940,22 @@ enum SidereonStatus sidereon_tle_find_passes(const struct SidereonTle *tle,
  * handle after it has already been freed is invalid.
  */
 void sidereon_tle_free(struct SidereonTle *tle);
+
+/**
+ * Make a TLE handle from an SGP4 satellite, such as one from an OMM or from own elements,
+ * for the functions that take a SidereonTle: passes, look angles, ground tracks,
+ * visibility, coverage, constellations and reduced orbits. The satellite stays with the
+ * caller. `id` names it in a constellation; NULL takes its catalog number, and a
+ * satellite without one is refused then. A satellite that did not come from TLE lines
+ * has none: sidereon_tle_to_lines, sidereon_tle_metadata and sidereon_omm_from_tle refuse
+ * such a handle. Release it with sidereon_tle_free.
+ *
+ * Safety: satellite is a live handle; id is NULL or null-terminated within 64 bytes;
+ * out_tle points to handle storage.
+ */
+enum SidereonStatus sidereon_tle_from_sgp4_satellite(const struct SidereonSgp4Satellite *satellite,
+                                                     const char *id,
+                                                     struct SidereonTle **out_tle);
 
 /**
  * Compute the per-epoch sub-satellite (ground-track) geodetic points for a TLE
@@ -91984,6 +92969,31 @@ enum SidereonStatus sidereon_tle_ground_track(const struct SidereonTle *tle,
                                               const int64_t *epochs_unix_us,
                                               size_t epoch_count,
                                               struct SidereonGroundTrack **out_track);
+
+/**
+ * Compute a ground track as sidereon_tle_ground_track, with a stated treatment of
+ * instants outside the UT1 table. NULL options refuse them. `*out_degraded` is the
+ * SidereonUt1Degradation of the track; it may be NULL. Release the track with
+ * sidereon_ground_track_free.
+ *
+ * Safety: tle is a live handle; epochs_unix_us points to epoch_count int64_t values;
+ * options is NULL or points to its structure; out_degraded is NULL or, like out_track,
+ * writable and disjoint.
+ */
+enum SidereonStatus sidereon_tle_ground_track_with_validity(const struct SidereonTle *tle,
+                                                            const int64_t *epochs_unix_us,
+                                                            size_t epoch_count,
+                                                            const struct SidereonLookAngleOptionsV1 *options,
+                                                            uint32_t *out_degraded,
+                                                            struct SidereonGroundTrack **out_track);
+
+/**
+ * The checksum digit for a TLE line: the sum over its first 68 characters modulo 10, a
+ * digit with its value and a minus sign with 1.
+ *
+ * Safety: line is null-terminated within 128 bytes; out points to a uint8_t.
+ */
+enum SidereonStatus sidereon_tle_line_checksum(const char *line, uint8_t *out);
 
 /**
  * Parse a TLE line pair and initialize an SGP4 satellite. opsmode is one of
@@ -92175,7 +93185,8 @@ enum SidereonStatus sidereon_tle_propagation_states(const struct SidereonTleProp
                                                     size_t *out_required);
 
 /**
- * Re-encode the parsed TLE elements as two null-terminated TLE lines.
+ * Re-encode the parsed TLE elements as two null-terminated TLE lines. A handle without
+ * lines is refused; sidereon_tle_encode writes lines from own values.
  *
  * Safety: tle must be a live handle; out_lines must point to a
  * SidereonTleLines.
@@ -93275,6 +94286,70 @@ enum SidereonStatus sidereon_vertical_datum_label(uint32_t datum,
                                                   size_t len,
                                                   size_t *out_written,
                                                   size_t *out_required);
+
+/**
+ * Copy the SidereonVisibility code of each satellite. Variable-length output contract.
+ *
+ * Safety: outcomes is a live handle; out points to len uint32_t values or is NULL when
+ * len is 0; out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_visibility_outcomes_codes(const struct SidereonVisibilityOutcomes *outcomes,
+                                                       uint32_t *out,
+                                                       size_t len,
+                                                       size_t *out_written,
+                                                       size_t *out_required);
+
+/**
+ * Copy the error of a satellite that could not be computed as JSON, UTF-8 without a
+ * terminator. A satellite with another code is refused. Variable-length output contract.
+ *
+ * Safety: outcomes is a live handle; out points to len bytes or is NULL when len is 0;
+ * out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_visibility_outcomes_error_payload(const struct SidereonVisibilityOutcomes *outcomes,
+                                                               size_t index,
+                                                               uint8_t *out,
+                                                               size_t len,
+                                                               size_t *out_written,
+                                                               size_t *out_required);
+
+/**
+ * Release a visibility result. NULL is allowed.
+ *
+ * Safety: outcomes is a handle of sidereon_visibility_outcomes_from_satellites or NULL.
+ */
+void sidereon_visibility_outcomes_free(struct SidereonVisibilityOutcomes *outcomes);
+
+/**
+ * Find the satellites that are visible from a station at one instant, as
+ * sidereon_visible_from_satellites, and keep the outcome of each: a satellite that cannot
+ * be computed does not end the call. NULL `ids` takes the ids of the handles. NULL
+ * options refuse an instant outside the UT1 table. `*out_degraded` is the
+ * SidereonUt1Degradation of the instant; it may be NULL. The rows are in the order of
+ * `tles`.
+ *
+ * Safety: tles points to count live handles; ids is NULL or points to count texts,
+ * null-terminated within 64 bytes; station points to its structure; options is NULL or
+ * points to its structure; out_degraded is NULL or, like out, writable and disjoint.
+ */
+enum SidereonStatus sidereon_visibility_outcomes_from_satellites(const struct SidereonTle *const *tles,
+                                                                 const char *const *ids,
+                                                                 size_t count,
+                                                                 const struct SidereonGroundStation *station,
+                                                                 int64_t epoch_unix_us,
+                                                                 double min_elevation_deg,
+                                                                 const struct SidereonLookAngleOptionsV1 *options,
+                                                                 uint32_t *out_degraded,
+                                                                 struct SidereonVisibilityOutcomes **out);
+
+/**
+ * Read the row of a visible satellite. A satellite with another code is refused.
+ *
+ * Safety: outcomes is a live handle; out points to a SidereonVisibleSatellite.
+ */
+enum SidereonStatus sidereon_visibility_outcomes_satellite(const struct SidereonVisibilityOutcomes *outcomes,
+                                                           size_t index,
+                                                           struct SidereonVisibleSatellite *out);
 
 /**
  * Find the satellites of a constellation visible above min_elevation_deg from a

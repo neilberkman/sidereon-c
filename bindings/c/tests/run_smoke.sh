@@ -723,6 +723,13 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
 echo "== running ephemeris_functions_smoke program =="
 "${ephemeris_functions_out}" "${sp3_path}"
 
+echo "== compiling and running orbit_functions_smoke program =="
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" "${here}/orbit_functions_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${target_dir}/orbit_functions_smoke"
+"${target_dir}/orbit_functions_smoke"
+
 for family in orbit_models orbit_estimates orbit_contracts gnss_attitude; do
     cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
         -I"${binding_root}/include" "${here}/${family}_smoke.c" \

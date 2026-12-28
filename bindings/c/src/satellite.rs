@@ -37,6 +37,7 @@ pub struct SidereonSatelliteConstellationLookAngles {
 /// available as a typed payload through the indexed error accessor.
 pub struct SidereonSatelliteConstellationGroundTracks {
     pub(crate) inner: Vec<Vec<Wgs84Geodetic>>,
+    pub(crate) degraded: Vec<Option<sidereon_core::astro::time::DegradeReason>>,
     pub(crate) errors: Vec<Option<serde_json::Value>>,
 }
 
@@ -46,6 +47,7 @@ pub struct SidereonSatelliteConstellationGroundTracks {
 /// sidereon_satellite_constellation_passes_free.
 pub struct SidereonSatelliteConstellationPasses {
     pub(crate) inner: Vec<SidereonFleetPass>,
+    pub(crate) degraded: Vec<Option<sidereon_core::astro::time::DegradeReason>>,
     pub(crate) errors: Vec<Option<serde_json::Value>>,
 }
 
@@ -135,7 +137,8 @@ pub struct SidereonFleetPass {
 /// carrying its own opsmode from sidereon_tle_load); the handles are borrowed,
 /// not consumed, so the caller still owns and must free each one. Each
 /// satellite's TLE-recorded NORAD catalog number is captured as its id (the id
-/// reported by sidereon_satellite_constellation_visible), and the input order is
+/// reported by sidereon_satellite_constellation_visible), for a handle of
+/// sidereon_tle_from_sgp4_satellite the id stated there, and the input order is
 /// preserved as the fleet order. On success writes a newly owned handle to
 /// *out_constellation. Release it with sidereon_satellite_constellation_free.
 ///
@@ -173,7 +176,7 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_build(
                     &format!("tles[{idx}]")
                 ));
                 satellites.push(tle.satellite.clone());
-                ids.push(tle.elements.catalog_number.clone());
+                ids.push(tle.id.clone());
             }
             write_boxed_handle(
                 out_constellation,
@@ -741,27 +744,13 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_ground_tracks(
                 epochs_unix_us,
                 epoch_count,
             ));
-            // Parallel core batch ground-track kernel; a per-satellite failure
-            // becomes an empty track, keeping the result index-aligned with the
-            // fleet while matching ground_track(sat, &instants) per satellite.
-            let results = ground_track_batch_parallel(&constellation.satellites, &instants);
-            let mut inner = Vec::with_capacity(results.len());
-            let mut errors = Vec::with_capacity(results.len());
-            for track in results {
-                match track {
-                    Ok(track) => {
-                        inner.push(track);
-                        errors.push(None);
-                    }
-                    Err(error) => {
-                        inner.push(Vec::new());
-                        errors.push(Some(crate::tle::look_angle_error_value(&error)));
-                    }
-                }
-            }
             write_boxed_handle(
                 out_tracks,
-                SidereonSatelliteConstellationGroundTracks { inner, errors },
+                crate::sgp4_orbits::constellation_ground_tracks(
+                    &constellation.satellites,
+                    &instants,
+                    sidereon_core::astro::time::ValidityMode::Strict,
+                ),
             );
             SidereonStatus::Ok
         },
@@ -969,7 +958,11 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_passes(
             }
             write_boxed_handle(
                 out_passes,
-                SidereonSatelliteConstellationPasses { inner, errors },
+                SidereonSatelliteConstellationPasses {
+                    inner,
+                    degraded: vec![None; errors.len()],
+                    errors,
+                },
             );
             SidereonStatus::Ok
         },

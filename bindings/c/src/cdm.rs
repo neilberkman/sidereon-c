@@ -716,7 +716,7 @@ pub(crate) fn cdm_error_value(error: &CdmError) -> serde_json::Value {
     }
 }
 
-fn map_cdm_error(fn_name: &str, err: CdmError) -> SidereonStatus {
+pub(crate) fn map_cdm_error(fn_name: &str, err: CdmError) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::Cdm,
         fn_name,

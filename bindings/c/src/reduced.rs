@@ -1941,7 +1941,10 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_piecewise_free(
 // NRLMSISE-00 neutral-atmosphere density. Delegates to
 // sidereon_core::astro::atmosphere::nrlmsise00_with_lst.
 
-fn map_reduced_orbit_source_error(fn_name: &str, err: ReducedOrbitSourceError) -> SidereonStatus {
+pub(crate) fn map_reduced_orbit_source_error(
+    fn_name: &str,
+    err: ReducedOrbitSourceError,
+) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::ReducedOrbitSource,
         fn_name,
