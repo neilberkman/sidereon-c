@@ -1071,6 +1071,8 @@ mod reduced;
 mod reduced_validity;
 #[cfg(test)]
 mod reduced_validity_tests;
+#[cfg(test)]
+mod refusal_details_tests;
 mod reliability;
 mod relpos;
 mod rf;
@@ -1323,12 +1325,21 @@ where
         Err(err) => {
             E::record_engine_error(fn_name, &err);
             set_last_error(err.to_string());
-            if ut1_refusal(&err) {
-                Err(SidereonStatus::Ut1OutsideCoverage)
-            } else {
-                Err(status_on_err)
-            }
+            Err(status_or_ut1(&err, status_on_err))
         }
+    }
+}
+
+/// The status of an engine error: that of a UT1 refusal where it is one, otherwise
+/// `status`.
+pub(crate) fn status_or_ut1(
+    err: &(dyn std::error::Error + 'static),
+    status: SidereonStatus,
+) -> SidereonStatus {
+    if ut1_refusal(err) {
+        SidereonStatus::Ut1OutsideCoverage
+    } else {
+        status
     }
 }
 
@@ -1451,6 +1462,25 @@ pub(crate) fn ut1_refusal(err: &(dyn std::error::Error + 'static)) -> bool {
                 e,
                 sidereon_core::astro::events::EventFinderError::Ut1OutsideCoverage(_)
             )
+        } else if let Some(e) = e.downcast_ref::<ObservablesError>() {
+            // These errors do not name the one they hold as their source.
+            matches!(e, ObservablesError::Ephemeris(inner) if ut1_refusal(inner))
+        } else if let Some(e) = e.downcast_ref::<sidereon_core::orbit_scoring::OrbitScoreError>() {
+            use sidereon_core::orbit_scoring::OrbitScoreError as E;
+            match e {
+                E::EarthOrientation(inner) => ut1_refusal(inner),
+                E::MissingEpoch { error, .. } => ut1_refusal(error),
+                _ => false,
+            }
+        } else if let Some(e) =
+            e.downcast_ref::<sidereon_core::prediction_quality::PredictionQualityError>()
+        {
+            use sidereon_core::prediction_quality::PredictionQualityError as E;
+            matches!(e, E::SourceRefused { error, .. } if ut1_refusal(error))
+        } else if let Some(sidereon_core::astro::events::season::SeasonError::Finder(inner)) =
+            e.downcast_ref()
+        {
+            ut1_refusal(inner)
         } else {
             false
         };
@@ -1664,6 +1694,28 @@ unsafe fn zero_f64_prefix(out: *mut f64, len: usize, required: usize) {
     for idx in 0..len.min(required) {
         *out.add(idx) = 0.0;
     }
+}
+
+/// Refuse a buffer that is null or holds fewer than `required` doubles, before
+/// another output of the same call is written.
+fn require_room(
+    fn_name: &str,
+    arg_name: &str,
+    out: *mut f64,
+    len: usize,
+    required: usize,
+) -> Result<(), SidereonStatus> {
+    if out.is_null() {
+        set_last_error(format!("{fn_name}: null {arg_name}"));
+        return Err(SidereonStatus::NullPointer);
+    }
+    if len < required {
+        set_last_error(format!(
+            "{fn_name}: {arg_name} needs room for {required} doubles"
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    Ok(())
 }
 
 unsafe fn copy_exact_f64s(
@@ -4532,7 +4584,7 @@ unsafe fn observable_state_common(
                 crate::engine_error::observables_error_value(&err),
             );
             set_last_error(format!("{fn_name}: {err}"));
-            SidereonStatus::Solve
+            status_or_ut1(&err, SidereonStatus::Solve)
         }
     }
 }
@@ -5915,9 +5967,7 @@ fn observable_state_result_status(result: &Result<(), ObservablesError>) -> Side
         | Err(ObservablesError::Ephemeris(CoreError::InvalidInput(_))) => {
             SidereonStatus::InvalidArgument
         }
-        Err(ObservablesError::NoEphemeris | ObservablesError::Ephemeris(_)) => {
-            SidereonStatus::Solve
-        }
+        Err(err) => status_or_ut1(err, SidereonStatus::Solve),
     }
 }
 

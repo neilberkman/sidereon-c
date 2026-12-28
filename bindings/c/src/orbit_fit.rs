@@ -4297,6 +4297,9 @@ fn map_orbit_fit_error(
 }
 
 pub(crate) fn orbit_fit_status(err: &sidereon_core::ephemeris::OrbitFitError) -> SidereonStatus {
+    if ut1_refusal(err) {
+        return SidereonStatus::Ut1OutsideCoverage;
+    }
     match err {
         sidereon_core::ephemeris::OrbitFitError::EmptySelection
         | sidereon_core::ephemeris::OrbitFitError::InvalidOption { .. }

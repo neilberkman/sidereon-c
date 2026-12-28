@@ -111,7 +111,9 @@ pub(crate) fn map_score_error(operation: &str, error: OrbitScoreError) -> Sidere
         operation,
         score_error_value(&error),
     );
-    extra_invalid_arg(operation, error)
+    let status = status_or_ut1(&error, SidereonStatus::InvalidArgument);
+    extra_invalid_arg(operation, error);
+    status
 }
 
 fn map_source_error(operation: &str, error: sidereon_core::Error) -> SidereonStatus {
@@ -120,7 +122,9 @@ fn map_source_error(operation: &str, error: sidereon_core::Error) -> SidereonSta
         operation,
         core_error_value(&error),
     );
-    extra_invalid_arg(operation, error)
+    let status = status_or_ut1(&error, SidereonStatus::InvalidArgument);
+    extra_invalid_arg(operation, error);
+    status
 }
 
 /// One of the two products in an orbit score.

@@ -158,6 +158,9 @@ pub struct SidereonRtkFilterReferenceOut {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonRtkFilterState {
+    /// Version of the layout of the state, that of SidereonRtkFilterStateInfo. An update
+    /// refuses a state of another version.
+    pub version: u16,
     /// Pointer to reference_count reference ambiguities.
     pub references: *const SidereonRtkFilterReference,
     /// Number of reference ambiguities.
@@ -1597,7 +1600,7 @@ pub unsafe extern "C" fn sidereon_rtk_filter_from_state(
             ));
         }
         let state = FilterState {
-            version: sidereon_core::rtk_filter::FILTER_STATE_VERSION,
+            version: raw.version,
             references,
             sd_ambiguity_ids,
             baseline_m: raw.baseline_m,

@@ -559,7 +559,6 @@ pub unsafe extern "C" fn sidereon_omm_array_skipped(
             ));
             return SidereonStatus::InvalidArgument;
         };
-        *out_index = skipped.index;
         let json = match serde_json::to_vec(&crate::engine_error::omm_error_value(&skipped.reason))
         {
             Ok(json) => json,
@@ -579,6 +578,7 @@ pub unsafe extern "C" fn sidereon_omm_array_skipped(
             out_written,
             out_required
         ));
+        *out_index = skipped.index;
         SidereonStatus::Ok
     })
 }

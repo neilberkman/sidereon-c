@@ -1072,27 +1072,28 @@ pub unsafe extern "C" fn sidereon_ssr_store_evaluate_vtec(
             Ok(query) => query,
             Err(error) => return map_ssr_error(FN_NAME, error),
         };
+        let mut result = *out_result;
         let mut layers = Vec::new();
         match query {
             CoreSsrVtecQuery::NoModel => {}
             CoreSsrVtecQuery::BeforeModel {
                 seconds_before_model,
             } => {
-                (*out_result).kind = SidereonSsrVtecQueryKind::BeforeModel;
-                (*out_result).seconds_before_model = seconds_before_model;
+                result.kind = SidereonSsrVtecQueryKind::BeforeModel;
+                result.seconds_before_model = seconds_before_model;
             }
             CoreSsrVtecQuery::Stale { age_s, max_age_s } => {
-                (*out_result).kind = SidereonSsrVtecQueryKind::Stale;
-                (*out_result).age_s = age_s;
-                (*out_result).max_age_s = max_age_s;
+                result.kind = SidereonSsrVtecQueryKind::Stale;
+                result.age_s = age_s;
+                result.max_age_s = max_age_s;
             }
             CoreSsrVtecQuery::Evaluated { age_s, evaluation } => {
-                (*out_result).kind = SidereonSsrVtecQueryKind::Evaluated;
-                (*out_result).age_s = age_s;
-                (*out_result).layer_count = evaluation.layers.len();
-                (*out_result).stec_tecu = evaluation.stec_tecu;
-                (*out_result).pseudorange_delay_m = evaluation.pseudorange_delay_m;
-                (*out_result).phase_range_advance_m = evaluation.phase_range_advance_m;
+                result.kind = SidereonSsrVtecQueryKind::Evaluated;
+                result.age_s = age_s;
+                result.layer_count = evaluation.layers.len();
+                result.stec_tecu = evaluation.stec_tecu;
+                result.pseudorange_delay_m = evaluation.pseudorange_delay_m;
+                result.phase_range_advance_m = evaluation.phase_range_advance_m;
                 layers = evaluation.layers.iter().map(vtec_layer_to_c).collect();
             }
         }
@@ -1105,6 +1106,7 @@ pub unsafe extern "C" fn sidereon_ssr_store_evaluate_vtec(
             out_written,
             out_required,
         ));
+        *out_result = result;
         SidereonStatus::Ok
     })
 }
@@ -2981,7 +2983,6 @@ pub unsafe extern "C" fn sidereon_ssr_ingest_refusal(
             ));
             return SidereonStatus::InvalidArgument;
         };
-        *out_message_number = refusal.message_number;
         let text = refusal.error.to_string();
         c_try!(copy_prefix_to_c(
             fn_name,
@@ -2992,6 +2993,7 @@ pub unsafe extern "C" fn sidereon_ssr_ingest_refusal(
             out_written,
             out_required,
         ));
+        *out_message_number = refusal.message_number;
         SidereonStatus::Ok
     })
 }

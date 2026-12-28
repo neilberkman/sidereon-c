@@ -182,7 +182,6 @@ pub unsafe extern "C" fn sidereon_omm_catalog_malformed_record(
                 "error": crate::engine_error::omm_error_value(&skipped.reason),
             })
             .to_string();
-            *out_index = skipped.index;
             c_try!(copy_prefix_to_c(
                 "sidereon_omm_catalog_malformed_record",
                 "out",
@@ -192,6 +191,7 @@ pub unsafe extern "C" fn sidereon_omm_catalog_malformed_record(
                 out_written,
                 out_required
             ));
+            *out_index = skipped.index;
             SidereonStatus::Ok
         },
     )

@@ -1436,7 +1436,6 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_cospar_id(
         let md = c_try!(require_ref(metadata, OP, "metadata"));
         let svn = c_try!(svn_from_c(OP, svn));
         if let Some(cospar) = md.inner.cospar_id(svn) {
-            *out_present = true;
             c_try!(copy_prefix_to_c(
                 OP,
                 "out",
@@ -1446,6 +1445,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_cospar_id(
                 out_written,
                 out_required,
             ));
+            *out_present = true;
         }
         SidereonStatus::Ok
     })
@@ -1496,7 +1496,6 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_block(
         let md = c_try!(require_ref(metadata, OP, "metadata"));
         let svn = c_try!(svn_from_c(OP, svn));
         if let Some(block) = md.inner.block(svn) {
-            *out_present = true;
             c_try!(copy_prefix_to_c(
                 OP,
                 "out",
@@ -1506,6 +1505,7 @@ pub unsafe extern "C" fn sidereon_satellite_metadata_block(
                 out_written,
                 out_required,
             ));
+            *out_present = true;
         }
         SidereonStatus::Ok
     })

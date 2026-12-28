@@ -18,6 +18,12 @@ lists the values.
 
 Buffers that a length argument follows are left alone by most refused calls;
 only those listed in ELEMENTS are cleared.
+
+The calls above are refused for their inputs, before an output has a value. A
+call that is refused later, because a list has no room, is checked in the
+sources: a function that hands out a list writes a value to its other outputs
+only after the list, and one that hands out several checks the room of each
+before it writes the first.
 """
 
 from __future__ import annotations
@@ -667,12 +673,150 @@ def generate(header: str) -> str:
     return PRELUDE + "".join([*made.values(), *helpers, *calls]) + "\n" + table + MAIN
 
 
+# Functions that write a list to a buffer of the caller and refuse a short one.
+# Helpers that call one of them count too.
+LIST_WRITERS = {"copy_prefix_to_c", "copy_exact_f64s"}
+
+FUNCTION = re.compile(r"^[ ]*(?:pub(?:\([^)]*\))? )?(?:unsafe )?(?:extern \"C\" )?fn (\w+)", re.M)
+
+# The values of an output that holds nothing yet.
+EMPTY = re.compile(
+    r"-?0(?:\.0)?|false|None|f64::NAN|ptr::null(?:_mut)?\(\)"
+    r"|\[\s*(?:0(?:\.0)?|false)\s*;\s*[\w:]+\s*\]"
+    r"|(?:unsafe\s*\{\s*)?(?:std::)?mem::zeroed\(\)(?:\s*\})?"
+    r"|(?:\w+::)*(?:default|zeroed|empty)\(\)|(?:\w+::)*(?:default|zeroed|empty)_\w+\(\)"
+    r"|(?:\w+::)+[A-Z]\w*(?:\s+as\s+u32)?"
+)
+
+LITERAL = re.compile(
+    r"//[^\n]*|r(#+)\".*?\"\1|\"(?:\\.|[^\"\\])*\"|'(?:\\[^\n]|[^'\\\n])'", re.S
+)
+
+OPEN, CLOSE = "([{", ")]}"
+
+
+def group(text: str, start: int) -> int:
+    """The end of the bracket group that opens at `start`."""
+    depth = 0
+    for index in range(start, len(text)):
+        depth += (text[index] in OPEN) - (text[index] in CLOSE)
+        if depth == 0:
+            return index + 1
+    raise SystemExit("unbalanced brackets in the sources")
+
+
+def until(text: str, start: int, stop: str) -> int:
+    """The next `stop` outside of brackets, or the end of the group."""
+    index = start
+    while index < len(text) and text[index] != stop and text[index] not in CLOSE:
+        index = group(text, index) if text[index] in OPEN else index + 1
+    return index
+
+
+def empty(value: str) -> bool:
+    value = value.strip()
+    if EMPTY.fullmatch(value):
+        return True
+    fields = re.fullmatch(r"[\w:]+\s*\{(.*)\}", value, re.S)
+    if not fields:
+        return False
+    text, start = fields[1], 0
+    while start < len(text):
+        end = until(text, start, ",")
+        field = text[start:end].strip()
+        if field and not (":" in field and empty(field.split(":", 1)[1])):
+            return False
+        start = end + 1
+    return True
+
+
+def functions(source: str) -> dict[str, tuple[str, str]]:
+    """The arguments and the body of every function."""
+    # Comments and the brackets of literals go; they are not code.
+    source = LITERAL.sub(
+        lambda match: "" if match[0].startswith("//") else re.sub(r"[^\w\"#']", " ", match[0]),
+        source,
+    )
+    found = {}
+    for match in FUNCTION.finditer(source):
+        opening = source.index("(", match.end())
+        closing = group(source, opening)
+        body = closing
+        while body < len(source) and source[body] not in "{;":
+            body = group(source, body) if source[body] in OPEN else body + 1
+        if body < len(source) and source[body] == "{":
+            found[match[1]] = (source[opening:closing], source[body:group(source, body)])
+    return found
+
+
+def calls_of(names: set[str]) -> re.Pattern:
+    return re.compile(r"\b(" + "|".join(sorted(names)) + r")(?:::<[^>]*>)?\(")
+
+
+def output_order(sources: Path) -> list[str]:
+    """Functions that fill an output and may refuse a list after it."""
+    found: dict[str, tuple[str, str]] = {}
+    for path in sorted(sources.glob("**/*.rs")):
+        if not path.name.endswith("tests.rs"):
+            found.update(functions(path.read_text(encoding="utf-8")))
+    writers = set(LIST_WRITERS)
+    while True:
+        calls = calls_of(writers)
+        more = {
+            name for name, (arguments, body) in found.items()
+            if not name.startswith("sidereon_") and "*mut" in arguments and calls.search(body)
+        }
+        if more <= writers:
+            break
+        writers |= more
+    calls = calls_of(writers)
+    exported = 0
+    refused = []
+    for name, (arguments, body) in sorted(found.items()):
+        if name in LIST_WRITERS or not calls.search(body):
+            continue
+        exported += name.startswith("sidereon_")
+        outputs = set(re.findall(r"\b(\w+)\s*:\s*\*mut", arguments))
+        outputs |= set(re.findall(r"let (\w+)[^=;]*= c_try!\(\s*require_\w*out\w*\(", body))
+        for write in re.finditer(
+            r"\*(\w+)\s*=(?!=)|\(\*(\w+)\)(?:\.\w+)+\s*=(?!=)|\b(\w+)(?:\.\w+)+\s*=(?!=)"
+            r"|\b(\w+)\.write(?=\()", body):
+            output = next(filter(None, write.groups()))
+            end = until(body, write.end(), ";")
+            value = body[write.end():end].strip()
+            if output not in outputs or empty(value[1:-1] if write[4] else value):
+                continue
+            if later := calls.search(body, end):
+                refused.append(f"{name}: writes {output} before {later[1]}")
+                break
+        checked: set[str] = set()
+        written = False
+        for call in re.finditer(r"\b(require_room|copy_exact_f64s)\(", body):
+            values = body[call.end():group(body, call.end() - 1) - 1]
+            values = [value.strip() for value in re.split(r",(?![^\[]*\])", values)]
+            output = values[2]
+            if call[1] == "copy_exact_f64s" and written and output not in checked:
+                # A fixed number of elements behind a null check cannot be refused.
+                guard = rf"if !{output}\.is_null\(\) \{{\s*c_try!\($"
+                if not (values[3].isdigit() and re.search(guard, body[:call.start()])):
+                    refused.append(f"{name}: does not check {output} before the first list")
+            if call[1] == "copy_exact_f64s" and not re.fullmatch(r"&\[(?:0\.0,?\s*)+\]", values[4]):
+                written = True
+            checked.add(output)
+    if exported < 300:
+        raise SystemExit(f"only {exported} functions with a list in {sources}")
+    return refused
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--header", type=Path, required=True)
     parser.add_argument("--lib-dir", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path, required=True)
     options = parser.parse_args()
+    order = output_order(Path(__file__).resolve().parent.parent / "src")
+    for line in order:
+        print(line, file=sys.stderr)
     source = options.work_dir / "output_initialization.c"
     program = options.work_dir / "output_initialization"
     source.write_text(generate(options.header.read_text(encoding="utf-8")), encoding="utf-8")
@@ -682,7 +826,7 @@ def main() -> int:
          f"-Wl,-rpath,{options.lib_dir}", "-lm", "-o", str(program)],
         check=True,
     )
-    return subprocess.run([str(program)], check=False).returncode
+    return subprocess.run([str(program)], check=False).returncode or bool(order)
 
 
 if __name__ == "__main__":

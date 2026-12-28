@@ -377,7 +377,7 @@ fn map_state_propagation_error(fn_name: &str, err: PropagationError) -> Sidereon
     if crate::covariance::is_refused_option(&err) {
         SidereonStatus::InvalidArgument
     } else {
-        SidereonStatus::Solve
+        status_or_ut1(&err, SidereonStatus::Solve)
     }
 }
 

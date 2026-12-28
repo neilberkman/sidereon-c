@@ -9,7 +9,9 @@ fn doppler_invalid_arg(
         operation,
         crate::engine_error::doppler_error_value(&error),
     );
-    extra_invalid_arg(operation, error)
+    let status = status_or_ut1(&error, SidereonStatus::InvalidArgument);
+    extra_invalid_arg(operation, error);
+    status
 }
 
 /// Range-rate and Doppler-ratio output for one satellite-ground link.

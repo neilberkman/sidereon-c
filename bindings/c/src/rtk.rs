@@ -7403,6 +7403,15 @@ fn map_static_reference_error(fn_name: &str, err: &StaticReferenceStationError) 
     match err {
         StaticReferenceStationError::InvalidInput { .. }
         | StaticReferenceStationError::NoEnabledModes => SidereonStatus::InvalidArgument,
+        // The coverage of UT1 is the reason where it is that of every mode.
+        StaticReferenceStationError::AllModesFailed { mode_reports }
+            if !mode_reports.is_empty()
+                && mode_reports
+                    .iter()
+                    .all(|report| report.error.as_ref().is_some_and(|e| ut1_refusal(e))) =>
+        {
+            SidereonStatus::Ut1OutsideCoverage
+        }
         StaticReferenceStationError::AllModesFailed { .. } => SidereonStatus::Solve,
     }
 }
@@ -8881,6 +8890,30 @@ mod tests {
                 },
             ],
         };
+
+        // Failures for the coverage of UT1 have its status, unless another mode failed for
+        // another reason.
+        let outside = |report: &StaticReferenceModeReport| StaticReferenceModeReport {
+            error: Some(StaticReferenceModeError::Ut1OutsideCoverage(
+                sidereon_core::astro::time::DegradeReason::AfterCoverage,
+            )),
+            ..report.clone()
+        };
+        for (reports, status) in [
+            (
+                vec![outside(&report_code), outside(&report_carrier)],
+                SidereonStatus::Ut1OutsideCoverage,
+            ),
+            (
+                vec![outside(&report_code), report_carrier.clone()],
+                SidereonStatus::Solve,
+            ),
+        ] {
+            let err = StaticReferenceStationError::AllModesFailed {
+                mode_reports: reports,
+            };
+            assert_eq!(map_static_reference_error("test_static_ref", &err), status);
+        }
 
         let err = StaticReferenceStationError::AllModesFailed {
             mode_reports: vec![report_code, report_carrier],

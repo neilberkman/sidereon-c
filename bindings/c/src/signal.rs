@@ -1248,6 +1248,15 @@ pub unsafe extern "C" fn sidereon_signal_acquire(
                 Ok(r) => r,
                 Err(err) => return record_signal_error("sidereon_signal_acquire", err),
             };
+            c_try!(copy_prefix_to_c(
+                "sidereon_signal_acquire",
+                "out_doppler_hz",
+                &result.grid.doppler_hz,
+                out_doppler_hz,
+                len,
+                out_written,
+                out_required,
+            ));
             *out_result = SidereonAcquisitionResult {
                 code_phase_chips: result.code_phase_chips,
                 doppler_hz: result.doppler_hz,
@@ -1259,15 +1268,6 @@ pub unsafe extern "C" fn sidereon_signal_acquire(
                 grid_samples_per_chip: result.grid.samples_per_chip,
                 grid_doppler_bin_count: result.grid.doppler_hz.len(),
             };
-            c_try!(copy_prefix_to_c(
-                "sidereon_signal_acquire",
-                "out_doppler_hz",
-                &result.grid.doppler_hz,
-                out_doppler_hz,
-                len,
-                out_written,
-                out_required,
-            ));
             SidereonStatus::Ok
         },
     )
