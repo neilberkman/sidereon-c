@@ -828,12 +828,7 @@ pub(crate) unsafe fn solve_static_position_v3_common<E: EphemerisSource + ?Sized
             epochs.iter().map(|epoch| {
                 (
                     epoch.corrections.ionosphere,
-                    epoch.sbas_iono.is_none()
-                        && crate::spp::takes_nequick_g(
-                            plain_source,
-                            epoch.galileo_nequick,
-                            epoch.t_rx_j2000_s,
-                        ),
+                    crate::spp::takes_nequick_g(plain_source, &epoch.into(), true),
                 )
             })
         )

@@ -39,9 +39,13 @@ pub enum SidereonEphemerisSourceKind {
     /// Memory-mapped precise-ephemeris artifact (`SidereonPreciseInterpolantArtifact`).
     PreciseArtifact = 3,
     /// SBAS-corrected broadcast ephemeris (`SidereonBroadcastEphemeris` + `SidereonSbasCorrectionStore`).
-    /// `sidereon_sbas_solve_broadcast` takes the ionosphere grid of the store too. A solve over
-    /// this reference takes the grid that its inputs state in `sbas_iono`, which
-    /// `sidereon_sbas_store_iono_grid` gives.
+    /// A position solve that corrects the ionosphere takes the grid of the store too, for every
+    /// satellite, where its inputs state neither a grid nor coefficients of any system and the
+    /// grid is usable at reception (`sidereon_sbas_store_has_usable_iono_grid`). Eight zeros
+    /// state no coefficients. A satellite outside of the grid is left out as
+    /// `SIDEREON_SPP_REJECTION_REASON_SBAS_IONO_UNCOVERED`. With stated coefficients the
+    /// broadcast models are used. `sidereon_spp_solution_ionosphere_models` tells what a
+    /// solution took. The solve on precise products of a fallback does not take the grid.
     SbasCorrected = 4,
     /// SSR-corrected broadcast ephemeris (`SidereonBroadcastEphemeris` + `SidereonSsrCorrectionStore`).
     SsrCorrected = 5,
