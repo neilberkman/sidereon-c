@@ -107,6 +107,24 @@
 - `sidereon_earth_orientation_from_time_scales`, and conversions of a state with its velocity between ITRF and GCRF: `sidereon_earth_orientation_itrf_to_gcrf_state_km`, `sidereon_earth_orientation_gcrf_to_itrf_state_km` and the two forms of an IERS 2010 provider that end in `_state_km_at_tdb_seconds`.
 - `sidereon_frame_gcrs_to_teme`, `sidereon_frame_gcrs_to_true_of_date_matrix` and `sidereon_frame_catalog_parameters_at`, the parameters of a published frame transformation at a year.
 - `SidereonSpkKernels`: states from several SPK kernels together. `sidereon_spk_file_record`, `sidereon_spk_segments` and `sidereon_spk_segment_state` read the parts of one kernel, and `sidereon_spk_inertial_frame_name` and `sidereon_spk_inertial_frame_rotation` give the inertial frames.
+- `sidereon_event_find_crossings`, `sidereon_event_find_extrema` and `sidereon_event_find_state_changes`: the events of a function of the caller over a time window. `sidereon_event_bisect`, `sidereon_event_bisect_iterations` and `sidereon_event_sign_change_bracketed` refine one of them.
+- `sidereon_acceleration_difference_quotient_partials` and `sidereon_force_model_difference_quotient_partials`: the partial derivatives of an acceleration of the caller, or of a force model, by difference quotients.
+- `sidereon_spherical_harmonic_gravity_from_coefficients` and `sidereon_spherical_harmonic_gravity_info`: a gravity field from own coefficients, and the constants of a field.
+- `SidereonSolidEarthTideOptions`: solid Earth tides with own constants, by `sidereon_solid_earth_tide_gravity_new_with_options`. `sidereon_solid_earth_tide_coefficient_corrections_at_epoch` and `sidereon_solid_earth_tide_coefficient_corrections_for_bodies` give the corrections of the coefficients.
+- `sidereon_atmosphere_nrlmsise00_detailed`: the densities of the species, the temperature of the exosphere and own switches of NRLMSISE-00. `sidereon_atmosphere_local_solar_time` gives the local solar time.
+- `sidereon_nmea_write_gga_fields`: a GGA sentence with the altitude above mean sea level and the geoid separation. `sidereon_nmea_write_gns`, `sidereon_nmea_write_hdt`, `sidereon_nmea_write_ths`, `sidereon_nmea_write_rot` and `sidereon_nmea_write_proprietary` write the other sentences from own values.
+- `sidereon_nmea_accumulator_new_with_options`: an accumulator with a start date and a limit of sentences for an epoch.
+- `sidereon_ntrip_sourcetable_casters`, `sidereon_ntrip_sourcetable_networks`, `sidereon_ntrip_sourcetable_record_kinds`, `sidereon_ntrip_sourcetable_record_field_count` and `sidereon_ntrip_sourcetable_record_field`: every record of a sourcetable. `sidereon_ntrip_format_gga` writes the position message without a client.
+- `sidereon_scenario_simulate_json_with_source`: a scenario over any ephemeris source. `sidereon_scenario_source_fingerprint` and `sidereon_ionex_content_fingerprint` give the digests that a scenario declares.
+- `sidereon_scenario_validate_json`, `sidereon_scenario_epochs_from_json` and `sidereon_scenario_satellites_from_json`: the check, the epochs and the satellites of a scenario without a simulation.
+- `sidereon_scenario_epoch_pseudoranges` and `sidereon_scenario_to_rinex_obs`: simulated observations as input of a position solve and as a RINEX file.
+- `sidereon_geofence_crossings`: the crossings of a track without position uncertainty. `sidereon_geofence_distance_planar_fast` and `sidereon_geofence_planar_fast_path_applies` give the fast distance to the boundary, and `sidereon_geofence_vertices` and `sidereon_geofence_edge_count` the shape of a fence.
+- `sidereon_geoid_grid_info` and `sidereon_geoid_grid_sample`: the extent and the samples of a geoid grid. `sidereon_coarse_orthometric_height_m` and `sidereon_coarse_ellipsoidal_height_m` convert heights with the coarse built-in grid.
+- `sidereon_geodesic_ellipsoid_properties` and `sidereon_geodesic_ellipsoid_grs80`: the radii, the flattening and the area of an ellipsoid, and GRS80.
+- `sidereon_gnss_almanac_record_health` and `sidereon_gnss_almanac_record_toa`: the decoded health of an almanac record and its time of applicability as an instant.
+- `sidereon_galileo_effective_ionisation_level`: the ionisation level that the Galileo coefficients give.
+- `sidereon_sidereal_periodicity_strength_with_sample_interval`: the scores of periods for samples of any interval.
+- `sidereon_signal_weighted_psd_hz`, `sidereon_signal_weighted_code_rate_hz` and `sidereon_signal_weighted_autocorrelation`: a signal of several weighted modulations.
 
 ### Changed
 
@@ -137,6 +155,7 @@
 - RINEX 4 `> ION`, `> STO` and `> EOP` markers that state the system and no satellite number are read. They were listed as malformed blocks, and `sidereon_parse_rinex_iono_corrections` refused a file with such an `> ION` marker.
 - `sidereon_encode_rinex_nav`, `sidereon_rinex_encode_nav` and `sidereon_encode_rinex_nav_v4_modern` refuse a record that states a value the format has no place for, or would state differently, and name the field. They left the value out or changed it: a Galileo group delay on a GPS record, a `toc` with a fraction of a second, a fit interval of 21600 s for QZSS. Clear the field to write the record without it.
 - `sidereon_modern_broadcast_record_to_rinex` refuses a `toc`, `toe`, `clock.toc_sow` or `elements.toe_sow` that is not the instant the frame states by `clock_epoch` and the time of week. It wrote the frame, which read back with other instants.
+- `sidereon_nmea_write_gga` refuses a number that is not finite, a time or a coordinate out of range, a coordinate with more than 9 decimals and a sentence longer than 1024 bytes with `SIDEREON_STATUS_INVALID_ARGUMENT`. It wrote `NaN` or `inf` into the sentence.
 - `sidereon_visible_from_satellites` and `sidereon_satellite_constellation_visible` give the error of a satellite that cannot be computed. They left it out, as if it were below the mask.
 - Options without an effect are refused where they are stated with a value other than the default. They were ignored. Leave them at the values of the init functions:
   - `limit`, `earth` and `shadow_passes` in `sidereon_eclipse_season_gnss_turn_seasons`; `limit`, `scan_step_s`, `time_tolerance_s` and `shadow_passes` in `sidereon_eclipse_season_geometry`. The calls for a constellation take one set of options for both kinds of season and accept all of them.

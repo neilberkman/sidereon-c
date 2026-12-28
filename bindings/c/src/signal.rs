@@ -1702,6 +1702,121 @@ pub unsafe extern "C" fn sidereon_signal_psd_hz(
     )
 }
 
+/// One part of a signal: a modulation and its share of the power.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SidereonSignalWeightedComponent {
+    /// Share of the power, above 0. The shares of a signal add up to 1.
+    pub weight: f64,
+    /// Modulation of the part.
+    pub modulation: SidereonSignalAnalysisModulation,
+}
+
+unsafe fn weighted_modulation_from_c(
+    fn_name: &str,
+    components: *const SidereonSignalWeightedComponent,
+    count: usize,
+) -> Result<sidereon_core::signal::analysis::SignalModulation, SidereonStatus> {
+    let parts = require_slice(components, count, fn_name, "components")?
+        .iter()
+        .map(|part| {
+            Ok(sidereon_core::signal::analysis::WeightedComponent::new(
+                part.weight,
+                signal_analysis_modulation_from_c(fn_name, &part.modulation)?,
+            ))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    sidereon_core::signal::analysis::SignalModulation::weighted(parts)
+        .map_err(|error| record_signal_analysis_error(fn_name, error))
+}
+
+unsafe fn weighted_signal_value(
+    fn_name: &str,
+    components: *const SidereonSignalWeightedComponent,
+    count: usize,
+    out: *mut f64,
+    value: impl FnOnce(
+        &sidereon_core::signal::analysis::SignalModulation,
+    ) -> Result<f64, sidereon_core::signal::analysis::SignalAnalysisError>,
+) -> SidereonStatus {
+    crate::engine_error::engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, fn_name, "out"));
+        let modulation = c_try!(weighted_modulation_from_c(fn_name, components, count));
+        *out = c_try!(
+            value(&modulation).map_err(|error| record_signal_analysis_error(fn_name, error))
+        );
+        SidereonStatus::Ok
+    })
+}
+
+/// Power spectral density in 1/Hz of a signal of several parts, for a power of 1.
+///
+/// Safety: components points to count values; out is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_signal_weighted_psd_hz(
+    components: *const SidereonSignalWeightedComponent,
+    count: usize,
+    offset_hz: f64,
+    out: *mut f64,
+) -> SidereonStatus {
+    clear_outputs!([out], [components => count]);
+    weighted_signal_value(
+        "sidereon_signal_weighted_psd_hz",
+        components,
+        count,
+        out,
+        |modulation| modulation.psd_hz(offset_hz),
+    )
+}
+
+/// Code rate in hertz of a signal of several parts. Parts of different rates are refused.
+///
+/// Safety: components points to count values; out is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_signal_weighted_code_rate_hz(
+    components: *const SidereonSignalWeightedComponent,
+    count: usize,
+    out: *mut f64,
+) -> SidereonStatus {
+    clear_outputs!([out], [components => count]);
+    weighted_signal_value(
+        "sidereon_signal_weighted_code_rate_hz",
+        components,
+        count,
+        out,
+        |modulation| modulation.code_rate_hz(),
+    )
+}
+
+/// Autocorrelation of a signal of several parts at a delay, behind a receiver filter of a
+/// two-sided bandwidth. It is 1 at no delay. A signal of one kind of modulation is one part
+/// of weight 1.
+///
+/// Safety: components points to count values; out is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_signal_weighted_autocorrelation(
+    components: *const SidereonSignalWeightedComponent,
+    count: usize,
+    delay_s: f64,
+    receiver_bandwidth_hz: f64,
+    out: *mut f64,
+) -> SidereonStatus {
+    clear_outputs!([out], [components => count]);
+    weighted_signal_value(
+        "sidereon_signal_weighted_autocorrelation",
+        components,
+        count,
+        out,
+        |modulation| {
+            sidereon_core::signal::analysis::autocorrelation(
+                modulation,
+                delay_s,
+                receiver_bandwidth_hz,
+            )
+        },
+    )
+}
+
 /// Integrate normalized PSD over a two-sided receiver bandwidth.
 ///
 /// Safety: modulation and out must point to readable and writable objects.

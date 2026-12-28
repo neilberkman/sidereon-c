@@ -172,6 +172,10 @@ ELEMENTS = {
         "sidereon_spk_inertial_frame_rotation": "out_matrix",
         "sidereon_tca_teme_to_gcrs_position_covariance": "out_covariance_gcrs_km2",
     },
+    "10": {
+        "sidereon_solid_earth_tide_coefficient_corrections_at_epoch": "out",
+        "sidereon_solid_earth_tide_coefficient_corrections_for_bodies": "out",
+    },
     "15": {
         "sidereon_cdm_object_velocity_covariance": "out_covariance",
     },

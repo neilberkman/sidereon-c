@@ -65,8 +65,8 @@ use sidereon_core::araim::{
     ConstellationIsm, IntegrityAllocation, Ism, SatelliteIsm, SatelliteIsmModel,
 };
 use sidereon_core::astro::atmosphere::{
-    gtd7d, local_solar_time, ApArray, AtmosphereError, Flags, NrlmsiseInput, DEFAULT_AP,
-    DEFAULT_F107, DEFAULT_F107A,
+    gtd7, gtd7d, local_solar_time, AtmosphereError, Flags, NrlmsiseInput, DEFAULT_AP, DEFAULT_F107,
+    DEFAULT_F107A,
 };
 use sidereon_core::astro::constants::units::MICROSECONDS_PER_SECOND;
 use sidereon_core::astro::constants::MU_EARTH;
@@ -974,6 +974,9 @@ mod ephemeris_source;
 mod error_metrics;
 mod estimation;
 mod estimation_strategy;
+mod event_finder;
+#[cfg(test)]
+mod event_finder_tests;
 mod extrapolation;
 mod fde;
 mod force;
@@ -1005,12 +1008,18 @@ mod ionex;
 mod message_records;
 #[cfg(test)]
 mod message_records_tests;
+#[cfg(test)]
+mod message_writers_tests;
 mod mmap;
+#[cfg(test)]
+mod model_values_tests;
 mod moving;
 #[cfg(test)]
 mod nequick_g_arithmetic_tests;
 mod nmea;
+mod nmea_writers;
 mod ntrip;
+mod ntrip_records;
 mod observables;
 mod observation;
 mod oem;
@@ -1032,6 +1041,9 @@ mod orientation_series;
 mod orientation_series_tests;
 #[cfg(test)]
 mod output_initialization_tests;
+mod own_forces;
+#[cfg(test)]
+mod own_forces_tests;
 #[cfg(test)]
 mod pass_window_tests;
 mod positioning_source;
@@ -1085,6 +1097,9 @@ mod sbas_records;
 #[cfg(test)]
 mod sbas_records_tests;
 mod scenario;
+mod scenario_tools;
+#[cfg(test)]
+mod scenario_tools_tests;
 mod sgp4;
 mod sgp4_orbits;
 #[cfg(test)]
