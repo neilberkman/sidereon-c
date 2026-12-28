@@ -47,15 +47,19 @@ fn single_point_inputs() {
         inputs.base.base.ionosphere = true;
         let fast = NequickGArithmetic::Fast;
         let klobuchar = build_spp_solve_inputs_v3("test", &inputs).expect("valid inputs");
+        let source = &sidereon_core::ephemeris::BroadcastEphemeris::new(Vec::new()).expect("store");
         refused(
-            reject_unused_nequick_g_arithmetic("test", fast, [&klobuchar]),
+            reject_unused_nequick_g_arithmetic("test", fast, source, [&klobuchar]),
             "nequick_g_arithmetic",
         );
         inputs.galileo_nequick.present = true;
         inputs.galileo_nequick.ai0 = 60.0;
         let nequick = build_spp_solve_inputs_v3("test", &inputs).expect("valid inputs");
         // One solve of several that reads it is enough.
-        assert!(reject_unused_nequick_g_arithmetic("test", fast, [&klobuchar, &nequick]).is_ok());
+        assert!(
+            reject_unused_nequick_g_arithmetic("test", fast, source, [&klobuchar, &nequick])
+                .is_ok()
+        );
     }
 }
 

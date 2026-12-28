@@ -426,6 +426,7 @@ unsafe fn fde_solve_spp_v2_impl(
         c_try!(crate::spp::reject_unused_nequick_g_arithmetic(
             operation,
             arithmetic,
+            &sp3.inner,
             [&solve_inputs]
         ));
         run_fde(
@@ -463,10 +464,10 @@ pub unsafe extern "C" fn sidereon_fde_solve_broadcast_v2(
 /// `sidereon_fde_solve_broadcast_v2` with a choice of the NeQuick-G arithmetic,
 /// a `SidereonNequickGArithmetic` code. `sidereon_fde_solve_broadcast_v2` is
 /// exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
-/// NeQuick-G is evaluated where `inputs.galileo_nequick.present` is set, the
-/// ionosphere is corrected and no SBAS grid is given. Where the ionosphere is
-/// corrected without it, the fast code is refused with
-/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// NeQuick-G is evaluated where the ionosphere is corrected without an SBAS
+/// grid and the inputs or the navigation product state Galileo coefficients.
+/// Where the ionosphere is corrected without them, the fast code is refused
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_fde_solve_broadcast_v2`.
 #[no_mangle]
@@ -512,6 +513,7 @@ unsafe fn fde_solve_broadcast_v2_impl(
         c_try!(crate::spp::reject_unused_nequick_g_arithmetic(
             operation,
             arithmetic,
+            broadcast.inner.as_ref(),
             [&solve_inputs]
         ));
         run_fde(
@@ -547,10 +549,10 @@ pub unsafe extern "C" fn sidereon_fde_solve_with_source(
 /// `sidereon_fde_solve_with_source` with a choice of the NeQuick-G arithmetic,
 /// a `SidereonNequickGArithmetic` code. `sidereon_fde_solve_with_source` is
 /// exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
-/// NeQuick-G is evaluated where `inputs.galileo_nequick.present` is set, the
-/// ionosphere is corrected and no SBAS grid is given. Where the ionosphere is
-/// corrected without it, the fast code is refused with
-/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// NeQuick-G is evaluated where the ionosphere is corrected without an SBAS
+/// grid and the inputs or the navigation product state Galileo coefficients.
+/// Where the ionosphere is corrected without them, the fast code is refused
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_fde_solve_with_source`.
 #[no_mangle]
@@ -593,10 +595,11 @@ unsafe fn fde_solve_with_source_impl(
             &inputs.base.policy
         ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
-        c_try!(crate::spp::reject_unused_nequick_g_arithmetic(
+        c_try!(crate::spp::reject_unused_nequick_g_arithmetic_with_source(
             operation,
             arithmetic,
-            [&solve_inputs]
+            source,
+            &solve_inputs
         ));
         let with_geodetic = inputs.base.base.with_geodetic;
         let result = crate::ephemeris_source::with_ephemeris_source(operation, source, |eph| {
@@ -692,6 +695,7 @@ unsafe fn robust_fde_solve_spp_v2_impl(
         c_try!(crate::spp::reject_unused_nequick_g_arithmetic(
             operation,
             arithmetic,
+            &sp3.inner,
             [&solve_inputs]
         ));
         run_robust_fde(
@@ -731,9 +735,10 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_broadcast_v2(
 /// arithmetic, a `SidereonNequickGArithmetic` code.
 /// `sidereon_robust_fde_solve_broadcast_v2` is exact. An unknown code is
 /// refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
-/// where `inputs.galileo_nequick.present` is set, the ionosphere is corrected
-/// and no SBAS grid is given. Where the ionosphere is corrected without it, the
-/// fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// where the ionosphere is corrected without an SBAS grid and the inputs or the
+/// navigation product state Galileo coefficients. Where the ionosphere is
+/// corrected without them, the fast code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_robust_fde_solve_broadcast_v2`.
 #[no_mangle]
@@ -784,6 +789,7 @@ unsafe fn robust_fde_solve_broadcast_v2_impl(
         c_try!(crate::spp::reject_unused_nequick_g_arithmetic(
             operation,
             arithmetic,
+            broadcast.inner.as_ref(),
             [&solve_inputs]
         ));
         run_robust_fde(
@@ -822,10 +828,11 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_with_source(
 /// `sidereon_robust_fde_solve_with_source` with a choice of the NeQuick-G
 /// arithmetic, a `SidereonNequickGArithmetic` code.
 /// `sidereon_robust_fde_solve_with_source` is exact. An unknown code is refused
-/// with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
-/// `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
-/// SBAS grid is given. Where the ionosphere is corrected without it, the fast
-/// code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
+/// ionosphere is corrected without an SBAS grid and the inputs or the
+/// navigation product state Galileo coefficients. Where the ionosphere is
+/// corrected without them, the fast code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_robust_fde_solve_with_source`.
 #[no_mangle]
@@ -873,10 +880,11 @@ unsafe fn robust_fde_solve_with_source_impl(
             &inputs.base.policy
         ));
         let solve_inputs = c_try!(crate::spp::build_spp_solve_inputs_v3(operation, inputs));
-        c_try!(crate::spp::reject_unused_nequick_g_arithmetic(
+        c_try!(crate::spp::reject_unused_nequick_g_arithmetic_with_source(
             operation,
             arithmetic,
-            [&solve_inputs]
+            source,
+            &solve_inputs
         ));
         let with_geodetic = inputs.base.base.with_geodetic;
         let robust_cfg = robust_config_value_from_c(robust);

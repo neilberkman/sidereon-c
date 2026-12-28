@@ -114,31 +114,42 @@ fn a_broadcast_solve_takes_the_beidou_set_of_the_product_unless_one_is_stated() 
     inputs.base.observations = rows.as_ptr();
     inputs.base.observation_count = rows.len();
     inputs.base.ionosphere = true;
-    let gps = KlobucharCoeffs {
-        alpha: inputs.base.klobuchar_alpha,
-        beta: inputs.base.klobuchar_beta,
+    // The engine's solve of the inputs, which state no BeiDou set.
+    let engine = |inputs: &SidereonSppInputsV2| {
+        let core =
+            unsafe { crate::spp::build_spp_solve_inputs_with_models("test", inputs, ptr::null()) }
+                .expect("inputs");
+        assert_eq!(core.beidou_klobuchar, None);
+        let solution = sidereon::solve_spp(
+            unsafe { (*without).inner.as_ref() },
+            &core,
+            true,
+            SolvePolicy::default(),
+        )
+        .expect("engine solve");
+        solution.position.as_array()
     };
 
     let of_product = solve_stating(with, inputs, Some(SET));
-    let of_gps = solve_stating(with, inputs, Some(gps));
+    let of_gps = engine(&inputs);
     assert_ne!(of_product, of_gps);
     assert_eq!(solve_stating(with, inputs, None), of_product);
     assert_eq!(solve_base(with, &inputs.base), of_product);
     // A product without a set leaves BeiDou the GPS coefficients.
     assert_eq!(solve_stating(without, inputs, None), of_gps);
     assert_eq!(solve_base(without, &inputs.base), of_gps);
-    // So does one with a set of zeros, unless the zeros are stated. At midnight all
+    // So does one with a set of zeros. At midnight all
     // of these sets give the same delay, so the ionosphere is that of midday.
     inputs.base.t_rx_second_of_day_s = 46_800.0;
-    let of_gps = solve_stating(without, inputs, Some(gps));
+    let of_gps = engine(&inputs);
     assert_eq!(solve_stating(without, inputs, None), of_gps);
     assert_eq!(solve_stating(zeros, inputs, None), of_gps);
     assert_eq!(solve_base(zeros, &inputs.base), of_gps);
-    let zero_set = KlobucharCoeffs {
-        alpha: [0.0; 4],
-        beta: [0.0; 4],
-    };
-    assert_ne!(solve_stating(zeros, inputs, Some(zero_set)), of_gps);
+    // Stated zeros state no set either.
+    assert_eq!(
+        solve_stating(zeros, inputs, Some(KlobucharCoeffs::UNSTATED)),
+        of_gps
+    );
     // Inputs assembled over it state no set either.
     for (product, stated) in [(zeros, false), (with, true)] {
         let mut assembled = ptr::null_mut();

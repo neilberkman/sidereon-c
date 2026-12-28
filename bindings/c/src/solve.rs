@@ -1417,6 +1417,7 @@ pub(crate) unsafe fn solve_with_fallback_impl(
             crate::spp::reject_unused_nequick_g_arithmetic(
                 fn_name,
                 arithmetic,
+                source.ephemeris(),
                 std::iter::once(&precise_inputs).chain(&broadcast_inputs),
             )?;
             let staleness = StalenessPolicy {
@@ -3063,7 +3064,7 @@ pub(crate) unsafe fn ppp_float_config_from_c(
     ))
 }
 
-fn map_ppp_float_core_error(
+pub(crate) fn map_ppp_float_core_error(
     fn_name: &str,
     error: &sidereon_core::precise_positioning::FloatSolveError,
 ) -> SidereonStatus {
@@ -3687,13 +3688,13 @@ unsafe fn rtk_arc_epochs_from_c(
             epoch.satellite_position_count,
             &format!("epochs[{idx}].satellite_positions"),
         )?;
-        let base_satellite_positions_m = rtk_arc_positions_from_c(
+        let base_satellite_positions_m = rtk_receiver_positions_from_c(
             fn_name,
             epoch.base_satellite_positions,
             epoch.base_satellite_position_count,
             &format!("epochs[{idx}].base_satellite_positions"),
         )?;
-        let rover_satellite_positions_m = rtk_arc_positions_from_c(
+        let rover_satellite_positions_m = rtk_receiver_positions_from_c(
             fn_name,
             epoch.rover_satellite_positions,
             epoch.rover_satellite_position_count,
@@ -3901,7 +3902,12 @@ pub(crate) unsafe fn solve_spp_batch_v3_impl(
             let row_fn = format!("{fn_name} epoch {index}");
             epochs.push(crate::spp::build_spp_solve_inputs_v3(&row_fn, row)?);
         }
-        crate::spp::reject_unused_nequick_g_arithmetic(fn_name, arithmetic, &epochs)?;
+        crate::spp::reject_unused_nequick_g_arithmetic(
+            fn_name,
+            arithmetic,
+            source.ephemeris(),
+            &epochs,
+        )?;
         Ok((source, arithmetic, row_policies, epochs))
     })();
     *out_batch = ptr::null_mut();
@@ -6678,6 +6684,7 @@ fn spp_batch_v3_serial_and_parallel_match_engine_with_models_and_defaults() {
         row0.base.base.t_rx_j2000_s = t_rx;
         row0.base.base.t_rx_second_of_day_s = 3600.0;
         row0.base.base.initial_guess = [rx_true[0] + 100.0, rx_true[1] - 50.0, rx_true[2], 0.0];
+        row0.base.base.ionosphere = false;
         row0.base.base.troposphere = true;
         row0.models.troposphere_model = SidereonTroposphereModel::SaastamoinenNiell as u32;
         row0.models.qzss_clock = SidereonQzssClock::Separate as u32;

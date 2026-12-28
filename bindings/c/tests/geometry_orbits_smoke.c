@@ -643,10 +643,13 @@ static int exercise_reduced_orbit(const SidereonSp3 *sp3) {
 /* (5) NRLMSISE-00: a representative thermospheric point yields a positive
  * density and temperature, and an out-of-domain altitude is rejected. */
 static int exercise_atmosphere(void) {
-    /* Source the quiet-Sun f107/f107a/ap defaults from the binding (which sources
-     * them from sidereon_core::astro::atmosphere::{DEFAULT_F107, DEFAULT_F107A,
-     * DEFAULT_AP}) rather than hardcoding them here. */
+    /* The reference indices come from the library, and are stated: the input leaves
+     * them as NaN, which is refused. */
     SidereonAtmosphereInput input = sidereon_atmosphere_input_default();
+    const SidereonAtmosphereReferenceIndices reference = sidereon_atmosphere_reference_indices();
+    input.f107 = reference.f107;
+    input.f107a = reference.f107a;
+    input.ap = reference.ap;
     input.year = 2020;
     input.doy = 175;
     input.sec = 43200.0;

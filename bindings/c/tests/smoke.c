@@ -7740,7 +7740,8 @@ static int exercise_rinex_spp_surface(const char *nav_path, const char *obs_path
     sidereon_rinex_spp_solutions_free(solutions);
     solutions = NULL;
 
-    /* The expected fix is for RTKLIB's troposphere and choice of the records. */
+    /* The expected fix is for RTKLIB's troposphere, choice of the records and GPS set for
+     * Galileo. */
     SidereonBroadcastOptionsV1 selection = sidereon_broadcast_options_v1_default();
     selection.selection_policy = SIDEREON_BROADCAST_SELECTION_POLICY_RTKLIB_NEAREST_REFERENCE;
     SidereonRinexSppOptionsV3 stated;
@@ -7750,6 +7751,7 @@ static int exercise_rinex_spp_surface(const char *nav_path, const char *obs_path
         goto cleanup;
     }
     stated.base.models.troposphere_model = SIDEREON_TROPOSPHERE_MODEL_RTKLIB;
+    stated.base.galileo_ionosphere = SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR;
     if (sidereon_solve_spp_from_rinex_obs_v3(broadcast, obs, &stated, true, NULL, &solutions) !=
             SIDEREON_STATUS_OK ||
         solutions == NULL) {

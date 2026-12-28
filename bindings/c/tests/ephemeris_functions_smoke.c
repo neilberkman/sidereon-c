@@ -147,6 +147,9 @@ int main(int argc, char **argv) {
     inputs.base.base.t_rx_j2000_s = t_rx;
     inputs.base.base.t_rx_second_of_day_s = 3600.0;
     inputs.base.base.day_of_year = 176.0;
+    /* The pseudoranges are made without delays. */
+    inputs.base.base.ionosphere = false;
+    inputs.base.base.troposphere = false;
     memcpy(inputs.base.base.initial_guess, receiver, sizeof(receiver));
 
     struct product product = {.sp3 = sp3};

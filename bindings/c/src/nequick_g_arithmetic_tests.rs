@@ -22,8 +22,7 @@ const SP3: &[u8] = include_bytes!("../tests/fixtures/sp3/made_up_day_20201770000
 // The two arithmetics differ by about 1e-12 m, which the metre-sized terms of a
 // solve mostly round away. With these coefficients and the RTKLIB troposphere
 // they do not.
-const BROADCAST_AI0: f64 = 62.875092;
-const SP3_AI0: f64 = 60.031251;
+const AI0: f64 = 62.875092;
 const NAV_AI0: &str = "2.0002e+01";
 
 type Bits = Vec<u64>;
@@ -45,8 +44,10 @@ fn solution_bits(solution: &ReceiverSolution) -> Bits {
 fn static_bits(solution: &CoreStaticSolution) -> Bits {
     let position = &solution.position;
     [position.x_m, position.y_m, position.z_m]
+        .into_iter()
+        .chain(solution.residuals_m.iter().map(|row| row.residual_m))
         .map(f64::to_bits)
-        .to_vec()
+        .collect()
 }
 
 fn rinex_bits(solutions: &[RinexSppEpochSolution]) -> Bits {
@@ -431,11 +432,13 @@ fn engine_static<S: EphemerisSource>(
     arithmetic: Option<NequickGArithmetic>,
 ) -> Bits {
     let epochs = [CoreStaticEpoch::from_solve_inputs(inputs.clone())];
+    // The C options state no start.
+    let options = CoreStaticSolveOptions::default()
+        .with_troposphere_model(inputs.troposphere_model)
+        .with_start_of_first_epoch(std::slice::from_ref(inputs));
     static_bits(
         &engine!(arithmetic, source, |eph| core_solve_static(
-            eph,
-            &epochs,
-            CoreStaticSolveOptions::default().with_troposphere_model(inputs.troposphere_model)
+            eph, &epochs, options
         ))
         .expect("engine static solve"),
     )
@@ -853,6 +856,7 @@ fn with_rinex_cases(
     let core_model = match model {
         SidereonGalileoIonosphereModel::GpsKlobuchar => GalileoIonosphereModel::GpsKlobuchar,
         SidereonGalileoIonosphereModel::NequickG => GalileoIonosphereModel::NequickG,
+        SidereonGalileoIonosphereModel::Broadcast => GalileoIonosphereModel::Broadcast,
     };
     let reference = source_ref(handle.as_ref(), sidereon_ephemeris_source_ref_broadcast);
     let options = RinexSppOptions::default_for(&obs.inner)
@@ -870,7 +874,7 @@ fn with_rinex_cases(
     // The engine's choice is a model of the options.
     let engine = move |arithmetic: Option<NequickGArithmetic>| {
         let mut options = options.clone();
-        if core_model == GalileoIonosphereModel::NequickG
+        if core_model != GalileoIonosphereModel::GpsKlobuchar
             && arithmetic == Some(NequickGArithmetic::Fast)
         {
             options.galileo_ionosphere = GalileoIonosphereModel::NequickGFast;
@@ -963,22 +967,25 @@ fn with_rinex_cases(
 
 #[test]
 fn broadcast_solves_take_the_arithmetic() {
-    let epoch = Epoch::new(BROADCAST_AI0);
+    let epoch = Epoch::new(AI0);
     assert_eq!(epoch.tokens.len(), epoch.rows.len());
     with_broadcast_cases(&epoch, |cases| cases.iter().for_each(check));
 }
 
 #[test]
 fn sp3_solves_take_the_arithmetic() {
-    let epoch = Epoch::new(SP3_AI0);
+    let epoch = Epoch::new(AI0);
     with_sp3_cases(&epoch, |cases| cases.iter().for_each(check));
 }
 
 #[test]
 fn rinex_solves_take_the_arithmetic() {
-    with_rinex_cases(NAV_AI0, SidereonGalileoIonosphereModel::NequickG, |cases| {
-        cases.iter().for_each(check);
-    });
+    for model in [
+        SidereonGalileoIonosphereModel::NequickG,
+        SidereonGalileoIonosphereModel::Broadcast,
+    ] {
+        with_rinex_cases(NAV_AI0, model, |cases| cases.iter().for_each(check));
+    }
 }
 
 /// Without NeQuick-G in the options the fast code is refused, as an unknown one is.
@@ -999,4 +1006,45 @@ fn rinex_solves_with_klobuchar_refuse_the_fast_arithmetic() {
             }
         },
     );
+}
+
+/// Coefficients that only a frame states hold from its time of transmission on. The solve
+/// at an exact epoch looks them up at that epoch, whatever t_rx_j2000_s says.
+#[test]
+fn an_exact_epoch_decides_which_coefficients_a_solve_has() {
+    use crate::time::{sidereon_exact_epoch_free, sidereon_exact_epoch_from_civil};
+    use sidereon_core::astro::time::civil::j2000_seconds;
+    let mixed = crate::rinex_nav_file_tests::mixed_text();
+    let without_header_set: String = mixed
+        .lines()
+        .filter(|line| !line.starts_with("GAL "))
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    let nav = broadcast(&without_header_set);
+    let source = source_ref(&*nav, sidereon_ephemeris_source_ref_broadcast);
+    let at = |hour| j2000_seconds(2026, 6, 29, hour, 0, 0.0);
+    let epoch = Epoch::new(NAV_AI0.trim().parse().unwrap());
+    let mut inputs = epoch.c_inputs();
+    inputs.galileo_nequick.present = false;
+    let mut solve = |exact_hour, t_rx_j2000_s| unsafe {
+        inputs.base.base.t_rx_j2000_s = t_rx_j2000_s;
+        let mut exact = ptr::null_mut();
+        assert_eq!(
+            sidereon_exact_epoch_from_civil(2026, 6, 29, exact_hour, 0, 0.0, &mut exact),
+            SidereonStatus::Ok
+        );
+        let mut out = ptr::null_mut();
+        let status = sidereon_solve_spp_v3_at_exact_epoch_with_nequick_g_arithmetic(
+            &source, &inputs, exact, FAST, &mut out,
+        );
+        // The product has too few satellites for a position.
+        assert_ne!(status, SidereonStatus::Ok);
+        sidereon_exact_epoch_free(exact);
+        crate::source_positioning_tests::last_message()
+            .contains("nothing corrects the ionosphere with NeQuick-G")
+    };
+    // The frame was sent at 03:00.
+    assert!(!solve(4, 0.0));
+    assert!(!solve(4, at(4)));
+    assert!(solve(1, at(4)));
 }

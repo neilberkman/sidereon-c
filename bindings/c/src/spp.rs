@@ -39,13 +39,21 @@ pub struct SidereonSppInputs {
     pub day_of_year: f64,
     /// Initial state guess [x_m, y_m, z_m, clock_state].
     pub initial_guess: [f64; 4],
-    /// Apply the ionosphere (Klobuchar) correction.
+    /// Correct the ionosphere. The init functions set it; in a struct filled with zeros
+    /// it is false. It must be false with the pseudorange code
+    /// SIDEREON_PSEUDORANGE_CODE_IONOSPHERE_FREE, which has no ionosphere delay left.
     pub ionosphere: bool,
-    /// Apply the troposphere correction.
+    /// Correct the troposphere. The init functions set it; in a struct filled with zeros
+    /// it is false.
     pub troposphere: bool,
-    /// Klobuchar alpha coefficients.
+    /// Alpha coefficients of the GPS Klobuchar set. Eight zeros in alpha and beta, as the
+    /// init functions write them, state no set: a solve takes that of the navigation
+    /// product at reception. Where the product has none either and a satellite needs it,
+    /// the solve is refused with SIDEREON_STATUS_SOLVE and the field `klobuchar` in the
+    /// payload of sidereon_last_engine_error_payload.
+    /// sidereon_klobuchar_gps_2004_01_01 gives a set to state then.
     pub klobuchar_alpha: [f64; 4],
-    /// Klobuchar beta coefficients.
+    /// Beta coefficients of the GPS Klobuchar set.
     pub klobuchar_beta: [f64; 4],
     /// Surface pressure at the receiver, hPa. Pressure, temperature and humidity all
     /// 0, as the init functions write them, mean that no weather is stated: the solve
@@ -170,11 +178,10 @@ pub struct SidereonSppSolvePolicy {
 pub struct SidereonSppInputsV2 {
     /// The legacy SPP input fields.
     pub base: SidereonSppInputs,
-    /// Whether BeiDou-specific Klobuchar coefficients are supplied. Supplied ones
-    /// are always used. Without them, a solve over a broadcast product uses the
-    /// BeiDou coefficients of that product valid at reception. Where the product
-    /// has none, or only sets of eight zeros, and over any other ephemeris, the GPS
-    /// coefficients are applied to BeiDou.
+    /// Whether BeiDou Klobuchar coefficients are supplied. Their delay is that on B1I.
+    /// Without them, or with eight zeros, a solve over a broadcast product takes the
+    /// BeiDou coefficients of that product valid at reception. Where the product has
+    /// none, and over any other ephemeris, BeiDou takes the GPS coefficients.
     pub beidou_klobuchar_enabled: bool,
     /// BeiDou Klobuchar alpha coefficients.
     pub beidou_klobuchar_alpha: [f64; 4],
@@ -297,7 +304,10 @@ pub struct SidereonSppInputsV3 {
     pub abi_version: u32,
     /// V2 SPP inputs (legacy inputs, BeiDou Klobuchar, robust config, solve policy, GLONASS channels).
     pub base: SidereonSppInputsV2,
-    /// Optional Galileo NeQuick-G coefficients (applied when `present` is true).
+    /// Galileo NeQuick-G coefficients. With `present` false a solve takes those of the
+    /// navigation product at reception, and the GPS Klobuchar set where it has none.
+    /// `sidereon_galileo_nequick_use_gps_klobuchar` states the GPS set for Galileo
+    /// whatever the product has.
     pub galileo_nequick: SidereonGalileoNequickCoeffs,
     /// Optional SBAS ionospheric grid handle, or NULL. It corrects every satellite:
     /// where the ionosphere is corrected, coefficients beside it are refused.
@@ -332,6 +342,16 @@ pub unsafe extern "C" fn sidereon_spp_inputs_v3_init(
     })
 }
 
+pub(crate) fn galileo_nequick_from_c(
+    coeffs: &SidereonGalileoNequickCoeffs,
+) -> Option<GalileoNequickCoeffs> {
+    coeffs.present.then_some(GalileoNequickCoeffs {
+        ai0: coeffs.ai0,
+        ai1: coeffs.ai1,
+        ai2: coeffs.ai2,
+    })
+}
+
 pub(crate) unsafe fn build_spp_solve_inputs_v3(
     fn_name: &str,
     inputs: &SidereonSppInputsV3,
@@ -345,21 +365,14 @@ pub(crate) unsafe fn build_spp_solve_inputs_v3(
     }
     let mut solve_inputs =
         build_spp_solve_inputs_with_models(fn_name, &inputs.base, &inputs.models)?;
-    solve_inputs.galileo_nequick = inputs
-        .galileo_nequick
-        .present
-        .then_some(GalileoNequickCoeffs {
-            ai0: inputs.galileo_nequick.ai0,
-            ai1: inputs.galileo_nequick.ai1,
-            ai2: inputs.galileo_nequick.ai2,
-        });
+    solve_inputs.galileo_nequick = galileo_nequick_from_c(&inputs.galileo_nequick);
     if !inputs.sbas_iono.is_null() {
         solve_inputs.sbas_iono = Some((*inputs.sbas_iono).inner.clone());
         if solve_inputs.corrections.ionosphere {
             for (name, stated) in [
                 (
                     "klobuchar_alpha and klobuchar_beta",
-                    solve_inputs.klobuchar != SolveInputs::default().klobuchar,
+                    solve_inputs.klobuchar != KlobucharCoeffs::UNSTATED,
                 ),
                 ("beidou_klobuchar", solve_inputs.beidou_klobuchar.is_some()),
                 ("galileo_nequick", solve_inputs.galileo_nequick.is_some()),
@@ -398,9 +411,9 @@ pub unsafe extern "C" fn sidereon_solve_spp_v3(
 /// `sidereon_solve_spp_v3` with a choice of the NeQuick-G arithmetic, a
 /// `SidereonNequickGArithmetic` code. `sidereon_solve_spp_v3` is exact. An
 /// unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G
-/// is evaluated where `inputs.galileo_nequick.present` is set, the ionosphere
-/// is corrected and no SBAS grid is given. Where the ionosphere is corrected
-/// without it, the fast code is refused with
+/// is evaluated where the ionosphere is corrected without an SBAS grid and the
+/// inputs or the navigation product state Galileo coefficients. Where the
+/// ionosphere is corrected without them, the fast code is refused with
 /// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_solve_spp_v3`.
@@ -436,10 +449,11 @@ unsafe fn solve_spp_v3_impl(
         let arithmetic = c_try!(nequick_g_arithmetic_from_c(operation, nequick_g_arithmetic));
         let inputs = c_try!(require_ref(inputs, operation, "inputs"));
         let solve_inputs = c_try!(build_spp_solve_inputs_v3(operation, inputs));
-        c_try!(reject_unused_nequick_g_arithmetic(
+        c_try!(reject_unused_nequick_g_arithmetic_with_source(
             operation,
             arithmetic,
-            [&solve_inputs]
+            source,
+            &solve_inputs
         ));
         let policy = c_try!(crate::solve::solve_policy_from_c(
             operation,
@@ -464,6 +478,7 @@ unsafe fn solve_spp_v3_impl(
 
 /// Solve a single SPP epoch at an exact receive epoch against any ephemeris
 /// source described by `SidereonEphemerisSourceRef` using `SidereonSppInputsV3`.
+/// `receive_epoch` takes the place of `t_rx_j2000_s` in `inputs`, which is not read.
 ///
 /// Safety: `source`, `inputs`, and `receive_epoch` must point to live/readable
 /// values; `out_solution` must point to writable storage.
@@ -487,10 +502,11 @@ pub unsafe extern "C" fn sidereon_solve_spp_v3_at_exact_epoch(
 /// `sidereon_solve_spp_v3_at_exact_epoch` with a choice of the NeQuick-G
 /// arithmetic, a `SidereonNequickGArithmetic` code.
 /// `sidereon_solve_spp_v3_at_exact_epoch` is exact. An unknown code is refused
-/// with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where
-/// `inputs.galileo_nequick.present` is set, the ionosphere is corrected and no
-/// SBAS grid is given. Where the ionosphere is corrected without it, the fast
-/// code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
+/// ionosphere is corrected without an SBAS grid and the inputs or the
+/// navigation product state Galileo coefficients. Where the ionosphere is
+/// corrected without them, the fast code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: `source`, `inputs`, and `receive_epoch` must point to live/readable
 /// values; `out_solution` must point to writable storage.
@@ -530,12 +546,13 @@ unsafe fn solve_spp_v3_at_exact_epoch_impl(
         let inputs = c_try!(require_ref(inputs, operation, "inputs"));
         let receive_epoch = c_try!(require_ref(receive_epoch, operation, "receive_epoch"));
         let mut solve_inputs = c_try!(build_spp_solve_inputs_v3(operation, inputs));
-        c_try!(reject_unused_nequick_g_arithmetic(
+        solve_inputs.t_rx_j2000_s = receive_epoch.inner.j2000_seconds();
+        c_try!(reject_unused_nequick_g_arithmetic_with_source(
             operation,
             arithmetic,
-            [&solve_inputs]
+            source,
+            &solve_inputs
         ));
-        solve_inputs.t_rx_j2000_s = receive_epoch.inner.j2000_seconds();
         let exact_inputs = sidereon_core::positioning::ExactSolveInputs {
             inputs: solve_inputs,
             receive_epoch: receive_epoch.inner,
@@ -670,11 +687,12 @@ pub(crate) fn reject_unread_weather(
 }
 
 /// Refuse the fast NeQuick-G arithmetic where the ionosphere is corrected and no
-/// solve corrects it with NeQuick-G. Without any correction it is accepted, as
-/// above.
+/// solve over `source` corrects it with NeQuick-G. Without any correction it is
+/// accepted, as above.
 pub(crate) fn reject_unused_nequick_g_arithmetic<'a>(
     fn_name: &str,
     arithmetic: NequickGArithmetic,
+    source: &dyn EphemerisSource,
     inputs: impl IntoIterator<Item = &'a SolveInputs>,
 ) -> Result<(), SidereonStatus> {
     reject_nequick_g_arithmetic_unless_read(
@@ -683,10 +701,41 @@ pub(crate) fn reject_unused_nequick_g_arithmetic<'a>(
         inputs.into_iter().map(|inputs| {
             (
                 inputs.corrections.ionosphere,
-                inputs.galileo_nequick.is_some() && inputs.sbas_iono.is_none(),
+                inputs.sbas_iono.is_none()
+                    && takes_nequick_g(source, inputs.galileo_nequick, inputs.t_rx_j2000_s),
             )
         }),
     )
+}
+
+/// The same over the source of a reference.
+pub(crate) unsafe fn reject_unused_nequick_g_arithmetic_with_source(
+    fn_name: &str,
+    arithmetic: NequickGArithmetic,
+    source: *const crate::ephemeris_source::SidereonEphemerisSourceRef,
+    inputs: &SolveInputs,
+) -> Result<(), SidereonStatus> {
+    crate::ephemeris_source::with_ephemeris_source(fn_name, source, |source| {
+        reject_unused_nequick_g_arithmetic(fn_name, arithmetic, source, [inputs])
+    })?
+}
+
+/// Whether a solve gives Galileo NeQuick-G: with the stated coefficients, or with those
+/// of the product at reception. A source with times in another scale than GPS time counts
+/// as one with coefficients, since the time to look them up at is not at hand.
+pub(crate) fn takes_nequick_g(
+    source: &(impl EphemerisSource + ?Sized),
+    stated: Option<GalileoNequickCoeffs>,
+    t_rx_j2000_s: f64,
+) -> bool {
+    match (stated, source.query_time_scale()) {
+        (Some(coeffs), _) => coeffs != GalileoNequickCoeffs::USE_GPS_KLOBUCHAR,
+        (None, None | Some(TimeScale::Gpst)) => source
+            .broadcast_ionosphere_at_gpst_j2000_s(t_rx_j2000_s)
+            .galileo
+            .is_some(),
+        (None, Some(_)) => true,
+    }
 }
 
 /// The same for solves given as whether each corrects the ionosphere, and whether
@@ -2082,6 +2131,33 @@ pub unsafe extern "C" fn sidereon_solution_validation_options_init(
     )
 }
 
+pub(crate) fn solution_validation_options_from_c(
+    options: &SidereonSolutionValidationOptions,
+) -> SolutionValidationOptions {
+    SolutionValidationOptions::default()
+        .with_max_gdop(options.has_max_gdop.then_some(options.max_gdop))
+        .with_max_pdop(options.has_max_pdop.then_some(options.max_pdop))
+        .with_min_plausible_radius_m(options.min_plausible_radius_m)
+        .with_max_plausible_radius_m(options.max_plausible_radius_m)
+        .with_max_converged_residual_rms_m(options.max_converged_residual_rms_m)
+}
+
+pub(crate) fn solution_validation_status(
+    fn_name: &str,
+    result: Result<(), sidereon_core::quality::SolutionValidationError>,
+) -> SidereonStatus {
+    let Err(err) = result else {
+        return SidereonStatus::Ok;
+    };
+    set_last_error(format!("{fn_name}: {err}"));
+    crate::engine_error::record_engine_error(
+        crate::engine_error::SidereonEngineErrorFamily::SolutionValidation,
+        fn_name,
+        crate::engine_error::solution_validation_error_value(&err),
+    );
+    SidereonStatus::InvalidArgument
+}
+
 /// Apply the receiver-solution plausibility gates to an SPP solution handle.
 /// Returns SIDEREON_STATUS_OK when the solution passes; otherwise returns
 /// SIDEREON_STATUS_INVALID_ARGUMENT and records the failing gate. Delegates to
@@ -2108,24 +2184,11 @@ pub unsafe extern "C" fn sidereon_validate_receiver_solution(
                 "sidereon_validate_receiver_solution",
                 "options"
             ));
-            let opts = SolutionValidationOptions::default()
-                .with_max_gdop(options.has_max_gdop.then_some(options.max_gdop))
-                .with_max_pdop(options.has_max_pdop.then_some(options.max_pdop))
-                .with_min_plausible_radius_m(options.min_plausible_radius_m)
-                .with_max_plausible_radius_m(options.max_plausible_radius_m)
-                .with_max_converged_residual_rms_m(options.max_converged_residual_rms_m);
-            match validate_receiver_solution(&solution.inner, opts) {
-                Ok(()) => SidereonStatus::Ok,
-                Err(err) => {
-                    set_last_error(format!("sidereon_validate_receiver_solution: {err}"));
-                    crate::engine_error::record_engine_error(
-                        crate::engine_error::SidereonEngineErrorFamily::SolutionValidation,
-                        "sidereon_validate_receiver_solution",
-                        crate::engine_error::solution_validation_error_value(&err),
-                    );
-                    SidereonStatus::InvalidArgument
-                }
-            }
+            let opts = solution_validation_options_from_c(options);
+            solution_validation_status(
+                "sidereon_validate_receiver_solution",
+                validate_receiver_solution(&solution.inner, opts),
+            )
         },
     )
 }
@@ -2726,8 +2789,10 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_with_source_v2(
 /// NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
 /// `sidereon_solve_spp_from_rinex_obs_with_source_v2` is exact. An unknown code
 /// is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
-/// where the options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and
-/// the ionosphere correction. Where the ionosphere is corrected without it, the
+/// where the options correct the ionosphere with
+/// `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G`, or with
+/// `SIDEREON_GALILEO_IONOSPHERE_MODEL_BROADCAST` in epochs where the source has
+/// Galileo coefficients. With `SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR` the
 /// fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: handles must be live, `source`, `options`, and `policy` readable
@@ -2772,6 +2837,7 @@ unsafe fn solve_spp_from_rinex_obs_with_source_v2_impl(
         options: &'a sidereon::RinexSppOptions,
         with_geodetic: bool,
         policy: SolvePolicy,
+        arithmetic: NequickGArithmetic,
     }
     impl
         crate::ephemeris_source::RinexSppSourceVisitor<
@@ -2783,7 +2849,7 @@ unsafe fn solve_spp_from_rinex_obs_with_source_v2_impl(
             source: &S,
         ) -> Result<Vec<RinexSppEpochSolution>, sidereon::RinexSppError> {
             sidereon::solve_spp_from_rinex_obs(
-                source,
+                &NequickGArithmeticSource::new(source, self.arithmetic),
                 self.obs,
                 self.options,
                 self.with_geodetic,
@@ -2808,6 +2874,7 @@ unsafe fn solve_spp_from_rinex_obs_with_source_v2_impl(
                 options: &opts,
                 with_geodetic,
                 policy,
+                arithmetic,
             },
         )?;
         result
@@ -2897,8 +2964,10 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_with_source_v3(
 /// NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
 /// `sidereon_solve_spp_from_rinex_obs_with_source_v3` is exact. An unknown code
 /// is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
-/// where the options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and
-/// the ionosphere correction. Where the ionosphere is corrected without it, the
+/// where the options correct the ionosphere with
+/// `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G`, or with
+/// `SIDEREON_GALILEO_IONOSPHERE_MODEL_BROADCAST` in epochs where the source has
+/// Galileo coefficients. With `SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR` the
 /// fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: handles must be live, `source`, `options`, and `policy` readable
@@ -2943,6 +3012,7 @@ unsafe fn solve_spp_from_rinex_obs_with_source_v3_impl(
         options: &'a sidereon::RinexSppOptions,
         with_geodetic: bool,
         policy: SolvePolicy,
+        arithmetic: NequickGArithmetic,
     }
     impl
         crate::ephemeris_source::RinexSppSourceVisitor<
@@ -2954,7 +3024,7 @@ unsafe fn solve_spp_from_rinex_obs_with_source_v3_impl(
             source: &S,
         ) -> Result<Vec<RinexSppEpochSolution>, sidereon::RinexSppError> {
             sidereon::solve_spp_from_rinex_obs(
-                source,
+                &NequickGArithmeticSource::new(source, self.arithmetic),
                 self.obs,
                 self.options,
                 self.with_geodetic,
@@ -2979,6 +3049,7 @@ unsafe fn solve_spp_from_rinex_obs_with_source_v3_impl(
                 options: &opts,
                 with_geodetic,
                 policy,
+                arithmetic,
             },
         )?;
         result
@@ -3943,6 +4014,7 @@ unsafe fn solve_spp_batch_v3_serial_impl(
             reject_unused_nequick_g_arithmetic(
                 operation,
                 arithmetic,
+                &sp3.inner,
                 decoded.iter().map(|epoch| &epoch.solve_inputs),
             )?;
             Ok((
@@ -4375,6 +4447,7 @@ where
     c_try!(reject_unused_nequick_g_arithmetic(
         fn_name,
         arithmetic,
+        source,
         [&solve_inputs]
     ));
     let doppler = c_try!(spp_doppler_observations_from_c(
@@ -4584,11 +4657,15 @@ pub struct SidereonRtklibSppInputs {
     pub observation_count: usize,
     /// Initial ECEF receiver position guess in metres `[x, y, z]`.
     pub initial_position_m: [f64; 3],
-    /// Apply GPS Klobuchar ionosphere correction.
+    /// Correct the ionosphere of every system with the GPS Klobuchar set.
+    /// sidereon_rtklib_spp_inputs_init sets it; in a struct filled with zeros it is false.
     pub ionosphere: bool,
-    /// Apply standard-atmosphere Saastamoinen troposphere correction.
+    /// Correct the troposphere with Saastamoinen and the standard atmosphere.
+    /// sidereon_rtklib_spp_inputs_init sets it; in a struct filled with zeros it is false.
     pub troposphere: bool,
-    /// GPS Klobuchar alpha coefficients.
+    /// Alpha coefficients of the GPS Klobuchar set. Eight zeros in alpha and beta state no
+    /// set: the solve takes that of the navigation product at reception, and is refused
+    /// where it has none. RTKLIB takes the set of sidereon_klobuchar_gps_2004_01_01 there.
     pub klobuchar_alpha: [f64; 4],
     /// GPS Klobuchar beta coefficients.
     pub klobuchar_beta: [f64; 4],
@@ -7393,11 +7470,16 @@ mod tests {
 #[non_exhaustive]
 #[derive(Clone, Copy)]
 pub enum SidereonGalileoIonosphereModel {
-    /// Apply GPS broadcast Klobuchar coefficients.
+    /// Apply the GPS Klobuchar set, whatever the navigation product has.
     GpsKlobuchar = 0,
     /// Use Galileo NeQuick-G (European Commission OS SIS ICD Issue 1.2).
     /// Corrected Galileo measurements require GAL coefficients.
     NequickG = 1,
+    /// NeQuick-G in an epoch where the navigation product has GAL coefficients, and the
+    /// GPS Klobuchar set in one without. The default of
+    /// sidereon_rinex_spp_options_v2_default; a struct filled with zeros states
+    /// `GpsKlobuchar`.
+    Broadcast = 2,
 }
 
 /// Model choices for RINEX and RTCM assembly. Initialize with
@@ -7422,10 +7504,11 @@ pub struct SidereonRinexSppOptionsV2 {
 pub struct SidereonSignalPolicyEntry {
     /// `SidereonGnssSystem` code.
     pub system: u32,
-    /// Array of NUL-terminated RINEX observation code strings (e.g. `"C1W"`,
-    /// `"C1C"`, `"C1"`, `"P1"`). May be NULL when `code_count == 0`.
+    /// Array of NUL-terminated RINEX pseudorange codes of the system (e.g. `"C1W"`,
+    /// `"C1C"`, `"C1"`, `"P1"`), each at most once.
     pub codes: *const *const c_char,
-    /// Number of entries in `codes`.
+    /// Number of entries in `codes`, at least 1. To leave out a system, state the
+    /// satellites of the others.
     pub code_count: usize,
 }
 
@@ -7489,23 +7572,6 @@ pub unsafe extern "C" fn sidereon_rinex_spp_options_v3_init(
     })
 }
 
-fn validate_rinex_obs_code(op: &str, code: &str) -> Result<(), SidereonStatus> {
-    let bytes = code.as_bytes();
-    if matches!(bytes.len(), 2 | 3)
-        && bytes[0].is_ascii_uppercase()
-        && bytes
-            .iter()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-    {
-        Ok(())
-    } else {
-        Err(extra_invalid_arg(
-            op,
-            format!("invalid RINEX observation code: {code:?}"),
-        ))
-    }
-}
-
 unsafe fn spp_assembly_options_v3(
     op: &str,
     obs: Option<&SidereonRinexObs>,
@@ -7548,20 +7614,14 @@ unsafe fn spp_assembly_options_v3(
             op,
             "signal_policy_entries.codes",
         )?;
-        let mut codes = Vec::with_capacity(code_ptrs.len());
-        let mut seen_codes = std::collections::BTreeSet::new();
-        for &code_ptr in code_ptrs {
-            let code = parse_c_string(op, "signal_policy_entries.codes", code_ptr)?;
-            validate_rinex_obs_code(op, &code)?;
-            if !seen_codes.insert(code.clone()) {
-                return Err(extra_invalid_arg(
-                    op,
-                    format!("duplicate observation code {code:?} in signal_policy"),
-                ));
-            }
-            codes.push(code);
-        }
-        opts.signal_policy.codes.insert(system, codes);
+        let codes = code_ptrs
+            .iter()
+            .map(|&code| parse_c_string(op, "signal_policy_entries.codes", code))
+            .collect::<Result<Vec<_>, _>>()?;
+        opts.signal_policy = opts
+            .signal_policy
+            .with_codes([(system, codes)])
+            .map_err(|err| extra_invalid_arg(op, format!("signal_policy_entries: {err}")))?;
     }
     if raw.satellites_enabled {
         if raw.satellite_count == 0 {
@@ -7592,10 +7652,13 @@ pub extern "C" fn sidereon_rinex_spp_options_v2_default() -> SidereonRinexSppOpt
         base: default_rinex_spp_options(),
         models: default_spp_model_options(),
         galileo_ionosphere: match sidereon_core::positioning::GalileoIonosphereModel::default() {
+            sidereon_core::positioning::GalileoIonosphereModel::GpsKlobuchar => {
+                SidereonGalileoIonosphereModel::GpsKlobuchar as u32
+            }
             sidereon_core::positioning::GalileoIonosphereModel::NequickG => {
                 SidereonGalileoIonosphereModel::NequickG as u32
             }
-            _ => SidereonGalileoIonosphereModel::GpsKlobuchar as u32,
+            _ => SidereonGalileoIonosphereModel::Broadcast as u32,
         },
     }
 }
@@ -7608,9 +7671,7 @@ unsafe fn spp_assembly_options(
     use sidereon::positioning::GalileoIonosphereModel;
     let default = match obs {
         Some(file) => RinexSppOptions::default_for(&file.inner),
-        None => RinexSignalPolicy::default_for(3.05)
-            .map(RinexSppOptions::new)
-            .map_err(RinexSppError::Observation),
+        None => Ok(RinexSppOptions::new(RinexSignalPolicy::rtcm_default())),
     }
     .map_err(|err| extra_invalid_arg(op, err))?;
     let Some(raw) = options.as_ref() else {
@@ -7626,12 +7687,16 @@ unsafe fn spp_assembly_options(
         x if x == SidereonGalileoIonosphereModel::NequickG as u32 => {
             GalileoIonosphereModel::NequickG
         }
+        x if x == SidereonGalileoIonosphereModel::Broadcast as u32 => {
+            GalileoIonosphereModel::Broadcast
+        }
         _ => return Err(extra_invalid_arg(op, "invalid Galileo ionosphere model")),
     };
     Ok(opts.with_galileo_ionosphere(model))
 }
 
-/// The options with `arithmetic` for NeQuick-G where they select that model.
+/// The options with `arithmetic` for NeQuick-G where they select that model. A model that
+/// takes it from the source leaves them as they are.
 fn with_nequick_g_arithmetic(
     fn_name: &str,
     options: RinexSppOptions,
@@ -7645,6 +7710,7 @@ fn with_nequick_g_arithmetic(
         (GalileoIonosphereModel::NequickG, NequickGArithmetic::Fast) => {
             Ok(options.with_galileo_ionosphere(GalileoIonosphereModel::NequickGFast))
         }
+        (GalileoIonosphereModel::Broadcast, _) => Ok(options),
         _ => Err(unused_nequick_g_arithmetic(fn_name)),
     }
 }
@@ -7723,9 +7789,10 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_v2(
 /// arithmetic, a `SidereonNequickGArithmetic` code.
 /// `sidereon_solve_spp_from_rinex_obs_v2` is exact. An unknown code is refused
 /// with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
-/// options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and the
-/// ionosphere correction. Where the ionosphere is corrected without it, the
-/// fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// options correct the ionosphere with `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G`,
+/// or with `SIDEREON_GALILEO_IONOSPHERE_MODEL_BROADCAST` in epochs where the product
+/// has Galileo coefficients. With `SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR`
+/// the fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: handles must be live, options and policy readable or NULL, and output writable.
 #[no_mangle]
@@ -7773,7 +7840,7 @@ unsafe fn solve_spp_from_rinex_obs_v2_impl(
             Some(raw) => crate::solve::solve_policy_from_c(operation, raw)?,
         };
         sidereon::solve_spp_from_rinex_obs(
-            nav.inner.as_ref(),
+            &NequickGArithmeticSource::new(nav.inner.as_ref(), arithmetic),
             &obs.inner,
             &opts,
             with_geodetic,
@@ -7839,9 +7906,10 @@ pub unsafe extern "C" fn sidereon_solve_spp_from_rinex_obs_v3(
 /// arithmetic, a `SidereonNequickGArithmetic` code.
 /// `sidereon_solve_spp_from_rinex_obs_v3` is exact. An unknown code is refused
 /// with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
-/// options select `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G` and the
-/// ionosphere correction. Where the ionosphere is corrected without it, the
-/// fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// options correct the ionosphere with `SIDEREON_GALILEO_IONOSPHERE_MODEL_NEQUICK_G`,
+/// or with `SIDEREON_GALILEO_IONOSPHERE_MODEL_BROADCAST` in epochs where the product
+/// has Galileo coefficients. With `SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR`
+/// the fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: handles must be live, `options` and `policy` readable or NULL, and
 /// `out_solutions` writable.
@@ -7890,7 +7958,7 @@ unsafe fn solve_spp_from_rinex_obs_v3_impl(
             Some(raw) => crate::solve::solve_policy_from_c(operation, raw)?,
         };
         sidereon::solve_spp_from_rinex_obs(
-            nav.inner.as_ref(),
+            &NequickGArithmeticSource::new(nav.inner.as_ref(), arithmetic),
             &obs.inner,
             &opts,
             with_geodetic,
@@ -7913,7 +7981,7 @@ pub struct SidereonRtcmSppEpochTime {
     pub epoch: SidereonCalendarEpoch,
 }
 
-/// Assemble MSM messages using RINEX 3.05 signal priorities. Mapped messages
+/// Assemble MSM messages with the default signal priorities for RTCM. Mapped messages
 /// are grouped by reference station, system, and epoch tag in stream order.
 /// UTC mappings accept valid positive leap seconds and refuse skipped labels.
 /// Release with sidereon_rinex_spp_inputs_free.
@@ -8253,6 +8321,7 @@ unsafe fn rinex_spp_inputs_solve_impl(
         reject_unused_nequick_g_arithmetic(
             operation,
             arithmetic,
+            nav.inner.as_ref(),
             rows.iter().map(|epoch| &epoch.inputs),
         )?;
         let policy = match policy.as_ref() {
@@ -8385,7 +8454,15 @@ mod galileo_tests {
                 sidereon_spp_inputs_from_rinex_obs_v2(&obs, broadcast, &opts, &mut inputs),
                 SidereonStatus::Ok
             );
-            check_coefficients(inputs, None);
+            // The default takes the coefficients of the product, and the GPS set where stated.
+            check_coefficients(inputs, Some(source.iono_corrections().galileo.unwrap()));
+            sidereon_rinex_spp_inputs_free(inputs);
+            opts.galileo_ionosphere = SidereonGalileoIonosphereModel::GpsKlobuchar as u32;
+            assert_eq!(
+                sidereon_spp_inputs_from_rinex_obs_v2(&obs, broadcast, &opts, &mut inputs),
+                SidereonStatus::Ok
+            );
+            check_coefficients(inputs, Some(GalileoNequickCoeffs::USE_GPS_KLOBUCHAR));
             sidereon_rinex_spp_inputs_free(inputs);
             opts.galileo_ionosphere = SidereonGalileoIonosphereModel::NequickG as u32;
             let reference = RinexSppOptions::default_for(&obs.inner)
@@ -9396,9 +9473,9 @@ pub unsafe extern "C" fn sidereon_solve_broadcast_with_doppler_velocity_v3(
 /// NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
 /// `sidereon_solve_broadcast_with_doppler_velocity_v3` is exact. An unknown
 /// code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is
-/// evaluated where `inputs.galileo_nequick.present` is set, the ionosphere is
-/// corrected and no SBAS grid is given. Where the ionosphere is corrected
-/// without it, the fast code is refused with
+/// evaluated where the ionosphere is corrected without an SBAS grid and the
+/// inputs or the navigation product state Galileo coefficients. Where the
+/// ionosphere is corrected without them, the fast code is refused with
 /// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_solve_broadcast_with_doppler_velocity_v3`.
@@ -9548,9 +9625,10 @@ pub unsafe extern "C" fn sidereon_solve_spp_with_placement_pseudoranges(
 /// NeQuick-G arithmetic, a `SidereonNequickGArithmetic` code.
 /// `sidereon_solve_spp_with_placement_pseudoranges` is exact. An unknown code
 /// is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated
-/// where `inputs.galileo_nequick.present` is set, the ionosphere is corrected
-/// and no SBAS grid is given. Where the ionosphere is corrected without it, the
-/// fast code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// where the ionosphere is corrected without an SBAS grid and the inputs or the
+/// navigation product state Galileo coefficients. Where the ionosphere is
+/// corrected without them, the fast code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_solve_spp_with_placement_pseudoranges`.
 #[no_mangle]
@@ -9611,10 +9689,11 @@ unsafe fn solve_spp_with_placement_pseudoranges_impl(
             }
         }
         let solve_inputs = c_try!(build_spp_solve_inputs_v3(operation, inputs));
-        c_try!(reject_unused_nequick_g_arithmetic(
+        c_try!(reject_unused_nequick_g_arithmetic_with_source(
             operation,
             arithmetic,
-            [&solve_inputs]
+            source,
+            &solve_inputs
         ));
         let mut options = SppPlacementOptions::new(&pseudoranges);
         options.beidou_if_bias_corrected = placement.beidou_if_bias_corrected == 1;
@@ -10470,6 +10549,8 @@ fn doppler_velocity_v3_and_exact_epoch_v3_match_engine_with_models() {
         v3.base.base.initial_guess = [rx_true[0] + 40.0, rx_true[1] - 30.0, rx_true[2], 0.0];
         v3.base.base.ionosphere = true;
         v3.base.base.troposphere = true;
+        v3.base.base.klobuchar_alpha = KlobucharCoeffs::GPS_2004_01_01.alpha;
+        v3.base.base.klobuchar_beta = KlobucharCoeffs::GPS_2004_01_01.beta;
         v3.base.base.with_geodetic = true;
         v3.models.troposphere_model = SidereonTroposphereModel::SaastamoinenNiell as u32;
         v3.models.qzss_clock = SidereonQzssClock::Separate as u32;
@@ -11205,6 +11286,8 @@ fn spp_batch_v3_serial_galileo_nequick_sbas_iono_validation_and_defaults() {
         row_gal.inputs.base.base.day_of_year = 176.0;
         row_gal.inputs.base.base.initial_guess = guess;
         row_gal.inputs.base.base.ionosphere = true;
+        row_gal.inputs.base.base.klobuchar_alpha = KlobucharCoeffs::GPS_2004_01_01.alpha;
+        row_gal.inputs.base.base.klobuchar_beta = KlobucharCoeffs::GPS_2004_01_01.beta;
         row_gal.inputs.base.base.troposphere = true;
         row_gal.inputs.base.base.with_geodetic = true;
         row_gal.inputs.galileo_nequick = SidereonGalileoNequickCoeffs {
@@ -11233,6 +11316,8 @@ fn spp_batch_v3_serial_galileo_nequick_sbas_iono_validation_and_defaults() {
         // Row 2: Plain GPS baseline matching V2 bit-for-bit.
         let mut row_plain = row_sbas;
         row_plain.inputs.sbas_iono = ptr::null();
+        row_plain.inputs.base.base.klobuchar_alpha = KlobucharCoeffs::GPS_2004_01_01.alpha;
+        row_plain.inputs.base.base.klobuchar_beta = KlobucharCoeffs::GPS_2004_01_01.beta;
         row_plain.inputs.models.qzss_clock = SidereonQzssClock::Gps as u32;
 
         let batch_rows = [row_gal, row_sbas, row_plain];
@@ -11249,13 +11334,17 @@ fn spp_batch_v3_serial_galileo_nequick_sbas_iono_validation_and_defaults() {
 
         // Compare Row 2 with V2 batch call for exact default equality, and compare Row 0 & Row 1
         // with V2 (which lacks galileo_nequick and sbas_iono) to confirm both new fields change results.
+        // Without the grid the solve takes a GPS set.
+        let mut sbas_with_gps_set = row_sbas.inputs.base;
+        sbas_with_gps_set.base.klobuchar_alpha = KlobucharCoeffs::GPS_2004_01_01.alpha;
+        sbas_with_gps_set.base.klobuchar_beta = KlobucharCoeffs::GPS_2004_01_01.beta;
         let v2_rows = [
             SidereonSppBatchInputV2 {
                 inputs: row_gal.inputs.base,
                 models: row_gal.inputs.models,
             },
             SidereonSppBatchInputV2 {
-                inputs: row_sbas.inputs.base,
+                inputs: sbas_with_gps_set,
                 models: row_sbas.inputs.models,
             },
             SidereonSppBatchInputV2 {
@@ -11284,6 +11373,7 @@ fn spp_batch_v3_serial_galileo_nequick_sbas_iono_validation_and_defaults() {
                 ionosphere: true,
                 troposphere: true,
             },
+            klobuchar: KlobucharCoeffs::GPS_2004_01_01,
             galileo_nequick: Some(GalileoNequickCoeffs {
                 ai0: 95.5,
                 ai1: 0.4,
@@ -11308,6 +11398,7 @@ fn spp_batch_v3_serial_galileo_nequick_sbas_iono_validation_and_defaults() {
         };
         let mut core_plain = core_sbas.clone();
         core_plain.sbas_iono = None;
+        core_plain.klobuchar = KlobucharCoeffs::GPS_2004_01_01;
         core_plain.qzss_clock = sidereon_core::positioning::QzssClock::Gps;
 
         let exp0 = sidereon::solve_spp(&sp3_handle.inner, &core_gal, true, SolvePolicy::default())

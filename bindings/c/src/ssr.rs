@@ -916,6 +916,50 @@ pub struct SidereonSsrClockMetadata {
     pub high_rate_transmitted_epoch_j2000_s: f64,
 }
 
+/// The largest age of a correction that the store takes, seconds. The functions with an
+/// argument `staleness_s` take this value there to follow the store. It is infinite for a
+/// store that takes corrections of any age.
+///
+/// Safety: store must be a live handle; out must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ssr_store_staleness_s(
+    store: *const SidereonSsrCorrectionStore,
+    out: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ssr_store_staleness_s";
+    clear_outputs!([out], [store]);
+    ssr_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        *out = 0.0;
+        *out = c_try!(require_ref(store, OP, "store"))
+            .inner
+            .staleness()
+            .max_staleness_s;
+        SidereonStatus::Ok
+    })
+}
+
+/// Set the largest age of a correction that the store takes, seconds, also for its VTEC
+/// models. A value that is negative or no number is refused.
+///
+/// Safety: store must be a live handle that no other call uses meanwhile.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_ssr_store_set_staleness_s(
+    store: *mut SidereonSsrCorrectionStore,
+    staleness_s: f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_ssr_store_set_staleness_s";
+    ssr_operation_boundary(OP, SidereonStatus::Panic, || {
+        let store = c_try!(require_mut(store, OP, "store"));
+        if staleness_s.is_nan() || staleness_s < 0.0 {
+            return extra_invalid_arg(OP, "staleness_s must not be negative or NaN");
+        }
+        store.inner =
+            std::mem::take(&mut store.inner).with_staleness(StalenessPolicy::seconds(staleness_s));
+        SidereonStatus::Ok
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_ssr_store_new(
     reference_point: u32,

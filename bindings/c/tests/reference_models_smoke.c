@@ -731,6 +731,10 @@ static void test_araim(void) {
 
     /* NRLMSISE-00 newly refused domain bounds: day of year and latitude. */
     SidereonAtmosphereInput atm_in = sidereon_atmosphere_input_default();
+    const SidereonAtmosphereReferenceIndices atm_reference = sidereon_atmosphere_reference_indices();
+    atm_in.f107 = atm_reference.f107;
+    atm_in.f107a = atm_reference.f107a;
+    atm_in.ap = atm_reference.ap;
     atm_in.year = 2024;
     atm_in.doy = 0;
     atm_in.sec = 3600.0;
@@ -1950,7 +1954,7 @@ static void test_epoch_updates(void) {
            SIDEREON_STATUS_OK);
 
     SidereonRinexSppOptionsV2 spp = sidereon_rinex_spp_options_v2_default();
-    assert(spp.galileo_ionosphere == SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR);
+    assert(spp.galileo_ionosphere == SIDEREON_GALILEO_IONOSPHERE_MODEL_BROADCAST);
     double tai[2], utc[2], offset;
     assert(sidereon_try_find_leap_seconds(2457754.5, &offset) == SIDEREON_STATUS_OK);
     assert(sidereon_utc_to_tai_jd(2457754.5, 0.0, tai) == SIDEREON_STATUS_OK);

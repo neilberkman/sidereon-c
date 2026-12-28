@@ -455,7 +455,9 @@ pub unsafe extern "C" fn sidereon_rinex_obs_values_with_filter(
 ///
 /// With `keep_defaults` a system that no selection names keeps the codes that
 /// sidereon_rinex_obs_pseudoranges uses for it; without it such a system is left out, and at
-/// least one selection is required. The header does not have to declare every code.
+/// least one selection is required. A list without a code, a code twice and what is no
+/// pseudorange code of the system are refused. The header does not have to declare every
+/// code.
 ///
 /// Safety: as for sidereon_rinex_obs_values_with_filter; `out` points to `len`
 /// SidereonRinexObsPseudorange entries or is NULL when `len` is 0.
@@ -493,9 +495,10 @@ pub unsafe extern "C" fn sidereon_rinex_obs_pseudoranges_with_policy(
         if !keep_defaults {
             policy.codes.clear();
         }
-        for (system, codes) in stated {
-            policy = policy.with_override(system, codes);
-        }
+        let policy = match policy.with_codes(stated) {
+            Ok(policy) => policy,
+            Err(err) => return extra_invalid_arg(OP, format!("selections: {err}")),
+        };
         let found = match rinex_obs_pseudoranges(obs, epoch, &policy) {
             Ok(found) => found,
             Err(err) => return crate::rinex::rinex_obs_error(OP, err),

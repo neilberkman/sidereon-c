@@ -749,6 +749,7 @@ unsafe fn environment_ranges(
 
 unsafe fn source_ranges(source: *const SidereonEphemerisSourceRef) -> Vec<ByteRange> {
     let extension = ephemeris_source::source_ref_v2(source);
+    let ionosphere = extension.map_or(ptr::null(), |source| source.ionosphere);
     let ssr_options = extension.map_or(ptr::null(), |source| source.ssr_options);
     let ssr = ssr_options.as_ref();
     source.as_ref().map_or_else(Vec::new, |source| {
@@ -756,6 +757,7 @@ unsafe fn source_ranges(source: *const SidereonEphemerisSourceRef) -> Vec<ByteRa
             byte_range(extension.map_or(ptr::null(), ptr::from_ref), 1),
             byte_range(extension.map_or(ptr::null(), |source| source.functions), 1),
             byte_range(ssr_options, 1),
+            byte_range(ionosphere, 1),
             byte_range(
                 ssr.map_or(ptr::null(), |options| options.regional_providers),
                 ssr.map_or(0, |options| options.regional_provider_count),
@@ -1076,6 +1078,8 @@ mod sidereal;
 mod signal;
 mod solve;
 mod solve_defaults;
+#[cfg(test)]
+mod solve_defaults_tests;
 mod source_localization;
 #[cfg(test)]
 mod source_positioning_tests;
@@ -2415,6 +2419,16 @@ unsafe fn build_spp_solve_inputs(
         });
     }
 
+    let pseudorange_code = pseudorange_code_from_c(fn_name, inputs.pseudorange_code)?;
+    if inputs.ionosphere
+        && inputs.pseudorange_code == SidereonPseudorangeCode::IonosphereFree as u32
+    {
+        return Err(extra_invalid_arg(
+            fn_name,
+            "ionosphere must be false with SIDEREON_PSEUDORANGE_CODE_IONOSPHERE_FREE, which has no ionosphere delay left",
+        ));
+    }
+
     Ok(SolveInputs {
         observations,
         t_rx_j2000_s: inputs.t_rx_j2000_s,
@@ -2430,7 +2444,7 @@ unsafe fn build_spp_solve_inputs(
             beta: inputs.klobuchar_beta,
         },
         beidou_klobuchar,
-        // Without GAL coefficients Galileo uses the GPS Klobuchar model.
+        // Galileo takes the coefficients of the navigation product, or the GPS set.
         galileo_nequick: None,
         sbas_iono: None,
         glonass_channels,
@@ -2440,7 +2454,7 @@ unsafe fn build_spp_solve_inputs(
             relative_humidity: inputs.relative_humidity,
         },
         robust,
-        pseudorange_code: pseudorange_code_from_c(fn_name, inputs.pseudorange_code)?,
+        pseudorange_code,
         ..SolveInputs::default()
     })
 }
@@ -5107,6 +5121,17 @@ unsafe fn rtk_arc_positions_from_c(
         insert_unique_string_key(fn_name, arg_name, idx, &mut out, id, entry.pos)?;
     }
     Ok(out)
+}
+
+/// The positions for one receiver: NULL leaves them out, and an empty list is refused.
+unsafe fn rtk_receiver_positions_from_c(
+    fn_name: &str,
+    ptr: *const SidereonRtkArcPositionEntry,
+    count: usize,
+    arg_name: &str,
+) -> Result<BTreeMap<String, [f64; 3]>, SidereonStatus> {
+    optional_list(ptr, count, fn_name, arg_name)?;
+    rtk_arc_positions_from_c(fn_name, ptr, count, arg_name)
 }
 
 fn rtk_cycle_slip_policy_from_c(

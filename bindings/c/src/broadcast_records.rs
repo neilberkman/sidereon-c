@@ -321,7 +321,11 @@ pub(crate) fn sbas_record_from_c(
     })
 }
 
-fn require_finite_time(fn_name: &str, name: &str, value: f64) -> Result<(), SidereonStatus> {
+pub(crate) fn require_finite_time(
+    fn_name: &str,
+    name: &str,
+    value: f64,
+) -> Result<(), SidereonStatus> {
     if value.is_finite() {
         Ok(())
     } else {
