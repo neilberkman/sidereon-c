@@ -196,6 +196,38 @@ pub unsafe extern "C" fn sidereon_frame_catalog_entry(
     )
 }
 
+/// Parameters of a published transformation at a decimal year: those of its reference epoch
+/// with their rates applied.
+///
+/// Safety: out_parameters points to a SidereonHelmertParameters.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_catalog_parameters_at(
+    from: u32,
+    to: u32,
+    epoch_year: f64,
+    out_parameters: *mut SidereonHelmertParameters,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_frame_catalog_parameters_at";
+    clear_outputs!([out_parameters], []);
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_parameters, OP, "out_parameters"));
+        let from = c_try!(terrestrial_frame_from_c(OP, "from", from));
+        let to = c_try!(terrestrial_frame_from_c(OP, "to", to));
+        let Some(transform) = sidereon_core::frame_catalog::catalog_entry(from, to) else {
+            return extra_invalid_arg(OP, format!("no catalog entry for {from} to {to}"));
+        };
+        let found = c_try!(transform
+            .parameters_at(epoch_year)
+            .map_err(|error| map_frame_catalog_error(OP, error)));
+        *out = SidereonHelmertParameters {
+            translation_mm: found.translation_mm,
+            scale_ppb: found.scale_ppb,
+            rotation_mas: found.rotation_mas,
+        };
+        SidereonStatus::Ok
+    })
+}
+
 /// Propagate a terrestrial station position between decimal-year epochs.
 ///
 /// Safety: position, velocity, and out_position must point to their documented

@@ -1412,18 +1412,7 @@ pub unsafe extern "C" fn sidereon_timescales_from_tt_split_validated(
                 }
                 SidereonStatus::Ok
             }
-            Err(err) => {
-                let is_outside = matches!(
-                    err,
-                    sidereon_core::astro::time::CoverageError::OutsideCoverage(_)
-                );
-                let _ = map_time_coverage_error(OP, err);
-                if is_outside {
-                    SidereonStatus::Ut1OutsideCoverage
-                } else {
-                    SidereonStatus::InvalidArgument
-                }
-            }
+            Err(err) => map_time_coverage_error(OP, err),
         }
     })
 }
@@ -4930,7 +4919,13 @@ pub(crate) fn map_time_coverage_error(
         op,
         detail,
     );
-    extra_invalid_arg(op, err)
+    let outside = matches!(err, CoverageError::OutsideCoverage(_));
+    let status = extra_invalid_arg(op, err);
+    if outside {
+        SidereonStatus::Ut1OutsideCoverage
+    } else {
+        status
+    }
 }
 
 fn jd_error(op: &str, err: sidereon::astro::time::CoverageError) -> SidereonStatus {
@@ -4983,7 +4978,7 @@ fn map_time_coverage_error_preserves_every_input_error_kind() {
             engine_error_operation_boundary("test_time_cov", SidereonStatus::Panic, || {
                 map_time_coverage_error("test_time_cov", CoverageError::OutsideCoverage(reason))
             });
-        assert_eq!(status, SidereonStatus::InvalidArgument);
+        assert_eq!(status, SidereonStatus::Ut1OutsideCoverage);
         let (info, payload) = snapshot_engine_error_for_test().unwrap();
         assert_eq!(info.family, SidereonEngineErrorFamily::TimeCoverage);
         let detail: serde_json::Value = serde_json::from_str(&payload).unwrap();

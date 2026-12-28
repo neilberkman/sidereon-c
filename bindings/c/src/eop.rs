@@ -78,7 +78,7 @@ fn eop_file_error_value(error: &EopFileError) -> Value {
     }
 }
 
-fn eop_error(op: &str, error: EopFileError) -> SidereonStatus {
+pub(crate) fn eop_error(op: &str, error: EopFileError) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::EopFile,
         op,
@@ -96,6 +96,15 @@ enum EopRows {
 /// Parsed Earth-orientation or leap-second file. Release with sidereon_eop_file_free.
 pub struct SidereonEopFile {
     inner: EopRows,
+}
+
+impl SidereonEopFile {
+    pub(crate) fn leap_seconds(&self) -> Option<&LeapSecondFile> {
+        match &self.inner {
+            EopRows::Leap(table) => Some(table),
+            _ => None,
+        }
+    }
 }
 
 #[no_mangle]
@@ -562,7 +571,7 @@ unsafe fn reject_non_default_c04_series_options(
     Ok(())
 }
 
-fn eop_leap_steps(
+pub(crate) fn eop_leap_steps(
     op: &str,
     file: Option<&SidereonEopFile>,
 ) -> Result<Vec<LeapSecondEntry>, SidereonStatus> {
@@ -570,6 +579,63 @@ fn eop_leap_steps(
         Some(EopRows::Leap(table)) => Ok(table.to_leap_second_entries()),
         None => Ok(TimeTables::embedded().leap_seconds.to_vec()),
         _ => Err(eop_invalid(op, "expected a leap-second file")),
+    }
+}
+
+/// The UT1 entries of a file. `context` names their use in a refusal of an option.
+pub(crate) unsafe fn eop_ut1_entries(
+    op: &str,
+    file: &SidereonEopFile,
+    options: *const SidereonEopConversionOptionsV1,
+    context: &str,
+) -> Result<Vec<sidereon_core::astro::time::Ut1Entry>, SidereonStatus> {
+    match &file.inner {
+        EopRows::Finals(table) => {
+            let finals = finals_series_options(op, options, &format!("finals {context}"))?;
+            Ok(table.to_ut1_entries(&finals))
+        }
+        EopRows::C04(table) => {
+            reject_non_default_c04_series_options(op, options, &format!("C04 {context}"))?;
+            table.to_ut1_entries().map_err(|e| eop_error(op, e))
+        }
+        _ => Err(eop_invalid(op, "expected an Earth orientation file")),
+    }
+}
+
+type EopConversion<T> = Result<Result<T, EopFileError>, SidereonStatus>;
+
+/// The pole coordinates of a file, with the options of its polar motion provider.
+pub(crate) unsafe fn eop_polar_motion_samples(
+    op: &str,
+    file: &SidereonEopFile,
+    options: *const SidereonEopConversionOptionsV1,
+    leaps: &[LeapSecondEntry],
+) -> EopConversion<Vec<sidereon_core::astro::frames::PolarMotionSample>> {
+    match &file.inner {
+        EopRows::Finals(table) => {
+            let finals = finals_series_options(op, options, "finals polar-motion conversion")?;
+            Ok(table.to_polar_motion_samples(leaps, &finals))
+        }
+        EopRows::C04(table) => {
+            reject_non_default_c04_series_options(op, options, "C04 polar-motion conversion")?;
+            Ok(table.to_polar_motion_samples(leaps))
+        }
+        _ => Err(eop_invalid(op, "expected an Earth orientation file")),
+    }
+}
+
+/// The daily samples of a file, with the options of its IERS 2010 provider.
+pub(crate) unsafe fn eop_iers2010_samples(
+    op: &str,
+    file: &SidereonEopFile,
+    options: *const SidereonEopConversionOptionsV1,
+) -> EopConversion<Vec<sidereon_core::astro::frames::Iers2010EopSample>> {
+    match &file.inner {
+        EopRows::Finals(table) => {
+            Ok(table.to_iers2010_samples(&finals_iers2010_options(op, options)?))
+        }
+        EopRows::C04(table) => Ok(table.to_iers2010_samples(&c04_iers2010_options(op, options)?)),
+        _ => Err(eop_invalid(op, "expected an Earth orientation file")),
     }
 }
 
@@ -628,25 +694,7 @@ pub unsafe extern "C" fn sidereon_timescales_from_scale_with_eop(
         let file = c_try!(require_ref(file, OP, "file"));
         let out = c_try!(require_out(out, OP, "out"));
         let scale = c_try!(time_scale_from_c_code(OP, "scale", scale));
-        let ut1 = match &file.inner {
-            EopRows::Finals(table) => {
-                let finals = c_try!(finals_series_options(
-                    OP,
-                    options,
-                    "finals time-scale conversion"
-                ));
-                table.to_ut1_entries(&finals)
-            }
-            EopRows::C04(table) => {
-                c_try!(reject_non_default_c04_series_options(
-                    OP,
-                    options,
-                    "C04 time-scale conversion"
-                ));
-                c_try!(table.to_ut1_entries().map_err(|e| eop_error(OP, e)))
-            }
-            _ => return eop_invalid(OP, "expected an Earth orientation file"),
-        };
+        let ut1 = c_try!(eop_ut1_entries(OP, file, options, "time-scale conversion"));
         let leaps = c_try!(eop_leap_steps(OP, leap_file.as_ref()));
         let tables =
             c_try!(TimeTables::new(&leaps, &ut1)
@@ -728,7 +776,7 @@ use sidereon_core::astro::frames::{
 /// Skyfield-style Earth orientation with caller-loaded polar motion and UT1.
 /// Release with sidereon_eop_polar_motion_provider_free.
 pub struct SidereonEopPolarMotionProvider {
-    inner: PolarMotionSeriesEarthOrientationProvider,
+    pub(crate) inner: PolarMotionSeriesEarthOrientationProvider,
 }
 
 /// Build a polar-motion-series provider from a C04 or finals table.
@@ -874,7 +922,7 @@ fn eop_errors_record_engine_families_and_clear_stale_state() {
                 ptr::null(),
                 ts.as_mut_ptr()
             ),
-            SidereonStatus::InvalidArgument
+            SidereonStatus::Ut1OutsideCoverage
         );
         let (info, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
         assert_eq!(info.family, SidereonEngineErrorFamily::TimeCoverage);

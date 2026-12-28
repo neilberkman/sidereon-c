@@ -67,7 +67,7 @@ pub struct SidereonCalendarDateTime {
     pub second: f64,
 }
 
-fn refuse(op: &str, error: TimeConversionError) -> SidereonStatus {
+pub(crate) fn refuse(op: &str, error: TimeConversionError) -> SidereonStatus {
     let message = format!("{op}: {error}");
     time_conversion_error(op, error, message)
 }
@@ -199,7 +199,7 @@ unsafe fn write_time_scales(
 }
 
 /// Nanosecond count of a host time that a language keeps in two fields.
-fn host_time_nanoseconds(unix_seconds: i64, nanoseconds: u32) -> i128 {
+pub(crate) fn host_time_nanoseconds(unix_seconds: i64, nanoseconds: u32) -> i128 {
     i128::from(unix_seconds) * 1_000_000_000 + i128::from(nanoseconds)
 }
 

@@ -632,6 +632,26 @@ pub struct SidereonBodySurfaceObservation {
 
 // --- Enum / struct conversion helpers ----------------------------------------
 
+pub(crate) fn daf_file_record_to_c(
+    fr: &sidereon_core::astro::spk::DafFileRecord,
+) -> SidereonDafFileRecord {
+    SidereonDafFileRecord {
+        id_word: fixed_c_chars::<SIDEREON_PCK_WORD_C_BYTES>(&fr.id_word),
+        file_type: fixed_c_chars::<SIDEREON_PCK_WORD_C_BYTES>(&fr.file_type),
+        double_components: fr.double_components,
+        integer_components: fr.integer_components,
+        internal_name: fixed_c_chars::<SIDEREON_PCK_NAME_C_BYTES>(&fr.internal_name),
+        forward_record: fr.forward_record,
+        backward_record: fr.backward_record,
+        free_address: fr.free_address,
+        byte_order: match fr.byte_order {
+            DafByteOrder::LittleEndian => SidereonDafByteOrder::LittleEndian as u32,
+            DafByteOrder::BigEndian => SidereonDafByteOrder::BigEndian as u32,
+        },
+        binary_format: fixed_c_chars::<SIDEREON_PCK_WORD_C_BYTES>(&fr.binary_format),
+    }
+}
+
 fn iau_body_from_c(op: &str, code: u32) -> Result<bf::IauBody, SidereonStatus> {
     bf::IauBody::ALL.get(code as usize).copied().ok_or_else(|| {
         set_last_error(format!("{op}: invalid SidereonIauBody code {code}"));
@@ -2065,21 +2085,7 @@ pub unsafe extern "C" fn sidereon_binary_pck_file_record(
         };
         let pck = c_try!(require_ref(pck, OP, "pck"));
         let fr = pck.inner.file_record();
-        *out_record = SidereonDafFileRecord {
-            id_word: fixed_c_chars::<SIDEREON_PCK_WORD_C_BYTES>(&fr.id_word),
-            file_type: fixed_c_chars::<SIDEREON_PCK_WORD_C_BYTES>(&fr.file_type),
-            double_components: fr.double_components,
-            integer_components: fr.integer_components,
-            internal_name: fixed_c_chars::<SIDEREON_PCK_NAME_C_BYTES>(&fr.internal_name),
-            forward_record: fr.forward_record,
-            backward_record: fr.backward_record,
-            free_address: fr.free_address,
-            byte_order: match fr.byte_order {
-                DafByteOrder::LittleEndian => SidereonDafByteOrder::LittleEndian as u32,
-                DafByteOrder::BigEndian => SidereonDafByteOrder::BigEndian as u32,
-            },
-            binary_format: fixed_c_chars::<SIDEREON_PCK_WORD_C_BYTES>(&fr.binary_format),
-        };
+        *out_record = daf_file_record_to_c(fr);
         SidereonStatus::Ok
     })
 }

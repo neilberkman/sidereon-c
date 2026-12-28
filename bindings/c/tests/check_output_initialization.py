@@ -36,6 +36,14 @@ ELEMENTS = {
         "sidereon_utc_to_tai_jd": "out_jd",
     },
     "3": {
+        "sidereon_apparent_geocentric": "out_position_m",
+        "sidereon_earth_orientation_gcrf_to_itrf_state_km": "out_position_km out_velocity_km_s",
+        "sidereon_earth_orientation_itrf_to_gcrf_state_km": "out_position_km out_velocity_km_s",
+        "sidereon_frame_gcrs_to_teme": "out_position_km out_velocity_km_s",
+        "sidereon_iers2010_earth_orientation_provider_gcrf_to_itrf_state_km_at_tdb_seconds":
+            "out_position_km out_velocity_km_s",
+        "sidereon_iers2010_earth_orientation_provider_itrf_to_gcrf_state_km_at_tdb_seconds":
+            "out_position_km out_velocity_km_s",
         "sidereon_sbas_geo_state_at": "out_position_ecef_m",
         "sidereon_antenna_pco": "out_neu",
         "sidereon_body_ellipsoid_nearest_point": "out_nearest_km",
@@ -114,6 +122,7 @@ ELEMENTS = {
         "sidereon_ssr_corrected_state": "out_position_ecef_m",
         "sidereon_ssr_velocity_selected_at_epoch_query": "out_velocity_ecef_m_s",
         "sidereon_sun_moon_ecef": "out_sun_m out_moon_m",
+        "sidereon_sun_moon_ecef_with_polar_motion": "out_sun_m out_moon_m",
         "sidereon_sun_moon_eci": "out_sun_m out_moon_m",
     },
     "4": {
@@ -122,6 +131,7 @@ ELEMENTS = {
     },
     "5": {
         "sidereon_clock_power_law_noise_fit_coefficients": "out_coefficients",
+        "sidereon_lunisolar_fundamental_arguments": "out_arguments_rad",
         "sidereon_nutation_fundamental_arguments": "out",
     },
     "6": {
@@ -140,6 +150,7 @@ ELEMENTS = {
         "sidereon_frame_gcrs_to_itrs_matrix": "out_matrix",
         "sidereon_frame_gcrs_to_itrs_matrix_with_polar_motion": "out_matrix",
         "sidereon_frame_gcrs_to_mean_of_date_matrix": "out_matrix",
+        "sidereon_frame_gcrs_to_true_of_date_matrix": "out_matrix",
         "sidereon_frame_itrs_to_gcrs_matrix": "out_matrix",
         "sidereon_frame_itrs_to_gcrs_matrix_with_polar_motion": "out_matrix",
         "sidereon_frame_mean_of_date_to_gcrs_matrix": "out_matrix",
@@ -158,6 +169,7 @@ ELEMENTS = {
         "sidereon_precession_icrs_to_j2000_matrix": "out_matrix",
         "sidereon_precession_matrix": "out_matrix",
         "sidereon_rtn_to_eci_covariance": "out_cov_eci",
+        "sidereon_spk_inertial_frame_rotation": "out_matrix",
         "sidereon_tca_teme_to_gcrs_position_covariance": "out_covariance_gcrs_km2",
     },
     "15": {

@@ -31,7 +31,7 @@ pub(crate) fn sun_moon_error_value(
     }
 }
 
-fn map_sun_moon_error(
+pub(crate) fn map_sun_moon_error(
     fn_name: &str,
     err: sidereon_core::astro::bodies::SunMoonError,
 ) -> SidereonStatus {
@@ -40,7 +40,26 @@ fn map_sun_moon_error(
         fn_name,
         sun_moon_error_value(&err),
     );
-    extra_invalid_arg(fn_name, err)
+    let ut1 = sun_moon_refuses_ut1(&err);
+    let status = extra_invalid_arg(fn_name, err);
+    if ut1 {
+        SidereonStatus::Ut1OutsideCoverage
+    } else {
+        status
+    }
+}
+
+/// Whether a frame transform was refused for an instant outside the UT1 table.
+fn frame_refuses_ut1(
+    error: &sidereon_core::astro::frames::transforms::FrameTransformError,
+) -> bool {
+    use sidereon_core::astro::frames::transforms::FrameTransformError as E;
+    matches!(error, E::Ut1OutsideCoverage { .. })
+}
+
+fn sun_moon_refuses_ut1(error: &sidereon_core::astro::bodies::SunMoonError) -> bool {
+    use sidereon_core::astro::bodies::SunMoonError as E;
+    matches!(error, E::FrameTransform(cause) if frame_refuses_ut1(cause))
 }
 
 pub(crate) fn angle_error_value(
@@ -321,7 +340,8 @@ pub unsafe extern "C" fn sidereon_earth_angular_radius_deg(
     )
 }
 
-/// Fractional solar illumination at the satellite in [0, 1]. Delegates to
+/// Fraction of the disc of the Sun that the Earth hides from the satellite, in [0, 1]: 0 in
+/// full sunlight and 1 in full shadow. Delegates to
 /// sidereon_core::astro::events::eclipse::shadow_fraction.
 ///
 /// Safety: sat_pos_km and sun_pos_km must point to 3 doubles; out to a double.
@@ -358,7 +378,8 @@ pub unsafe extern "C" fn sidereon_eclipse_shadow_fraction(
     )
 }
 
-/// Fractional solar illumination at the satellite with an explicit Earth model.
+/// Fraction of the disc of the Sun that the Earth hides from the satellite, in [0, 1], with
+/// an explicit Earth model: 0 in full sunlight and 1 in full shadow.
 ///
 /// Safety: sat_pos_km and sun_pos_km must point to 3 doubles; out must point
 /// to a double.
@@ -2268,72 +2289,16 @@ pub unsafe extern "C" fn sidereon_observe(
         let station = station_to_core(station);
         let options = c_try!(observe_options_from_c(options));
         let time = UtcInstant::from_unix_microseconds(time_unix_us);
-        let target_kind = match SidereonObserveTargetKind::try_from(target_kind) {
-            Ok(kind) => kind,
-            Err(()) => {
-                set_last_error("sidereon_observe: invalid target_kind".to_string());
-                return SidereonStatus::InvalidArgument;
-            }
-        };
-        if matches!(
+        let target = c_try!(observe_target_from_c(
+            "sidereon_observe",
             target_kind,
-            SidereonObserveTargetKind::Sun | SidereonObserveTargetKind::Moon
-        ) {
-            c_try!(reject_unused(
-                "sidereon_observe",
-                "a target other than the analytic Sun and Moon",
-                &[("has_polar_motion", options.polar_motion.is_some())],
-            ));
-        }
-        let result = match target_kind {
-            SidereonObserveTargetKind::Sun => sidereon_core::astro::bodies::observe(
-                &station,
-                time,
-                sidereon_core::astro::bodies::Target::Sun,
-                options,
-            ),
-            SidereonObserveTargetKind::Moon => sidereon_core::astro::bodies::observe(
-                &station,
-                time,
-                sidereon_core::astro::bodies::Target::Moon,
-                options,
-            ),
-            SidereonObserveTargetKind::Spk => {
-                let spk = c_try!(require_ref(spk, "sidereon_observe", "spk"));
-                sidereon_core::astro::bodies::observe(
-                    &station,
-                    time,
-                    sidereon_core::astro::bodies::Target::Spk {
-                        kernel: &spk.inner,
-                        naif_id,
-                    },
-                    options,
-                )
-            }
-            SidereonObserveTargetKind::BarycentricState => {
-                let spk = c_try!(require_ref(spk, "sidereon_observe", "spk"));
-                let position_km = c_try!(read_vec3(
-                    "sidereon_observe",
-                    "barycentric_position_km",
-                    barycentric_position_km
-                ));
-                let velocity_km_s = c_try!(read_vec3(
-                    "sidereon_observe",
-                    "barycentric_velocity_km_s",
-                    barycentric_velocity_km_s
-                ));
-                sidereon_core::astro::bodies::observe(
-                    &station,
-                    time,
-                    sidereon_core::astro::bodies::Target::BarycentricState {
-                        kernel: &spk.inner,
-                        position_km,
-                        velocity_km_s,
-                    },
-                    options,
-                )
-            }
-        };
+            spk,
+            naif_id,
+            barycentric_position_km,
+            barycentric_velocity_km_s,
+            &options,
+        ));
+        let result = sidereon_core::astro::bodies::observe(&station, time, target, options);
         match result {
             Ok(obs) => {
                 *out = body_observation_to_c(obs);
@@ -2341,6 +2306,48 @@ pub unsafe extern "C" fn sidereon_observe(
             }
             Err(err) => map_observe_error("sidereon_observe", err),
         }
+    })
+}
+
+/// The target of an observation. The analytic Sun and Moon do not use polar motion.
+pub(crate) unsafe fn observe_target_from_c<'a>(
+    fn_name: &str,
+    target_kind: u32,
+    spk: *const SidereonSpk,
+    naif_id: i32,
+    barycentric_position_km: *const f64,
+    barycentric_velocity_km_s: *const f64,
+    options: &sidereon_core::astro::bodies::ObserveOptions,
+) -> Result<sidereon_core::astro::bodies::Target<'a>, SidereonStatus> {
+    use sidereon_core::astro::bodies::Target;
+    let target_kind = SidereonObserveTargetKind::try_from(target_kind)
+        .map_err(|()| extra_invalid_arg(fn_name, "invalid target_kind"))?;
+    if matches!(
+        target_kind,
+        SidereonObserveTargetKind::Sun | SidereonObserveTargetKind::Moon
+    ) {
+        reject_unused(
+            fn_name,
+            "a target other than the analytic Sun and Moon",
+            &[("has_polar_motion", options.polar_motion.is_some())],
+        )?;
+    }
+    Ok(match target_kind {
+        SidereonObserveTargetKind::Sun => Target::Sun,
+        SidereonObserveTargetKind::Moon => Target::Moon,
+        SidereonObserveTargetKind::Spk => Target::Spk {
+            kernel: &require_ref(spk, fn_name, "spk")?.inner,
+            naif_id,
+        },
+        SidereonObserveTargetKind::BarycentricState => Target::BarycentricState {
+            kernel: &require_ref(spk, fn_name, "spk")?.inner,
+            position_km: read_vec3(fn_name, "barycentric_position_km", barycentric_position_km)?,
+            velocity_km_s: read_vec3(
+                fn_name,
+                "barycentric_velocity_km_s",
+                barycentric_velocity_km_s,
+            )?,
+        },
     })
 }
 
@@ -2546,7 +2553,7 @@ fn map_precession_error(fn_name: &str, err: ft_precession::PrecessionError) -> S
     extra_invalid_arg(fn_name, err)
 }
 
-fn body_observation_to_c(
+pub(crate) fn body_observation_to_c(
     value: sidereon_core::astro::bodies::Observation,
 ) -> SidereonBodyObservation {
     SidereonBodyObservation {
@@ -2561,7 +2568,7 @@ fn body_observation_to_c(
     }
 }
 
-fn observe_options_from_c(
+pub(crate) fn observe_options_from_c(
     options: *const SidereonObserveOptions,
 ) -> Result<sidereon_core::astro::bodies::ObserveOptions, SidereonStatus> {
     let Some(options) = (unsafe { options.as_ref() }) else {
@@ -2584,7 +2591,7 @@ fn observe_options_from_c(
         .with_aberration(options.aberration))
 }
 
-fn map_observe_error(
+pub(crate) fn map_observe_error(
     fn_name: &str,
     err: sidereon_core::astro::bodies::ObserveError,
 ) -> SidereonStatus {
@@ -2594,10 +2601,15 @@ fn map_observe_error(
         observe_error_value(&err),
     );
     set_last_error(format!("{fn_name}: {err}"));
-    SidereonStatus::Solve
+    use sidereon_core::astro::bodies::ObserveError as E;
+    match &err {
+        E::FrameTransform(cause) if frame_refuses_ut1(cause) => SidereonStatus::Ut1OutsideCoverage,
+        E::SunMoon(cause) if sun_moon_refuses_ut1(cause) => SidereonStatus::Ut1OutsideCoverage,
+        _ => SidereonStatus::Solve,
+    }
 }
 
-fn map_almanac_error(
+pub(crate) fn map_almanac_error(
     fn_name: &str,
     err: sidereon_core::astro::almanac::AlmanacError,
 ) -> SidereonStatus {
@@ -2628,7 +2640,7 @@ fn map_almanac_error(
     }
 }
 
-fn planet_from_c(
+pub(crate) fn planet_from_c(
     fn_name: &str,
     value: u32,
 ) -> Result<sidereon_core::astro::almanac::Planet, SidereonStatus> {
@@ -2744,7 +2756,7 @@ fn surface_point_to_c(point: SurfacePoint) -> SidereonSurfacePoint {
     }
 }
 
-fn station_to_core(station: &SidereonGeodeticStation) -> GeodeticStationKm {
+pub(crate) fn station_to_core(station: &SidereonGeodeticStation) -> GeodeticStationKm {
     GeodeticStationKm {
         latitude_deg: station.latitude_deg,
         longitude_deg: station.longitude_deg,
@@ -2752,7 +2764,7 @@ fn station_to_core(station: &SidereonGeodeticStation) -> GeodeticStationKm {
     }
 }
 
-fn body_az_el_to_c(azel: sidereon_core::astro::bodies::BodyAzEl) -> SidereonBodyAzEl {
+pub(crate) fn body_az_el_to_c(azel: sidereon_core::astro::bodies::BodyAzEl) -> SidereonBodyAzEl {
     SidereonBodyAzEl {
         azimuth_deg: azel.azimuth_deg,
         elevation_deg: azel.elevation_deg,
@@ -2763,7 +2775,10 @@ fn body_az_el_to_c(azel: sidereon_core::astro::bodies::BodyAzEl) -> SidereonBody
 /// Map a ground-observer body error to a status code. A station/frame input
 /// failure reports SIDEREON_STATUS_INVALID_ARGUMENT; an ephemeris or
 /// phase-angle geometry failure reports SIDEREON_STATUS_SOLVE.
-fn map_body_observation_error(fn_name: &str, err: BodyObservationError) -> SidereonStatus {
+pub(crate) fn map_body_observation_error(
+    fn_name: &str,
+    err: BodyObservationError,
+) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::BodyObservation,
         fn_name,
@@ -2771,6 +2786,12 @@ fn map_body_observation_error(fn_name: &str, err: BodyObservationError) -> Sider
     );
     set_last_error(format!("{fn_name}: {err}"));
     match err {
+        BodyObservationError::FrameTransform(cause) if frame_refuses_ut1(&cause) => {
+            SidereonStatus::Ut1OutsideCoverage
+        }
+        BodyObservationError::Ephemeris(cause) if sun_moon_refuses_ut1(&cause) => {
+            SidereonStatus::Ut1OutsideCoverage
+        }
         BodyObservationError::FrameTransform(_) => SidereonStatus::InvalidArgument,
         BodyObservationError::Ephemeris(_) | BodyObservationError::Angle(_) => {
             SidereonStatus::Solve
@@ -2780,7 +2801,7 @@ fn map_body_observation_error(fn_name: &str, err: BodyObservationError) -> Sider
 
 /// Map an event-finder error to a status code. Its only cause is an invalid
 /// window/cadence input, reported as SIDEREON_STATUS_INVALID_ARGUMENT.
-fn map_event_finder_error(fn_name: &str, err: EventFinderError) -> SidereonStatus {
+pub(crate) fn map_event_finder_error(fn_name: &str, err: EventFinderError) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::EventFinder,
         fn_name,
@@ -2793,7 +2814,7 @@ fn map_event_finder_error(fn_name: &str, err: EventFinderError) -> SidereonStatu
     }
 }
 
-unsafe fn moon_elevation_options_from_c(
+pub(crate) unsafe fn moon_elevation_options_from_c(
     fn_name: &str,
     options: *const SidereonMoonElevationOptions,
 ) -> Result<CoreMoonElevationOptions, SidereonStatus> {
@@ -3730,7 +3751,7 @@ mod tests {
             range_km: 999.0,
         };
         let status = unsafe { sidereon_sun_az_el(&station, 0, &mut refusal_azel) };
-        assert_eq!(status, SidereonStatus::InvalidArgument);
+        assert_eq!(status, SidereonStatus::Ut1OutsideCoverage);
         let (info, payload) = snapshot_engine_error_for_test().expect("engine error recorded");
         assert_eq!(info.family, SidereonEngineErrorFamily::BodyObservation);
         let v: serde_json::Value = serde_json::from_str(&payload).expect("valid json");
@@ -3753,7 +3774,7 @@ mod tests {
 
         // 4. Real refusal seed followed by early-null reset
         let status = unsafe { sidereon_sun_az_el(&station, 0, &mut refusal_azel) };
-        assert_eq!(status, SidereonStatus::InvalidArgument);
+        assert_eq!(status, SidereonStatus::Ut1OutsideCoverage);
         let (info, _) = snapshot_engine_error_for_test().expect("real refusal recorded");
         assert_eq!(info.family, SidereonEngineErrorFamily::BodyObservation);
 
@@ -3778,7 +3799,7 @@ mod tests {
 
         // 2. Scalar real refusal: Unix epoch 0 (1970-01-01) is before UT1 coverage
         let status = unsafe { sidereon_sun_moon_ecef(0, sun.as_mut_ptr(), moon.as_mut_ptr()) };
-        assert_eq!(status, SidereonStatus::InvalidArgument);
+        assert_eq!(status, SidereonStatus::Ut1OutsideCoverage);
         let (info, payload) = snapshot_engine_error_for_test().expect("SunMoon error recorded");
         assert_eq!(info.family, SidereonEngineErrorFamily::SunMoon);
         let v: serde_json::Value = serde_json::from_str(&payload).expect("valid json");
@@ -3802,7 +3823,7 @@ mod tests {
 
         // 4. Scalar early-null reset after real refusal
         let status = unsafe { sidereon_sun_moon_ecef(0, sun.as_mut_ptr(), moon.as_mut_ptr()) };
-        assert_eq!(status, SidereonStatus::InvalidArgument);
+        assert_eq!(status, SidereonStatus::Ut1OutsideCoverage);
         assert!(snapshot_engine_error_for_test().is_some());
         let status = unsafe {
             sidereon_sun_moon_ecef(valid_time_us, std::ptr::null_mut(), moon.as_mut_ptr())
@@ -3837,7 +3858,7 @@ mod tests {
                 3,
             )
         };
-        assert_eq!(status, SidereonStatus::InvalidArgument);
+        assert_eq!(status, SidereonStatus::Ut1OutsideCoverage);
         let (info, payload) =
             snapshot_engine_error_for_test().expect("SunMoon batch error recorded");
         assert_eq!(info.family, SidereonEngineErrorFamily::SunMoon);
@@ -3879,7 +3900,7 @@ mod tests {
                 3,
             )
         };
-        assert_eq!(status, SidereonStatus::InvalidArgument);
+        assert_eq!(status, SidereonStatus::Ut1OutsideCoverage);
         assert!(snapshot_engine_error_for_test().is_some());
         let status = unsafe {
             sidereon_sun_moon_ecef_batch(
