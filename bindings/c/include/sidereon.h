@@ -1935,6 +1935,25 @@ typedef enum SidereonEmpiricalHarmonic {
 } SidereonEmpiricalHarmonic;
 
 /**
+ * Whether a file of leap seconds has expired.
+ */
+typedef enum SidereonLeapSecondExpiration {
+    /**
+     * The expiry date of the file is on or after the stated date.
+     */
+    SIDEREON_LEAP_SECOND_EXPIRATION_VALID = 0,
+    /**
+     * The expiry date of the file is before the stated date: a later leap second may be
+     * missing.
+     */
+    SIDEREON_LEAP_SECOND_EXPIRATION_EXPIRED = 1,
+    /**
+     * The file states no expiry date, as a USNO tai-utc.dat.
+     */
+    SIDEREON_LEAP_SECOND_EXPIRATION_UNSPECIFIED = 2,
+} SidereonLeapSecondExpiration;
+
+/**
  * Typed error detail for position-error metric functions.
  */
 typedef enum SidereonErrorMetricsErrorKind {
@@ -2030,6 +2049,20 @@ typedef enum SidereonMoonTransitKind {
      */
     SIDEREON_MOON_TRANSIT_KIND_LOWER = 1,
 } SidereonMoonTransitKind;
+
+/**
+ * Direction of a crossing of an elevation by the Sun.
+ */
+typedef enum SidereonSunRiseSetKind {
+    /**
+     * Upwards: sunrise, or dawn for a threshold of twilight.
+     */
+    SIDEREON_SUN_RISE_SET_KIND_RISING = 0,
+    /**
+     * Downwards: sunset, or dusk for a threshold of twilight.
+     */
+    SIDEREON_SUN_RISE_SET_KIND_SETTING = 1,
+} SidereonSunRiseSetKind;
 
 /**
  * Observability and covariance-validation tier for an estimation geometry.
@@ -13429,6 +13462,12 @@ typedef struct SidereonSphericalHarmonicGravity SidereonSphericalHarmonicGravity
 typedef struct SidereonSpk SidereonSpk;
 
 /**
+ * Several SPK kernels with their order of loading. Opaque to C. Release with
+ * sidereon_spk_kernels_free.
+ */
+typedef struct SidereonSpkKernels SidereonSpkKernels;
+
+/**
  * A batch of independent SPP epoch solves over one shared ephemeris. Opaque to
  * C. Create with sidereon_solve_spp_batch_serial or
  * sidereon_solve_spp_batch_parallel; read per-epoch results with the
@@ -13561,6 +13600,12 @@ typedef struct SidereonTecPhaseSlantEstimate SidereonTecPhaseSlantEstimate;
  * sidereon_tec_samples_result_free.
  */
 typedef struct SidereonTecSamplesResult SidereonTecSamplesResult;
+
+/**
+ * A leap second table and a UT1 table that take the place of the built-in ones. Opaque to
+ * C. Release with sidereon_time_tables_free.
+ */
+typedef struct SidereonTimeTables SidereonTimeTables;
 
 /**
  * A parsed TLE and initialized SGP4 satellite. Opaque to C. Create with
@@ -13729,6 +13774,50 @@ typedef struct SidereonAcquisitionOptions {
      */
     double doppler_step_hz;
 } SidereonAcquisitionOptions;
+
+/**
+ * Split-Julian-date time scales, mirroring
+ * sidereon_core::astro::time::scales::TimeScales. Build one with
+ * sidereon_timescales_from_utc, then pass it to the frame-transform entry
+ * points below.
+ */
+typedef struct SidereonTimeScales {
+    /**
+     * Integer Julian day boundary (TAI-aligned), shared by all scales.
+     */
+    double jd_whole;
+    /**
+     * UT1 day fraction relative to jd_whole.
+     */
+    double ut1_fraction;
+    /**
+     * TT day fraction relative to jd_whole.
+     */
+    double tt_fraction;
+    /**
+     * TDB day fraction relative to jd_whole.
+     */
+    double tdb_fraction;
+    /**
+     * Full UT1 Julian date.
+     */
+    double jd_ut1;
+    /**
+     * Full TT Julian date.
+     */
+    double jd_tt;
+    /**
+     * Full TDB Julian date.
+     */
+    double jd_tdb;
+    /**
+     * Whether UT1 lies outside the UT1 table and was taken from the long-term
+     * delta-T curve. The frame transforms that read UT1 refuse time scales
+     * marked this way. A SidereonUt1Degradation value; an unknown value is
+     * refused where the time scales are read.
+     */
+    uint32_t ut1_degraded;
+} SidereonTimeScales;
 
 typedef struct SidereonAlmanacEclipseEvent {
     int64_t time_maximum_unix_us;
@@ -21323,50 +21412,6 @@ typedef struct SidereonDopPositionCovariance {
 } SidereonDopPositionCovariance;
 
 /**
- * Split-Julian-date time scales, mirroring
- * sidereon_core::astro::time::scales::TimeScales. Build one with
- * sidereon_timescales_from_utc, then pass it to the frame-transform entry
- * points below.
- */
-typedef struct SidereonTimeScales {
-    /**
-     * Integer Julian day boundary (TAI-aligned), shared by all scales.
-     */
-    double jd_whole;
-    /**
-     * UT1 day fraction relative to jd_whole.
-     */
-    double ut1_fraction;
-    /**
-     * TT day fraction relative to jd_whole.
-     */
-    double tt_fraction;
-    /**
-     * TDB day fraction relative to jd_whole.
-     */
-    double tdb_fraction;
-    /**
-     * Full UT1 Julian date.
-     */
-    double jd_ut1;
-    /**
-     * Full TT Julian date.
-     */
-    double jd_tt;
-    /**
-     * Full TDB Julian date.
-     */
-    double jd_tdb;
-    /**
-     * Whether UT1 lies outside the UT1 table and was taken from the long-term
-     * delta-T curve. The frame transforms that read UT1 refuse time scales
-     * marked this way. A SidereonUt1Degradation value; an unknown value is
-     * refused where the time scales are read.
-     */
-    uint32_t ut1_degraded;
-} SidereonTimeScales;
-
-/**
  * Range-rate and Doppler-ratio output for one satellite-ground link.
  */
 typedef struct SidereonDopplerRangeRate {
@@ -21721,6 +21766,48 @@ typedef struct SidereonDybAxes {
      */
     double b[3];
 } SidereonDybAxes;
+
+/**
+ * Earth orientation at one instant. Matrices use row-major order.
+ */
+typedef struct SidereonEarthOrientation {
+    /**
+     * Time scales at the instant and UT1 coverage status.
+     */
+    struct SidereonTimeScales time_scales;
+    /**
+     * Polar motion X and Y in radians.
+     */
+    double polar_motion_rad[2];
+    /**
+     * Earth spin vector in ITRF, in radians per second.
+     */
+    double earth_rotation_vector_itrf_rad_s[3];
+    /**
+     * Rotation from GCRF to ITRF.
+     */
+    double gcrf_to_itrf_matrix[3][3];
+    /**
+     * Rotation from ITRF to GCRF.
+     */
+    double itrf_to_gcrf_matrix[3][3];
+    /**
+     * Time derivative of the GCRF to ITRF rotation.
+     */
+    double gcrf_to_itrf_rotation_rate_matrix[3][3];
+    /**
+     * Time derivative of the ITRF to GCRF rotation.
+     */
+    double itrf_to_gcrf_rotation_rate_matrix[3][3];
+    /**
+     * Whether an IERS 2010 rotation quaternion is available.
+     */
+    bool has_iers2010_quaternion;
+    /**
+     * IERS 2010 rotation quaternion in scalar-first order when available.
+     */
+    double iers2010_quaternion[4];
+} SidereonEarthOrientation;
 
 /**
  * A Cartesian vector. Compare components by value.
@@ -22194,46 +22281,78 @@ typedef struct SidereonEopConversionOptionsV1 {
 } SidereonEopConversionOptionsV1;
 
 /**
- * Earth orientation at one instant. Matrices use row-major order.
+ * A daily IERS Earth orientation sample. Compare fields by value.
  */
-typedef struct SidereonEarthOrientation {
+typedef struct SidereonIers2010EopSample {
     /**
-     * Time scales at the instant and UT1 coverage status.
+     * UTC modified Julian date.
      */
-    struct SidereonTimeScales time_scales;
+    int32_t mjd_utc;
     /**
-     * Polar motion X and Y in radians.
+     * Pole X in arcseconds.
      */
-    double polar_motion_rad[2];
+    double xp_arcsec;
     /**
-     * Earth spin vector in ITRF, in radians per second.
+     * Pole Y in arcseconds.
      */
-    double earth_rotation_vector_itrf_rad_s[3];
+    double yp_arcsec;
     /**
-     * Rotation from GCRF to ITRF.
+     * UT1 minus UTC in seconds.
      */
-    double gcrf_to_itrf_matrix[3][3];
+    double ut1_minus_utc_s;
     /**
-     * Rotation from ITRF to GCRF.
+     * Excess length of day in seconds.
      */
-    double itrf_to_gcrf_matrix[3][3];
+    double lod_s;
     /**
-     * Time derivative of the GCRF to ITRF rotation.
+     * Celestial pole X correction in arcseconds.
      */
-    double gcrf_to_itrf_rotation_rate_matrix[3][3];
+    double dx_arcsec;
     /**
-     * Time derivative of the ITRF to GCRF rotation.
+     * Celestial pole Y correction in arcseconds.
      */
-    double itrf_to_gcrf_rotation_rate_matrix[3][3];
+    double dy_arcsec;
     /**
-     * Whether an IERS 2010 rotation quaternion is available.
+     * Whether both pole rates are supplied.
      */
-    bool has_iers2010_quaternion;
+    bool has_pole_rates;
     /**
-     * IERS 2010 rotation quaternion in scalar-first order when available.
+     * Pole X and Y rates in radians per second when supplied.
      */
-    double iers2010_quaternion[4];
-} SidereonEarthOrientation;
+    double pole_rates_rad_s[2];
+} SidereonIers2010EopSample;
+
+/**
+ * Pole coordinates at one time.
+ */
+typedef struct SidereonPolarMotionSample {
+    /**
+     * TDB seconds since J2000.
+     */
+    double epoch_tdb_seconds;
+    /**
+     * Pole X, radians.
+     */
+    double xp_rad;
+    /**
+     * Pole Y, radians.
+     */
+    double yp_rad;
+} SidereonPolarMotionSample;
+
+/**
+ * One daily value of UT1 minus UTC.
+ */
+typedef struct SidereonUt1Entry {
+    /**
+     * UTC Modified Julian Date of the value.
+     */
+    int32_t mjd_utc;
+    /**
+     * UT1 minus UTC, seconds.
+     */
+    double ut1_minus_utc_s;
+} SidereonUt1Entry;
 
 /**
  * The area a broadcast Klobuchar set is for, by the geodetic position of the receiver. The
@@ -23274,6 +23393,44 @@ typedef struct SidereonMoonTransit {
      */
     double elevation_deg;
 } SidereonMoonTransit;
+
+/**
+ * Options of sidereon_find_sun_elevation_crossings.
+ */
+typedef struct SidereonSunElevationOptions {
+    /**
+     * Topocentric elevation of the centre of the Sun, degrees: -0.833 for sunrise and
+     * sunset with refraction, 0 without, and -6, -12 and -18 for civil, nautical and
+     * astronomical twilight.
+     */
+    double elevation_threshold_deg;
+    /**
+     * Sampling step of the search, seconds.
+     */
+    double step_seconds;
+    /**
+     * Tolerance of a time, seconds.
+     */
+    double time_tolerance_seconds;
+} SidereonSunElevationOptions;
+
+/**
+ * One crossing of an elevation by the Sun.
+ */
+typedef struct SidereonSunElevationCrossing {
+    /**
+     * Time of the crossing, Unix microseconds.
+     */
+    int64_t time_unix_us;
+    /**
+     * Direction of the crossing.
+     */
+    enum SidereonSunRiseSetKind kind;
+    /**
+     * Topocentric elevation of the Sun at that time, degrees.
+     */
+    double elevation_deg;
+} SidereonSunElevationCrossing;
 
 /**
  * TCA coarse-search options, mirroring
@@ -27394,48 +27551,6 @@ typedef struct SidereonHorizonSector {
     int32_t lat_index;
     int32_t lon_index;
 } SidereonHorizonSector;
-
-/**
- * A daily IERS Earth orientation sample. Compare fields by value.
- */
-typedef struct SidereonIers2010EopSample {
-    /**
-     * UTC modified Julian date.
-     */
-    int32_t mjd_utc;
-    /**
-     * Pole X in arcseconds.
-     */
-    double xp_arcsec;
-    /**
-     * Pole Y in arcseconds.
-     */
-    double yp_arcsec;
-    /**
-     * UT1 minus UTC in seconds.
-     */
-    double ut1_minus_utc_s;
-    /**
-     * Excess length of day in seconds.
-     */
-    double lod_s;
-    /**
-     * Celestial pole X correction in arcseconds.
-     */
-    double dx_arcsec;
-    /**
-     * Celestial pole Y correction in arcseconds.
-     */
-    double dy_arcsec;
-    /**
-     * Whether both pole rates are supplied.
-     */
-    bool has_pole_rates;
-    /**
-     * Pole X and Y rates in radians per second when supplied.
-     */
-    double pole_rates_rad_s[2];
-} SidereonIers2010EopSample;
 
 /**
  * Static metadata for an [`SidereonIauBody`] from `pck00011.tpc`.
@@ -44215,6 +44330,48 @@ typedef struct SidereonSpkState {
 } SidereonSpkState;
 
 /**
+ * Descriptor of one SPK segment from the DAF summary records.
+ */
+typedef struct SidereonSpkSegmentDescriptor {
+    /**
+     * Null-terminated segment name.
+     */
+    char name[SIDEREON_PCK_NAME_C_BYTES];
+    /**
+     * Start of the coverage, TDB seconds past J2000.
+     */
+    double start_et;
+    /**
+     * End of the coverage, TDB seconds past J2000.
+     */
+    double stop_et;
+    /**
+     * NAIF target body identifier.
+     */
+    int32_t target;
+    /**
+     * NAIF center body identifier.
+     */
+    int32_t center;
+    /**
+     * NAIF reference frame identifier.
+     */
+    int32_t frame;
+    /**
+     * SPK data type.
+     */
+    int32_t data_type;
+    /**
+     * One-based DAF address of the first data word.
+     */
+    int32_t start_address;
+    /**
+     * One-based DAF address of the last data word.
+     */
+    int32_t end_address;
+} SidereonSpkSegmentDescriptor;
+
+/**
  * Map one MSM constellation and raw epoch tag to a UTC label and receive time.
  */
 typedef struct SidereonRtcmSppEpochTime {
@@ -45958,6 +46115,72 @@ typedef struct SidereonHorizonStation {
 } SidereonHorizonStation;
 
 /**
+ * One step of TAI minus UTC.
+ */
+typedef struct SidereonLeapSecondEntry {
+    /**
+     * First UTC Modified Julian Date with this value.
+     */
+    int32_t mjd_utc;
+    /**
+     * TAI minus UTC, seconds.
+     */
+    double tai_minus_utc_s;
+} SidereonLeapSecondEntry;
+
+/**
+ * UT1 and delta-T table metadata.
+ */
+typedef struct SidereonUt1CoverageInfo {
+    /**
+     * First Modified Julian Date in the UT1 table.
+     */
+    int32_t first_mjd;
+    /**
+     * Last Modified Julian Date in the UT1 table.
+     */
+    int32_t last_mjd;
+    /**
+     * First covered instant, TT Julian date.
+     */
+    double first_jd_tt;
+    /**
+     * Last covered instant, TT Julian date.
+     */
+    double last_jd_tt;
+    /**
+     * Number of table entries.
+     */
+    size_t entries;
+    /**
+     * Byte length of the provenance string, excluding a terminator.
+     */
+    size_t source_len;
+} SidereonUt1CoverageInfo;
+
+/**
+ * Coordinate times of an instant.
+ */
+typedef struct SidereonCoordinateTimes {
+    /**
+     * Full TCG Julian date.
+     */
+    double jd_tcg;
+    /**
+     * TCG day fraction relative to jd_whole of the time scales.
+     */
+    double tcg_fraction;
+    /**
+     * Full TCB Julian date.
+     */
+    double jd_tcb;
+    /**
+     * TCB day fraction relative to jd_whole of the time scales.
+     */
+    double tcb_fraction;
+} SidereonCoordinateTimes;
+
+/**
  * A line whose column 69 did not confirm its checksum.
  */
 typedef struct SidereonTleChecksumWarning {
@@ -46147,6 +46370,32 @@ typedef struct SidereonTolerances {
      */
     double reduced_orbit_kepler_step_eps_rad;
 } SidereonTolerances;
+
+/**
+ * Apparent topocentric direction of a body.
+ */
+typedef struct SidereonTopocentricApparent {
+    /**
+     * Right ascension of date, degrees in [0, 360).
+     */
+    double right_ascension_deg;
+    /**
+     * Declination of date, degrees.
+     */
+    double declination_deg;
+    /**
+     * Distance from the station, kilometres.
+     */
+    double distance_km;
+    /**
+     * Hour angle at the station, degrees in [-180, 180], positive to the west.
+     */
+    double hour_angle_deg;
+    /**
+     * Altitude without refraction, degrees.
+     */
+    double altitude_deg;
+} SidereonTopocentricApparent;
 
 /**
  * Innovation report for a pending or applied track update.
@@ -46438,36 +46687,6 @@ typedef struct SidereonZwdSlantOptionsV1 {
 } SidereonZwdSlantOptionsV1;
 
 /**
- * UT1 and delta-T table metadata.
- */
-typedef struct SidereonUt1CoverageInfo {
-    /**
-     * First Modified Julian Date in the UT1 table.
-     */
-    int32_t first_mjd;
-    /**
-     * Last Modified Julian Date in the UT1 table.
-     */
-    int32_t last_mjd;
-    /**
-     * First covered instant, TT Julian date.
-     */
-    double first_jd_tt;
-    /**
-     * Last covered instant, TT Julian date.
-     */
-    double last_jd_tt;
-    /**
-     * Number of table entries.
-     */
-    size_t entries;
-    /**
-     * Byte length of the provenance string, excluding a terminator.
-     */
-    size_t source_len;
-} SidereonUt1CoverageInfo;
-
-/**
  * The values of a finished position solution that
  * sidereon_validate_solution_values checks.
  */
@@ -46553,6 +46772,15 @@ typedef struct SidereonVisibleSatellite {
 } SidereonVisibleSatellite;
 
 /**
+ * A computation of the caller at time scales. ts is valid during the call only.
+ *
+ * Return 0. Any other value ends sidereon_with_ut1_validity with
+ * `SIDEREON_STATUS_INVALID_ARGUMENT`; the value is in the message. The function is called
+ * once, on the thread of the caller, and must not throw a C++ exception.
+ */
+typedef int32_t (*SidereonTimeScalesFunction)(void *user_data, const struct SidereonTimeScales *ts);
+
+/**
  * Baarda w-test constants for one false-alarm and missed-detection pair.
  */
 typedef struct SidereonWTestNoncentrality {
@@ -46565,6 +46793,24 @@ typedef struct SidereonWTestNoncentrality {
      */
     double lambda0;
 } SidereonWTestNoncentrality;
+
+/**
+ * Effect of the zonal tides on the rotation of the Earth.
+ */
+typedef struct SidereonZonalTideCorrection {
+    /**
+     * Part of UT1, seconds.
+     */
+    double dut1_s;
+    /**
+     * Part of the length of day, seconds per day.
+     */
+    double dlod_s_d;
+    /**
+     * Part of the rotation rate, radians per second.
+     */
+    double domega_rad_s;
+} SidereonZonalTideCorrection;
 
 #ifdef __cplusplus
 extern "C" {
@@ -46681,6 +46927,18 @@ enum SidereonStatus sidereon_acquisition_failure_outcome(uint32_t kind,
  */
 enum SidereonStatus sidereon_acquisition_options_init(struct SidereonAcquisitionOptions *out);
 
+/**
+ * Convert a geocentric apparent position in the true equator and equinox of date, metres,
+ * to the true ecliptic longitude in [0, 360) and latitude of date, degrees.
+ *
+ * Safety: position_m points to three doubles; ts points to a SidereonTimeScales;
+ * out_longitude_deg and out_latitude_deg point to doubles.
+ */
+enum SidereonStatus sidereon_almanac_geocentric_ecliptic(const double *position_m,
+                                                         const struct SidereonTimeScales *ts,
+                                                         double *out_longitude_deg,
+                                                         double *out_latitude_deg);
+
 enum SidereonStatus sidereon_almanac_lunar_solar_eclipses(const struct SidereonSpk *spk,
                                                           int64_t start_unix_us,
                                                           int64_t end_unix_us,
@@ -46715,6 +46973,43 @@ enum SidereonStatus sidereon_almanac_meridian_transits(const struct SidereonSpk 
                                                        size_t len,
                                                        size_t *out_written,
                                                        size_t *out_required);
+
+/**
+ * Find the meridian transits of the Sun, the Moon or a planet as
+ * sidereon_almanac_meridian_transits. With permissive_ut1 false a window with an instant
+ * outside the UT1 table is refused; with true it takes the long-term UT1.
+ * `*out_degraded`, which may be NULL, is the SidereonUt1Degradation of the search.
+ * Variable-length output contract.
+ *
+ * Safety: spk is NULL or a live handle; station points to its structure; out points to
+ * len entries or is NULL when len is 0; out_written and out_required point to size_t;
+ * out_degraded is NULL or writable.
+ */
+enum SidereonStatus sidereon_almanac_meridian_transits_with_validity(const struct SidereonSpk *spk,
+                                                                     uint32_t body_kind,
+                                                                     uint32_t planet,
+                                                                     const struct SidereonGeodeticStation *station,
+                                                                     int64_t start_unix_us,
+                                                                     int64_t end_unix_us,
+                                                                     double step_seconds,
+                                                                     double time_tolerance_seconds,
+                                                                     bool permissive_ut1,
+                                                                     struct SidereonMeridianTransit *out,
+                                                                     size_t len,
+                                                                     size_t *out_written,
+                                                                     size_t *out_required,
+                                                                     uint32_t *out_degraded);
+
+/**
+ * Phase angle of the Moon at a UTC instant in Unix microseconds, degrees in [0, 360): the
+ * ecliptic longitude of the Moon less that of the Sun, 0 at new moon and 180 at full moon.
+ * NULL spk takes the analytic Sun and Moon.
+ *
+ * Safety: spk is NULL or a live handle; out points to a double.
+ */
+enum SidereonStatus sidereon_almanac_moon_phase_deg(const struct SidereonSpk *spk,
+                                                    int64_t time_unix_us,
+                                                    double *out);
 
 /**
  * Compute the lunar phase angle in degrees at a split TT or TDB Julian date.
@@ -47303,6 +47598,19 @@ enum SidereonStatus sidereon_antex_satellite_antenna(const struct SidereonAntex 
  */
 enum SidereonStatus sidereon_antex_skipped_records(const struct SidereonAntex *antex,
                                                    size_t *out_count);
+
+/**
+ * Apparent geocentric position of a body in the true equator and equinox of date, metres,
+ * as sidereon_almanac_geocentric_ecliptic takes it. NULL spk takes the analytic Sun (NAIF
+ * 10) and Moon (NAIF 301); every other body has to be in a kernel.
+ *
+ * Safety: spk is NULL or a live handle; ts points to a SidereonTimeScales;
+ * out_position_m points to three doubles.
+ */
+enum SidereonStatus sidereon_apparent_geocentric(const struct SidereonSpk *spk,
+                                                 int32_t naif_id,
+                                                 const struct SidereonTimeScales *ts,
+                                                 double *out_position_m);
 
 /**
  * Run the ARAIM multi-hypothesis protection-level solve. HPL, VPL, EMT, and
@@ -54887,6 +55195,35 @@ enum SidereonStatus sidereon_dyb_axes(const double *position_m,
 enum SidereonStatus sidereon_earth_angular_radius_deg(const double *sat_pos_km, double *out);
 
 /**
+ * Earth orientation at time scales with pole coordinates in arcseconds. With
+ * permissive_ut1 false time scales whose ut1_degraded is set are refused; with true their
+ * UT1 is taken. `*out_degraded`, which may be NULL, is the SidereonUt1Degradation of ts.
+ *
+ * Safety: ts points to a SidereonTimeScales; out points to a SidereonEarthOrientation;
+ * out_degraded is NULL or writable.
+ */
+enum SidereonStatus sidereon_earth_orientation_from_time_scales(const struct SidereonTimeScales *ts,
+                                                                double xp_arcsec,
+                                                                double yp_arcsec,
+                                                                bool permissive_ut1,
+                                                                struct SidereonEarthOrientation *out,
+                                                                uint32_t *out_degraded);
+
+/**
+ * Convert a state from GCRF to ITRF, km and km/s, at time scales with pole coordinates in
+ * arcseconds. The velocity is relative to the rotating Earth.
+ *
+ * Safety: ts points to a SidereonTimeScales; every vector points to three doubles.
+ */
+enum SidereonStatus sidereon_earth_orientation_gcrf_to_itrf_state_km(const struct SidereonTimeScales *ts,
+                                                                     double xp_arcsec,
+                                                                     double yp_arcsec,
+                                                                     const double *position_km,
+                                                                     const double *velocity_km_s,
+                                                                     double *out_position_km,
+                                                                     double *out_velocity_km_s);
+
+/**
  * Rotate an ITRF position vector in metres into GCRF using Earth orientation
  * evaluated from time scales and polar motion in arcseconds.
  *
@@ -54898,6 +55235,20 @@ enum SidereonStatus sidereon_earth_orientation_itrf_to_gcrf_position_m(const str
                                                                        double yp_arcsec,
                                                                        const double *position_itrf_m,
                                                                        double *out_position_gcrf_m);
+
+/**
+ * Convert a state from ITRF to GCRF, km and km/s, at time scales with pole coordinates in
+ * arcseconds. The velocity contains the rotation of the Earth.
+ *
+ * Safety: ts points to a SidereonTimeScales; every vector points to three doubles.
+ */
+enum SidereonStatus sidereon_earth_orientation_itrf_to_gcrf_state_km(const struct SidereonTimeScales *ts,
+                                                                     double xp_arcsec,
+                                                                     double yp_arcsec,
+                                                                     const double *position_km,
+                                                                     const double *velocity_km_s,
+                                                                     double *out_position_km,
+                                                                     double *out_velocity_km_s);
 
 /**
  * Evaluate acceleration with explicit geocentric body positions in kilometres.
@@ -55242,7 +55593,8 @@ enum SidereonStatus sidereon_eclipse_seasons_span(const struct SidereonEclipseSe
                                                   struct SidereonSeasonSpan *out_span);
 
 /**
- * Fractional solar illumination at the satellite in [0, 1]. Delegates to
+ * Fraction of the disc of the Sun that the Earth hides from the satellite, in [0, 1]: 0 in
+ * full sunlight and 1 in full shadow. Delegates to
  * sidereon_core::astro::events::eclipse::shadow_fraction.
  *
  * Safety: sat_pos_km and sun_pos_km must point to 3 doubles; out to a double.
@@ -55262,7 +55614,8 @@ enum SidereonStatus sidereon_eclipse_shadow_fraction_with_gradient(const double 
                                                                    struct SidereonShadowGradient *out);
 
 /**
- * Fractional solar illumination at the satellite with an explicit Earth model.
+ * Fraction of the disc of the Sun that the Earth hides from the satellite, in [0, 1], with
+ * an explicit Earth model: 0 in full sunlight and 1 in full shadow.
  *
  * Safety: sat_pos_km and sun_pos_km must point to 3 doubles; out must point
  * to a double.
@@ -56210,7 +56563,51 @@ enum SidereonStatus sidereon_eop_file_row_json(const struct SidereonEopFile *fil
                                                size_t *out_written,
                                                size_t *out_required);
 
+/**
+ * Copy the daily samples of a C04 or finals file for an IERS 2010 provider. A length of day
+ * or a pole offset that the file leaves out is NaN when the options keep it. The options
+ * are those of sidereon_eop_to_iers2010_provider. Variable-length output contract.
+ *
+ * Safety: file is a live handle; options is NULL or points to its structure; out points to
+ * len entries or is NULL when len is 0; out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_eop_iers2010_samples(const struct SidereonEopFile *file,
+                                                  const struct SidereonEopConversionOptionsV1 *options,
+                                                  struct SidereonIers2010EopSample *out,
+                                                  size_t len,
+                                                  size_t *out_written,
+                                                  size_t *out_required);
+
+/**
+ * State whether a leap second file has expired at a UTC Modified Julian Date.
+ * `*out_expires_mjd` is the expiry date and `*out_days_expired` the whole days since then;
+ * both are 0 where they do not apply, and both may be NULL.
+ *
+ * Safety: file is a live handle; out_expiration points to storage; out_expires_mjd and
+ * out_days_expired are NULL or writable.
+ */
+enum SidereonStatus sidereon_eop_leap_second_expiration(const struct SidereonEopFile *file,
+                                                        int32_t mjd_utc,
+                                                        enum SidereonLeapSecondExpiration *out_expiration,
+                                                        int32_t *out_expires_mjd,
+                                                        int32_t *out_days_expired);
+
 void sidereon_eop_polar_motion_provider_free(struct SidereonEopPolarMotionProvider *provider);
+
+/**
+ * Make a polar motion provider from own samples, at least two in order of time. NULL tables
+ * take the built-in time tables. With permissive_ut1 false the provider refuses an epoch
+ * outside the UT1 table; with true it takes the long-term UT1. Release the provider with
+ * sidereon_eop_polar_motion_provider_free.
+ *
+ * Safety: samples points to count entries; tables is NULL or a live handle, copied;
+ * out_provider points to storage for a SidereonEopPolarMotionProvider*.
+ */
+enum SidereonStatus sidereon_eop_polar_motion_provider_new(const struct SidereonPolarMotionSample *samples,
+                                                           size_t count,
+                                                           const struct SidereonTimeTables *tables,
+                                                           bool permissive_ut1,
+                                                           struct SidereonEopPolarMotionProvider **out_provider);
 
 /**
  * Evaluate terrestrial orientation at TDB seconds since J2000.
@@ -56218,6 +56615,33 @@ void sidereon_eop_polar_motion_provider_free(struct SidereonEopPolarMotionProvid
 enum SidereonStatus sidereon_eop_polar_motion_provider_orientation_at_tdb_seconds(const struct SidereonEopPolarMotionProvider *provider,
                                                                                   double epoch_tdb_seconds,
                                                                                   struct SidereonEarthOrientation *out);
+
+/**
+ * Pole coordinates of a polar motion provider at TDB seconds since J2000, interpolated
+ * linearly between its samples.
+ *
+ * Safety: provider is a live handle; out points to a SidereonPolarMotionSample.
+ */
+enum SidereonStatus sidereon_eop_polar_motion_provider_polar_motion_at_tdb_seconds(const struct SidereonEopPolarMotionProvider *provider,
+                                                                                   double epoch_tdb_seconds,
+                                                                                   struct SidereonPolarMotionSample *out);
+
+/**
+ * Copy the pole coordinates of a C04 or finals file. NULL leap_file takes the built-in
+ * leap seconds; the options are those of sidereon_eop_to_polar_motion_provider.
+ * Variable-length output contract.
+ *
+ * Safety: file is a live handle; leap_file is NULL or a live handle; options is NULL or
+ * points to its structure; out points to len entries or is NULL when len is 0; out_written
+ * and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_eop_polar_motion_samples(const struct SidereonEopFile *file,
+                                                      const struct SidereonEopFile *leap_file,
+                                                      const struct SidereonEopConversionOptionsV1 *options,
+                                                      struct SidereonPolarMotionSample *out,
+                                                      size_t len,
+                                                      size_t *out_written,
+                                                      size_t *out_required);
 
 /**
  * Look up the file's TAI - UTC offset including pre-1972 drift when present.
@@ -56245,6 +56669,20 @@ enum SidereonStatus sidereon_eop_to_polar_motion_provider(const struct SidereonE
                                                           const struct SidereonEopFile *leap_file,
                                                           const struct SidereonEopConversionOptionsV1 *options,
                                                           struct SidereonEopPolarMotionProvider **out);
+
+/**
+ * Copy the UT1 entries of a C04 or finals file. NULL options take the defaults; the options
+ * are those of sidereon_timescales_from_scale_with_eop. Variable-length output contract.
+ *
+ * Safety: file is a live handle; options is NULL or points to its structure; out points to
+ * len entries or is NULL when len is 0; out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_eop_ut1_entries(const struct SidereonEopFile *file,
+                                             const struct SidereonEopConversionOptionsV1 *options,
+                                             struct SidereonUt1Entry *out,
+                                             size_t len,
+                                             size_t *out_written,
+                                             size_t *out_required);
 
 /**
  * Write the number of epochs in a numerical ephemeris to *out_count.
@@ -57664,6 +58102,27 @@ enum SidereonStatus sidereon_find_moon_elevation_crossings(const struct Sidereon
                                                            size_t *out_required);
 
 /**
+ * Find moonrise and moonset as sidereon_find_moon_elevation_crossings. With
+ * permissive_ut1 false a window with an instant outside the UT1 table is refused; with
+ * true it takes the long-term UT1. `*out_degraded`, which may be NULL, is the
+ * SidereonUt1Degradation of the search. Variable-length output contract.
+ *
+ * Safety: station points to its structure; options is NULL or points to its structure;
+ * out points to len entries or is NULL when len is 0; out_written and out_required point
+ * to size_t; out_degraded is NULL or writable.
+ */
+enum SidereonStatus sidereon_find_moon_elevation_crossings_with_validity(const struct SidereonGeodeticStation *station,
+                                                                         int64_t start_unix_us,
+                                                                         int64_t end_unix_us,
+                                                                         const struct SidereonMoonElevationOptions *options,
+                                                                         bool permissive_ut1,
+                                                                         struct SidereonMoonElevationCrossing *out,
+                                                                         size_t len,
+                                                                         size_t *out_written,
+                                                                         size_t *out_required,
+                                                                         uint32_t *out_degraded);
+
+/**
  * Find Moon meridian transits (upper and lower culminations) for a station over
  * a UTC window. Delegates to the core `find_moon_transits`. Variable-length
  * output contract: pass out NULL with len 0 to query the count via
@@ -57682,6 +58141,49 @@ enum SidereonStatus sidereon_find_moon_transits(const struct SidereonGeodeticSta
                                                 size_t len,
                                                 size_t *out_written,
                                                 size_t *out_required);
+
+/**
+ * Find the meridian transits of the Moon as sidereon_find_moon_transits. With
+ * permissive_ut1 false a window with an instant outside the UT1 table is refused; with
+ * true it takes the long-term UT1. `*out_degraded`, which may be NULL, is the
+ * SidereonUt1Degradation of the search. Variable-length output contract.
+ *
+ * Safety: station points to its structure; out points to len entries or is NULL when len
+ * is 0; out_written and out_required point to size_t; out_degraded is NULL or writable.
+ */
+enum SidereonStatus sidereon_find_moon_transits_with_validity(const struct SidereonGeodeticStation *station,
+                                                              int64_t start_unix_us,
+                                                              int64_t end_unix_us,
+                                                              double step_seconds,
+                                                              double time_tolerance_seconds,
+                                                              bool permissive_ut1,
+                                                              struct SidereonMoonTransit *out,
+                                                              size_t len,
+                                                              size_t *out_written,
+                                                              size_t *out_required,
+                                                              uint32_t *out_degraded);
+
+/**
+ * Find where the Sun crosses an elevation over a station in a UTC window: sunrise and
+ * sunset, or the ends of a twilight. NULL options take the defaults. With permissive_ut1
+ * false a window with an instant outside the UT1 table is refused; with true it takes the
+ * long-term UT1. `*out_degraded`, which may be NULL, is the SidereonUt1Degradation of the
+ * search. Variable-length output contract.
+ *
+ * Safety: station points to its structure; options is NULL or points to its structure;
+ * out points to len entries or is NULL when len is 0; out_written and out_required point
+ * to size_t; out_degraded is NULL or writable.
+ */
+enum SidereonStatus sidereon_find_sun_elevation_crossings(const struct SidereonGeodeticStation *station,
+                                                          int64_t start_unix_us,
+                                                          int64_t end_unix_us,
+                                                          const struct SidereonSunElevationOptions *options,
+                                                          bool permissive_ut1,
+                                                          struct SidereonSunElevationCrossing *out,
+                                                          size_t len,
+                                                          size_t *out_written,
+                                                          size_t *out_required,
+                                                          uint32_t *out_degraded);
 
 /**
  * Find the closest approaches of two satellites in a window, as
@@ -59174,6 +59676,17 @@ enum SidereonStatus sidereon_frame_catalog_entry(uint32_t from,
                                                  struct SidereonHelmertTransform *out_transform);
 
 /**
+ * Parameters of a published transformation at a decimal year: those of its reference epoch
+ * with their rates applied.
+ *
+ * Safety: out_parameters points to a SidereonHelmertParameters.
+ */
+enum SidereonStatus sidereon_frame_catalog_parameters_at(uint32_t from,
+                                                         uint32_t to,
+                                                         double epoch_year,
+                                                         struct SidereonHelmertParameters *out_parameters);
+
+/**
  * Compute plate displacement in ECEF metres for two decimal years.
  */
 enum SidereonStatus sidereon_frame_catalog_plate_displacement(const struct SidereonTerrestrialPosition *position,
@@ -59339,6 +59852,19 @@ enum SidereonStatus sidereon_frame_gcrs_to_mean_of_date_vector(const double *vec
                                                                double *out_vector);
 
 /**
+ * GCRS position/velocity (km, km/s) to TEME, the inverse of
+ * sidereon_frame_teme_to_gcrs with the same skyfield_compat.
+ *
+ * Safety: every vector points to 3 doubles; ts points to a SidereonTimeScales.
+ */
+enum SidereonStatus sidereon_frame_gcrs_to_teme(const double *position_km,
+                                                const double *velocity_km_s,
+                                                const struct SidereonTimeScales *ts,
+                                                bool skyfield_compat,
+                                                double *out_position_km,
+                                                double *out_velocity_km_s);
+
+/**
  * Topocentric az/el/range from a ground station to a satellite GCRS position.
  * out_topocentric receives (azimuth_deg, elevation_deg, range_km). Delegates to
  * sidereon_core::astro::frames::transforms::gcrs_to_topocentric_compute.
@@ -59353,6 +59879,15 @@ enum SidereonStatus sidereon_frame_gcrs_to_topocentric(const double *sat_gcrs_km
                                                        const struct SidereonTimeScales *ts,
                                                        bool skyfield_compat,
                                                        double *out_topocentric);
+
+/**
+ * GCRS to true equator and equinox of date rotation matrix, row-major in out_matrix (9
+ * doubles): the bias, the precession and the nutation of the frame.
+ *
+ * Safety: ts points to a SidereonTimeScales; out_matrix points to 9 doubles.
+ */
+enum SidereonStatus sidereon_frame_gcrs_to_true_of_date_matrix(const struct SidereonTimeScales *ts,
+                                                               double *out_matrix);
 
 /**
  * Geocentric local east unit vector for a given local vertical vector
@@ -62708,6 +63243,19 @@ enum SidereonStatus sidereon_iers2010_earth_orientation_provider_equal(const str
 void sidereon_iers2010_earth_orientation_provider_free(struct SidereonIers2010EarthOrientationProvider *provider);
 
 /**
+ * Convert a state from GCRF to ITRF, km and km/s, with an IERS 2010 provider at TDB seconds
+ * since J2000.
+ *
+ * Safety: provider is a live handle; every vector points to three doubles.
+ */
+enum SidereonStatus sidereon_iers2010_earth_orientation_provider_gcrf_to_itrf_state_km_at_tdb_seconds(const struct SidereonIers2010EarthOrientationProvider *provider,
+                                                                                                      double epoch_tdb_seconds,
+                                                                                                      const double *position_km,
+                                                                                                      const double *velocity_km_s,
+                                                                                                      double *out_position_km,
+                                                                                                      double *out_velocity_km_s);
+
+/**
  * Evaluate IERS 2010 orientation at absolute TDB seconds past J2000 and rotate
  * an ITRF position vector in metres into GCRF.
  *
@@ -62733,6 +63281,19 @@ enum SidereonStatus sidereon_iers2010_earth_orientation_provider_itrf_to_gcrf_po
                                                                                                     double *out_position_gcrf_m);
 
 /**
+ * Convert a state from ITRF to GCRF, km and km/s, with an IERS 2010 provider at TDB seconds
+ * since J2000.
+ *
+ * Safety: provider is a live handle; every vector points to three doubles.
+ */
+enum SidereonStatus sidereon_iers2010_earth_orientation_provider_itrf_to_gcrf_state_km_at_tdb_seconds(const struct SidereonIers2010EarthOrientationProvider *provider,
+                                                                                                      double epoch_tdb_seconds,
+                                                                                                      const double *position_km,
+                                                                                                      const double *velocity_km_s,
+                                                                                                      double *out_position_km,
+                                                                                                      double *out_velocity_km_s);
+
+/**
  * Build an IERS 2010 orientation provider from daily samples.
  *
  * Safety: samples points to count entries. out is disjoint writable handle storage.
@@ -62740,6 +63301,19 @@ enum SidereonStatus sidereon_iers2010_earth_orientation_provider_itrf_to_gcrf_po
 enum SidereonStatus sidereon_iers2010_earth_orientation_provider_new(const struct SidereonIers2010EopSample *samples,
                                                                      size_t count,
                                                                      struct SidereonIers2010EarthOrientationProvider **out);
+
+/**
+ * Build an IERS 2010 provider as sidereon_iers2010_earth_orientation_provider_new with the
+ * leap seconds of time tables. The UT1 entries of the tables are not used: UT1 comes from
+ * the samples.
+ *
+ * Safety: samples points to count entries; tables is a live handle, copied; out_provider
+ * points to storage for the handle.
+ */
+enum SidereonStatus sidereon_iers2010_earth_orientation_provider_new_with_tables(const struct SidereonIers2010EopSample *samples,
+                                                                                 size_t count,
+                                                                                 const struct SidereonTimeTables *tables,
+                                                                                 struct SidereonIers2010EarthOrientationProvider **out_provider);
 
 /**
  * Evaluate IERS 2010 orientation at absolute TDB seconds past J2000.
@@ -62778,6 +63352,18 @@ enum SidereonStatus sidereon_iers2010_earth_orientation_provider_with_validity(c
 enum SidereonStatus sidereon_igs_erp_eval_options_v1_init(struct SidereonIgsErpEvalOptionsV1 *out);
 
 /**
+ * Evaluate IGS Earth rotation parameters at an instant of any time scale. NULL options are
+ * those of sidereon_igs_erp_evaluate_at_utc_mjd.
+ *
+ * Safety: erp is a live handle; instant points to a SidereonClockEpoch; options is NULL or
+ * points to its structure; out points to a SidereonIgsErpValue.
+ */
+enum SidereonStatus sidereon_igs_erp_evaluate(const struct SidereonIgsErp *erp,
+                                              const struct SidereonClockEpoch *instant,
+                                              const struct SidereonIgsErpEvalOptionsV1 *options,
+                                              struct SidereonIgsErpValue *out);
+
+/**
  * Evaluate at UTC MJD. NULL options use strict coverage and require full UT1 and LOD.
  */
 enum SidereonStatus sidereon_igs_erp_evaluate_at_utc_mjd(const struct SidereonIgsErp *erp,
@@ -62787,9 +63373,46 @@ enum SidereonStatus sidereon_igs_erp_evaluate_at_utc_mjd(const struct SidereonIg
 
 void sidereon_igs_erp_free(struct SidereonIgsErp *erp);
 
+/**
+ * State whether the UT1 or the length of day of a file has the zonal tides removed.
+ *
+ * Safety: erp is a live handle; out points to a bool.
+ */
+enum SidereonStatus sidereon_igs_erp_has_zonal_tides_removed(const struct SidereonIgsErp *erp,
+                                                             bool *out);
+
+/**
+ * Copy the daily samples of an IGS file for an IERS 2010 provider.
+ * restore_zonal_tides and missing_celestial_pole are those of
+ * sidereon_igs_erp_to_iers2010_provider_with_policy; a pole offset that the file leaves out
+ * is NaN when it is kept. Variable-length output contract.
+ *
+ * Safety: erp is a live handle; out points to len entries or is NULL when len is 0;
+ * out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_igs_erp_iers2010_samples(const struct SidereonIgsErp *erp,
+                                                      uint8_t restore_zonal_tides,
+                                                      uint32_t missing_celestial_pole,
+                                                      struct SidereonIers2010EopSample *out,
+                                                      size_t len,
+                                                      size_t *out_written,
+                                                      size_t *out_required);
+
 enum SidereonStatus sidereon_igs_erp_parse(const uint8_t *data,
                                            size_t len,
                                            struct SidereonIgsErp **out);
+
+/**
+ * Copy the pole coordinates of an IGS file. Variable-length output contract.
+ *
+ * Safety: erp is a live handle; out points to len entries or is NULL when len is 0;
+ * out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_igs_erp_polar_motion_samples(const struct SidereonIgsErp *erp,
+                                                          struct SidereonPolarMotionSample *out,
+                                                          size_t len,
+                                                          size_t *out_written,
+                                                          size_t *out_required);
 
 /**
  * Serialize the file's header and native rows as JSON. Absent measurements
@@ -62800,6 +63423,16 @@ enum SidereonStatus sidereon_igs_erp_records_json(const struct SidereonIgsErp *e
                                                   size_t len,
                                                   size_t *out_written,
                                                   size_t *out_required);
+
+/**
+ * Make a copy of a file with the zonal tides of the IERS Conventions 2010 restored in UT1
+ * and the length of day. A file without removed tides is copied as it is. Release the copy
+ * with sidereon_igs_erp_free.
+ *
+ * Safety: erp is a live handle; out_erp points to storage for a SidereonIgsErp*.
+ */
+enum SidereonStatus sidereon_igs_erp_restore_zonal_tides(const struct SidereonIgsErp *erp,
+                                                         struct SidereonIgsErp **out_erp);
 
 /**
  * Convert ERP data to an Earth orientation provider for frame functions. A day
@@ -66710,6 +67343,15 @@ enum SidereonStatus sidereon_lsq_linear_bvls(const struct SidereonDenseLinearPro
                                              struct SidereonLinearLeastSquares **out);
 
 /**
+ * Fundamental arguments of the Sun and the Moon at TT Julian centuries since J2000: l, l',
+ * F, D and Omega, radians.
+ *
+ * Safety: out_arguments_rad points to five doubles.
+ */
+enum SidereonStatus sidereon_lunisolar_fundamental_arguments(double centuries_tt,
+                                                             double *out_arguments_rad);
+
+/**
  * Return the MAD Gaussian consistency factor, 1 / Phi^-1(3/4).
  *
  * Safety: out must point to a double.
@@ -67391,6 +68033,20 @@ enum SidereonStatus sidereon_moon_az_el(const struct SidereonGeodeticStation *st
                                         struct SidereonBodyAzEl *out);
 
 /**
+ * Topocentric direction and range of the Moon as sidereon_moon_az_el. With
+ * permissive_ut1 false an instant outside the UT1 table is refused; with true it takes
+ * the long-term UT1. `*out_degraded`, which may be NULL, is the SidereonUt1Degradation of
+ * the instant.
+ *
+ * Safety: station and out point to their structures; out_degraded is NULL or writable.
+ */
+enum SidereonStatus sidereon_moon_az_el_with_validity(const struct SidereonGeodeticStation *station,
+                                                      int64_t time_unix_us,
+                                                      bool permissive_ut1,
+                                                      struct SidereonBodyAzEl *out,
+                                                      uint32_t *out_degraded);
+
+/**
  * Topocentric geometric Moon (disk-center) elevation at a station and instant,
  * degrees, written to *out (includes topocentric parallax). Routes through the
  * core `moon_az_el` and returns its elevation, so a bad station maps to
@@ -67431,6 +68087,20 @@ enum SidereonStatus sidereon_moon_frame_series_info(uint32_t series,
 enum SidereonStatus sidereon_moon_illumination(const struct SidereonGeodeticStation *station,
                                                int64_t time_unix_us,
                                                struct SidereonMoonIllumination *out);
+
+/**
+ * Illuminated fraction and phase angle of the Moon as sidereon_moon_illumination. With
+ * permissive_ut1 false an instant outside the UT1 table is refused; with true it takes
+ * the long-term UT1. `*out_degraded`, which may be NULL, is the SidereonUt1Degradation of
+ * the instant.
+ *
+ * Safety: station and out point to their structures; out_degraded is NULL or writable.
+ */
+enum SidereonStatus sidereon_moon_illumination_with_validity(const struct SidereonGeodeticStation *station,
+                                                             int64_t time_unix_us,
+                                                             bool permissive_ut1,
+                                                             struct SidereonMoonIllumination *out,
+                                                             uint32_t *out_degraded);
 
 /**
  * Evaluate ICRF-to-lunar Mean-Earth (`MoonMe`) orientation from a binary PCK
@@ -68687,6 +69357,58 @@ enum SidereonStatus sidereon_observe_spk_body(const struct SidereonGeodeticStati
                                               const struct SidereonSpk *spk,
                                               int32_t naif_id,
                                               struct SidereonBodyObservation *out);
+
+/**
+ * Observe a body of a kernel as sidereon_observe_spk_body. With permissive_ut1 false an
+ * instant outside the UT1 table is refused; with true it takes the long-term UT1.
+ * `*out_degraded`, which may be NULL, is the SidereonUt1Degradation of the instant.
+ *
+ * Safety: station and out point to their structures; spk is a live handle; out_degraded
+ * is NULL or writable.
+ */
+enum SidereonStatus sidereon_observe_spk_body_with_validity(const struct SidereonGeodeticStation *station,
+                                                            int64_t time_unix_us,
+                                                            const struct SidereonSpk *spk,
+                                                            int32_t naif_id,
+                                                            bool permissive_ut1,
+                                                            struct SidereonBodyObservation *out,
+                                                            uint32_t *out_degraded);
+
+/**
+ * Observe a body as sidereon_observe at the time scales of the caller, such as those of
+ * sidereon_timescales_from_scale_with_tables with own UT1 values. Time scales whose
+ * ut1_degraded is set are refused; sidereon_with_ut1_validity accepts them.
+ *
+ * Safety: as sidereon_observe; ts points to a SidereonTimeScales.
+ */
+enum SidereonStatus sidereon_observe_with_time_scales(const struct SidereonGeodeticStation *station,
+                                                      const struct SidereonTimeScales *ts,
+                                                      uint32_t target_kind,
+                                                      const struct SidereonSpk *spk,
+                                                      int32_t naif_id,
+                                                      const double *barycentric_position_km,
+                                                      const double *barycentric_velocity_km_s,
+                                                      const struct SidereonObserveOptions *options,
+                                                      struct SidereonBodyObservation *out);
+
+/**
+ * Observe a body as sidereon_observe. With permissive_ut1 false an instant outside the
+ * UT1 table is refused; with true it takes the long-term UT1. `*out_degraded`, which may
+ * be NULL, is the SidereonUt1Degradation of the instant.
+ *
+ * Safety: as sidereon_observe; out_degraded is NULL or writable.
+ */
+enum SidereonStatus sidereon_observe_with_validity(const struct SidereonGeodeticStation *station,
+                                                   int64_t time_unix_us,
+                                                   uint32_t target_kind,
+                                                   const struct SidereonSpk *spk,
+                                                   int32_t naif_id,
+                                                   const double *barycentric_position_km,
+                                                   const double *barycentric_velocity_km_s,
+                                                   const struct SidereonObserveOptions *options,
+                                                   bool permissive_ut1,
+                                                   struct SidereonBodyObservation *out,
+                                                   uint32_t *out_degraded);
 
 /**
  * Ocean tide loading displacement of an ITRF station, metres ECEF. Delegates
@@ -88895,6 +89617,14 @@ enum SidereonStatus sidereon_spherical_harmonic_gravity_is_time_variable(const s
                                                                          bool *out);
 
 /**
+ * Copy the metadata of the DAF file record of a kernel.
+ *
+ * Safety: spk is a live handle; out_record points to a SidereonDafFileRecord.
+ */
+enum SidereonStatus sidereon_spk_file_record(const struct SidereonSpk *spk,
+                                             struct SidereonDafFileRecord *out_record);
+
+/**
  * Release an SPK kernel handle returned by sidereon_spk_load. Passing NULL is
  * a no-op.
  *
@@ -88902,6 +89632,104 @@ enum SidereonStatus sidereon_spherical_harmonic_gravity_is_time_variable(const s
  * already been freed.
  */
 void sidereon_spk_free(struct SidereonSpk *spk);
+
+/**
+ * Copy the name of a NAIF inertial frame, 1 to 21, as text without a terminator. Another
+ * frame is refused. Variable-length output contract.
+ *
+ * Safety: out points to len bytes or is NULL when len is 0; out_written and out_required
+ * point to size_t.
+ */
+enum SidereonStatus sidereon_spk_inertial_frame_name(int32_t frame,
+                                                     uint8_t *out,
+                                                     size_t len,
+                                                     size_t *out_written,
+                                                     size_t *out_required);
+
+/**
+ * Rotation matrix from one NAIF inertial frame to another, 1 to 21, row-major in out_matrix
+ * (9 doubles).
+ *
+ * Safety: out_matrix points to 9 doubles.
+ */
+enum SidereonStatus sidereon_spk_inertial_frame_rotation(int32_t from,
+                                                         int32_t to,
+                                                         double *out_matrix);
+
+/**
+ * Release a set of kernels. NULL is a no-op.
+ *
+ * Safety: kernels is NULL or a live handle that has not been freed.
+ */
+void sidereon_spk_kernels_free(struct SidereonSpkKernels *kernels);
+
+/**
+ * Number of kernels of a set.
+ *
+ * Safety: kernels is a live handle; out_len points to a size_t.
+ */
+enum SidereonStatus sidereon_spk_kernels_len(const struct SidereonSpkKernels *kernels,
+                                             size_t *out_len);
+
+/**
+ * Read a kernel from a file and add it, as sidereon_spk_kernels_push. A kernel that cannot
+ * be read leaves the set as it is.
+ *
+ * Safety: kernels is a live handle that no other thread uses; path is null-terminated UTF-8.
+ */
+enum SidereonStatus sidereon_spk_kernels_load(struct SidereonSpkKernels *kernels, const char *path);
+
+/**
+ * Make an empty set of kernels.
+ *
+ * Safety: out_kernels points to storage for a SidereonSpkKernels*.
+ */
+enum SidereonStatus sidereon_spk_kernels_new(struct SidereonSpkKernels **out_kernels);
+
+/**
+ * Add a copy of a kernel. It takes precedence over the kernels before it. The caller keeps
+ * spk.
+ *
+ * Safety: kernels and spk are live handles; no other thread uses kernels.
+ */
+enum SidereonStatus sidereon_spk_kernels_push(struct SidereonSpkKernels *kernels,
+                                              const struct SidereonSpk *spk);
+
+/**
+ * Read a kernel from bytes and add it, as sidereon_spk_kernels_push. A kernel that cannot be
+ * read leaves the set as it is.
+ *
+ * Safety: kernels is a live handle that no other thread uses; data points to len bytes.
+ */
+enum SidereonStatus sidereon_spk_kernels_push_bytes(struct SidereonSpkKernels *kernels,
+                                                    const uint8_t *data,
+                                                    size_t len);
+
+/**
+ * State of a body relative to another from all kernels of a set, as sidereon_spk_state from
+ * one. Segments of different kernels are joined, and of two segments for one body and time
+ * that of the later kernel is used.
+ *
+ * Safety: kernels is a live handle; out_state points to a SidereonSpkState.
+ */
+enum SidereonStatus sidereon_spk_kernels_state(const struct SidereonSpkKernels *kernels,
+                                               int32_t target,
+                                               int32_t center,
+                                               double et_tdb_s,
+                                               struct SidereonSpkState *out_state);
+
+/**
+ * The state of sidereon_spk_kernels_state in a stated NAIF frame, as
+ * sidereon_spk_state_in_frame.
+ *
+ * Safety: kernels is a live handle; out_state points to a SidereonSpkState.
+ */
+enum SidereonStatus sidereon_spk_kernels_state_in_frame(const struct SidereonSpkKernels *kernels,
+                                                        int32_t target,
+                                                        int32_t center,
+                                                        double et_tdb_s,
+                                                        int32_t frame,
+                                                        struct SidereonSpkState *out_state);
 
 /**
  * Parse a JPL/NAIF SPK (DAF/SPK `.bsp`) ephemeris kernel from a byte buffer.
@@ -88914,6 +89742,36 @@ void sidereon_spk_free(struct SidereonSpk *spk);
 enum SidereonStatus sidereon_spk_load(const uint8_t *data,
                                       size_t len,
                                       struct SidereonSpk **out_spk);
+
+/**
+ * Evaluate one segment of a kernel at et_tdb_s, TDB seconds past J2000. data are the bytes
+ * of the whole kernel, byte_order is the SidereonDafByteOrder of its file record, and
+ * segment is a descriptor of sidereon_spk_segments; its name is not read. The state is that
+ * of the target of the segment relative to its center in its frame. The data types are
+ * those of sidereon_spk_state; another one is refused.
+ *
+ * Safety: data points to len bytes; segment points to its structure; out_state points to a
+ * SidereonSpkState.
+ */
+enum SidereonStatus sidereon_spk_segment_state(const uint8_t *data,
+                                               size_t len,
+                                               uint32_t byte_order,
+                                               const struct SidereonSpkSegmentDescriptor *segment,
+                                               double et_tdb_s,
+                                               struct SidereonSpkState *out_state);
+
+/**
+ * Copy the segment descriptors of a kernel in the order of the file. Variable-length output
+ * contract.
+ *
+ * Safety: spk is a live handle; out points to len entries or is NULL when len is 0;
+ * out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_spk_segments(const struct SidereonSpk *spk,
+                                          struct SidereonSpkSegmentDescriptor *out,
+                                          size_t len,
+                                          size_t *out_written,
+                                          size_t *out_required);
 
 /**
  * Query the state of NAIF `target` relative to NAIF `center` at
@@ -90713,6 +91571,19 @@ enum SidereonStatus sidereon_sun_az_el(const struct SidereonGeodeticStation *sta
                                        struct SidereonBodyAzEl *out);
 
 /**
+ * Topocentric direction and range of the Sun as sidereon_sun_az_el. With permissive_ut1
+ * false an instant outside the UT1 table is refused; with true it takes the long-term
+ * UT1. `*out_degraded`, which may be NULL, is the SidereonUt1Degradation of the instant.
+ *
+ * Safety: station and out point to their structures; out_degraded is NULL or writable.
+ */
+enum SidereonStatus sidereon_sun_az_el_with_validity(const struct SidereonGeodeticStation *station,
+                                                     int64_t time_unix_us,
+                                                     bool permissive_ut1,
+                                                     struct SidereonBodyAzEl *out,
+                                                     uint32_t *out_degraded);
+
+/**
  * Sun elevation in degrees at the satellite. Delegates to
  * sidereon_core::astro::angles::sun_elevation.
  *
@@ -90721,6 +91592,14 @@ enum SidereonStatus sidereon_sun_az_el(const struct SidereonGeodeticStation *sta
 enum SidereonStatus sidereon_sun_elevation_deg(const double *sat_pos_km,
                                                const double *sun_pos_km,
                                                double *out);
+
+/**
+ * Fill the options of sidereon_find_sun_elevation_crossings with the engine's defaults:
+ * -0.833 degrees, a step of 300 s and a tolerance of 1 s.
+ *
+ * Safety: out points to a SidereonSunElevationOptions.
+ */
+enum SidereonStatus sidereon_sun_elevation_options_init(struct SidereonSunElevationOptions *out);
 
 /**
  * Analytic Sun and Moon positions in Earth-fixed ECEF, metres, for one
@@ -90747,6 +91626,20 @@ enum SidereonStatus sidereon_sun_moon_ecef_batch(const int64_t *epochs_unix_us,
                                                  size_t sun_len,
                                                  double *out_moon_m,
                                                  size_t moon_len);
+
+/**
+ * Analytic positions of the Sun and the Moon in the Earth-fixed frame with polar motion,
+ * metres, at the time scales of the caller. xp_rad and yp_rad are the coordinates of the
+ * pole in radians; with 0 the result is that of sidereon_sun_moon_ecef.
+ *
+ * Safety: ts points to a SidereonTimeScales; out_sun_m and out_moon_m point to three
+ * doubles each.
+ */
+enum SidereonStatus sidereon_sun_moon_ecef_with_polar_motion(const struct SidereonTimeScales *ts,
+                                                             double xp_rad,
+                                                             double yp_rad,
+                                                             double *out_sun_m,
+                                                             double *out_moon_m);
 
 /**
  * Geocentric Sun and Moon positions in meters (ECI, mean equator/equinox of
@@ -92258,6 +93151,109 @@ enum SidereonStatus sidereon_time_scale_abbrev(uint32_t scale,
                                                size_t *out_required);
 
 /**
+ * Release time tables. NULL is a no-op.
+ *
+ * Safety: tables is NULL or a live handle that has not been freed.
+ */
+void sidereon_time_tables_free(struct SidereonTimeTables *tables);
+
+/**
+ * Make time tables from a file of Earth orientation parameters and a file of leap seconds.
+ * NULL leap_file takes the built-in leap seconds; NULL options take the defaults. The
+ * options are those of sidereon_timescales_from_scale_with_eop.
+ *
+ * Safety: file is a live handle; leap_file is NULL or a live handle; options is NULL or
+ * points to its structure; out_tables points to storage for a SidereonTimeTables*.
+ */
+enum SidereonStatus sidereon_time_tables_from_eop(const struct SidereonEopFile *file,
+                                                  const struct SidereonEopFile *leap_file,
+                                                  const struct SidereonEopConversionOptionsV1 *options,
+                                                  struct SidereonTimeTables **out_tables);
+
+/**
+ * The leap second table of time tables. source_len is the length of the text of
+ * sidereon_leap_second_table_source for the built-in table and 0 for an own one.
+ *
+ * Safety: tables is a live handle; out points to a SidereonLeapSecondTableInfo.
+ */
+enum SidereonStatus sidereon_time_tables_leap_second_info(const struct SidereonTimeTables *tables,
+                                                          struct SidereonLeapSecondTableInfo *out);
+
+/**
+ * Copy the leap second entries of time tables. Variable-length output contract.
+ *
+ * Safety: tables is a live handle; out points to len entries or is NULL when len is 0;
+ * out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_time_tables_leap_seconds(const struct SidereonTimeTables *tables,
+                                                      struct SidereonLeapSecondEntry *out,
+                                                      size_t len,
+                                                      size_t *out_written,
+                                                      size_t *out_required);
+
+/**
+ * Make time tables from own entries, copied, in order of their dates. NULL with a count of
+ * 0 takes the built-in table; an empty list that is not NULL is refused.
+ *
+ * Safety: each list points to its count of entries or is NULL with a count of 0;
+ * out_tables points to storage for a SidereonTimeTables*.
+ */
+enum SidereonStatus sidereon_time_tables_new(const struct SidereonLeapSecondEntry *leap_seconds,
+                                             size_t leap_second_count,
+                                             const struct SidereonUt1Entry *ut1,
+                                             size_t ut1_count,
+                                             struct SidereonTimeTables **out_tables);
+
+/**
+ * The interval that the UT1 table of time tables covers. source_len is the length of the
+ * text of sidereon_ut1_coverage_source for the built-in table and 0 for an own one.
+ *
+ * Safety: tables is a live handle; out points to a SidereonUt1CoverageInfo.
+ */
+enum SidereonStatus sidereon_time_tables_ut1_coverage(const struct SidereonTimeTables *tables,
+                                                      struct SidereonUt1CoverageInfo *out);
+
+/**
+ * Copy the UT1 entries of time tables. Variable-length output contract.
+ *
+ * Safety: tables is a live handle; out points to len entries or is NULL when len is 0;
+ * out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_time_tables_ut1_entries(const struct SidereonTimeTables *tables,
+                                                     struct SidereonUt1Entry *out,
+                                                     size_t len,
+                                                     size_t *out_written,
+                                                     size_t *out_required);
+
+/**
+ * Convert a Julian date in TCB to TDB.
+ *
+ * Safety: out_jd points to a double.
+ */
+enum SidereonStatus sidereon_time_tcb_to_tdb_jd(double jd_tcb, double *out_jd);
+
+/**
+ * Convert a Julian date in TCG to TT.
+ *
+ * Safety: out_jd points to a double.
+ */
+enum SidereonStatus sidereon_time_tcg_to_tt_jd(double jd_tcg, double *out_jd);
+
+/**
+ * Convert a Julian date in TDB to TCB.
+ *
+ * Safety: out_jd points to a double.
+ */
+enum SidereonStatus sidereon_time_tdb_to_tcb_jd(double jd_tdb, double *out_jd);
+
+/**
+ * Convert a Julian date in TT to TCG.
+ *
+ * Safety: out_jd points to a double.
+ */
+enum SidereonStatus sidereon_time_tt_to_tcg_jd(double jd_tt, double *out_jd);
+
+/**
  * Write the leap-aware inter-system time-scale offset to_reading - from_reading
  * (seconds) at the UTC instant utc_jd to *out_offset_s. utc_jd is the UTC
  * Julian date, used only to resolve the leap-second count when from or to is
@@ -92285,6 +93281,27 @@ enum SidereonStatus sidereon_timescale_offset_at_s(uint32_t from,
 enum SidereonStatus sidereon_timescale_offset_s(uint32_t from, uint32_t to, double *out_offset_s);
 
 /**
+ * TCG and TCB of time scales.
+ *
+ * Safety: ts points to a SidereonTimeScales; out points to a SidereonCoordinateTimes.
+ */
+enum SidereonStatus sidereon_timescales_coordinate_times(const struct SidereonTimeScales *ts,
+                                                         struct SidereonCoordinateTimes *out);
+
+/**
+ * Resolve the time scales of an instant. tables, permissive_ut1 and out_degraded are those
+ * of sidereon_timescales_from_scale_with_tables.
+ *
+ * Safety: instant points to a SidereonClockEpoch; tables is NULL or a live handle; out
+ * points to a SidereonTimeScales; out_degraded is NULL or writable.
+ */
+enum SidereonStatus sidereon_timescales_from_instant_with_tables(const struct SidereonClockEpoch *instant,
+                                                                 const struct SidereonTimeTables *tables,
+                                                                 bool permissive_ut1,
+                                                                 struct SidereonTimeScales *out,
+                                                                 uint32_t *out_degraded);
+
+/**
  * Calculate split time scales using the supplied Earth orientation table and
  * optional leap-second file. NULL leap file uses embedded leap seconds.
  * The resulting SidereonTimeScales can be passed to the frame functions.
@@ -92295,6 +93312,22 @@ enum SidereonStatus sidereon_timescales_from_scale_with_eop(uint32_t scale,
                                                             const struct SidereonEopFile *leap_file,
                                                             const struct SidereonEopConversionOptionsV1 *options,
                                                             struct SidereonTimeScales *out);
+
+/**
+ * Resolve the time scales of a civil date and time in a stated scale, a
+ * SidereonTimeScale. NULL tables take the built-in tables. With permissive_ut1 false an
+ * instant outside the UT1 table is refused; with true it takes the long-term UT1.
+ * `*out_degraded`, which may be NULL, is the SidereonUt1Degradation of the instant.
+ *
+ * Safety: tables is NULL or a live handle; out points to a SidereonTimeScales;
+ * out_degraded is NULL or writable.
+ */
+enum SidereonStatus sidereon_timescales_from_scale_with_tables(uint32_t scale,
+                                                               struct SidereonClockCivilEpoch civil,
+                                                               const struct SidereonTimeTables *tables,
+                                                               bool permissive_ut1,
+                                                               struct SidereonTimeScales *out,
+                                                               uint32_t *out_degraded);
 
 /**
  * Resolve the split-Julian-date time scales directly from a split Terrestrial
@@ -92375,6 +93408,20 @@ enum SidereonStatus sidereon_timescales_from_utc_unix_seconds(int64_t utc_unix_s
 enum SidereonStatus sidereon_timescales_from_utc_unix_time(int64_t unix_seconds,
                                                            uint32_t nanoseconds,
                                                            struct SidereonTimeScales *out);
+
+/**
+ * Resolve the time scales of a UTC time in Unix seconds and nanoseconds. tables,
+ * permissive_ut1 and out_degraded are those of sidereon_timescales_from_scale_with_tables.
+ *
+ * Safety: tables is NULL or a live handle; out points to a SidereonTimeScales;
+ * out_degraded is NULL or writable.
+ */
+enum SidereonStatus sidereon_timescales_from_utc_unix_time_with_tables(int64_t unix_seconds,
+                                                                       uint32_t nanoseconds,
+                                                                       const struct SidereonTimeTables *tables,
+                                                                       bool permissive_ut1,
+                                                                       struct SidereonTimeScales *out,
+                                                                       uint32_t *out_degraded);
 
 /**
  * Copy the typed error payload of a satellite without a result in a batched
@@ -93209,6 +94256,20 @@ enum SidereonStatus sidereon_tnw_components(struct SidereonVector3 difference_m,
  * Return all named tolerances from `sidereon::tolerances`.
  */
 struct SidereonTolerances sidereon_tolerances(void);
+
+/**
+ * Apparent right ascension, declination, hour angle and altitude of a body at a station.
+ * NULL spk takes the analytic Sun (NAIF 10) and Moon (NAIF 301); every other body has to
+ * be in a kernel. Time scales whose ut1_degraded is set are refused;
+ * sidereon_with_ut1_validity accepts them.
+ *
+ * Safety: spk is NULL or a live handle; station, ts and out point to their structures.
+ */
+enum SidereonStatus sidereon_topocentric_apparent(const struct SidereonSpk *spk,
+                                                  int32_t naif_id,
+                                                  const struct SidereonGeodeticStation *station,
+                                                  const struct SidereonTimeScales *ts,
+                                                  struct SidereonTopocentricApparent *out);
 
 /**
  * Copy config dimension.
@@ -94434,6 +95495,23 @@ enum SidereonStatus sidereon_weight_vector(const struct SidereonWeightEntry *ent
                                            bool *out_present);
 
 /**
+ * Run a computation at time scales with a stated rule for a UT1 from outside the table.
+ *
+ * The functions of the frames refuse time scales whose ut1_degraded is set. With
+ * permissive_ut1 true compute gets a copy that they accept, and `*out_degraded`, which may
+ * be NULL, is the SidereonUt1Degradation of ts. With false such time scales are refused
+ * before compute is called.
+ *
+ * Safety: ts points to a SidereonTimeScales; compute is not NULL and follows
+ * SidereonTimeScalesFunction; out_degraded is NULL or writable.
+ */
+enum SidereonStatus sidereon_with_ut1_validity(const struct SidereonTimeScales *ts,
+                                               bool permissive_ut1,
+                                               SidereonTimeScalesFunction compute,
+                                               void *user_data,
+                                               uint32_t *out_degraded);
+
+/**
  * Convert an explicit DTED tile list and write the canonical memory-mappable
  * terrain store through the public core writer.
  *
@@ -94482,6 +95560,23 @@ struct SidereonZonalHarmonics sidereon_zonal_harmonics_default(void);
  * Earth zonal gravity coefficients.
  */
 struct SidereonZonalHarmonics sidereon_zonal_harmonics_earth(void);
+
+/**
+ * Zonal tides with periods up to 35 days, UT1 minus UT1R, at TT Julian centuries since
+ * J2000.
+ *
+ * Safety: out points to a SidereonZonalTideCorrection.
+ */
+enum SidereonStatus sidereon_zonal_tide_ut1r_correction(double centuries_tt,
+                                                        struct SidereonZonalTideCorrection *out);
+
+/**
+ * Zonal tides of all periods, UT1 minus UT1S, at TT Julian centuries since J2000.
+ *
+ * Safety: out points to a SidereonZonalTideCorrection.
+ */
+enum SidereonStatus sidereon_zonal_tide_ut1s_correction(double centuries_tt,
+                                                        struct SidereonZonalTideCorrection *out);
 
 /**
  * Initialize a `SidereonZwdProfile` with engine defaults

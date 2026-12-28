@@ -100,6 +100,21 @@ pub unsafe extern "C" fn sidereon_frame_teme_to_gcrs_matrix(
     })
 }
 
+/// GCRS to true equator and equinox of date rotation matrix, row-major in out_matrix (9
+/// doubles): the bias, the precession and the nutation of the frame.
+///
+/// Safety: ts points to a SidereonTimeScales; out_matrix points to 9 doubles.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_gcrs_to_true_of_date_matrix(
+    ts: *const SidereonTimeScales,
+    out_matrix: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_frame_gcrs_to_true_of_date_matrix";
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        write_frame_matrix(OP, ts, out_matrix, ft::gcrs_to_true_of_date_matrix)
+    })
+}
+
 /// GCRS->ITRS rotation matrix, row-major in out_matrix (9 doubles). Delegates to
 /// sidereon_core::astro::frames::transforms::gcrs_to_itrs_matrix.
 ///
@@ -463,6 +478,48 @@ pub unsafe extern "C" fn sidereon_frame_teme_to_gcrs(
             }
             Err(err) => map_frame_transform_error("sidereon_frame_teme_to_gcrs", err),
         }
+    })
+}
+
+/// GCRS position/velocity (km, km/s) to TEME, the inverse of
+/// sidereon_frame_teme_to_gcrs with the same skyfield_compat.
+///
+/// Safety: every vector points to 3 doubles; ts points to a SidereonTimeScales.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_frame_gcrs_to_teme(
+    position_km: *const f64,
+    velocity_km_s: *const f64,
+    ts: *const SidereonTimeScales,
+    skyfield_compat: bool,
+    out_position_km: *mut f64,
+    out_velocity_km_s: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_frame_gcrs_to_teme";
+    clear_outputs!(
+        [out_position_km => 3, out_velocity_km_s => 3],
+        [position_km => 3, velocity_km_s => 3, ts]
+    );
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out_position = c_try!(require_out_f64_array::<3>(
+            out_position_km,
+            OP,
+            "out_position_km"
+        ));
+        let out_velocity = c_try!(require_out_f64_array::<3>(
+            out_velocity_km_s,
+            OP,
+            "out_velocity_km_s"
+        ));
+        let state = ft::TemeStateKm {
+            position_km: c_try!(read_vec3(OP, "position_km", position_km)),
+            velocity_km_s: c_try!(read_vec3(OP, "velocity_km_s", velocity_km_s)),
+        };
+        let ts = c_try!(c_try!(require_ref(ts, OP, "ts")).to_core(OP));
+        let (p, v) = c_try!(ft::gcrs_to_teme_compute(&state, &ts, skyfield_compat)
+            .map_err(|error| map_frame_transform_error(OP, error)));
+        *out_position = [p.0, p.1, p.2];
+        *out_velocity = [v.0, v.1, v.2];
+        SidereonStatus::Ok
     })
 }
 

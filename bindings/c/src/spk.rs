@@ -307,7 +307,7 @@ pub(crate) fn spk_error_status(err: &SpkError) -> SidereonStatus {
     }
 }
 
-fn map_spk_error(fn_name: &str, err: SpkError) -> SidereonStatus {
+pub(crate) fn map_spk_error(fn_name: &str, err: SpkError) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::Spk,
         fn_name,
@@ -327,7 +327,7 @@ fn empty_spk_state() -> SidereonSpkState {
     }
 }
 
-fn spk_state_to_c(state: SpkState) -> SidereonSpkState {
+pub(crate) fn spk_state_to_c(state: SpkState) -> SidereonSpkState {
     SidereonSpkState {
         target: state.target,
         center: state.center,

@@ -11,7 +11,7 @@ use sidereon_core::igs_erp::{
 
 /// Parsed IGS Earth Rotation Parameters. Release with sidereon_igs_erp_free.
 pub struct SidereonIgsErp {
-    inner: IgsErpFile,
+    pub(crate) inner: IgsErpFile,
 }
 
 #[repr(C)]
@@ -111,7 +111,7 @@ fn igs_erp_error_value(error: &ErpError) -> Value {
     }
 }
 
-fn map_igs_erp_error(op: &str, error: &ErpError) -> SidereonStatus {
+pub(crate) fn map_igs_erp_error(op: &str, error: &ErpError) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::IgsErp,
         op,
@@ -120,11 +120,44 @@ fn map_igs_erp_error(op: &str, error: &ErpError) -> SidereonStatus {
     erp_error(op, error)
 }
 
-fn erp_tide_policy(op: &str, restore: u8) -> Result<ErpZonalTidePolicy, SidereonStatus> {
+pub(crate) fn erp_tide_policy(op: &str, restore: u8) -> Result<ErpZonalTidePolicy, SidereonStatus> {
     match restore {
         0 => Ok(ErpZonalTidePolicy::RefuseRegularized),
         1 => Ok(ErpZonalTidePolicy::RestoreIers2010),
         _ => Err(erp_error(op, "invalid zonal tide policy")),
+    }
+}
+
+pub(crate) unsafe fn erp_options_from_c(
+    op: &str,
+    options: *const SidereonIgsErpEvalOptionsV1,
+) -> Result<ErpEvalOptions, SidereonStatus> {
+    let mut core = ErpEvalOptions::new();
+    if let Some(options) = options.as_ref() {
+        core.zonal_tide_policy = erp_tide_policy(op, options.restore_zonal_tides)?;
+        core.out_of_range_policy = match options.extrapolate {
+            0 => ErpOutOfRangePolicy::Strict,
+            1 => ErpOutOfRangePolicy::ExtrapolateRtklib,
+            _ => return Err(erp_error(op, "invalid extrapolation policy")),
+        };
+    }
+    Ok(core)
+}
+
+pub(crate) fn erp_value_to_c(value: &sidereon_core::igs_erp::ErpValue) -> SidereonIgsErpValue {
+    SidereonIgsErpValue {
+        mjd_utc: value.mjd_utc,
+        xp_rad: value.xp_rad,
+        yp_rad: value.yp_rad,
+        ut1_minus_utc_s: value.ut1_minus_utc_s,
+        ut1_minus_tai_s: value.ut1_minus_tai_s,
+        lod_s_d: value.lod_s_d,
+        xpr_rad_d: value.xpr_rad_d.unwrap_or(0.0),
+        ypr_rad_d: value.ypr_rad_d.unwrap_or(0.0),
+        has_xpr: u8::from(value.xpr_rad_d.is_some()),
+        has_ypr: u8::from(value.ypr_rad_d.is_some()),
+        extrapolated: u8::from(value.extrapolated),
+        zonal_tides_restored: u8::from(value.zonal_tides_restored),
     }
 }
 
@@ -158,33 +191,12 @@ pub unsafe extern "C" fn sidereon_igs_erp_evaluate_at_utc_mjd(
     engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
         let erp = c_try!(require_ref(erp, OP, "erp"));
         let out = c_try!(require_out(out, OP, "out"));
-        let mut core = ErpEvalOptions::new();
-        if let Some(options) = options.as_ref() {
-            core.zonal_tide_policy = c_try!(erp_tide_policy(OP, options.restore_zonal_tides));
-            core.out_of_range_policy = match options.extrapolate {
-                0 => ErpOutOfRangePolicy::Strict,
-                1 => ErpOutOfRangePolicy::ExtrapolateRtklib,
-                _ => return erp_error(OP, "invalid extrapolation policy"),
-            };
-        }
+        let core = c_try!(erp_options_from_c(OP, options));
         let value = c_try!(erp
             .inner
             .evaluate_at_utc_mjd(mjd_utc, core)
             .map_err(|e| map_igs_erp_error(OP, &e)));
-        *out = SidereonIgsErpValue {
-            mjd_utc: value.mjd_utc,
-            xp_rad: value.xp_rad,
-            yp_rad: value.yp_rad,
-            ut1_minus_utc_s: value.ut1_minus_utc_s,
-            ut1_minus_tai_s: value.ut1_minus_tai_s,
-            lod_s_d: value.lod_s_d,
-            xpr_rad_d: value.xpr_rad_d.unwrap_or(0.0),
-            ypr_rad_d: value.ypr_rad_d.unwrap_or(0.0),
-            has_xpr: u8::from(value.xpr_rad_d.is_some()),
-            has_ypr: u8::from(value.ypr_rad_d.is_some()),
-            extrapolated: u8::from(value.extrapolated),
-            zonal_tides_restored: u8::from(value.zonal_tides_restored),
-        };
+        *out = erp_value_to_c(&value);
         SidereonStatus::Ok
     })
 }

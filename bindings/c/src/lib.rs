@@ -943,6 +943,9 @@ mod bias_records;
 mod bias_records_tests;
 mod blq;
 mod body_frames;
+mod body_positions;
+#[cfg(test)]
+mod body_positions_tests;
 mod broadcast;
 mod broadcast_fit;
 mod broadcast_records;
@@ -1024,6 +1027,9 @@ mod orbit_scoring;
 mod orbit_steps;
 #[cfg(test)]
 mod orbit_steps_tests;
+mod orientation_series;
+#[cfg(test)]
+mod orientation_series_tests;
 #[cfg(test)]
 mod output_initialization_tests;
 #[cfg(test)]
@@ -1100,6 +1106,9 @@ mod sp3_records;
 mod sp3_records_tests;
 mod space_weather;
 mod spk;
+mod spk_kernels;
+#[cfg(test)]
+mod spk_kernels_tests;
 mod spp;
 mod ssr;
 mod ssr_records;
@@ -1122,6 +1131,9 @@ mod terrain_horizon;
 mod tides;
 mod time;
 mod time_convert;
+mod time_tables;
+#[cfg(test)]
+mod time_tables_tests;
 mod tle;
 mod tolerances;
 mod trls;
