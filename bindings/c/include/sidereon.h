@@ -86862,11 +86862,36 @@ enum SidereonStatus sidereon_solid_earth_pole_tide(const double *station_ecef_m,
                                                    double *out_m);
 
 /**
- * Create the solid Earth pole tide gravity model with the default constants.
+ * Correction of the solid Earth pole tide to the fully normalized coefficients of degree
+ * 2 and order 1 of the gravity field, from the time scales of an instant and the polar
+ * motion in arcseconds. It does not depend on the constants of the field.
+ *
+ * Safety: ts points to a SidereonTimeScales; out is writable and apart from it.
+ */
+enum SidereonStatus sidereon_solid_earth_pole_tide_coefficient_correction(const struct SidereonTimeScales *ts,
+                                                                          double xp_arcsec,
+                                                                          double yp_arcsec,
+                                                                          struct SidereonSphericalHarmonicCoefficient *out);
+
+/**
+ * Create the solid Earth pole tide gravity model with the constants of the EGM96 field.
+ * sidereon_solid_earth_pole_tide_gravity_new_with_constants takes others, and
+ * sidereon_solid_earth_pole_tide_coefficient_correction gives the correction itself.
  *
  * Safety: out points to writable handle storage.
  */
 enum SidereonStatus sidereon_solid_earth_pole_tide_gravity_new(struct SidereonForceModel **out);
+
+/**
+ * Create the solid Earth pole tide gravity model with own constants of the Earth.
+ * sidereon_solid_earth_pole_tide_gravity_new takes those of the EGM96 field.
+ *
+ * Safety: out is writable handle storage. Release the handle with
+ * sidereon_force_model_free.
+ */
+enum SidereonStatus sidereon_solid_earth_pole_tide_gravity_new_with_constants(double mu_earth_km3_s2,
+                                                                              double reference_radius_km,
+                                                                              struct SidereonForceModel **out);
 
 /**
  * Solid-earth tide displacement of an ITRF station, metres ECEF. Delegates to

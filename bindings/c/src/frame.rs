@@ -938,7 +938,7 @@ unsafe fn write_frame_matrix_polar(
     }
 }
 
-unsafe fn polar_motion_from_arcsec(
+pub(crate) fn polar_motion_from_arcsec(
     fn_name: &str,
     xp_arcsec: f64,
     yp_arcsec: f64,

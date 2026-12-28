@@ -3103,7 +3103,9 @@ pub unsafe extern "C" fn sidereon_solid_earth_tide_gravity_new(
     })
 }
 
-/// Create the solid Earth pole tide gravity model with the default constants.
+/// Create the solid Earth pole tide gravity model with the constants of the EGM96 field.
+/// sidereon_solid_earth_pole_tide_gravity_new_with_constants takes others, and
+/// sidereon_solid_earth_pole_tide_coefficient_correction gives the correction itself.
 ///
 /// Safety: out points to writable handle storage.
 #[no_mangle]

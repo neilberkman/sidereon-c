@@ -7,7 +7,7 @@ use crate::gravity_field::*;
 use crate::iers2010::*;
 use crate::own_forces::*;
 use crate::source_positioning_tests::last_message;
-use sidereon_core::astro::forces::SolidEarthTideGravity;
+use sidereon_core::astro::forces::{SolidEarthPoleTideGravity, SolidEarthTideGravity};
 use sidereon_core::astro::propagator::PropagationContext;
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
@@ -361,6 +361,70 @@ fn tide_options_change_the_force_and_are_checked() {
         let status =
             unsafe { sidereon_solid_earth_tide_gravity_new_with_options(&changed, &mut out) };
         assert_eq!(status, SidereonStatus::InvalidArgument);
+        assert!(out.is_null());
+    }
+}
+
+/// The pole tide gives the correction of the engine, and its force takes own constants.
+#[test]
+fn the_pole_tide_gives_its_correction_and_takes_constants() {
+    let time: SidereonTimeScales = filled(|out| unsafe {
+        crate::time_convert::sidereon_timescales_from_utc_unix_microseconds(
+            1_593_000_000_000_000,
+            out,
+        )
+    });
+    let found: SidereonSphericalHarmonicCoefficient = filled(|out| unsafe {
+        sidereon_solid_earth_pole_tide_coefficient_correction(&time, 0.1, 0.35, out)
+    });
+    let pole = crate::frame::polar_motion_from_arcsec("test", 0.1, 0.35).unwrap();
+    let expected = SolidEarthPoleTideGravity::default()
+        .coefficient_correction(time.to_core("test").unwrap(), pole)
+        .unwrap();
+    assert_eq!((found.degree, found.order), (2, 1));
+    assert_eq!(
+        [found.c, found.s].map(f64::to_bits),
+        [expected.c, expected.s].map(f64::to_bits)
+    );
+    assert!(found.c != 0.0 && found.s != 0.0);
+    let mut out = found;
+    assert_eq!(
+        unsafe {
+            sidereon_solid_earth_pole_tide_coefficient_correction(&time, f64::NAN, 0.35, &mut out)
+        },
+        SidereonStatus::InvalidArgument
+    );
+    assert_eq!((out.degree, out.c), (0, 0.0));
+
+    with_orientation(|stated| {
+        let acceleration = |model: *mut SidereonForceModel| {
+            let found: SidereonVector3 = filled(|out| unsafe {
+                sidereon_force_model_acceleration(model, STATE, stated, out)
+            });
+            unsafe { sidereon_force_model_free(model) };
+            found.xyz
+        };
+        let own = |mu, radius| {
+            acceleration(filled(|out| unsafe {
+                sidereon_solid_earth_pole_tide_gravity_new_with_constants(mu, radius, out)
+            }))
+        };
+        let constants = SolidEarthPoleTideGravity::default();
+        let (mu, radius) = (constants.mu_earth_km3_s2, constants.reference_radius_km);
+        let plain = acceleration(filled(|out| unsafe {
+            sidereon_solid_earth_pole_tide_gravity_new(out)
+        }));
+        assert_eq!(own(mu, radius), plain);
+        assert_ne!(own(mu, 2.0 * radius), plain);
+    });
+    for (mu, radius) in [(0.0, 6_378.0), (MU, f64::NAN)] {
+        let mut out = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                sidereon_solid_earth_pole_tide_gravity_new_with_constants(mu, radius, &mut out)
+            },
+            SidereonStatus::InvalidArgument
+        );
         assert!(out.is_null());
     }
 }
