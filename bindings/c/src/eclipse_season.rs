@@ -487,6 +487,9 @@ pub unsafe extern "C" fn sidereon_eclipse_season_gnss_turn_limits(
 
 /// Evaluate orbit and shadow geometry at one attitude sample
 /// (`eclipse_season::season_geometry`). Pass NULL for `options` to use defaults.
+/// One sample has no window to search: `limit`, `scan_step_s`, `time_tolerance_s`
+/// and `shadow_passes` other than those of `sidereon_season_options_default` are
+/// refused.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_eclipse_season_geometry(
     sample: *const SidereonAttitudeSample,
@@ -659,7 +662,9 @@ pub unsafe extern "C" fn sidereon_eclipse_seasons_free(seasons: *mut SidereonEcl
 
 /// Find yaw-turn seasons of a GNSS satellite under `law` over `[start_s, end_s]`
 /// (`eclipse_season::gnss_turn_seasons`). Pass NULL for `options` to use
-/// defaults. Release with `sidereon_gnss_turn_seasons_free`.
+/// defaults. `limit`, `earth` and `shadow_passes` belong to eclipse seasons: values
+/// other than those of `sidereon_season_options_default` are refused.
+/// Release with `sidereon_gnss_turn_seasons_free`.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_eclipse_season_gnss_turn_seasons(
     law: *const SidereonGnssAttitudeLaw,
@@ -1276,12 +1281,34 @@ mod tests {
                     &opts,
                     &mut c_turns
                 ),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(c_turns.is_null());
+            let (_, payload) = crate::engine_error::snapshot_engine_error_for_test().unwrap();
+            assert!(payload.contains("shadow_passes"), "{payload}");
+            assert_eq!(
+                sidereon_eclipse_season_geometry(&c_sample, &opts, &mut got_geom),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(
+                sidereon_eclipse_season_gnss_turn_seasons(
+                    law1,
+                    traj1,
+                    start,
+                    end,
+                    ptr::null(),
+                    &mut c_turns
+                ),
                 SidereonStatus::Ok
             );
-            let core_opts_no_pass = CoreSeasonOptions::default().with_shadow_passes(false);
-            let exp_turns =
-                core_gnss_turn_seasons(&(*law1).inner, &core_traj1, start, end, &core_opts_no_pass)
-                    .expect("core turns");
+            let exp_turns = core_gnss_turn_seasons(
+                &(*law1).inner,
+                &core_traj1,
+                start,
+                end,
+                &CoreSeasonOptions::default(),
+            )
+            .expect("core turns");
             let (mut w, mut req) = (0usize, 0usize);
             assert_eq!(
                 sidereon_gnss_turn_seasons_noon(c_turns, ptr::null_mut(), 0, &mut w, &mut req),

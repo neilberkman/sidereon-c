@@ -706,6 +706,10 @@ impl ObservableEphemerisSource for FunctionPositions<'_> {
 }
 
 impl ObservableEphemerisSource for FunctionSource<'_> {
+    fn observable_time_scale(&self) -> Option<TimeScale> {
+        self.time_scale
+    }
+
     fn velocity_selected_at_epoch_query(
         &self,
         sat: GnssSatelliteId,

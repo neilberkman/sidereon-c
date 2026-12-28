@@ -345,8 +345,8 @@ pub unsafe extern "C" fn sidereon_satellite_constellation_propagate(
 /// Find the constellation satellites visible above min_elevation_deg from a
 /// ground station at one UTC unix-microsecond instant, each with its catalog
 /// number and topocentric az/el/range, sorted by elevation descending. The
-/// constellation form of sidereon_visible_from_satellites. Per-satellite
-/// propagation or frame failures are skipped. On success writes a newly owned
+/// constellation form of sidereon_visible_from_satellites. The error of a
+/// satellite that cannot be computed ends the call. On success writes a newly owned
 /// handle to *out_visible. Release it with sidereon_visible_list_free, and read
 /// it back with the sidereon_visible_list_* accessors.
 ///

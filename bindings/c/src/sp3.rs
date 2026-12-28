@@ -5780,6 +5780,8 @@ pub unsafe extern "C" fn sidereon_sp3_ephemeris_sample(
 /// loaded SP3 product in one call, writing `out[i]` for `requests[i]`. Delegates to
 /// sidereon_core::observables::predict_ranges. options may be NULL for the engine
 /// defaults.
+/// options->carrier_hz is for Doppler shifts and is not read here: a value other
+/// than that of sidereon_observables_options_init is refused.
 ///
 /// Safety: sp3 must be a live handle; requests must point to count entries (each
 /// with a valid sat_id); out must point to count writable entries (or be NULL

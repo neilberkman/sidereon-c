@@ -71,8 +71,7 @@ use sidereon_core::astro::atmosphere::{
 use sidereon_core::astro::constants::units::MICROSECONDS_PER_SECOND;
 use sidereon_core::astro::constants::MU_EARTH;
 use sidereon_core::astro::coverage::{
-    look_angles_batch as coverage_look_angles_batch, max_elevation as coverage_max_elevation,
-    LookAngleGrid,
+    look_angles_batch as coverage_look_angles_batch, LookAngleGrid,
 };
 use sidereon_core::astro::elements::{coe2rv, rv2coe, ClassicalElements, ElementsError, OrbitType};
 use sidereon_core::astro::error::PropagationError;

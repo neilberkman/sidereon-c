@@ -45,12 +45,26 @@
 - `sidereon_broadcast_ephemeris_iono_corrections_at`: the ionosphere coefficients in effect at a time.
 - `sidereon_broadcast_satellite_state_cnav`: the orbit and clock from the parameters of a GPS or QZSS CNAV message. `sidereon_broadcast_is_beidou_geo` tells a geostationary BeiDou satellite.
 - `sidereon_broadcast_comparison_window_epochs`: the epochs of a comparison window as a list. `sidereon_broadcast_comparison_compare_window_with_limit` compares over a window with a stated limit of epochs; `sidereon_broadcast_comparison_default_max_epochs` is the one that `sidereon_broadcast_comparison_compare_window` has.
+- `sidereon_coverage_grid_station_coverage` and `sidereon_coverage_grid_visible_outcomes`: the visible satellites, the largest elevation and the failed cells of each station, and whether each cell is visible, not visible or failed.
+- `sidereon_label_states_time`: whether an epoch label and a count of seconds since J2000 state one instant.
 
 ### Changed
 
+- `sidereon_coverage_grid_max_elevation_deg`, `sidereon_coverage_grid_visible_mask`, `sidereon_coverage_grid_access_counts` and the `try` forms of the last two refuse a grid with a failed cell, with the error of the cell. They gave the values without the satellite, as if it were below the threshold. Use `sidereon_coverage_grid_station_coverage` or `sidereon_coverage_grid_visible_outcomes` to keep the other satellites.
+- Precise point positions refuse an epoch whose `civil`, split Julian date and `t_rx_j2000_s` state different instants, in the float, fixed and kinematic solves and in `sidereon_ppp_corrections_build`. Each correction read one or the other, so a contradiction gave a position with corrections for another time. The parts agree within 1e-4 s, `civil` and the Julian date also in another time scale of observation files. State the same instant three times. A source made of a function of the caller counts in its `time_scale`, where `has_time_scale` is set.
+- `sidereon_dgnss_apply_corrections` and the DGNSS position solves match corrections by satellite, not by the text of the name. A rover row `G5` takes the correction of base `G05`; it was dropped.
+- `sidereon_reduced_orbit_fit_sp3_source`, `sidereon_reduced_orbit_fit_tle_source`, `sidereon_reduced_orbit_drift_sp3_source`, `sidereon_reduced_orbit_drift_tle_source` and the piecewise forms refuse a window with a step for which the source has no position. They fitted or compared the other steps. Choose a window that the source covers.
 - RINEX 4 `> ION`, `> STO` and `> EOP` markers that state the system and no satellite number are read. They were listed as malformed blocks, and `sidereon_parse_rinex_iono_corrections` refused a file with such an `> ION` marker.
 - `sidereon_encode_rinex_nav`, `sidereon_rinex_encode_nav` and `sidereon_encode_rinex_nav_v4_modern` refuse a record that states a value the format has no place for, or would state differently, and name the field. They left the value out or changed it: a Galileo group delay on a GPS record, a `toc` with a fraction of a second, a fit interval of 21600 s for QZSS. Clear the field to write the record without it.
 - `sidereon_modern_broadcast_record_to_rinex` refuses a `toc`, `toe`, `clock.toc_sow` or `elements.toe_sow` that is not the instant the frame states by `clock_epoch` and the time of week. It wrote the frame, which read back with other instants.
+- `sidereon_visible_from_satellites` and `sidereon_satellite_constellation_visible` give the error of a satellite that cannot be computed. They left it out, as if it were below the mask.
+- Options without an effect are refused where they are stated with a value other than the default. They were ignored. Leave them at the values of the init functions:
+  - `limit`, `earth` and `shadow_passes` in `sidereon_eclipse_season_gnss_turn_seasons`; `limit`, `scan_step_s`, `time_tolerance_s` and `shadow_passes` in `sidereon_eclipse_season_geometry`. The calls for a constellation take one set of options for both kinds of season and accept all of them.
+  - `satellites` in `sidereon_clock_series_jumps` and `sidereon_post_event_broadcast_seed`, where the series or the event names the satellite.
+  - `file_stamp`, `set_interval`, `set_time_of_last_obs`, `set_obs_counts` and `drop_empty_records` in `sidereon_rinex_repair_nav`; they are for observation files.
+  - `carrier_hz` in the calls that predict ranges, and in `sidereon_predict_ranges_with_media` without an ionosphere delay. Predict observables for a Doppler shift.
+  - The SISRE weights in `sidereon_prediction_quality_continuity`.
+  - `velocity_half_step_s` in `sidereon_score_orbit_with_hermite_reference`.
 
 ## [4.15.0] - 2026-12-28
 

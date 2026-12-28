@@ -1063,6 +1063,44 @@ pub unsafe extern "C" fn sidereon_split_jd_to_j2000_seconds(
     )
 }
 
+/// Whether an epoch label and a count of seconds since J2000 state one instant.
+/// `label_j2000_s` is the label counted in its own time scale, as
+/// `sidereon_civil_to_j2000_seconds` counts a civil time. `t_j2000_s` counts in the
+/// scale `time_scale` (a SidereonTimeScale code), which is read only with
+/// `has_time_scale`. The two agree if the label is `t_j2000_s` itself or that instant
+/// in GPS time, UTC, BeiDou time or TAI, within 1e-4 s. Without a time scale
+/// `t_j2000_s` can be in any of these four or in GLONASS time. Precise point
+/// positions refuse an epoch for which the answer is false. The row of an assembled
+/// observation file and its receive time are compared in the same way.
+///
+/// Safety: out must point to a bool.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_label_states_time(
+    label_j2000_s: f64,
+    t_j2000_s: f64,
+    has_time_scale: bool,
+    time_scale: u32,
+    out: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_label_states_time";
+    clear_outputs!([out], []);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        for (name, value) in [("label_j2000_s", label_j2000_s), ("t_j2000_s", t_j2000_s)] {
+            if !value.is_finite() {
+                return extra_invalid_arg(OP, format!("{name} is not finite"));
+            }
+        }
+        let time_scale = if has_time_scale {
+            Some(c_try!(time_scale_from_c_code(OP, "time_scale", time_scale)))
+        } else {
+            None
+        };
+        *out = sidereon_core::astro::time::label_states_time(label_j2000_s, t_j2000_s, time_scale);
+        SidereonStatus::Ok
+    })
+}
+
 /// Civil calendar instant from integer J2000 seconds. Delegates to
 /// sidereon_core::astro::time::civil::civil_from_j2000_seconds (infallible).
 ///
@@ -6137,6 +6175,54 @@ mod time_formats_47_tests {
             assert_eq!(info.family, SidereonEngineErrorFamily::Iso8601);
             let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
             assert_eq!(v["error"]["kind"], "offset_requires_utc");
+        }
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    #[test]
+    fn a_label_states_its_instant_in_the_scales_of_observation_files() {
+        let states = |offset_s: f64, scale: Option<SidereonTimeScale>| {
+            let mut out = false;
+            let status = unsafe {
+                sidereon_label_states_time(
+                    646_329_600.0,
+                    646_329_600.0 + offset_s,
+                    scale.is_some(),
+                    scale.map_or(u32::MAX, |scale| scale as u32),
+                    &mut out,
+                )
+            };
+            assert_eq!(status, SidereonStatus::Ok);
+            out
+        };
+        let gps = Some(SidereonTimeScale::Gpst);
+        // The label itself, a UTC label, and a BeiDou label of a GPS receive time.
+        for offset_s in [0.0, 18.0, 14.0] {
+            assert!(states(offset_s, gps), "{offset_s}");
+        }
+        assert!(!states(-18.0, gps));
+        assert!(states(-18.0, None));
+        assert!(!states(1.0, None));
+
+        let mut out = true;
+        unsafe {
+            assert_eq!(
+                sidereon_label_states_time(f64::NAN, 0.0, false, 0, &mut out),
+                SidereonStatus::InvalidArgument
+            );
+            assert!(!out);
+            assert_eq!(
+                sidereon_label_states_time(0.0, 0.0, true, u32::MAX, &mut out),
+                SidereonStatus::InvalidArgument
+            );
+            assert_eq!(
+                sidereon_label_states_time(0.0, 0.0, false, 0, ptr::null_mut()),
+                SidereonStatus::NullPointer
+            );
         }
     }
 }

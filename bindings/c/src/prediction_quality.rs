@@ -757,7 +757,8 @@ pub unsafe extern "C" fn sidereon_prediction_quality_assess(
 
 /// Measure continuity between two predictions over `span` for `satellites`
 /// (`sidereon::prediction_quality::prediction_continuity`).
-/// Pass NULL for `options` to use defaults.
+/// Pass NULL for `options` to use defaults. The report has no SISRE: SISRE weights
+/// other than the default are refused.
 /// Release with `sidereon_prediction_continuity_report_free`.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_prediction_quality_continuity(

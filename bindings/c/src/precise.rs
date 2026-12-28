@@ -1353,6 +1353,8 @@ pub unsafe extern "C" fn sidereon_precise_ephemeris_samples_sample(
 /// sample-backed precise-ephemeris source in one call. Mirror of
 /// sidereon_sp3_predict_ranges for the samples source; same per-request out
 /// contract. Delegates to sidereon_core::observables::predict_ranges.
+/// options->carrier_hz is for Doppler shifts and is not read here: a value other
+/// than that of sidereon_observables_options_init is refused.
 ///
 /// Safety: samples must be a live handle from
 /// sidereon_precise_ephemeris_samples_from_samples; requests must point to count
