@@ -231,9 +231,9 @@ pub struct SidereonBiasLookup {
     pub has_product_time_scale: bool,
     /// Product time scale as SidereonTimeScale (UNSUPPORTED_SCALE).
     pub product_time_scale: u32,
-    /// Whether the query has a time scale (UNSUPPORTED_SCALE). The caller
-    /// epoch is read on the product's scale, so it has none when the product
-    /// has none.
+    /// Whether the query has a time scale (UNSUPPORTED_SCALE). Without a stated
+    /// scale the epoch is read on that of the product, so it has none when the
+    /// product has none.
     pub has_query_time_scale: bool,
     /// Query time scale as SidereonTimeScale (UNSUPPORTED_SCALE).
     pub query_time_scale: u32,
@@ -244,16 +244,53 @@ pub struct SidereonBiasLookup {
     pub unknown_variant: [c_char; SIDEREON_UNKNOWN_VARIANT_C_BYTES],
 }
 
+/// How a CODE DCB file is read. Initialize with
+/// `sidereon_code_dcb_options_init`, then state the pair, the year and the month.
+/// A structure filled with zeros reads the file in UTC, not in GPS time.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonCodeDcbOptions {
+    /// First code of the pair the file holds, such as "P1".
     pub obs1: *const c_char,
+    /// Second code of the pair, such as "C1".
     pub obs2: *const c_char,
+    /// Calendar year of the product.
     pub year: i32,
+    /// Month of the product, 1 to 12.
     pub month: u8,
+    /// Time scale of the product as `SidereonTimeScale`. The monthly files of CODE
+    /// are in GPS time, `SIDEREON_TIME_SCALE_GPST`. Zero is
+    /// `SIDEREON_TIME_SCALE_UTC`, and a lookup with a stated scale then refuses
+    /// GPS time.
     pub time_scale: u32,
+    /// Whether `receiver_system` is read.
     pub has_receiver_system: bool,
+    /// System of the receiver rows that name none, as `SidereonGnssSystem`.
     pub receiver_system: u32,
+}
+
+/// Fill `*out` with the start of the options of a CODE DCB file: GPS time and no
+/// receiver system. The pair is left NULL and the year and month 0; a file cannot
+/// be read before they are stated.
+///
+/// Safety: `out` must point to writable storage for a `SidereonCodeDcbOptions`.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_code_dcb_options_init(
+    out: *mut SidereonCodeDcbOptions,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_code_dcb_options_init";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(require_uninit_out(out, OP, "out")).write(SidereonCodeDcbOptions {
+            obs1: ptr::null(),
+            obs2: ptr::null(),
+            year: 0,
+            month: 0,
+            time_scale: time_scale_to_c_code(TimeScale::Gpst),
+            has_receiver_system: false,
+            receiver_system: 0,
+        });
+        SidereonStatus::Ok
+    })
 }
 
 #[no_mangle]
@@ -1435,7 +1472,8 @@ pub unsafe extern "C" fn sidereon_bias_set_record(
 
 /// Look up the code OSB of `obs` for satellite `sat_id` at `epoch`, in
 /// seconds. The epoch is read on the product's time scale; a product without
-/// one gives SIDEREON_BIAS_LOOKUP_STATUS_UNSUPPORTED_SCALE. The outcome is
+/// one gives SIDEREON_BIAS_LOOKUP_STATUS_UNSUPPORTED_SCALE.
+/// sidereon_bias_set_code_osb_seconds_in_time_scale states the scale. The outcome is
 /// written to *out_lookup; up to records_len record indices go to out_records
 /// and up to overridden_len overridden record indices to out_overridden. Each
 /// buffer may be NULL with a zero length; the counts in *out_lookup give the
@@ -1457,46 +1495,55 @@ pub unsafe extern "C" fn sidereon_bias_set_code_osb_seconds(
     out_overridden: *mut usize,
     overridden_len: usize,
 ) -> SidereonStatus {
-    let cleared = clear_outputs!(
-        [out_lookup; out_records => records_len, out_overridden => overridden_len],
-        [set],
-        [
-            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id]),
-            crate::text_ranges(MAX_BIAS_OBS_BYTES, [obs])
-        ]
-    );
-    mark_refused(cleared, out_lookup, |out| {
-        out.status = SidereonBiasLookupStatus::Unknown
-    });
-    let fn_name = "sidereon_bias_set_code_osb_seconds";
-    ffi_boundary(fn_name, SidereonStatus::Panic, || {
-        clear_last_bias_error();
-        let out = c_try!(BiasLookupOut::new(
-            fn_name,
-            out_lookup,
-            out_records,
-            records_len,
-            out_overridden,
-            overridden_len
-        ));
-        let set = c_try!(require_ref(set, fn_name, "set"));
-        let sat = c_try!(parse_satellite_token(fn_name, sat_id));
-        let obs = c_try!(parse_bounded_c_string(
-            fn_name,
-            "obs",
-            obs,
-            MAX_BIAS_OBS_BYTES
-        ));
-        let lookup = match c_try!(bias_epoch_to_instant(fn_name, &set.inner, epoch)) {
-            Some(instant) => set.inner.code_osb_seconds(sat, &obs, instant),
-            None => {
-                out.write_no_product_scale();
-                return SidereonStatus::Ok;
-            }
-        };
-        c_try!(out.write(&lookup));
-        SidereonStatus::Ok
-    })
+    code_osb_lookup(
+        "sidereon_bias_set_code_osb_seconds",
+        set,
+        sat_id,
+        obs,
+        epoch,
+        None,
+        out_lookup,
+        out_records,
+        records_len,
+        out_overridden,
+        overridden_len,
+    )
+}
+
+/// `sidereon_bias_set_code_osb_seconds` with the time scale of `epoch`, a
+/// SidereonTimeScale code. Nothing is converted: a scale other than that of the
+/// product, or a product without one, gives
+/// SIDEREON_BIAS_LOOKUP_STATUS_UNSUPPORTED_SCALE with both scales. An unknown
+/// code is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
+///
+/// Safety: as for sidereon_bias_set_code_osb_seconds.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_bias_set_code_osb_seconds_in_time_scale(
+    set: *const SidereonBiasSet,
+    sat_id: *const c_char,
+    obs: *const c_char,
+    epoch: SidereonBiasEpoch,
+    time_scale: u32,
+    out_lookup: *mut SidereonBiasLookup,
+    out_records: *mut usize,
+    records_len: usize,
+    out_overridden: *mut usize,
+    overridden_len: usize,
+) -> SidereonStatus {
+    code_osb_lookup(
+        "sidereon_bias_set_code_osb_seconds_in_time_scale",
+        set,
+        sat_id,
+        obs,
+        epoch,
+        Some(time_scale),
+        out_lookup,
+        out_records,
+        records_len,
+        out_overridden,
+        overridden_len,
+    )
 }
 
 /// Look up the phase OSB of `obs` for satellite `sat_id` at `epoch`, in
@@ -1522,47 +1569,61 @@ pub unsafe extern "C" fn sidereon_bias_set_phase_osb_cycles(
     out_overridden: *mut usize,
     overridden_len: usize,
 ) -> SidereonStatus {
-    let cleared = clear_outputs!(
-        [out_lookup; out_records => records_len, out_overridden => overridden_len],
-        [set],
-        [
-            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id]),
-            crate::text_ranges(MAX_BIAS_OBS_BYTES, [obs])
-        ]
-    );
-    mark_refused(cleared, out_lookup, |out| {
-        out.status = SidereonBiasLookupStatus::Unknown
-    });
-    let fn_name = "sidereon_bias_set_phase_osb_cycles";
-    ffi_boundary(fn_name, SidereonStatus::Panic, || {
-        clear_last_bias_error();
-        let out = c_try!(BiasLookupOut::new(
-            fn_name,
-            out_lookup,
-            out_records,
-            records_len,
-            out_overridden,
-            overridden_len
-        ));
-        let set = c_try!(require_ref(set, fn_name, "set"));
-        let sat = c_try!(parse_satellite_token(fn_name, sat_id));
-        let obs = c_try!(parse_bounded_c_string(
-            fn_name,
-            "obs",
-            obs,
-            MAX_BIAS_OBS_BYTES
-        ));
-        let carrier = has_carrier_hz.then_some(carrier_hz);
-        let lookup = match c_try!(bias_epoch_to_instant(fn_name, &set.inner, epoch)) {
-            Some(instant) => set.inner.phase_osb_cycles(sat, &obs, instant, carrier),
-            None => {
-                out.write_no_product_scale();
-                return SidereonStatus::Ok;
-            }
-        };
-        c_try!(out.write(&lookup));
-        SidereonStatus::Ok
-    })
+    phase_osb_lookup(
+        "sidereon_bias_set_phase_osb_cycles",
+        set,
+        sat_id,
+        obs,
+        epoch,
+        None,
+        has_carrier_hz,
+        carrier_hz,
+        out_lookup,
+        out_records,
+        records_len,
+        out_overridden,
+        overridden_len,
+    )
+}
+
+/// `sidereon_bias_set_phase_osb_cycles` with the time scale of `epoch`, a
+/// SidereonTimeScale code. Nothing is converted: a scale other than that of the
+/// product, or a product without one, gives
+/// SIDEREON_BIAS_LOOKUP_STATUS_UNSUPPORTED_SCALE with both scales. An unknown
+/// code is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
+///
+/// Safety: as for sidereon_bias_set_phase_osb_cycles.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_bias_set_phase_osb_cycles_in_time_scale(
+    set: *const SidereonBiasSet,
+    sat_id: *const c_char,
+    obs: *const c_char,
+    epoch: SidereonBiasEpoch,
+    time_scale: u32,
+    has_carrier_hz: bool,
+    carrier_hz: f64,
+    out_lookup: *mut SidereonBiasLookup,
+    out_records: *mut usize,
+    records_len: usize,
+    out_overridden: *mut usize,
+    overridden_len: usize,
+) -> SidereonStatus {
+    phase_osb_lookup(
+        "sidereon_bias_set_phase_osb_cycles_in_time_scale",
+        set,
+        sat_id,
+        obs,
+        epoch,
+        Some(time_scale),
+        has_carrier_hz,
+        carrier_hz,
+        out_lookup,
+        out_records,
+        records_len,
+        out_overridden,
+        overridden_len,
+    )
 }
 
 /// Look up the code DSB `obs1` - `obs2` for satellite `sat_id` at `epoch`, in
@@ -1585,6 +1646,192 @@ pub unsafe extern "C" fn sidereon_bias_set_code_dsb_seconds(
     out_overridden: *mut usize,
     overridden_len: usize,
 ) -> SidereonStatus {
+    code_dsb_lookup(
+        "sidereon_bias_set_code_dsb_seconds",
+        set,
+        sat_id,
+        obs1,
+        obs2,
+        epoch,
+        None,
+        out_lookup,
+        out_records,
+        records_len,
+        out_overridden,
+        overridden_len,
+    )
+}
+
+/// `sidereon_bias_set_code_dsb_seconds` with the time scale of `epoch`, a
+/// SidereonTimeScale code. Nothing is converted: a scale other than that of the
+/// product, or a product without one, gives
+/// SIDEREON_BIAS_LOOKUP_STATUS_UNSUPPORTED_SCALE with both scales. An unknown
+/// code is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
+///
+/// Safety: as for sidereon_bias_set_code_dsb_seconds.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_bias_set_code_dsb_seconds_in_time_scale(
+    set: *const SidereonBiasSet,
+    sat_id: *const c_char,
+    obs1: *const c_char,
+    obs2: *const c_char,
+    epoch: SidereonBiasEpoch,
+    time_scale: u32,
+    out_lookup: *mut SidereonBiasLookup,
+    out_records: *mut usize,
+    records_len: usize,
+    out_overridden: *mut usize,
+    overridden_len: usize,
+) -> SidereonStatus {
+    code_dsb_lookup(
+        "sidereon_bias_set_code_dsb_seconds_in_time_scale",
+        set,
+        sat_id,
+        obs1,
+        obs2,
+        epoch,
+        Some(time_scale),
+        out_lookup,
+        out_records,
+        records_len,
+        out_overridden,
+        overridden_len,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn code_osb_lookup(
+    fn_name: &str,
+    set: *const SidereonBiasSet,
+    sat_id: *const c_char,
+    obs: *const c_char,
+    epoch: SidereonBiasEpoch,
+    time_scale: Option<u32>,
+    out_lookup: *mut SidereonBiasLookup,
+    out_records: *mut usize,
+    records_len: usize,
+    out_overridden: *mut usize,
+    overridden_len: usize,
+) -> SidereonStatus {
+    let cleared = clear_outputs!(
+        [out_lookup; out_records => records_len, out_overridden => overridden_len],
+        [set],
+        [
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id]),
+            crate::text_ranges(MAX_BIAS_OBS_BYTES, [obs])
+        ]
+    );
+    mark_refused(cleared, out_lookup, |out| {
+        out.status = SidereonBiasLookupStatus::Unknown
+    });
+    ffi_boundary(fn_name, SidereonStatus::Panic, || {
+        clear_last_bias_error();
+        let out = c_try!(BiasLookupOut::new(
+            fn_name,
+            out_lookup,
+            out_records,
+            records_len,
+            out_overridden,
+            overridden_len
+        ));
+        let set = c_try!(require_ref(set, fn_name, "set"));
+        let sat = c_try!(parse_satellite_token(fn_name, sat_id));
+        let obs = c_try!(parse_bounded_c_string(
+            fn_name,
+            "obs",
+            obs,
+            MAX_BIAS_OBS_BYTES
+        ));
+        let lookup = match c_try!(bias_epoch_to_instant(
+            fn_name, &set.inner, epoch, time_scale
+        )) {
+            Some(instant) => set.inner.code_osb_seconds(sat, &obs, instant),
+            None => {
+                out.write_no_product_scale();
+                return SidereonStatus::Ok;
+            }
+        };
+        c_try!(out.write(&lookup));
+        SidereonStatus::Ok
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn phase_osb_lookup(
+    fn_name: &str,
+    set: *const SidereonBiasSet,
+    sat_id: *const c_char,
+    obs: *const c_char,
+    epoch: SidereonBiasEpoch,
+    time_scale: Option<u32>,
+    has_carrier_hz: bool,
+    carrier_hz: f64,
+    out_lookup: *mut SidereonBiasLookup,
+    out_records: *mut usize,
+    records_len: usize,
+    out_overridden: *mut usize,
+    overridden_len: usize,
+) -> SidereonStatus {
+    let cleared = clear_outputs!(
+        [out_lookup; out_records => records_len, out_overridden => overridden_len],
+        [set],
+        [
+            crate::text_ranges(crate::MAX_SATELLITE_TOKEN_BYTES, [sat_id]),
+            crate::text_ranges(MAX_BIAS_OBS_BYTES, [obs])
+        ]
+    );
+    mark_refused(cleared, out_lookup, |out| {
+        out.status = SidereonBiasLookupStatus::Unknown
+    });
+    ffi_boundary(fn_name, SidereonStatus::Panic, || {
+        clear_last_bias_error();
+        let out = c_try!(BiasLookupOut::new(
+            fn_name,
+            out_lookup,
+            out_records,
+            records_len,
+            out_overridden,
+            overridden_len
+        ));
+        let set = c_try!(require_ref(set, fn_name, "set"));
+        let sat = c_try!(parse_satellite_token(fn_name, sat_id));
+        let obs = c_try!(parse_bounded_c_string(
+            fn_name,
+            "obs",
+            obs,
+            MAX_BIAS_OBS_BYTES
+        ));
+        let carrier = has_carrier_hz.then_some(carrier_hz);
+        let lookup = match c_try!(bias_epoch_to_instant(
+            fn_name, &set.inner, epoch, time_scale
+        )) {
+            Some(instant) => set.inner.phase_osb_cycles(sat, &obs, instant, carrier),
+            None => {
+                out.write_no_product_scale();
+                return SidereonStatus::Ok;
+            }
+        };
+        c_try!(out.write(&lookup));
+        SidereonStatus::Ok
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn code_dsb_lookup(
+    fn_name: &str,
+    set: *const SidereonBiasSet,
+    sat_id: *const c_char,
+    obs1: *const c_char,
+    obs2: *const c_char,
+    epoch: SidereonBiasEpoch,
+    time_scale: Option<u32>,
+    out_lookup: *mut SidereonBiasLookup,
+    out_records: *mut usize,
+    records_len: usize,
+    out_overridden: *mut usize,
+    overridden_len: usize,
+) -> SidereonStatus {
     let cleared = clear_outputs!(
         [out_lookup; out_records => records_len, out_overridden => overridden_len],
         [set],
@@ -1596,7 +1843,6 @@ pub unsafe extern "C" fn sidereon_bias_set_code_dsb_seconds(
     mark_refused(cleared, out_lookup, |out| {
         out.status = SidereonBiasLookupStatus::Unknown
     });
-    let fn_name = "sidereon_bias_set_code_dsb_seconds";
     ffi_boundary(fn_name, SidereonStatus::Panic, || {
         clear_last_bias_error();
         let out = c_try!(BiasLookupOut::new(
@@ -1621,7 +1867,9 @@ pub unsafe extern "C" fn sidereon_bias_set_code_dsb_seconds(
             obs2,
             MAX_BIAS_OBS_BYTES
         ));
-        let lookup = match c_try!(bias_epoch_to_instant(fn_name, &set.inner, epoch)) {
+        let lookup = match c_try!(bias_epoch_to_instant(
+            fn_name, &set.inner, epoch, time_scale
+        )) {
             Some(instant) => set.inner.code_dsb_seconds(sat, &obs1, &obs2, instant),
             None => {
                 out.write_no_product_scale();
@@ -1845,8 +2093,8 @@ impl BiasLookupOut {
         Ok(())
     }
 
-    /// The caller epoch is read on the product's time scale, so a product
-    /// without one places it on no scale and no lookup can run.
+    /// An epoch without a stated scale is read on that of the product, so a
+    /// product without one places it on no scale and no lookup can run.
     unsafe fn write_no_product_scale(&self) {
         let mut out = empty_bias_lookup();
         out.status = SidereonBiasLookupStatus::UnsupportedScale;
@@ -1894,13 +2142,19 @@ fn empty_bias_epoch() -> SidereonBiasEpoch {
     }
 }
 
+/// The epoch on the stated time scale, or on that of the product. None where
+/// neither gives one.
 fn bias_epoch_to_instant(
     fn_name: &str,
     set: &BiasSet,
     epoch: SidereonBiasEpoch,
+    time_scale: Option<u32>,
 ) -> Result<Option<Instant>, SidereonStatus> {
     let epoch = bias_epoch_from_c(fn_name, epoch)?;
-    let Some(scale) = set.time_scale() else {
+    let stated = time_scale
+        .map(|scale| time_scale_from_c_code(fn_name, "time_scale", scale))
+        .transpose()?;
+    let Some(scale) = stated.or(set.time_scale()) else {
         return Ok(None);
     };
     bias_epoch_instant(epoch, scale).map(Some).map_err(|err| {

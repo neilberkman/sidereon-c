@@ -405,6 +405,9 @@ pub struct SidereonIonexSlantRowResult {
 
 /// Standalone GPS broadcast Klobuchar ionospheric group delay in native units (meters).
 ///
+/// `t_gps_s` is the second of the day in GPS time, not in UTC. The angles are in
+/// degrees.
+///
 /// Safety: `alpha` must point to four readable doubles; `beta` must point to
 /// four readable doubles; `out_delay_m` must point to one writable, aligned
 /// double that no other argument aliases. A NULL argument this contract does
@@ -7033,6 +7036,12 @@ pub unsafe extern "C" fn sidereon_tec_grid_result_get_reason(
 
 /// Galileo coefficient-driven single-frequency ionospheric group delay in native units (meters).
 ///
+/// The time is Galileo System Time (GST): `t_gal_s` is its second of the day and
+/// `day_of_year` its fractional day of the year. A UTC time of day is not
+/// accepted in its place: GST minus UTC is 18 s since 2017. The angles are in
+/// degrees. This is a compact model of its own; `sidereon_nequick_g_delay_m`
+/// evaluates the full NeQuick-G ray, whose time is UTC.
+///
 /// Safety: `out_delay_m` must point to one writable, aligned double that no
 /// other argument aliases. A NULL argument this contract does not allow is
 /// refused with SIDEREON_STATUS_NULL_POINTER rather than dereferenced; a
@@ -7085,9 +7094,9 @@ pub unsafe extern "C" fn sidereon_galileo_nequick_g_native(
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonNequickGRay {
-    /// Month of the year, 1..=12.
+    /// Month of the year, 1..=12, of the same UTC time.
     pub month: u8,
-    /// UTC time of day in hours, [0, 24].
+    /// Time of day in hours, [0, 24], in UTC, not in Galileo System Time.
     pub utc_hours: f64,
     /// Receiver geodetic longitude, degrees.
     pub station_lon_deg: f64,

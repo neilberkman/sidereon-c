@@ -170,7 +170,11 @@ pub struct SidereonSppSolvePolicy {
 pub struct SidereonSppInputsV2 {
     /// The legacy SPP input fields.
     pub base: SidereonSppInputs,
-    /// Whether BeiDou-specific Klobuchar coefficients are supplied.
+    /// Whether BeiDou-specific Klobuchar coefficients are supplied. Supplied ones
+    /// are always used. Without them, a solve over a broadcast product uses the
+    /// BeiDou coefficients of that product valid at reception. Where the product
+    /// has none, and over any other ephemeris, the GPS coefficients are applied to
+    /// BeiDou.
     pub beidou_klobuchar_enabled: bool,
     /// BeiDou Klobuchar alpha coefficients.
     pub beidou_klobuchar_alpha: [f64; 4],
@@ -7453,9 +7457,11 @@ pub struct SidereonRinexSppOptionsV3 {
     /// satellites participate.
     pub satellites_enabled: bool,
     /// Array of NUL-terminated satellite tokens (e.g. `"G01"`, `"E05"`) when
-    /// `satellites_enabled` is true. May be NULL when `satellite_count == 0`.
+    /// `satellites_enabled` is true.
     pub satellites: *const *const c_char,
-    /// Number of entries in `satellites` when `satellites_enabled` is true.
+    /// Number of entries in `satellites` when `satellites_enabled` is true: at least
+    /// 1, an empty list is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. To use
+    /// every satellite, set `satellites_enabled` to false.
     pub satellite_count: usize,
 }
 
@@ -7558,6 +7564,12 @@ unsafe fn spp_assembly_options_v3(
         opts.signal_policy.codes.insert(system, codes);
     }
     if raw.satellites_enabled {
+        if raw.satellite_count == 0 {
+            return Err(extra_invalid_arg(
+                op,
+                "satellites must not be empty; set satellites_enabled to false to use every satellite",
+            ));
+        }
         let sat_ptrs = require_slice(raw.satellites, raw.satellite_count, op, "satellites")?;
         let mut sat_set = std::collections::BTreeSet::new();
         for &sat_ptr in sat_ptrs {
@@ -10746,25 +10758,8 @@ fn rinex_spp_options_v3_signal_policy_and_satellites_match_engine_bitwise() {
             .all(|o| o.satellite_id.system == GnssSystem::Gps));
         sidereon_rinex_spp_inputs_free(replaced_in);
 
-        // 3. Empty allow-list (satellites_enabled = true, satellite_count = 0) yields 0 epochs.
-        let mut empty_allow = c_opts;
-        empty_allow.satellites = ptr::null();
-        empty_allow.satellite_count = 0;
-        let mut empty_in = ptr::null_mut();
-        assert_eq!(
-            sidereon_spp_inputs_from_rinex_obs_v3(
-                obs_handle,
-                nav_handle,
-                &empty_allow,
-                &mut empty_in
-            ),
-            SidereonStatus::Ok
-        );
-        assert_eq!((*empty_in).inner.len(), 0);
-        sidereon_rinex_spp_inputs_free(empty_in);
-
-        // 4. Typed validation refusals: bad ABI, duplicate system, bad code, duplicate code,
-        //    invalid satellite token, duplicate satellite.
+        // 3. Typed validation refusals: empty allow-list, bad ABI, duplicate system, bad code,
+        //    duplicate code, invalid satellite token, duplicate satellite.
         let check_err = |opts: &SidereonRinexSppOptionsV3, expected: SidereonStatus| {
             let mut h = ptr::null_mut();
             assert_eq!(
@@ -10773,6 +10768,14 @@ fn rinex_spp_options_v3_signal_policy_and_satellites_match_engine_bitwise() {
             );
             assert!(h.is_null());
         };
+        for satellites in [ptr::null(), sat_ptrs.as_ptr()] {
+            let mut empty_allow = c_opts;
+            empty_allow.satellites = satellites;
+            empty_allow.satellite_count = 0;
+            check_err(&empty_allow, SidereonStatus::InvalidArgument);
+            crate::optional_list_tests::last_error_says("satellites must not be empty");
+        }
+
         let mut bad_abi = c_opts;
         bad_abi.abi_version = 7;
         check_err(&bad_abi, SidereonStatus::InvalidArgument);

@@ -1327,9 +1327,10 @@ pub struct SidereonRtkRinexSignalPair {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonRtkRinexArcOptions {
-    /// Optional array of signal pairs. A zero count uses the GPS C1C/L1C default.
+    /// Signal pairs. NULL uses the default, GPS C1C/L1C.
     pub signal_pairs: *const SidereonRtkRinexSignalPair,
-    /// Number of signal pairs.
+    /// Number of signal pairs: 0 with NULL, at least 1 otherwise. An empty list
+    /// (not NULL, count 0) is refused.
     pub signal_pair_count: usize,
     /// Whether max_epochs carries a value.
     pub has_max_epochs: bool,
@@ -1362,9 +1363,10 @@ pub struct SidereonRtkRinexDualSignalPair {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonRtkRinexDualArcOptions {
-    /// Optional array of signal pairs. A zero count uses GPS C1C/L1C + C2W/L2W.
+    /// Signal pairs. NULL uses the default, GPS C1C/L1C + C2W/L2W.
     pub signal_pairs: *const SidereonRtkRinexDualSignalPair,
-    /// Number of signal pairs.
+    /// Number of signal pairs: 0 with NULL, at least 1 otherwise. An empty list
+    /// (not NULL, count 0) is refused.
     pub signal_pair_count: usize,
     /// Whether max_epochs carries a value.
     pub has_max_epochs: bool,
@@ -6824,15 +6826,13 @@ unsafe fn rtk_rinex_arc_options_from_c(
     fn_name: &str,
     options: &SidereonRtkRinexArcOptions,
 ) -> Result<RtkRinexArcOptions, SidereonStatus> {
-    let mut out = if options.signal_pair_count == 0 {
-        RtkRinexArcOptions::gps_l1_c()
-    } else {
-        let raw = require_slice(
-            options.signal_pairs,
-            options.signal_pair_count,
-            fn_name,
-            "arc_options.signal_pairs",
-        )?;
+    let pairs = crate::optional_list(
+        options.signal_pairs,
+        options.signal_pair_count,
+        fn_name,
+        "arc_options.signal_pairs",
+    )?;
+    let mut out = if let Some(raw) = pairs {
         let mut pairs = Vec::with_capacity(raw.len());
         for (idx, pair) in raw.iter().enumerate() {
             pairs.push(RtkRinexSignalPair {
@@ -6859,6 +6859,8 @@ unsafe fn rtk_rinex_arc_options_from_c(
             options.min_common_satellites,
             options.include_prediction_time,
         )
+    } else {
+        RtkRinexArcOptions::gps_l1_c()
     };
     out.max_epochs = options.has_max_epochs.then_some(options.max_epochs);
     out.min_common_satellites = options.min_common_satellites;
@@ -6870,15 +6872,13 @@ unsafe fn rtk_rinex_dual_arc_options_from_c(
     fn_name: &str,
     options: &SidereonRtkRinexDualArcOptions,
 ) -> Result<RtkRinexDualArcOptions, SidereonStatus> {
-    let mut out = if options.signal_pair_count == 0 {
-        RtkRinexDualArcOptions::gps_l1_l2_cw()
-    } else {
-        let raw = require_slice(
-            options.signal_pairs,
-            options.signal_pair_count,
-            fn_name,
-            "arc_options.signal_pairs",
-        )?;
+    let pairs = crate::optional_list(
+        options.signal_pairs,
+        options.signal_pair_count,
+        fn_name,
+        "arc_options.signal_pairs",
+    )?;
+    let mut out = if let Some(raw) = pairs {
         let mut pairs = Vec::with_capacity(raw.len());
         for (idx, pair) in raw.iter().enumerate() {
             pairs.push(RtkRinexDualSignalPair {
@@ -6915,6 +6915,8 @@ unsafe fn rtk_rinex_dual_arc_options_from_c(
             options.min_common_satellites,
             options.include_prediction_time,
         )
+    } else {
+        RtkRinexDualArcOptions::gps_l1_l2_cw()
     };
     out.max_epochs = options.has_max_epochs.then_some(options.max_epochs);
     out.min_common_satellites = options.min_common_satellites;
@@ -8237,6 +8239,40 @@ mod tests {
         let error = unsafe { rtk_rinex_arc_options_from_c("test_rinex_arc_options", &options) }
             .expect_err("nonzero signal-pair count must require a pointer");
         assert_eq!(error, SidereonStatus::NullPointer);
+    }
+
+    /// NULL takes the default pairs, an empty list is refused.
+    #[test]
+    fn rinex_arc_signal_pairs_are_left_out_with_null() {
+        let mut options = std::mem::MaybeUninit::uninit();
+        let mut dual = std::mem::MaybeUninit::uninit();
+        unsafe {
+            sidereon_rtk_rinex_arc_options_init(options.as_mut_ptr());
+            sidereon_rtk_rinex_dual_arc_options_init(dual.as_mut_ptr());
+            let (mut options, mut dual) = (options.assume_init(), dual.assume_init());
+            assert_eq!(
+                rtk_rinex_arc_options_from_c("test", &options)
+                    .expect("default pairs")
+                    .signal_pairs,
+                RtkRinexArcOptions::gps_l1_c().signal_pairs
+            );
+            assert_eq!(
+                rtk_rinex_dual_arc_options_from_c("test", &dual)
+                    .expect("default pairs")
+                    .signal_pairs,
+                RtkRinexDualArcOptions::gps_l1_l2_cw().signal_pairs
+            );
+            options.signal_pairs = ptr::NonNull::dangling().as_ptr();
+            dual.signal_pairs = ptr::NonNull::dangling().as_ptr();
+            assert_eq!(
+                rtk_rinex_arc_options_from_c("test", &options).err(),
+                Some(SidereonStatus::InvalidArgument)
+            );
+            assert_eq!(
+                rtk_rinex_dual_arc_options_from_c("test", &dual).err(),
+                Some(SidereonStatus::InvalidArgument)
+            );
+        }
     }
 
     fn observable_text(bytes: &[c_char; RINEX_OBS_CODE_C_BYTES]) -> String {

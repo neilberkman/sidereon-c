@@ -19,10 +19,11 @@ pub struct SidereonStaticPositionSolution {
 pub struct SidereonStaticPositionEpoch {
     /// Single-epoch SPP fields for this receive epoch.
     pub inputs: SidereonSppInputsV2,
-    /// Optional positive measurement-weight multipliers aligned with
+    /// Positive measurement-weight multipliers, or NULL for none, aligned with
     /// inputs.base.observations.
     pub weights: *const f64,
-    /// Number of entries in weights. Zero means no caller multipliers.
+    /// Number of entries in weights: 0 with NULL, the number of observations
+    /// otherwise. An empty list (not NULL, count 0) is refused.
     pub weight_count: usize,
 }
 
@@ -51,10 +52,11 @@ pub struct SidereonStaticPositionEpochV3 {
     pub abi_version: u32,
     /// Single-epoch V3 SPP fields for this receive epoch.
     pub inputs: crate::spp::SidereonSppInputsV3,
-    /// Optional positive measurement-weight multipliers aligned with
+    /// Positive measurement-weight multipliers, or NULL for none, aligned with
     /// `inputs.base.base.observations`.
     pub weights: *const f64,
-    /// Number of entries in `weights`. Zero means no caller multipliers.
+    /// Number of entries in `weights`: 0 with NULL, the number of observations
+    /// otherwise. An empty list (not NULL, count 0) is refused.
     pub weight_count: usize,
 }
 
@@ -1671,24 +1673,37 @@ unsafe fn static_epochs_from_c(
             None,
             glonass_channels,
         )?;
-        let weights = if epoch.weight_count == 0 {
-            None
-        } else {
-            let weights = require_slice(epoch.weights, epoch.weight_count, fn_name, "weights")?;
-            if weights.len() != epoch.inputs.base.observation_count {
-                set_last_error(format!(
-                    "{fn_name}: epochs[{idx}].weight_count must match observation_count"
-                ));
-                return Err(SidereonStatus::InvalidArgument);
-            }
-            Some(weights.to_vec())
-        };
+        let weights = static_weights_from_c(
+            fn_name,
+            idx,
+            epoch.weights,
+            epoch.weight_count,
+            epoch.inputs.base.observation_count,
+        )?;
         let mut core_epoch = CoreStaticEpoch::from_solve_inputs(solve_inputs);
         core_epoch.weights = weights;
         out.push(core_epoch);
     }
     let options = shared.apply(options, &out)?;
     Ok((out, options))
+}
+
+unsafe fn static_weights_from_c(
+    fn_name: &str,
+    idx: usize,
+    weights: *const f64,
+    weight_count: usize,
+    observation_count: usize,
+) -> Result<Option<Vec<f64>>, SidereonStatus> {
+    let name = format!("epochs[{idx}].weights");
+    let weights = crate::optional_list(weights, weight_count, fn_name, &name)?;
+    if weights.is_some_and(|weights| weights.len() != observation_count) {
+        set_last_error(format!(
+            "{fn_name}: epochs[{idx}].weight_count must match observation_count"
+        ));
+        return Err(SidereonStatus::InvalidArgument);
+    }
+    Ok(weights.map(<[f64]>::to_vec))
 }
 
 unsafe fn static_epochs_v3_from_c(
@@ -1712,18 +1727,13 @@ unsafe fn static_epochs_v3_from_c(
         shared.take_policy(idx, &epoch.inputs.base.policy)?;
         let solve_inputs = crate::spp::build_spp_solve_inputs_v3(fn_name, &epoch.inputs)?;
         shared.take_models(idx, &solve_inputs)?;
-        let weights = if epoch.weight_count == 0 {
-            None
-        } else {
-            let weights = require_slice(epoch.weights, epoch.weight_count, fn_name, "weights")?;
-            if weights.len() != epoch.inputs.base.base.observation_count {
-                set_last_error(format!(
-                    "{fn_name}: epochs[{idx}].weight_count must match observation_count"
-                ));
-                return Err(SidereonStatus::InvalidArgument);
-            }
-            Some(weights.to_vec())
-        };
+        let weights = static_weights_from_c(
+            fn_name,
+            idx,
+            epoch.weights,
+            epoch.weight_count,
+            epoch.inputs.base.base.observation_count,
+        )?;
         let mut core_epoch = CoreStaticEpoch::from_solve_inputs(solve_inputs);
         core_epoch.weights = weights;
         out.push(core_epoch);
@@ -2471,6 +2481,22 @@ mod tests {
 
         let weight = 1.0;
         c_epochs[0].weights = &weight;
+        assert_eq!(c_epochs[0].weight_count, 0);
+        let status = unsafe {
+            solve_static_position_common(
+                "test_static_position_empty_weights",
+                &eph,
+                c_epochs.as_ptr(),
+                c_epochs.len(),
+                &c_options(options()),
+                &mut error,
+                &mut solution,
+            )
+        };
+        assert_eq!(status, SidereonStatus::InvalidArgument);
+        assert_eq!(error, SidereonStaticPositionErrorKind::InvalidInput);
+        assert!(solution.is_null());
+
         c_epochs[0].weight_count = 1;
         let valid_options = c_options(options());
         error = SidereonStaticPositionErrorKind::None;

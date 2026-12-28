@@ -160,9 +160,11 @@ pub struct SidereonSatelliteSelection {
     /// Constellation as `SidereonGnssSystem` when `kind == System`.
     pub system: u32,
     /// Pointer to `satellite_count` `SidereonSatelliteToken` values when
-    /// `kind == Satellites` (may be NULL when `satellite_count == 0`).
+    /// `kind == Satellites`. Not read for the other kinds.
     pub satellites: *const SidereonSatelliteToken,
-    /// Number of entries in `satellites` when `kind == Satellites`.
+    /// Number of entries in `satellites` when `kind == Satellites`: at least 1, an
+    /// empty list is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. To examine
+    /// every satellite, set `kind` to `All`.
     pub satellite_count: usize,
 }
 
@@ -969,6 +971,12 @@ unsafe fn satellite_selection_from_c(
             Ok(CoreSatelliteSelection::System(sys))
         }
         x if x == SidereonSatelliteSelectionKind::Satellites as u32 => {
+            if sel.satellite_count == 0 {
+                return Err(extra_invalid_arg(
+                    fn_name,
+                    "satellites.satellites must not be empty; set kind to All to examine every satellite",
+                ));
+            }
             let slice = require_slice(
                 sel.satellites,
                 sel.satellite_count,

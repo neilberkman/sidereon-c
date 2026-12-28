@@ -104,6 +104,19 @@ nor the default. C cannot tell a flag that was set to false from one that was le
 out, so the data of a correction that is switched off are accepted. Values beside a
 `has_` flag that is false are not looked at.
 
+## Lists that can be left out
+
+NULL with a count of 0 leaves an optional list out: no filter, the default signals,
+or no weights. A stated list has at least one entry. A pointer that is not NULL with
+a count of 0 is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`, so an empty list
+that a program computed is not taken as "all". This holds for the systems of an SP3
+merge and of the visibility functions, the signal pairs of the RINEX RTK arcs, and
+the weights of a static solve and of a TLE fit. The header says so at each field.
+
+A list of satellites that a flag or a kind switches on is refused in the same way when
+its count is 0: `satellites` of `SidereonRinexSppOptionsV3` with `satellites_enabled`,
+and of a `SidereonSatelliteSelection` for the event searches.
+
 ## Public parity routes
 
 ### CCSDS TDM

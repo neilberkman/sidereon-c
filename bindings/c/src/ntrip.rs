@@ -83,6 +83,8 @@ pub struct SidereonNtripConfig {
     pub has_credentials: bool,
     pub username: *const c_char,
     pub password: *const c_char,
+    /// Product in the User-Agent header, such as "name/1.0". NULL sends that of the
+    /// engine, which contains the engine version.
     pub user_agent_product: *const c_char,
     pub has_gga_interval_s: bool,
     pub gga_interval_s: f64,

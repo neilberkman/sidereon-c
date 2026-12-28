@@ -13429,9 +13429,9 @@ typedef struct SidereonBiasLookup {
      */
     uint32_t product_time_scale;
     /**
-     * Whether the query has a time scale (UNSUPPORTED_SCALE). The caller
-     * epoch is read on the product's scale, so it has none when the product
-     * has none.
+     * Whether the query has a time scale (UNSUPPORTED_SCALE). Without a stated
+     * scale the epoch is read on that of the product, so it has none when the
+     * product has none.
      */
     bool has_query_time_scale;
     /**
@@ -15303,11 +15303,13 @@ typedef struct SidereonSatelliteSelection {
     uint32_t system;
     /**
      * Pointer to `satellite_count` `SidereonSatelliteToken` values when
-     * `kind == Satellites` (may be NULL when `satellite_count == 0`).
+     * `kind == Satellites`. Not read for the other kinds.
      */
     const struct SidereonSatelliteToken *satellites;
     /**
-     * Number of entries in `satellites` when `kind == Satellites`.
+     * Number of entries in `satellites` when `kind == Satellites`: at least 1, an
+     * empty list is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. To examine
+     * every satellite, set `kind` to `All`.
      */
     size_t satellite_count;
 } SidereonSatelliteSelection;
@@ -16008,11 +16010,12 @@ typedef struct SidereonRtkRinexDualSignalPair {
  */
 typedef struct SidereonRtkRinexDualArcOptions {
     /**
-     * Optional array of signal pairs. A zero count uses GPS C1C/L1C + C2W/L2W.
+     * Signal pairs. NULL uses the default, GPS C1C/L1C + C2W/L2W.
      */
     const struct SidereonRtkRinexDualSignalPair *signal_pairs;
     /**
-     * Number of signal pairs.
+     * Number of signal pairs: 0 with NULL, at least 1 otherwise. An empty list
+     * (not NULL, count 0) is refused.
      */
     size_t signal_pair_count;
     /**
@@ -16433,11 +16436,12 @@ typedef struct SidereonRtkRinexSignalPair {
  */
 typedef struct SidereonRtkRinexArcOptions {
     /**
-     * Optional array of signal pairs. A zero count uses the GPS C1C/L1C default.
+     * Signal pairs. NULL uses the default, GPS C1C/L1C.
      */
     const struct SidereonRtkRinexSignalPair *signal_pairs;
     /**
-     * Number of signal pairs.
+     * Number of signal pairs: 0 with NULL, at least 1 otherwise. An empty list
+     * (not NULL, count 0) is refused.
      */
     size_t signal_pair_count;
     /**
@@ -17362,13 +17366,42 @@ typedef struct SidereonGeoidPoint {
     double longitude;
 } SidereonGeoidPoint;
 
+/**
+ * How a CODE DCB file is read. Initialize with
+ * `sidereon_code_dcb_options_init`, then state the pair, the year and the month.
+ * A structure filled with zeros reads the file in UTC, not in GPS time.
+ */
 typedef struct SidereonCodeDcbOptions {
+    /**
+     * First code of the pair the file holds, such as "P1".
+     */
     const char *obs1;
+    /**
+     * Second code of the pair, such as "C1".
+     */
     const char *obs2;
+    /**
+     * Calendar year of the product.
+     */
     int32_t year;
+    /**
+     * Month of the product, 1 to 12.
+     */
     uint8_t month;
+    /**
+     * Time scale of the product as `SidereonTimeScale`. The monthly files of CODE
+     * are in GPS time, `SIDEREON_TIME_SCALE_GPST`. Zero is
+     * `SIDEREON_TIME_SCALE_UTC`, and a lookup with a stated scale then refuses
+     * GPS time.
+     */
     uint32_t time_scale;
+    /**
+     * Whether `receiver_system` is read.
+     */
     bool has_receiver_system;
+    /**
+     * System of the receiver rows that name none, as `SidereonGnssSystem`.
+     */
     uint32_t receiver_system;
 } SidereonCodeDcbOptions;
 
@@ -18574,7 +18607,11 @@ typedef struct SidereonSppInputsV2 {
      */
     struct SidereonSppInputs base;
     /**
-     * Whether BeiDou-specific Klobuchar coefficients are supplied.
+     * Whether BeiDou-specific Klobuchar coefficients are supplied. Supplied ones
+     * are always used. Without them, a solve over a broadcast product uses the
+     * BeiDou coefficients of that product valid at reception. Where the product
+     * has none, and over any other ephemeris, the GPS coefficients are applied to
+     * BeiDou.
      */
     bool beidou_klobuchar_enabled;
     /**
@@ -26785,11 +26822,11 @@ typedef struct SidereonNavcenAssessment {
  */
 typedef struct SidereonNequickGRay {
     /**
-     * Month of the year, 1..=12.
+     * Month of the year, 1..=12, of the same UTC time.
      */
     uint8_t month;
     /**
-     * UTC time of day in hours, [0, 24].
+     * Time of day in hours, [0, 24], in UTC, not in Galileo System Time.
      */
     double utc_hours;
     /**
@@ -27022,6 +27059,10 @@ typedef struct SidereonNtripConfig {
     bool has_credentials;
     const char *username;
     const char *password;
+    /**
+     * Product in the User-Agent header, such as "name/1.0". NULL sends that of the
+     * engine, which contains the engine version.
+     */
     const char *user_agent_product;
     bool has_gga_interval_s;
     double gga_interval_s;
@@ -32464,11 +32505,13 @@ typedef struct SidereonRinexSppOptionsV3 {
     bool satellites_enabled;
     /**
      * Array of NUL-terminated satellite tokens (e.g. `"G01"`, `"E05"`) when
-     * `satellites_enabled` is true. May be NULL when `satellite_count == 0`.
+     * `satellites_enabled` is true.
      */
     const char *const *satellites;
     /**
-     * Number of entries in `satellites` when `satellites_enabled` is true.
+     * Number of entries in `satellites` when `satellites_enabled` is true: at least
+     * 1, an empty list is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. To use
+     * every satellite, set `satellites_enabled` to false.
      */
     size_t satellite_count;
 } SidereonRinexSppOptionsV3;
@@ -35995,7 +36038,9 @@ typedef struct SidereonScenarioSummary {
      */
     size_t epoch_offset_count;
     /**
-     * Deterministic FNV-1a fingerprint over output bits.
+     * Deterministic FNV-1a fingerprint over output bits. The engine version is part
+     * of the output, so another version gives another fingerprint for the same
+     * scenario.
      */
     uint64_t determinism_fingerprint;
     /**
@@ -36217,7 +36262,14 @@ typedef struct SidereonSgp4FitConfig {
      */
     bool has_velocity_weight_s;
     double velocity_weight_s;
+    /**
+     * One weight for each sample. NULL gives every sample the same weight.
+     */
     const double *weights;
+    /**
+     * Number of weights: 0 with NULL, the number of samples otherwise. An empty
+     * list (not NULL, count 0) is refused.
+     */
     size_t weight_count;
     uint32_t opsmode;
     bool has_ftol;
@@ -37031,12 +37083,13 @@ typedef struct SidereonStaticPositionEpoch {
      */
     struct SidereonSppInputsV2 inputs;
     /**
-     * Optional positive measurement-weight multipliers aligned with
+     * Positive measurement-weight multipliers, or NULL for none, aligned with
      * inputs.base.observations.
      */
     const double *weights;
     /**
-     * Number of entries in weights. Zero means no caller multipliers.
+     * Number of entries in weights: 0 with NULL, the number of observations
+     * otherwise. An empty list (not NULL, count 0) is refused.
      */
     size_t weight_count;
 } SidereonStaticPositionEpoch;
@@ -37097,12 +37150,13 @@ typedef struct SidereonStaticPositionEpochV3 {
      */
     struct SidereonSppInputsV3 inputs;
     /**
-     * Optional positive measurement-weight multipliers aligned with
+     * Positive measurement-weight multipliers, or NULL for none, aligned with
      * `inputs.base.base.observations`.
      */
     const double *weights;
     /**
-     * Number of entries in `weights`. Zero means no caller multipliers.
+     * Number of entries in `weights`: 0 with NULL, the number of observations
+     * otherwise. An empty list (not NULL, count 0) is refused.
      */
     size_t weight_count;
 } SidereonStaticPositionEpochV3;
@@ -37837,11 +37891,13 @@ typedef struct SidereonSp3MergeOptions {
      */
     double target_epoch_interval_s;
     /**
-     * Optional array of SidereonGnssSystem_* values encoded as uint32_t.
+     * SidereonGnssSystem_* values, encoded as uint32_t, of the systems to keep.
+     * NULL means no filter.
      */
     const uint32_t *systems;
     /**
-     * Number of entries in systems. Zero means no system filter.
+     * Number of entries in systems: 0 with NULL, at least 1 otherwise. An empty
+     * list (not NULL, count 0) and NULL with another count are refused.
      */
     size_t system_count;
     /**
@@ -42304,9 +42360,31 @@ enum SidereonStatus sidereon_bias_set_code_dsb_seconds(const struct SidereonBias
                                                        size_t overridden_len);
 
 /**
+ * `sidereon_bias_set_code_dsb_seconds` with the time scale of `epoch`, a
+ * SidereonTimeScale code. Nothing is converted: a scale other than that of the
+ * product, or a product without one, gives
+ * SIDEREON_BIAS_LOOKUP_STATUS_UNSUPPORTED_SCALE with both scales. An unknown
+ * code is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
+ *
+ * Safety: as for sidereon_bias_set_code_dsb_seconds.
+ */
+enum SidereonStatus sidereon_bias_set_code_dsb_seconds_in_time_scale(const struct SidereonBiasSet *set,
+                                                                     const char *sat_id,
+                                                                     const char *obs1,
+                                                                     const char *obs2,
+                                                                     struct SidereonBiasEpoch epoch,
+                                                                     uint32_t time_scale,
+                                                                     struct SidereonBiasLookup *out_lookup,
+                                                                     size_t *out_records,
+                                                                     size_t records_len,
+                                                                     size_t *out_overridden,
+                                                                     size_t overridden_len);
+
+/**
  * Look up the code OSB of `obs` for satellite `sat_id` at `epoch`, in
  * seconds. The epoch is read on the product's time scale; a product without
- * one gives SIDEREON_BIAS_LOOKUP_STATUS_UNSUPPORTED_SCALE. The outcome is
+ * one gives SIDEREON_BIAS_LOOKUP_STATUS_UNSUPPORTED_SCALE.
+ * sidereon_bias_set_code_osb_seconds_in_time_scale states the scale. The outcome is
  * written to *out_lookup; up to records_len record indices go to out_records
  * and up to overridden_len overridden record indices to out_overridden. Each
  * buffer may be NULL with a zero length; the counts in *out_lookup give the
@@ -42325,6 +42403,26 @@ enum SidereonStatus sidereon_bias_set_code_osb_seconds(const struct SidereonBias
                                                        size_t records_len,
                                                        size_t *out_overridden,
                                                        size_t overridden_len);
+
+/**
+ * `sidereon_bias_set_code_osb_seconds` with the time scale of `epoch`, a
+ * SidereonTimeScale code. Nothing is converted: a scale other than that of the
+ * product, or a product without one, gives
+ * SIDEREON_BIAS_LOOKUP_STATUS_UNSUPPORTED_SCALE with both scales. An unknown
+ * code is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
+ *
+ * Safety: as for sidereon_bias_set_code_osb_seconds.
+ */
+enum SidereonStatus sidereon_bias_set_code_osb_seconds_in_time_scale(const struct SidereonBiasSet *set,
+                                                                     const char *sat_id,
+                                                                     const char *obs,
+                                                                     struct SidereonBiasEpoch epoch,
+                                                                     uint32_t time_scale,
+                                                                     struct SidereonBiasLookup *out_lookup,
+                                                                     size_t *out_records,
+                                                                     size_t records_len,
+                                                                     size_t *out_overridden,
+                                                                     size_t overridden_len);
 
 void sidereon_bias_set_free(struct SidereonBiasSet *set);
 
@@ -42396,6 +42494,28 @@ enum SidereonStatus sidereon_bias_set_phase_osb_cycles(const struct SidereonBias
                                                        size_t records_len,
                                                        size_t *out_overridden,
                                                        size_t overridden_len);
+
+/**
+ * `sidereon_bias_set_phase_osb_cycles` with the time scale of `epoch`, a
+ * SidereonTimeScale code. Nothing is converted: a scale other than that of the
+ * product, or a product without one, gives
+ * SIDEREON_BIAS_LOOKUP_STATUS_UNSUPPORTED_SCALE with both scales. An unknown
+ * code is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
+ *
+ * Safety: as for sidereon_bias_set_phase_osb_cycles.
+ */
+enum SidereonStatus sidereon_bias_set_phase_osb_cycles_in_time_scale(const struct SidereonBiasSet *set,
+                                                                     const char *sat_id,
+                                                                     const char *obs,
+                                                                     struct SidereonBiasEpoch epoch,
+                                                                     uint32_t time_scale,
+                                                                     bool has_carrier_hz,
+                                                                     double carrier_hz,
+                                                                     struct SidereonBiasLookup *out_lookup,
+                                                                     size_t *out_records,
+                                                                     size_t records_len,
+                                                                     size_t *out_overridden,
+                                                                     size_t overridden_len);
 
 enum SidereonStatus sidereon_bias_set_record(const struct SidereonBiasSet *set,
                                              size_t index,
@@ -45588,6 +45708,15 @@ enum SidereonStatus sidereon_code_dcb_load_with_policy(const char *path,
                                                        const struct SidereonCodeDcbOptions *options,
                                                        uint32_t policy,
                                                        struct SidereonBiasSet **out);
+
+/**
+ * Fill `*out` with the start of the options of a CODE DCB file: GPS time and no
+ * receiver system. The pair is left NULL and the year and month 0; a file cannot
+ * be read before they are stated.
+ *
+ * Safety: `out` must point to writable storage for a `SidereonCodeDcbOptions`.
+ */
+enum SidereonStatus sidereon_code_dcb_options_init(struct SidereonCodeDcbOptions *out);
 
 enum SidereonStatus sidereon_code_dcb_parse(const uint8_t *bytes,
                                             size_t len,
@@ -52836,6 +52965,12 @@ double sidereon_galileo_iov_beta_y_rad(void);
 /**
  * Galileo coefficient-driven single-frequency ionospheric group delay in native units (meters).
  *
+ * The time is Galileo System Time (GST): `t_gal_s` is its second of the day and
+ * `day_of_year` its fractional day of the year. A UTC time of day is not
+ * accepted in its place: GST minus UTC is 18 s since 2017. The angles are in
+ * degrees. This is a compact model of its own; `sidereon_nequick_g_delay_m`
+ * evaluates the full NeQuick-G ray, whose time is UTC.
+ *
  * Safety: `out_delay_m` must point to one writable, aligned double that no
  * other argument aliases. A NULL argument this contract does not allow is
  * refused with SIDEREON_STATUS_NULL_POINTER rather than dereferenced; a
@@ -58299,6 +58434,9 @@ enum SidereonStatus sidereon_kalman_cv_steady_state_gains(double tracking_index,
 /**
  * Standalone GPS broadcast Klobuchar ionospheric group delay in native units (meters).
  *
+ * `t_gps_s` is the second of the day in GPS time, not in UTC. The angles are in
+ * degrees.
+ *
  * Safety: `alpha` must point to four readable doubles; `beta` must point to
  * four readable doubles; `out_delay_m` must point to one writable, aligned
  * double that no other argument aliases. A NULL argument this contract does
@@ -60389,7 +60527,7 @@ void sidereon_ntrip_bytes_free(struct SidereonNtripBytes *bytes);
 /**
  * Fill *out with the engine's defaults: the default port, protocol version and
  * no credentials. host is left NULL, and a NULL user_agent_product selects the
- * product of the engine.
+ * product of the engine, which contains the engine version.
  *
  * Safety: out must point to writable storage for a SidereonNtripConfig.
  */
@@ -72777,7 +72915,8 @@ enum SidereonStatus sidereon_scenario_simulate_json_with_sp3_and_ionex(const uin
 void sidereon_scenario_simulation_free(struct SidereonScenarioSimulation *simulation);
 
 /**
- * Copy the JSON serialization of a scenario simulation output set.
+ * Copy the JSON serialization of a scenario simulation output set. Its member
+ * `engine_version` holds the version of the engine.
  *
  * Safety: simulation must be a live handle; out must point to len bytes or
  * NULL when len is 0; out_written and out_required must point to size_t.
@@ -76642,8 +76781,9 @@ enum SidereonStatus sidereon_sp3_geometry_visibility_series(const struct Sidereo
  * product's own satellites. Delegates to sidereon_core::geometry::visible. Uses
  * the variable-length output contract documented at the top of the header.
  *
- * `systems` may be NULL with systems_len 0 to keep every constellation, or
- * point to systems_len SidereonGnssSystem codes (cast to uint32_t) to filter.
+ * `systems` is NULL with systems_len 0 to keep every constellation, or points
+ * to systems_len SidereonGnssSystem codes (cast to uint32_t) to filter. An
+ * empty list (not NULL, systems_len 0) is refused.
  *
  * Safety: sp3 must be a live handle; receiver_ecef_m must point to three
  * readable doubles; systems must point to systems_len readable uint32_t (or be

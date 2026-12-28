@@ -640,16 +640,52 @@ static void test_biases(const char *dcb_path, const char *bia_gz_path) {
                                                  NULL, 0) == SIDEREON_STATUS_OK &&
                   lookup.status == W4_PB_EDGE_CODE_OSB_G02_C1W_STATUS,
               "bias code osb absent");
+        /* The product states GPS time. The same scale gives the same values. */
+        check(sidereon_bias_set_code_osb_seconds_in_time_scale(
+                  set, "G01", "C1C", epoch, SIDEREON_TIME_SCALE_GPST, &lookup, NULL, 0, NULL, 0) ==
+                      SIDEREON_STATUS_OK &&
+                  lookup.status == SIDEREON_BIAS_LOOKUP_STATUS_AVAILABLE,
+              "bias code osb in GPST");
+        check_bits(lookup.value, W4_PB_EDGE_CODE_OSB_VALUE_BITS, "bias code osb value in GPST");
+        check(sidereon_bias_set_phase_osb_cycles_in_time_scale(
+                  set, "G01", "L1C", epoch, SIDEREON_TIME_SCALE_GPST, false, 0.0, &lookup, NULL, 0,
+                  NULL, 0) == SIDEREON_STATUS_OK,
+              "bias phase osb in GPST");
+        check_bits(lookup.value, W4_PB_EDGE_PHASE_OSB_VALUE_BITS, "bias phase osb value in GPST");
+        check(sidereon_bias_set_code_dsb_seconds_in_time_scale(
+                  set, "G01", "C1C", "C1W", epoch, SIDEREON_TIME_SCALE_GPST, &lookup, NULL, 0,
+                  NULL, 0) == SIDEREON_STATUS_OK,
+              "bias code dsb in GPST");
+        check_bits(lookup.value, W4_PB_EDGE_CODE_DSB_VALUE_BITS, "bias code dsb value in GPST");
+        /* Another scale is not converted. */
+        check(sidereon_bias_set_code_osb_seconds_in_time_scale(
+                  set, "G01", "C1C", epoch, SIDEREON_TIME_SCALE_UTC, &lookup, NULL, 0, NULL, 0) ==
+                      SIDEREON_STATUS_OK &&
+                  lookup.status == SIDEREON_BIAS_LOOKUP_STATUS_UNSUPPORTED_SCALE &&
+                  lookup.has_product_time_scale &&
+                  lookup.product_time_scale == SIDEREON_TIME_SCALE_GPST &&
+                  lookup.has_query_time_scale &&
+                  lookup.query_time_scale == SIDEREON_TIME_SCALE_UTC,
+              "bias code osb in UTC");
+        check(sidereon_bias_set_code_osb_seconds_in_time_scale(set, "G01", "C1C", epoch, 99,
+                                                               &lookup, NULL, 0, NULL, 0) ==
+                  SIDEREON_STATUS_INVALID_ARGUMENT,
+              "bias unknown time scale");
         sidereon_bias_set_free(set);
     }
 
     SidereonCodeDcbOptions opts;
-    memset(&opts, 0, sizeof(opts));
+    memset(&opts, 0xff, sizeof(opts));
+    check(sidereon_code_dcb_options_init(NULL) == SIDEREON_STATUS_NULL_POINTER &&
+              sidereon_code_dcb_options_init(&opts) == SIDEREON_STATUS_OK && opts.obs1 == NULL &&
+              opts.obs2 == NULL && opts.year == 0 && opts.month == 0 &&
+              opts.time_scale == SIDEREON_TIME_SCALE_GPST && !opts.has_receiver_system &&
+              opts.receiver_system == 0,
+          "code dcb options init");
     opts.obs1 = "P1";
     opts.obs2 = "C1";
     opts.year = 2026;
     opts.month = 6;
-    opts.time_scale = SIDEREON_TIME_SCALE_GPST;
     SidereonBiasSet *dcb = NULL;
     check(sidereon_code_dcb_load(dcb_path, &opts, &dcb) == SIDEREON_STATUS_OK && dcb != NULL,
           "code dcb load");
@@ -661,6 +697,11 @@ static void test_biases(const char *dcb_path, const char *bia_gz_path) {
                   lookup.status == W4_PB_DCB_CODE_DSB_STATUS,
               "code dcb lookup");
         check_bits(lookup.value, W4_PB_DCB_CODE_DSB_VALUE_BITS, "code dcb value");
+        check(sidereon_bias_set_code_dsb_seconds_in_time_scale(
+                  dcb, "G01", "C1W", "C1C", epoch, SIDEREON_TIME_SCALE_GPST, &lookup, NULL, 0, NULL,
+                  0) == SIDEREON_STATUS_OK &&
+                  lookup.status == SIDEREON_BIAS_LOOKUP_STATUS_AVAILABLE,
+              "code dcb lookup in GPS time");
         sidereon_bias_set_free(dcb);
     }
     SidereonBiasSet *dcb_policy = NULL;

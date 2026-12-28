@@ -984,6 +984,8 @@ mod omm;
 mod omm_array;
 mod opm;
 mod option_defaults;
+#[cfg(test)]
+mod optional_list_tests;
 mod orbit;
 mod orbit_fit;
 mod orbit_parameters;
@@ -1445,6 +1447,25 @@ unsafe fn require_slice<'a, T>(
     }
     validate_element_count::<T>(fn_name, arg_name, count)?;
     Ok(slice::from_raw_parts(ptr, count))
+}
+
+/// An optional list in which NULL means "not stated". A list that is stated has
+/// at least one entry: an empty one is refused, so that a list a caller computed
+/// is never read as "no list".
+unsafe fn optional_list<'a, T>(
+    ptr: *const T,
+    count: usize,
+    fn_name: &str,
+    arg_name: &str,
+) -> Result<Option<&'a [T]>, SidereonStatus> {
+    if count == 0 && !ptr.is_null() {
+        return Err(extra_invalid_arg(
+            fn_name,
+            format!("{arg_name} must not be empty; pass NULL to leave it out"),
+        ));
+    }
+    let list = require_slice(ptr, count, fn_name, arg_name)?;
+    Ok((!list.is_empty()).then_some(list))
 }
 
 unsafe fn require_out_array<T>(
