@@ -1080,8 +1080,7 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_continuity_selected_nodes(
                 .map_err(|error| crate::sp3::map_sp3_argument_error(FN_NAME, error)));
             return SidereonStatus::Ok;
         };
-        *verified = true;
-        selected_nodes_common(
+        let status = selected_nodes_common(
             FN_NAME,
             &continuity.nodes,
             sat_id,
@@ -1091,7 +1090,9 @@ pub unsafe extern "C" fn sidereon_sp3_merge_report_continuity_selected_nodes(
             len,
             out_written,
             out_required,
-        )
+        );
+        *verified = matches!(status, SidereonStatus::Ok);
+        status
     })
 }
 

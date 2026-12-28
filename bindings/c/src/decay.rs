@@ -343,6 +343,9 @@ pub fn map_decay_error(fn_name: &str, err: DecayError) -> SidereonStatus {
     set_last_error(crate::covariance::refused_option_text(format!(
         "{fn_name}: {err}"
     )));
+    if ut1_refusal(&err) {
+        return SidereonStatus::Ut1OutsideCoverage;
+    }
     match err {
         DecayError::InvalidConfig(_) => SidereonStatus::InvalidArgument,
         DecayError::Propagation(ref source) if crate::covariance::is_refused_option(source) => {
@@ -538,7 +541,7 @@ mod tests {
                     sidereon_core::astro::time::DegradeReason::AfterCoverage,
                 )),
                 "propagation",
-                SidereonStatus::Solve,
+                SidereonStatus::Ut1OutsideCoverage,
             ),
             (
                 DecayError::InvalidConfig("scan_step_s"),

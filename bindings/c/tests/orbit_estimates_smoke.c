@@ -656,7 +656,7 @@ static void score_product(const char *path) {
     SidereonIers2010EarthOrientationProvider *iers = NULL, *permissive_iers = NULL;
     assert(sidereon_iers2010_earth_orientation_provider_new(eop, 2, &iers) == SIDEREON_STATUS_OK);
     assert(sidereon_fit_sp3_ecef_orbit_parameters(product, iers, "G03", NULL, &fit_options,
-                                                  &sp3_fit) == SIDEREON_STATUS_INVALID_ARGUMENT);
+                                                  &sp3_fit) == SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE);
     retained_error(SIDEREON_ENGINE_ERROR_FAMILY_ORBIT_PARAMETER_FIT, "\"kind\":\"fit\"",
                    "\"fields\":{\"cause\":{\"kind\":\"frame\",\"fields\":"
                    "{\"satellite\":\"G03\",\"cause\":{\"kind\":\"ut1_outside_coverage\",\"fields\":"

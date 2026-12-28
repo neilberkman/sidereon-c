@@ -39434,6 +39434,11 @@ typedef struct SidereonRtkHeldAmbiguity {
  */
 typedef struct SidereonRtkFilterState {
     /**
+     * Version of the layout of the state, that of SidereonRtkFilterStateInfo. An update
+     * refuses a state of another version.
+     */
+    uint16_t version;
+    /**
      * Pointer to reference_count reference ambiguities.
      */
     const struct SidereonRtkFilterReference *references;

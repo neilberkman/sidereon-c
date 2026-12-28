@@ -1586,7 +1586,7 @@ impl<'a> StaticSharedSettings<'a> {
         index: usize,
         policy: &SidereonSppSolvePolicy,
     ) -> Result<(), SidereonStatus> {
-        let stated = crate::solve::solve_policy_from_c(self.fn_name, policy)?;
+        let stated = crate::solve::solve_policy_from_c(&epoch_name(self.fn_name, index), policy)?;
         let limits =
             !crate::spp::has_default_limits(policy.use_validation_options, &policy.validation);
         Self::take(
@@ -1641,9 +1641,9 @@ impl<'a> StaticSharedSettings<'a> {
         let validation = self.validation.unwrap_or(options.validation);
         let qzss_clock = self.qzss_clock.unwrap_or(options.qzss_clock);
         let troposphere_model = self.troposphere_model.unwrap_or(options.troposphere_model);
-        for epoch in epochs {
+        for (index, epoch) in epochs.iter().enumerate() {
             crate::spp::reject_unread_weather(
-                self.fn_name,
+                &epoch_name(self.fn_name, index),
                 epoch.corrections,
                 epoch.met,
                 troposphere_model,
@@ -1667,6 +1667,12 @@ fn with_start(options: CoreStaticSolveOptions, guess: Option<[f64; 4]>) -> CoreS
     options.with_start_of_first_epoch(first.as_slice())
 }
 
+/// The name of a function in the refusal of the inputs of one epoch, as in the batch
+/// solves.
+fn epoch_name(fn_name: &str, index: usize) -> String {
+    format!("{fn_name} epoch {index}")
+}
+
 unsafe fn static_epochs_from_c(
     fn_name: &str,
     epochs: *const SidereonStaticPositionEpoch,
@@ -1680,9 +1686,10 @@ unsafe fn static_epochs_from_c(
     for (idx, epoch) in raw.iter().enumerate() {
         shared.reject_robust(idx, &epoch.inputs)?;
         shared.take_policy(idx, &epoch.inputs.policy)?;
-        let glonass_channels = glonass_channels_from_c(fn_name, &epoch.inputs)?;
+        let epoch_fn = epoch_name(fn_name, idx);
+        let glonass_channels = glonass_channels_from_c(&epoch_fn, &epoch.inputs)?;
         let solve_inputs = build_spp_solve_inputs(
-            fn_name,
+            &epoch_fn,
             &epoch.inputs.base,
             beidou_klobuchar_from_c(&epoch.inputs),
             None,
@@ -1742,7 +1749,8 @@ unsafe fn static_epochs_v3_from_c(
         }
         shared.reject_robust(idx, &epoch.inputs.base)?;
         shared.take_policy(idx, &epoch.inputs.base.policy)?;
-        let solve_inputs = crate::spp::build_spp_solve_inputs_v3(fn_name, &epoch.inputs)?;
+        let solve_inputs =
+            crate::spp::build_spp_solve_inputs_v3(&epoch_name(fn_name, idx), &epoch.inputs)?;
         shared.take_models(idx, &solve_inputs)?;
         let weights = static_weights_from_c(
             fn_name,

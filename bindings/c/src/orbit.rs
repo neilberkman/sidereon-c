@@ -940,6 +940,13 @@ pub unsafe extern "C" fn sidereon_eq2rv(
         let eq = c_try!(equinoctial_from_c("sidereon_eq2rv", eq));
         match sidereon_core::astro::equinoctial::eq2rv(&eq, mu_km3_s2) {
             Ok((r, v)) => {
+                c_try!(require_room(
+                    "sidereon_eq2rv",
+                    "out_v_km_s",
+                    out_v_km_s,
+                    3,
+                    3
+                ));
                 c_try!(copy_exact_f64s(
                     "sidereon_eq2rv",
                     "out_r_km",
@@ -1011,6 +1018,13 @@ pub unsafe extern "C" fn sidereon_mee2rv(
         let mee = c_try!(modified_equinoctial_from_c("sidereon_mee2rv", mee));
         match sidereon_core::astro::equinoctial::mee2rv(&mee, mu_km3_s2) {
             Ok((r, v)) => {
+                c_try!(require_room(
+                    "sidereon_mee2rv",
+                    "out_v_km_s",
+                    out_v_km_s,
+                    3,
+                    3
+                ));
                 c_try!(copy_exact_f64s(
                     "sidereon_mee2rv",
                     "out_r_km",

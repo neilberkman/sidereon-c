@@ -1598,6 +1598,14 @@ pub unsafe extern "C" fn sidereon_track_filter_position_innovation(
             *out_report = empty_track_innovation();
             match filter.inner.position_innovation(&position, &covariance) {
                 Ok(report) => {
+                    let flat_covariance = flatten_matrix(&report.innovation_covariance);
+                    c_try!(require_room(
+                        "sidereon_track_filter_position_innovation",
+                        "innovation_covariance",
+                        innovation_covariance,
+                        innovation_covariance_len,
+                        flat_covariance.len()
+                    ));
                     c_try!(copy_exact_f64s(
                         "sidereon_track_filter_position_innovation",
                         "innovation",
@@ -1605,7 +1613,6 @@ pub unsafe extern "C" fn sidereon_track_filter_position_innovation(
                         innovation_len,
                         &report.innovation,
                     ));
-                    let flat_covariance = flatten_matrix(&report.innovation_covariance);
                     c_try!(copy_exact_f64s(
                         "sidereon_track_filter_position_innovation",
                         "innovation_covariance",
@@ -1686,6 +1693,14 @@ pub unsafe extern "C" fn sidereon_track_filter_state_innovation(
             *out_report = empty_track_innovation();
             match filter.inner.state_innovation(&state, &covariance) {
                 Ok(report) => {
+                    let flat_covariance = flatten_matrix(&report.innovation_covariance);
+                    c_try!(require_room(
+                        "sidereon_track_filter_state_innovation",
+                        "innovation_covariance",
+                        innovation_covariance,
+                        innovation_covariance_len,
+                        flat_covariance.len()
+                    ));
                     c_try!(copy_exact_f64s(
                         "sidereon_track_filter_state_innovation",
                         "innovation",
@@ -1693,7 +1708,6 @@ pub unsafe extern "C" fn sidereon_track_filter_state_innovation(
                         innovation_len,
                         &report.innovation,
                     ));
-                    let flat_covariance = flatten_matrix(&report.innovation_covariance);
                     c_try!(copy_exact_f64s(
                         "sidereon_track_filter_state_innovation",
                         "innovation_covariance",

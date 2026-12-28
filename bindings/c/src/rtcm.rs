@@ -1311,7 +1311,6 @@ pub unsafe extern "C" fn sidereon_rtcm_stream_diagnostics_departure(
             ));
             return SidereonStatus::InvalidArgument;
         };
-        *out_offset = departure.offset;
         let text = departure.departure.to_string();
         c_try!(copy_prefix_to_c(
             fn_name,
@@ -1322,6 +1321,7 @@ pub unsafe extern "C" fn sidereon_rtcm_stream_diagnostics_departure(
             out_written,
             out_required,
         ));
+        *out_offset = departure.offset;
         SidereonStatus::Ok
     })
 }
@@ -3131,14 +3131,6 @@ pub unsafe extern "C" fn sidereon_rtcm_message_text(
             RtcmMessage::Text(value) => value,
             _ => return rtcm_wrong_kind("sidereon_rtcm_message_text", "text message"),
         };
-        *out = SidereonRtcmTextMessage {
-            reference_station_id: value.reference_station_id,
-            mjd: value.mjd,
-            seconds_of_day: value.seconds_of_day,
-            character_count: value.character_count,
-            code_unit_count: value.code_units.len(),
-            trailing_bit_count: value.trailing_bits.len(),
-        };
         c_try!(copy_prefix_to_c(
             "sidereon_rtcm_message_text",
             "code_units",
@@ -3148,6 +3140,14 @@ pub unsafe extern "C" fn sidereon_rtcm_message_text(
             out_written,
             out_required
         ));
+        *out = SidereonRtcmTextMessage {
+            reference_station_id: value.reference_station_id,
+            mjd: value.mjd,
+            seconds_of_day: value.seconds_of_day,
+            character_count: value.character_count,
+            code_unit_count: value.code_units.len(),
+            trailing_bit_count: value.trailing_bits.len(),
+        };
         SidereonStatus::Ok
     })
 }
@@ -4677,7 +4677,6 @@ pub unsafe extern "C" fn sidereon_rtcm_decode_frame(
             Ok(frame) => frame,
             Err(err) => return map_rtcm_error("sidereon_rtcm_decode_frame", err),
         };
-        *out_frame_len = frame.frame_len;
         c_try!(copy_prefix_to_c(
             "sidereon_rtcm_decode_frame",
             "out_body",
@@ -4687,6 +4686,7 @@ pub unsafe extern "C" fn sidereon_rtcm_decode_frame(
             out_body_written,
             out_body_required,
         ));
+        *out_frame_len = frame.frame_len;
         SidereonStatus::Ok
     })
 }

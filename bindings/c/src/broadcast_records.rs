@@ -973,7 +973,9 @@ fn map_comparison_error(fn_name: &str, error: sidereon_core::Error) -> SidereonS
         fn_name,
         core_error_value(&error),
     );
-    extra_invalid_arg(fn_name, error)
+    let status = status_or_ut1(&error, SidereonStatus::InvalidArgument);
+    extra_invalid_arg(fn_name, error);
+    status
 }
 
 /// Return the most epochs that sidereon_broadcast_comparison_compare_window takes.

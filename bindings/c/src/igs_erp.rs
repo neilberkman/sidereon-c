@@ -117,7 +117,8 @@ pub(crate) fn map_igs_erp_error(op: &str, error: &ErpError) -> SidereonStatus {
         op,
         igs_erp_error_value(error),
     );
-    erp_error(op, error)
+    erp_error(op, error);
+    status_or_ut1(error, SidereonStatus::InvalidArgument)
 }
 
 pub(crate) fn erp_tide_policy(op: &str, restore: u8) -> Result<ErpZonalTidePolicy, SidereonStatus> {

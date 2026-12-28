@@ -1387,7 +1387,7 @@ static void test_analytic_gravity_and_scoring(const char *sp3_path) {
     expect_message("sidereon_score_orbit_with_earth_orientation: out overlaps provider");
     assert(sidereon_score_orbit_with_earth_orientation(source, reference, sats, 1, &opts_in,
                                                       stale_eop, &bad_rep) ==
-               SIDEREON_STATUS_INVALID_ARGUMENT &&
+               SIDEREON_STATUS_UT1_OUTSIDE_COVERAGE &&
            bad_rep == NULL);
     expect_error(SIDEREON_ENGINE_ERROR_FAMILY_ORBIT_SCORE, "orbit_score",
                  "sidereon_score_orbit_with_earth_orientation", "earth_orientation",

@@ -772,6 +772,7 @@ fn the_filter_follows_the_engine_over_epochs() {
             })
             .collect();
         let mut parts = SidereonRtkFilterState {
+            version: numbers.version,
             references: &reference,
             reference_count: 1,
             baseline_m: numbers.baseline_m,
@@ -790,6 +791,21 @@ fn the_filter_follows_the_engine_over_epochs() {
             SidereonStatus::Ok
         );
         let mut ends = Vec::new();
+        // An update refuses a state of another version.
+        parts.version += 1;
+        let mut newer = ptr::null_mut();
+        assert_eq!(
+            sidereon_rtk_filter_from_state(&parts, &mut newer),
+            SidereonStatus::Ok
+        );
+        let mut update = ptr::null_mut();
+        assert_eq!(
+            sidereon_rtk_filter_update(newer, &epoch, &config, &mut update),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(crate::source_positioning_tests::last_message().contains("version"));
+        sidereon_rtk_filter_free(newer);
+        parts.version -= 1;
         for filter in [filter, second] {
             let mut update = ptr::null_mut();
             assert_eq!(

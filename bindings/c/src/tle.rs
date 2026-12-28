@@ -3888,9 +3888,8 @@ pub(crate) fn map_look_angle_error(fn_name: &str, err: LookAngleError) -> Sidere
     set_last_error(format!("{fn_name}: {err}"));
     match err {
         LookAngleError::InvalidInput { .. } => SidereonStatus::InvalidArgument,
-        LookAngleError::Init(_)
-        | LookAngleError::Propagate(_)
-        | LookAngleError::FrameTransform(_) => SidereonStatus::Solve,
+        LookAngleError::Init(_) | LookAngleError::Propagate(_) => SidereonStatus::Solve,
+        LookAngleError::FrameTransform(_) => status_or_ut1(&err, SidereonStatus::Solve),
     }
 }
 
@@ -4066,8 +4065,10 @@ fn unwrap_look_batch<T>(
         .enumerate()
         .map(|(idx, arc)| {
             arc.map_err(|err| {
-                set_last_error(format!("{fn_name}: satellite {idx}: {err}"));
-                SidereonStatus::Solve
+                let text = format!("{fn_name}: satellite {idx}: {err}");
+                let status = map_look_angle_error(fn_name, err);
+                set_last_error(text);
+                status
             })
         })
         .collect()
@@ -4644,7 +4645,7 @@ mod tests {
             unsafe { sidereon_tle_batch_ground_tracks_free(batch) };
         }
 
-        // Out-of-range epoch returns Solve (matching unwrap_look_batch) without panicking.
+        // An epoch out of range is an invalid argument, as for one satellite.
         let bad_epochs = [i64::MAX];
         let mut bad_batch: *mut SidereonTleBatchGroundTracks = ptr::null_mut();
         assert_eq!(
@@ -4659,7 +4660,7 @@ mod tests {
                     &mut bad_batch,
                 )
             },
-            SidereonStatus::Solve
+            SidereonStatus::InvalidArgument
         );
         assert!(bad_batch.is_null());
 
@@ -5244,7 +5245,7 @@ mod tests {
                     &mut batch,
                 )
             },
-            SidereonStatus::Solve
+            SidereonStatus::Ut1OutsideCoverage
         );
         assert!(batch.is_null());
         let envelope = read_engine_payload();
@@ -5306,7 +5307,7 @@ mod tests {
                     &mut batch,
                 )
             },
-            SidereonStatus::Solve
+            SidereonStatus::Ut1OutsideCoverage
         );
         assert!(batch.is_null());
         let envelope = read_engine_payload();

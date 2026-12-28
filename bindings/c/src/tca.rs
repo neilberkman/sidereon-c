@@ -1760,7 +1760,8 @@ pub(crate) fn map_tca_error(fn_name: &str, err: core_tca::TcaError) -> SidereonS
     extra_invalid_arg(
         fn_name,
         crate::covariance::refused_option_text(err.to_string()),
-    )
+    );
+    status_or_ut1(&err, SidereonStatus::InvalidArgument)
 }
 
 pub(crate) fn tca_finder_options_from_c(

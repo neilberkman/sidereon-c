@@ -2461,12 +2461,6 @@ pub unsafe extern "C" fn sidereon_fusion_velocity_match_outage(
                     velocity_ecef_mps: state.velocity_ecef_mps,
                 })
                 .collect();
-            *out_trajectory = SidereonFusionVelocityMatchedTrajectory {
-                state_count: rows.len(),
-                endpoint_position_correction_ecef_m: matched.endpoint_position_correction_ecef_m,
-                endpoint_velocity_correction_ecef_mps: matched
-                    .endpoint_velocity_correction_ecef_mps,
-            };
             c_try!(copy_prefix_to_c(
                 "sidereon_fusion_velocity_match_outage",
                 "out_states",
@@ -2476,6 +2470,12 @@ pub unsafe extern "C" fn sidereon_fusion_velocity_match_outage(
                 out_written,
                 out_required,
             ));
+            *out_trajectory = SidereonFusionVelocityMatchedTrajectory {
+                state_count: rows.len(),
+                endpoint_position_correction_ecef_m: matched.endpoint_position_correction_ecef_m,
+                endpoint_velocity_correction_ecef_mps: matched
+                    .endpoint_velocity_correction_ecef_mps,
+            };
             SidereonStatus::Ok
         },
     )

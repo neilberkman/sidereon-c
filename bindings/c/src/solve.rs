@@ -1015,7 +1015,7 @@ pub unsafe extern "C" fn sidereon_solve_broadcast(
                     "sidereon_solve_broadcast",
                     crate::engine_error::spp_error_value(&err),
                 );
-                return SidereonStatus::Solve;
+                return status_or_ut1(&err, SidereonStatus::Solve);
             }
         };
         write_boxed_handle(out_solution, SidereonSppSolution { inner });
@@ -1065,12 +1065,12 @@ pub unsafe extern "C" fn sidereon_solve_broadcast_with_models(
                     FN,
                     crate::engine_error::spp_error_value(&error),
                 );
-                return SidereonStatus::Solve;
+                return status_or_ut1(&error, SidereonStatus::Solve);
             }
             Err(error) => {
                 set_last_error(format!("{FN}: {error}"));
                 crate::engine_error::RecordEngineError::record_engine_error(FN, &error);
-                return SidereonStatus::Solve;
+                return status_or_ut1(&error, SidereonStatus::Solve);
             }
         };
         write_boxed_handle(out_solution, SidereonSppSolution { inner: solution });
@@ -1401,7 +1401,7 @@ pub(crate) unsafe fn solve_with_fallback_impl(
                 None => None,
             };
             let set = sp3_products_from_c(fn_name, precise, precise_count)?;
-            let precise_inputs = fallback_inputs_from_c(inputs)?;
+            let precise_inputs = fallback_inputs_from_c(fn_name, inputs)?;
             let broadcast_inputs = match options.broadcast_inputs.as_ref() {
                 Some(other) => {
                     if other.base.base.with_geodetic != inputs.base.base.with_geodetic {
@@ -1410,7 +1410,10 @@ pub(crate) unsafe fn solve_with_fallback_impl(
                         ));
                         return Err(SidereonStatus::InvalidArgument);
                     }
-                    Some(fallback_inputs_from_c(other)?)
+                    Some(fallback_inputs_from_c(
+                        &format!("{fn_name} broadcast_inputs"),
+                        other,
+                    )?)
                 }
                 None => None,
             };
@@ -1497,15 +1500,15 @@ fn check_fallback_options(
 }
 
 unsafe fn fallback_inputs_from_c(
+    fn_name: &str,
     inputs: &SidereonSppInputsV3,
 ) -> Result<SolveInputs, SidereonStatus> {
-    const FN: &str = "sidereon_solve_with_fallback_v2";
     crate::spp::reject_non_default_solve_policy(
-        FN,
+        fn_name,
         &inputs.base.policy,
         "the inputs of the fallback solve, state it in options.policy",
     )?;
-    crate::spp::build_spp_solve_inputs_v3(FN, inputs)
+    crate::spp::build_spp_solve_inputs_v3(fn_name, inputs)
 }
 
 fn map_fallback_policy_error(fn_name: &str, err: &FallbackPolicyError) -> SidereonFallbackStatus {
@@ -3102,7 +3105,7 @@ fn map_ppp_facade_error(fn_name: &str, error: &sidereon::Error, message: String)
     match error {
         sidereon::Error::PppFloat(inner) => ppp_float_status(inner),
         sidereon::Error::PppFixed(inner) => ppp_fixed_status(inner),
-        _ => SidereonStatus::Solve,
+        _ => status_or_ut1(error, SidereonStatus::Solve),
     }
 }
 
@@ -3804,18 +3807,18 @@ fn map_rtk_static_arc_error(fn_name: &str, err: &RtkStaticArcError) -> SidereonS
 /// batch. Two that differ cannot both apply.
 fn batch_row_policy(
     fn_name: &str,
-    index: usize,
+    row_fn: &str,
     batch: &SidereonSppSolvePolicy,
     row: &SidereonSppSolvePolicy,
 ) -> Result<SolvePolicy, SidereonStatus> {
     let common = solve_policy_from_c(fn_name, batch)?;
-    let Some(stated) = crate::spp::stated_solve_policy(fn_name, row)? else {
+    let Some(stated) = crate::spp::stated_solve_policy(row_fn, row)? else {
         return Ok(common);
     };
     if stated != common && crate::spp::stated_solve_policy(fn_name, batch)?.is_some() {
         return Err(extra_invalid_arg(
-            fn_name,
-            format!("inputs[{index}] and the batch state different policies"),
+            row_fn,
+            "the row and the batch state different policies",
         ));
     }
     Ok(stated)
@@ -3852,10 +3855,11 @@ unsafe fn solve_spp_batch_impl(
         let mut epochs = Vec::with_capacity(rows.len());
         let mut row_policies = Vec::with_capacity(rows.len());
         for (index, row) in rows.iter().enumerate() {
-            row_policies.push(batch_row_policy(fn_name, index, policy, &row.policy)?);
-            let glonass = glonass_channels_from_c(fn_name, row)?;
+            let row_fn = format!("{fn_name} epoch {index}");
+            row_policies.push(batch_row_policy(fn_name, &row_fn, policy, &row.policy)?);
+            let glonass = glonass_channels_from_c(&row_fn, row)?;
             let solve_inputs = build_spp_solve_inputs(
-                fn_name,
+                &row_fn,
                 &row.base,
                 beidou_klobuchar_from_c(row),
                 robust_config_from_c(row),
@@ -3913,8 +3917,13 @@ pub(crate) unsafe fn solve_spp_batch_v3_impl(
         let mut epochs = Vec::with_capacity(rows.len());
         let mut row_policies = Vec::with_capacity(rows.len());
         for (index, row) in rows.iter().enumerate() {
-            row_policies.push(batch_row_policy(fn_name, index, policy, &row.base.policy)?);
             let row_fn = format!("{fn_name} epoch {index}");
+            row_policies.push(batch_row_policy(
+                fn_name,
+                &row_fn,
+                policy,
+                &row.base.policy,
+            )?);
             epochs.push(crate::spp::build_spp_solve_inputs_v3(&row_fn, row)?);
         }
         crate::spp::reject_unused_nequick_g_arithmetic(

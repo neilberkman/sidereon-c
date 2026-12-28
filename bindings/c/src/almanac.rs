@@ -2526,6 +2526,13 @@ unsafe fn sun_moon_epoch_batch(
         sun.extend_from_slice(&sm.sun);
         moon.extend_from_slice(&sm.moon);
     }
+    c_try!(require_room(
+        fn_name,
+        "out_moon_m",
+        args.out_moon_m,
+        args.moon_len,
+        moon.len()
+    ));
     c_try!(copy_exact_f64s(
         fn_name,
         "out_sun_m",

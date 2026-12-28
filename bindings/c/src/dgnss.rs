@@ -754,11 +754,11 @@ fn map_dgnss_policy_error(
         DgnssPolicyError::Rover(refused) => {
             crate::engine_error::RecordEngineError::record_engine_error(fn_name, &refused);
             set_last_error(format!("{fn_name}: rover solve: {refused}"));
-            SidereonStatus::Solve
+            status_or_ut1(&refused, SidereonStatus::Solve)
         }
         err => {
             set_last_error(format!("{fn_name}: {err}"));
-            SidereonStatus::Solve
+            status_or_ut1(&err, SidereonStatus::Solve)
         }
     }
 }

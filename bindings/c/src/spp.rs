@@ -3467,7 +3467,7 @@ pub unsafe extern "C" fn sidereon_rinex_spp_solution(
                 set_last_error(format!(
                     "sidereon_rinex_spp_solution: epoch {index} did not solve: {err}"
                 ));
-                SidereonStatus::Solve
+                status_or_ut1(err, SidereonStatus::Solve)
             }
         }
     })
@@ -4593,12 +4593,12 @@ where
         Err(SolvePolicyError::Solve(err)) => {
             set_last_error(format!("{fn_name}: {err}"));
             crate::engine_error::RecordEngineError::record_engine_error(fn_name, &err);
-            SidereonStatus::Solve
+            status_or_ut1(&err, SidereonStatus::Solve)
         }
         Err(err) => {
             set_last_error(format!("{fn_name}: {err}"));
             crate::engine_error::RecordEngineError::record_engine_error(fn_name, &err);
-            SidereonStatus::Solve
+            status_or_ut1(&err, SidereonStatus::Solve)
         }
     }
 }

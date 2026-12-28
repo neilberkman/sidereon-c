@@ -621,6 +621,13 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_position_velocity(
                     );
                 }
             };
+            c_try!(require_room(
+                "sidereon_reduced_orbit_position_velocity",
+                "out_vel",
+                out_vel,
+                3,
+                3
+            ));
             c_try!(copy_exact_f64s(
                 "sidereon_reduced_orbit_position_velocity",
                 "out_pos",
@@ -1539,6 +1546,13 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_piecewise_position_velocity(
                     );
                 }
             };
+            c_try!(require_room(
+                "sidereon_reduced_orbit_piecewise_position_velocity",
+                "out_vel",
+                out_vel,
+                3,
+                3
+            ));
             c_try!(copy_exact_f64s(
                 "sidereon_reduced_orbit_piecewise_position_velocity",
                 "out_pos",
@@ -1979,9 +1993,13 @@ pub(crate) fn map_reduced_orbit_source_error(
         | ReducedOrbitSourceError::Reduced(ReducedOrbitError::InvalidInput { .. }) => {
             SidereonStatus::InvalidArgument
         }
-        ReducedOrbitSourceError::Reduced(ReducedOrbitError::Ut1OutsideCoverage(_)) => {
-            SidereonStatus::Ut1OutsideCoverage
-        }
+        ReducedOrbitSourceError::Piecewise(PiecewiseOrbitError::Reduced(
+            ReducedOrbitError::InvalidInput { .. },
+        )) => SidereonStatus::InvalidArgument,
+        ReducedOrbitSourceError::Reduced(ReducedOrbitError::Ut1OutsideCoverage(_))
+        | ReducedOrbitSourceError::Piecewise(PiecewiseOrbitError::Reduced(
+            ReducedOrbitError::Ut1OutsideCoverage(_),
+        )) => SidereonStatus::Ut1OutsideCoverage,
         ReducedOrbitSourceError::TooFewSamples { .. }
         | ReducedOrbitSourceError::Reduced(_)
         | ReducedOrbitSourceError::Piecewise { .. } => SidereonStatus::Solve,

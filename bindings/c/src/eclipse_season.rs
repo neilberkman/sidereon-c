@@ -423,7 +423,7 @@ fn map_season_error(fn_name: &str, err: &SeasonError) -> SidereonStatus {
     );
     match err {
         SeasonError::InvalidInput { .. } | SeasonError::Law(_) => SidereonStatus::InvalidArgument,
-        _ => SidereonStatus::Solve,
+        _ => status_or_ut1(err, SidereonStatus::Solve),
     }
 }
 
@@ -977,23 +977,19 @@ pub unsafe extern "C" fn sidereon_constellation_seasons_item_status(
             set_last_error(format!("{OP}: index {index} out of range"));
             return SidereonStatus::InvalidArgument;
         };
-        match entry {
-            Ok(_) => {
-                *out_ok = true;
-            }
-            Err(err) => {
-                let msg = err.to_string();
-                c_try!(copy_prefix_to_c(
-                    OP,
-                    "out_error",
-                    msg.as_bytes(),
-                    out_error,
-                    len,
-                    out_written,
-                    out_required,
-                ));
-            }
+        if let Err(err) = entry {
+            let msg = err.to_string();
+            c_try!(copy_prefix_to_c(
+                OP,
+                "out_error",
+                msg.as_bytes(),
+                out_error,
+                len,
+                out_written,
+                out_required,
+            ));
         }
+        *out_ok = entry.is_ok();
         SidereonStatus::Ok
     })
 }
