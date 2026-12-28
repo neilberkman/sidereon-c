@@ -546,13 +546,13 @@ pub unsafe extern "C" fn sidereon_fde_solve_with_source(
     )
 }
 
-/// `sidereon_fde_solve_with_source` with a choice of the NeQuick-G arithmetic,
-/// a `SidereonNequickGArithmetic` code. `sidereon_fde_solve_with_source` is
-/// exact. An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`.
-/// NeQuick-G is evaluated where the ionosphere is corrected without an SBAS
-/// grid and the inputs or the navigation product state Galileo coefficients.
-/// Where the ionosphere is corrected without them, the fast code is refused
-/// with `SIDEREON_STATUS_INVALID_ARGUMENT`.
+/// `sidereon_fde_solve_with_source` with a choice of the NeQuick-G arithmetic, a
+/// `SidereonNequickGArithmetic` code. `sidereon_fde_solve_with_source` is exact. An
+/// unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is
+/// evaluated where the ionosphere is corrected without an SBAS grid, stated or of the
+/// source, and the inputs or the navigation product state Galileo coefficients. Where
+/// the ionosphere is corrected otherwise, the fast code is refused with
+/// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_fde_solve_with_source`.
 #[no_mangle]
@@ -825,13 +825,12 @@ pub unsafe extern "C" fn sidereon_robust_fde_solve_with_source(
     )
 }
 
-/// `sidereon_robust_fde_solve_with_source` with a choice of the NeQuick-G
-/// arithmetic, a `SidereonNequickGArithmetic` code.
-/// `sidereon_robust_fde_solve_with_source` is exact. An unknown code is refused
-/// with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is evaluated where the
-/// ionosphere is corrected without an SBAS grid and the inputs or the
-/// navigation product state Galileo coefficients. Where the ionosphere is
-/// corrected without them, the fast code is refused with
+/// `sidereon_robust_fde_solve_with_source` with a choice of the NeQuick-G arithmetic, a
+/// `SidereonNequickGArithmetic` code. `sidereon_robust_fde_solve_with_source` is exact.
+/// An unknown code is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. NeQuick-G is
+/// evaluated where the ionosphere is corrected without an SBAS grid, stated or of the
+/// source, and the inputs or the navigation product state Galileo coefficients. Where
+/// the ionosphere is corrected otherwise, the fast code is refused with
 /// `SIDEREON_STATUS_INVALID_ARGUMENT`.
 ///
 /// Safety: as `sidereon_robust_fde_solve_with_source`.

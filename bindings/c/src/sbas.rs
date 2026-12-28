@@ -1712,10 +1712,9 @@ pub unsafe extern "C" fn sidereon_sbas_store_has_usable_iono_grid(
 
 /// `sidereon_spp_inputs_init` for a solve with the corrections of an SBAS GEO.
 /// Writes `t_rx_j2000_s`. The ionosphere correction is on, as `sidereon_spp_inputs_init`
-/// has it: with the grid of the GEO where the inputs of the solve state it
-/// (`sidereon_sbas_store_iono_grid`), otherwise with the coefficients of the navigation
-/// product. `sidereon_sbas_store_has_usable_iono_grid` tells whether the store has a
-/// usable grid at that time. A value set afterwards applies as it is.
+/// has it: with the grid of the GEO where it is usable, otherwise with the coefficients of
+/// the navigation product. `sidereon_sbas_store_has_usable_iono_grid` tells whether the
+/// store has a usable grid at that time. A value set afterwards applies as it is.
 ///
 /// Safety: `store` must be a live handle; `geo_sat_id` must be a bounded
 /// null-terminated satellite token; `out_inputs` must point to writable storage for
@@ -2281,7 +2280,9 @@ pub unsafe extern "C" fn sidereon_sbas_velocity_selected_at_epoch_query(
 /// Solve one epoch with broadcast ephemeris corrected by the messages of an SBAS
 /// GEO. With `inputs->ionosphere` true the grid of the GEO is the ionosphere where
 /// `sidereon_sbas_store_has_usable_iono_grid` holds at the receive time; an expired
-/// or withdrawn grid is not used. `sidereon_spp_inputs_init_for_sbas` writes the
+/// or withdrawn grid is not used. The grid goes before coefficients that the inputs
+/// state; a solve over a `SidereonEphemerisSourceRef` of the same source puts stated
+/// coefficients before the grid. `sidereon_spp_inputs_init_for_sbas` writes the
 /// engine's default of that field.
 ///
 /// Safety: broadcast and store must be live handles; geo_sat_id must be a bounded

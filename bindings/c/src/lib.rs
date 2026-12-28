@@ -1099,6 +1099,8 @@ mod sbas_pl;
 mod sbas_records;
 #[cfg(test)]
 mod sbas_records_tests;
+#[cfg(test)]
+mod sbas_source_ionosphere_tests;
 mod scenario;
 mod scenario_tools;
 #[cfg(test)]

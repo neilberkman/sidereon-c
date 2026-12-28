@@ -1414,11 +1414,26 @@ pub(crate) unsafe fn solve_with_fallback_impl(
                 }
                 None => None,
             };
-            crate::spp::reject_unused_nequick_g_arithmetic(
+            // The solve on precise products takes the coefficients of the broadcast
+            // product, not the SBAS grid of a corrected one.
+            let precise_solve = (precise_count > 0).then_some((&precise_inputs, false));
+            let broadcast_solve = (broadcast_inputs.as_ref().unwrap_or(&precise_inputs), true);
+            crate::spp::reject_nequick_g_arithmetic_unless_read(
                 fn_name,
                 arithmetic,
-                source.ephemeris(),
-                std::iter::once(&precise_inputs).chain(&broadcast_inputs),
+                precise_solve
+                    .into_iter()
+                    .chain([broadcast_solve])
+                    .map(|(inputs, source_grid)| {
+                        (
+                            inputs.corrections.ionosphere,
+                            crate::spp::takes_nequick_g(
+                                source.ephemeris(),
+                                &inputs.into(),
+                                source_grid,
+                            ),
+                        )
+                    }),
             )?;
             let staleness = StalenessPolicy {
                 max_staleness_s: options.staleness.max_staleness_s,
