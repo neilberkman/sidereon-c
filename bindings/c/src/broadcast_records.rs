@@ -339,7 +339,7 @@ pub(crate) fn require_finite_time(
 /// the mean motion difference, the adot_m_s and delta_n0_dot_rad_s2 of
 /// SidereonBroadcastCnavParameters. tgd_s is subtracted from the clock; pass 0 for a
 /// clock without a group delay. sidereon_broadcast_satellite_state is the function
-/// for the other messages.
+/// for the other messages, and the only one that takes a geostationary BeiDou satellite.
 ///
 /// Safety: elements, clock and consts must point to their structs; out must be
 /// writable.

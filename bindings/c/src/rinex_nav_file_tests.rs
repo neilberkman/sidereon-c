@@ -1269,11 +1269,100 @@ fn frames_of_a_system_and_frames_for_an_area_are_read_and_built() {
         let built = new_file(4, 2);
         assert_eq!(push_values(built, file), 9);
         let written = encoded(built);
+        // Version 4.02 states the area as the subtype, not as a ninth value.
+        let text = text.replace(
+            &ionosphere_text("J02 CNVX", 9, &with_region),
+            &ionosphere_text("J02 CNVX JAPN", 9, &klobuchar),
+        );
         assert_eq!(
             written[written.find("> ION").unwrap()..],
             text[text.find("> ION").unwrap()..]
         );
         sidereon_rinex_nav_file_free(built);
         sidereon_rinex_nav_file_free(file);
+    }
+}
+
+/// Version 4.00 has no message L1NV, the frame time of GLONASS counts in the way of the
+/// version, and a file read with a frame its version lacks is written as it was.
+#[test]
+fn values_go_into_a_version_as_it_states_them() {
+    unsafe {
+        let offset = |marker: &str| {
+            format!(
+                "> STO {marker}\n    2025 09 01 00 00 00 {:<18} {:<18} {:<18}\n{}",
+                "IRGP",
+                "",
+                "UTC(NPLI)",
+                row(&[173_500.0, -8.0e-8, 0.0, 0.0])
+            )
+        };
+        let text = version_4(&offset("I10 L1NV"));
+        let file = parse(&text);
+        let mut frame = MaybeUninit::uninit();
+        assert_eq!(
+            sidereon_rinex_nav_file_system_time_offset(file, 0, frame.as_mut_ptr()),
+            SidereonStatus::Ok
+        );
+        let frame = frame.assume_init();
+        sidereon_rinex_nav_file_free(file);
+        let push = sidereon_rinex_nav_file_push_system_time_offset;
+        let message = pushed((4, 0), push, &frame).unwrap_err();
+        assert!(message.contains("L1NV"), "{message}");
+        assert!(pushed((4, 2), push, &frame).is_ok());
+
+        // The same frame in a file that says 4.00 is a departure and no error.
+        let older = text.replacen("4.02", "4.00", 1);
+        let file = parse(&older);
+        assert_eq!((*file).inner.entries.len(), 1);
+        assert_eq!(encoded(file), older);
+        sidereon_rinex_nav_file_free(file);
+
+        let read = sidereon_rinex_nav_file_glonass_record;
+        let push = sidereon_rinex_nav_file_push_glonass_record;
+        let mut record = first_record(
+            "nav/BRDC00GOP_R_20210010000_01D_MN.rnx",
+            SidereonGnssSystem::Glonass,
+            read,
+        );
+        // Fields that version 2.11 has no place for.
+        record.has_status_flags = false;
+        record.has_l1_l2_group_delay_field_s = false;
+        record.has_urai = false;
+        record.has_health_flags = false;
+        // From the Friday of the file to the Wednesday before it.
+        let days = 2.0 * 86_400.0;
+        record.toe_utc_j2000_s -= days;
+        record.epoch_utc_j2000_s -= days;
+        let day_s = (record.epoch_utc_j2000_s + 43_200.0).rem_euclid(86_400.0);
+        let shift = 41_400.0 - day_s;
+        record.toe_utc_j2000_s += shift;
+        record.epoch_utc_j2000_s += shift;
+        (record.has_message_frame_time_s, record.message_frame_time_s) = (true, 300_600.0);
+        let glonass = |major, record: &SidereonGlonassRecord| {
+            let file = new_file(major, if major == 2 { 11 } else { 4 });
+            if major == 2 {
+                let mut stated = header(file);
+                stated.file_type = u32::from('G');
+                assert_eq!(
+                    sidereon_rinex_nav_file_set_header(file, &stated),
+                    SidereonStatus::Ok,
+                    "{}",
+                    last()
+                );
+            }
+            assert_eq!(push(file, record), SidereonStatus::Ok, "{}", last());
+            let again = parse(&encoded(file));
+            let mut out = MaybeUninit::uninit();
+            assert_eq!(read(again, 0, out.as_mut_ptr()), SidereonStatus::Ok);
+            sidereon_rinex_nav_file_free(again);
+            sidereon_rinex_nav_file_free(file);
+            out.assume_init()
+        };
+        let second = glonass(2, &record);
+        assert_eq!(second.message_frame_time_s, 41_400.0);
+        // The record read from version 2 is one of that version.
+        assert_eq!(glonass(2, &second).message_frame_time_s, 41_400.0);
+        assert_eq!(glonass(3, &record).message_frame_time_s, 300_600.0);
     }
 }
