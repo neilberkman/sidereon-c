@@ -94,6 +94,7 @@
 - `sidereon_last_propagation_ut1_degraded`: whether the last propagation, force or fit of the thread used UT1 from outside the table.
 - `sidereon_state_propagation_derivative`, `sidereon_dense_output_eval` and `sidereon_dense_output_segments`: the derivative of a state under a force model, and the state and the steps of a continuous output.
 - `sidereon_orbit_source_steps_from_sp3` and `sidereon_orbit_source_steps_from_tle`: the positions that a reduced orbit is fitted to, with the reason for each step without one.
+- `sidereon_signal_replica_with_limit`: a code replica with a stated limit on its samples.
 - `sidereon_find_sun_elevation_crossings`: sunrise, sunset and the ends of a twilight over a station.
 - A mode for times outside the UT1 table, and a report of its use, for the Sun, the Moon and the planets: `sidereon_sun_az_el_with_validity`, `sidereon_moon_az_el_with_validity`, `sidereon_moon_illumination_with_validity`, `sidereon_find_moon_elevation_crossings_with_validity`, `sidereon_find_moon_transits_with_validity`, `sidereon_almanac_meridian_transits_with_validity`, `sidereon_observe_with_validity` and `sidereon_observe_spk_body_with_validity`. The functions without the suffix keep refusing such times.
 - `sidereon_with_ut1_validity`: a computation of the caller at time scales with a UT1 from outside the table.

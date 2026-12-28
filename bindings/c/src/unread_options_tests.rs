@@ -265,6 +265,36 @@ fn replica_count_beyond_memory() {
             sidereon_signal_replica(1, &options, ptr::null_mut(), 0, &mut written, &mut required);
         assert_eq!(status, SidereonStatus::InvalidArgument);
         assert_eq!((written, required), (0, 0));
+
+        // The limit can be stated.
+        options.num_samples = 100;
+        let mut chips = [7; 100];
+        let mut limited = |limit| {
+            chips = [7; 100];
+            let status = sidereon_signal_replica_with_limit(
+                1,
+                &options,
+                limit,
+                chips.as_mut_ptr(),
+                100,
+                &mut written,
+                &mut required,
+            );
+            (status, chips, written, required)
+        };
+        let (status, chips, written, required) = limited(99);
+        assert_eq!(status, SidereonStatus::InvalidArgument);
+        assert!(last_error().contains("num_samples"));
+        assert_eq!((chips, written, required), ([7; 100], 0, 0));
+        let (status, chips, written, required) = limited(100);
+        assert_eq!((status, written, required), (SidereonStatus::Ok, 100, 100));
+        let core = sidereon_core::signal::ReplicaOptions::new(
+            options.sample_rate_hz,
+            100,
+            options.code_phase_chips,
+            options.code_doppler_hz,
+        );
+        assert_eq!(chips[..], sidereon_core::signal::replica(1, core).unwrap());
     }
 }
 
