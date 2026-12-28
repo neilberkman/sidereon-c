@@ -7090,6 +7090,45 @@ pub unsafe extern "C" fn sidereon_galileo_nequick_g_native(
     )
 }
 
+/// Effective ionisation level that the Galileo broadcast coefficients give at a modified
+/// dip latitude in degrees: ai0 + ai1 mu + ai2 mu^2, kept from 0 to 400. Three zeros give
+/// 63.7.
+///
+/// Safety: out_level is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_galileo_effective_ionisation_level(
+    ai0: f64,
+    ai1: f64,
+    ai2: f64,
+    modified_dip_latitude_deg: f64,
+    out_level: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_galileo_effective_ionisation_level";
+    clear_outputs!([out_level], []);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_level, OP, "out_level"));
+        for (value, name) in [
+            (ai0, "ai0"),
+            (ai1, "ai1"),
+            (ai2, "ai2"),
+            (modified_dip_latitude_deg, "modified_dip_latitude_deg"),
+        ] {
+            if !value.is_finite() {
+                return extra_invalid_arg(OP, format!("{name} is not finite"));
+            }
+        }
+        let level = sidereon_core::atmosphere::ionosphere::galileo_effective_ionisation_level(
+            &GalileoNequickCoeffs { ai0, ai1, ai2 },
+            modified_dip_latitude_deg,
+        );
+        if !level.is_finite() {
+            return extra_invalid_arg(OP, "the level is not finite");
+        }
+        *out = level;
+        SidereonStatus::Ok
+    })
+}
+
 /// Receiver/satellite ray geometry and epoch for a full NeQuick-G evaluation.
 #[repr(C)]
 #[derive(Clone, Copy)]

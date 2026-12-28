@@ -358,60 +358,91 @@ pub unsafe extern "C" fn sidereon_sidereal_periodicity_strength(
         [out_written, out_required; out => len],
         [series => count, candidate_periods_s => candidate_count]
     );
-    engine_error_operation_boundary(
+    periodicity_strength(
         "sidereon_sidereal_periodicity_strength",
-        SidereonStatus::Panic,
-        || {
-            c_try!(init_copy_counts(
-                "sidereon_sidereal_periodicity_strength",
-                out_written,
-                out_required
-            ));
-            let series = c_try!(require_slice(
-                series,
-                count,
-                "sidereon_sidereal_periodicity_strength",
-                "series"
-            ));
-            let raw_periods = c_try!(require_slice(
-                candidate_periods_s,
-                candidate_count,
-                "sidereon_sidereal_periodicity_strength",
-                "candidate_periods_s"
-            ));
-            let mut periods = Vec::with_capacity(raw_periods.len());
-            for &period_s in raw_periods {
-                periods.push(c_try!(duration_from_seconds(
-                    "sidereon_sidereal_periodicity_strength",
-                    "candidate_periods_s",
-                    period_s,
-                )));
-            }
-            let scores = match sidereon_core::sidereal::periodicity_strength(series, &periods) {
-                Ok(scores) => scores,
-                Err(err) => {
-                    return map_sidereal_error("sidereon_sidereal_periodicity_strength", err);
-                }
-            };
-            let values: Vec<SidereonSiderealPeriodicityStrength> = scores
-                .into_iter()
-                .map(|(period, strength)| SidereonSiderealPeriodicityStrength {
-                    period_s: period.as_seconds(),
-                    strength,
-                })
-                .collect();
-            c_try!(copy_prefix_to_c(
-                "sidereon_sidereal_periodicity_strength",
-                "out",
-                &values,
-                out,
-                len,
-                out_written,
-                out_required,
-            ));
-            SidereonStatus::Ok
-        },
+        (series, count),
+        (candidate_periods_s, candidate_count),
+        1.0,
+        (out, len, out_written, out_required),
     )
+}
+
+/// Score repeating components at candidate periods for samples of a stated interval.
+/// Only the phase bins that hold samples take memory, however long a period is. Output uses
+/// the variable-length contract documented in the header.
+///
+/// Safety: series and candidate_periods_s point to their counts; out may be
+/// NULL only when len is zero; out_written and out_required are writable.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_sidereal_periodicity_strength_with_sample_interval(
+    series: *const f64,
+    count: usize,
+    candidate_periods_s: *const f64,
+    candidate_count: usize,
+    sample_interval_s: f64,
+    out: *mut SidereonSiderealPeriodicityStrength,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    clear_outputs!(
+        [out_written, out_required; out => len],
+        [series => count, candidate_periods_s => candidate_count]
+    );
+    periodicity_strength(
+        "sidereon_sidereal_periodicity_strength_with_sample_interval",
+        (series, count),
+        (candidate_periods_s, candidate_count),
+        sample_interval_s,
+        (out, len, out_written, out_required),
+    )
+}
+
+unsafe fn periodicity_strength(
+    op: &str,
+    (series, count): (*const f64, usize),
+    (periods, period_count): (*const f64, usize),
+    sample_interval_s: f64,
+    (out, len, out_written, out_required): (
+        *mut SidereonSiderealPeriodicityStrength,
+        usize,
+        *mut usize,
+        *mut usize,
+    ),
+) -> SidereonStatus {
+    engine_error_operation_boundary(op, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(op, out_written, out_required));
+        let series = c_try!(require_slice(series, count, op, "series"));
+        let periods = c_try!(c_try!(require_slice(
+            periods,
+            period_count,
+            op,
+            "candidate_periods_s"
+        ))
+        .iter()
+        .map(|&period_s| duration_from_seconds(op, "candidate_periods_s", period_s))
+        .collect::<Result<Vec<_>, _>>());
+        let interval = c_try!(duration_from_seconds(
+            op,
+            "sample_interval_s",
+            sample_interval_s
+        ));
+        let scores = c_try!(
+            sidereon_core::sidereal::periodicity_strength_with_sample_interval(
+                series, &periods, interval
+            )
+            .map_err(|error| map_sidereal_error(op, error))
+        );
+        let values: Vec<_> = scores
+            .into_iter()
+            .map(|(period, strength)| SidereonSiderealPeriodicityStrength {
+                period_s: period.as_seconds(),
+                strength,
+            })
+            .collect();
+        crate::geometry_source::write_list(op, &values, out, len, out_written, out_required)
+    })
 }
 
 unsafe fn sidereal_output_f64(

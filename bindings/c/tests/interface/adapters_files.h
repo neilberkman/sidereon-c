@@ -158,7 +158,47 @@ static void nmea_read(Case *self) {
 }
 
 static void nmea_write_gga(Case *self) {
-    case_unsupported(self, "GGA sentence with a stated altitude and geoid separation");
+    const char *talker = need_text(self, self->input, "talker");
+    int64_t satellites = 0;
+    struct SidereonNmeaGgaFields gga = {.has_quality = true, .quality = 1};
+    struct SidereonNmeaFix *fix = &gga.fix;
+    fix->has_time = true;
+    fix->has_position = true;
+    fix->coordinate_decimals = 4;
+    fix->has_satellites_used = true;
+    fix->has_hdop = true;
+    fix->has_altitude_msl_m = true;
+    fix->has_geoid_separation_m = true;
+    if (talker == NULL ||
+        !need_double(self, self->input, "second_of_day", &fix->utc_seconds_of_day) ||
+        !need_double(self, self->input, "latitude_deg", &fix->latitude_deg) ||
+        !need_double(self, self->input, "longitude_deg", &fix->longitude_deg) ||
+        !need_integer(self, self->input, "satellites_used", &satellites) ||
+        !need_double(self, self->input, "hdop", &fix->hdop) ||
+        !need_double(self, self->input, "altitude_m", &fix->altitude_msl_m) ||
+        !need_double(self, self->input, "geoid_separation_m", &fix->geoid_separation_m)) {
+        return;
+    }
+    if (strlen(talker) >= sizeof gga.talker || satellites < 0 || satellites > UINT8_MAX) {
+        json_die("%s: the talker or the number of satellites does not fit", self->id);
+    }
+    memcpy(gga.talker, talker, strlen(talker) + 1);
+    fix->satellites_used = (uint8_t)satellites;
+
+    char sentence[128] = {0};
+    size_t written = 0;
+    size_t required = 0;
+    enum SidereonStatus status = sidereon_nmea_write_gga_fields(
+        &gga, (uint8_t *)sentence, sizeof sentence - 1, &written, &required);
+    if (status != SIDEREON_STATUS_OK) {
+        refuse_recorded(self, status, "invalid_input");
+        return;
+    }
+    if (written < 2 || strcmp(sentence + written - 2, "\r\n") != 0) {
+        json_die("%s: the sentence has no line end", self->id);
+    }
+    sentence[written - 2] = 0;
+    case_value(self, "sentence", json_of_text(sentence));
 }
 
 static size_t hex_bytes(Case *self, const char *text, uint8_t *out, size_t size) {

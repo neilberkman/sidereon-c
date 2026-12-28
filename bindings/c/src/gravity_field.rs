@@ -17,7 +17,7 @@ pub struct SidereonIcgemGravityField {
 
 /// Owned spherical harmonic gravity. Release with sidereon_spherical_harmonic_gravity_free.
 pub struct SidereonSphericalHarmonicGravity {
-    inner: Arc<SphericalHarmonicGravity>,
+    pub(crate) inner: Arc<SphericalHarmonicGravity>,
 }
 
 fn icgem_error_value(error: &IcgemError) -> serde_json::Value {

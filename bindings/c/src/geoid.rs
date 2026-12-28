@@ -278,6 +278,62 @@ pub unsafe extern "C" fn sidereon_ellipsoidal_height_m(
     )
 }
 
+/// Height above mean sea level in metres from a height above the ellipsoid and a position
+/// in radians, with the coarse built-in grid. sidereon_orthometric_height_m takes the finer
+/// one.
+///
+/// Safety: out_height_m is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_coarse_orthometric_height_m(
+    ellipsoidal_height_m: f64,
+    lat_rad: f64,
+    lon_rad: f64,
+    out_height_m: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_coarse_orthometric_height_m";
+    clear_outputs!([out_height_m], []);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_height_m, OP, "out_height_m"));
+        *out = c_try!(checked_geoid_value(
+            OP,
+            sidereon_core::geoid::coarse_orthometric_height_m(
+                ellipsoidal_height_m,
+                lat_rad,
+                lon_rad
+            )
+        ));
+        SidereonStatus::Ok
+    })
+}
+
+/// Height above the ellipsoid in metres from a height above mean sea level and a position
+/// in radians, with the coarse built-in grid. sidereon_ellipsoidal_height_m takes the finer
+/// one.
+///
+/// Safety: out_height_m is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_coarse_ellipsoidal_height_m(
+    orthometric_height_m: f64,
+    lat_rad: f64,
+    lon_rad: f64,
+    out_height_m: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_coarse_ellipsoidal_height_m";
+    clear_outputs!([out_height_m], []);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_height_m, OP, "out_height_m"));
+        *out = c_try!(checked_geoid_value(
+            OP,
+            sidereon_core::geoid::coarse_ellipsoidal_height_m(
+                orthometric_height_m,
+                lat_rad,
+                lon_rad
+            )
+        ));
+        SidereonStatus::Ok
+    })
+}
+
 /// Parse a geoid grid from the documented whitespace text format. On success
 /// writes a newly owned handle to *out_grid. Delegates to
 /// sidereon_core::geoid::GeoidGrid::from_text.
@@ -2209,6 +2265,109 @@ pub unsafe extern "C" fn sidereon_geoid_grid_from_isg(
     const OP: &str = "sidereon_geoid_grid_from_isg";
     geoid_construct(OP, out, || {
         Ok(GeoidGrid::from_isg(require_slice(data, len, OP, "data")?))
+    })
+}
+
+/// Extent and spacing of a geoid grid. Angles are in degrees.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonGeoidGridInfo {
+    /// Number of rows, from south to north.
+    pub n_lat: usize,
+    /// Number of columns, from west to east.
+    pub n_lon: usize,
+    /// Difference of latitude between two rows.
+    pub dlat_deg: f64,
+    /// Difference of longitude between two columns.
+    pub dlon_deg: f64,
+    /// Stated southern origin: the first row, or the southern edge of its cells.
+    pub lat_min_deg: f64,
+    /// Stated western origin: the first column, or the western edge of its cells.
+    pub lon_min_deg: f64,
+    /// Latitude of the samples of the first row.
+    pub node_lat_min_deg: f64,
+    /// Longitude of the samples of the first column.
+    pub node_lon_min_deg: f64,
+    /// Latitude of the samples of the last row.
+    pub node_lat_max_deg: f64,
+    /// Longitude of the samples of the last column.
+    pub node_lon_max_deg: f64,
+    /// SidereonGeoidGridRegistration code.
+    pub registration: u32,
+    /// Number of samples without a value.
+    pub nodata_count: usize,
+}
+
+/// Get the extent and the spacing of a geoid grid.
+///
+/// Safety: grid is live; out is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geoid_grid_info(
+    grid: *const SidereonGeoidGrid,
+    out: *mut SidereonGeoidGridInfo,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geoid_grid_info";
+    clear_outputs!([out], [grid]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let grid = &c_try!(require_ref(grid, OP, "grid")).inner;
+        let registration = match grid.registration() {
+            GridRegistration::NodeCentered => 0,
+            GridRegistration::CellCentered => 1,
+            _ => return extra_invalid_arg(OP, "the grid has a registration without a code"),
+        };
+        *out = SidereonGeoidGridInfo {
+            n_lat: grid.n_lat(),
+            n_lon: grid.n_lon(),
+            dlat_deg: grid.dlat_deg(),
+            dlon_deg: grid.dlon_deg(),
+            lat_min_deg: grid.lat_min_deg(),
+            lon_min_deg: grid.lon_min_deg(),
+            node_lat_min_deg: grid.node_lat_min_deg(),
+            node_lon_min_deg: grid.node_lon_min_deg(),
+            node_lat_max_deg: grid.node_lat_max_deg(),
+            node_lon_max_deg: grid.node_lon_max_deg(),
+            registration,
+            nodata_count: grid.nodata_count(),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Get one sample of a geoid grid in metres. Rows go from south to north and columns from
+/// west to east. `*out_present` is false for a sample without a value; a row or a column
+/// outside the grid is refused.
+///
+/// Safety: grid is live; out_present and out_undulation_m are writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geoid_grid_sample(
+    grid: *const SidereonGeoidGrid,
+    row: usize,
+    column: usize,
+    out_present: *mut bool,
+    out_undulation_m: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geoid_grid_sample";
+    clear_outputs!([out_present, out_undulation_m], [grid]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let present = c_try!(require_out(out_present, OP, "out_present"));
+        let out = c_try!(require_out(out_undulation_m, OP, "out_undulation_m"));
+        let grid = &c_try!(require_ref(grid, OP, "grid")).inner;
+        if row >= grid.n_lat() || column >= grid.n_lon() {
+            return extra_invalid_arg(
+                OP,
+                format!(
+                    "row {row}, column {column} is outside a grid of {} rows and {} columns",
+                    grid.n_lat(),
+                    grid.n_lon()
+                ),
+            );
+        }
+        if let Some(value) = grid.sample_m(row, column) {
+            *present = true;
+            *out = value;
+        }
+        SidereonStatus::Ok
     })
 }
 

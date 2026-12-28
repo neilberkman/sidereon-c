@@ -845,7 +845,7 @@ unsafe fn ntrip_config_from_c(
     Ok(o)
 }
 
-fn ntrip_gga_position_from_c(
+pub(crate) fn ntrip_gga_position_from_c(
     position: &SidereonNtripGgaPosition,
 ) -> sidereon_core::ntrip::GgaPosition {
     sidereon_core::ntrip::GgaPosition {
@@ -974,7 +974,7 @@ fn ntrip_stream_to_c(stream: &sidereon_core::ntrip::StrRecord) -> SidereonNtripS
     }
 }
 
-fn map_ntrip_error(fn_name: &str, err: sidereon_core::Error) -> SidereonStatus {
+pub(crate) fn map_ntrip_error(fn_name: &str, err: sidereon_core::Error) -> SidereonStatus {
     set_last_error(format!("{fn_name}: {err}"));
     SidereonStatus::InvalidArgument
 }
@@ -1063,7 +1063,7 @@ fn ntrip_rejection_detail(rejection: &sidereon_core::ntrip::NtripRejection) -> V
     }
 }
 
-fn ntrip_auth_to_c(auth: &sidereon_core::ntrip::StrAuth) -> u32 {
+pub(crate) fn ntrip_auth_to_c(auth: &sidereon_core::ntrip::StrAuth) -> u32 {
     match auth {
         sidereon_core::ntrip::StrAuth::None => SidereonNtripSourcetableAuth::None as u32,
         sidereon_core::ntrip::StrAuth::Basic => SidereonNtripSourcetableAuth::Basic as u32,
@@ -1079,6 +1079,13 @@ fn ntrip_field_u8(field: &sidereon_core::ntrip::Field<u8>) -> (bool, u8) {
         .map_or((false, 0), |value| (true, value))
 }
 
+pub(crate) fn ntrip_field_u16(field: &sidereon_core::ntrip::Field<u16>) -> (bool, u16) {
+    field
+        .value()
+        .copied()
+        .map_or((false, 0), |value| (true, value))
+}
+
 fn ntrip_field_u32(field: &sidereon_core::ntrip::Field<u32>) -> (bool, u32) {
     field
         .value()
@@ -1086,14 +1093,14 @@ fn ntrip_field_u32(field: &sidereon_core::ntrip::Field<u32>) -> (bool, u32) {
         .map_or((false, 0), |value| (true, value))
 }
 
-fn ntrip_field_f64(field: &sidereon_core::ntrip::Field<f64>) -> (bool, f64) {
+pub(crate) fn ntrip_field_f64(field: &sidereon_core::ntrip::Field<f64>) -> (bool, f64) {
     field
         .value()
         .copied()
         .map_or((false, 0.0), |value| (true, value))
 }
 
-fn ntrip_field_bool(field: &sidereon_core::ntrip::Field<bool>) -> (bool, bool) {
+pub(crate) fn ntrip_field_bool(field: &sidereon_core::ntrip::Field<bool>) -> (bool, bool) {
     field
         .value()
         .copied()

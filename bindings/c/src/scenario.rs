@@ -796,7 +796,7 @@ fn scenario_terms_to_c(
     rows
 }
 
-unsafe fn init_scenario_output(
+pub(crate) unsafe fn init_scenario_output(
     fn_name: &str,
     out_simulation: *mut *mut SidereonScenarioSimulation,
 ) -> Result<(), SidereonStatus> {
@@ -805,7 +805,7 @@ unsafe fn init_scenario_output(
     Ok(())
 }
 
-unsafe fn scenario_from_json(
+pub(crate) unsafe fn scenario_from_json(
     fn_name: &str,
     data: *const u8,
     len: usize,
@@ -824,7 +824,7 @@ unsafe fn scenario_from_json(
 ///
 /// # Safety
 /// `out_simulation` must point to writable handle-pointer storage.
-unsafe fn write_scenario_simulation(
+pub(crate) unsafe fn write_scenario_simulation(
     fn_name: &str,
     out_simulation: *mut *mut SidereonScenarioSimulation,
     inner: sidereon_core::scenario::SyntheticObservationSet,
@@ -868,7 +868,7 @@ fn scenario_constellation_identity(
     }
 }
 
-fn scenario_ionex_identity(
+pub(crate) fn scenario_ionex_identity(
     fn_name: &str,
     scenario: &sidereon_core::scenario::Scenario,
 ) -> Result<sidereon_core::scenario::ScenarioExternalProduct, SidereonStatus> {
@@ -910,7 +910,7 @@ where
     }
 }
 
-fn map_scenario_error(
+pub(crate) fn map_scenario_error(
     fn_name: &str,
     err: sidereon_core::scenario::ScenarioError,
 ) -> SidereonStatus {

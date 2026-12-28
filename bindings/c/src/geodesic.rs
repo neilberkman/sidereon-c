@@ -273,6 +273,65 @@ pub unsafe extern "C" fn sidereon_geodesic_ellipsoid_free(
     free_boxed(ellipsoid);
 }
 
+/// Shape of an ellipsoid of revolution.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonGeodesicEllipsoidProperties {
+    /// Radius of the equator, metres.
+    pub equatorial_radius_m: f64,
+    /// Distance from the centre to a pole, metres.
+    pub polar_radius_m: f64,
+    /// Flattening: 1 minus the polar over the equatorial radius.
+    pub flattening: f64,
+    /// Area of the surface, square metres.
+    pub total_area_m2: f64,
+}
+
+/// Get the radii, the flattening and the surface area of an ellipsoid. NULL selects WGS84.
+///
+/// Safety: ellipsoid is NULL or live; out is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_ellipsoid_properties(
+    ellipsoid: *const SidereonGeodesicEllipsoid,
+    out: *mut SidereonGeodesicEllipsoidProperties,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geodesic_ellipsoid_properties";
+    clear_outputs!([out], [ellipsoid]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let ellipsoid = selected_ellipsoid(ellipsoid.as_ref());
+        *out = SidereonGeodesicEllipsoidProperties {
+            equatorial_radius_m: ellipsoid.equatorial_radius_m(),
+            polar_radius_m: ellipsoid.polar_radius_m(),
+            flattening: ellipsoid.flattening(),
+            total_area_m2: ellipsoid.total_area_m2(),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+/// Create the GRS80 ellipsoid.
+///
+/// Safety: out points to handle storage. Release the handle with
+/// sidereon_geodesic_ellipsoid_free.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geodesic_ellipsoid_grs80(
+    out: *mut *mut SidereonGeodesicEllipsoid,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geodesic_ellipsoid_grs80";
+    clear_outputs!([out], []);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        write_boxed_handle(
+            out,
+            SidereonGeodesicEllipsoid {
+                inner: GeodesicEllipsoid::grs80(),
+            },
+        );
+        SidereonStatus::Ok
+    })
+}
+
 fn selected_ellipsoid(ellipsoid: Option<&SidereonGeodesicEllipsoid>) -> GeodesicEllipsoid {
     ellipsoid.map_or_else(GeodesicEllipsoid::wgs84, |value| value.inner)
 }

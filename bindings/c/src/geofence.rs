@@ -680,6 +680,168 @@ unsafe fn geofence_estimates_from_c(
     Ok(parsed)
 }
 
+/// Number of edges of a fence, which is that of its vertices.
+///
+/// Safety: fence is live; out_count is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geofence_edge_count(
+    fence: *const SidereonGeofence,
+    out_count: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geofence_edge_count";
+    clear_outputs!([out_count], [fence]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_count, OP, "out_count"));
+        *out = c_try!(require_ref(fence, OP, "fence")).inner.edge_count();
+        SidereonStatus::Ok
+    })
+}
+
+/// List the vertices of a fence. Output uses the variable-length contract documented in
+/// the header.
+///
+/// Safety: fence is live; out points to len positions or is NULL when len is 0; out_written
+/// and out_required are writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geofence_vertices(
+    fence: *const SidereonGeofence,
+    out: *mut SidereonGeodetic,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geofence_vertices";
+    clear_outputs!([out_written, out_required; out => len], [fence]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(OP, out_written, out_required));
+        let rows: Vec<_> = c_try!(require_ref(fence, OP, "fence"))
+            .inner
+            .vertices()
+            .iter()
+            .map(|vertex| SidereonGeodetic {
+                lat_rad: vertex.lat_rad,
+                lon_rad: vertex.lon_rad,
+                height_m: vertex.height_m,
+            })
+            .collect();
+        crate::geometry_source::write_list(OP, &rows, out, len, out_written, out_required)
+    })
+}
+
+/// Say whether sidereon_geofence_distance_planar_fast has a value at a position: the fence
+/// and the position have to lie in a small region.
+///
+/// Safety: fence is live; out is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geofence_planar_fast_path_applies(
+    fence: *const SidereonGeofence,
+    position: SidereonGeodetic,
+    out: *mut bool,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geofence_planar_fast_path_applies";
+    clear_outputs!([out], [fence]);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let fence = c_try!(require_ref(fence, OP, "fence"));
+        let position = c_try!(geodetic_to_wgs84(OP, "position", position));
+        *out = fence.inner.planar_fast_path_applies(position);
+        SidereonStatus::Ok
+    })
+}
+
+/// Signed distance to the boundary in metres from a plane at the fence, with straight lines
+/// between the vertices, positive inside. sidereon_geofence_distance_to_boundary follows
+/// the geodesic edges. `*out_present` is false where the plane does not apply, see
+/// sidereon_geofence_planar_fast_path_applies.
+///
+/// Safety: fence is live; out_error, out_present and out_distance_m are writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_geofence_distance_planar_fast(
+    fence: *const SidereonGeofence,
+    position: SidereonGeodetic,
+    out_error: *mut SidereonGeofenceErrorKind,
+    out_present: *mut bool,
+    out_distance_m: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geofence_distance_planar_fast";
+    clear_outputs!([out_error, out_present, out_distance_m], [fence]);
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_geofence_error(
+            out_error,
+            SidereonGeofenceErrorKind::None
+        ));
+        let inputs = || {
+            Ok((
+                require_out(out_present, OP, "out_present")?,
+                require_out(out_distance_m, OP, "out_distance_m")?,
+                require_ref(fence, OP, "fence")?,
+                geodetic_to_wgs84(OP, "position", position)?,
+            ))
+        };
+        let (present, distance, fence, position) = c_try!(geofence_validation(out_error, inputs()));
+        match fence.inner.distance_to_boundary_planar_fast(position) {
+            Ok(found) => {
+                *present = found.is_some();
+                *distance = found.unwrap_or(0.0);
+                SidereonStatus::Ok
+            }
+            Err(err) => map_geofence_error(OP, err, out_error),
+        }
+    })
+}
+
+/// Find the samples at which a track without position uncertainty enters or leaves a fence.
+/// The first sample is no crossing. inside_probability is 1 after an entry and 0 after an
+/// exit. Output uses the variable-length contract documented in the header.
+///
+/// Safety: fence is live; positions points to count positions or is NULL when count is 0;
+/// out points to len events or is NULL when len is 0; out_written, out_required and
+/// out_error are writable.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_geofence_crossings(
+    fence: *const SidereonGeofence,
+    positions: *const SidereonGeodetic,
+    count: usize,
+    out_error: *mut SidereonGeofenceErrorKind,
+    out: *mut SidereonGeofenceCrossingEvent,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_geofence_crossings";
+    clear_outputs!(
+        [out_error, out_written, out_required; out => len],
+        [fence, positions => count]
+    );
+    crate::engine_error::engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(init_geofence_error(
+            out_error,
+            SidereonGeofenceErrorKind::None
+        ));
+        c_try!(geofence_validation(
+            out_error,
+            init_copy_counts(OP, out_written, out_required)
+        ));
+        let inputs = || {
+            let fence = require_ref(fence, OP, "fence")?;
+            let positions = require_slice(positions, count, OP, "positions")?
+                .iter()
+                .map(|&position| geodetic_to_wgs84(OP, "positions", position))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok((fence, positions))
+        };
+        let (fence, positions) = c_try!(geofence_validation(out_error, inputs()));
+        match sidereon_core::geofence::crossing(&positions, &fence.inner) {
+            Ok(events) => {
+                let rows: Vec<_> = events.iter().map(geofence_crossing_event_to_c).collect();
+                crate::geometry_source::write_list(OP, &rows, out, len, out_written, out_required)
+            }
+            Err(err) => map_geofence_error(OP, err, out_error),
+        }
+    })
+}
+
 fn geofence_crossing_event_to_c(event: &CoreGeofenceEvent) -> SidereonGeofenceCrossingEvent {
     SidereonGeofenceCrossingEvent {
         sample_index: event.sample_index,

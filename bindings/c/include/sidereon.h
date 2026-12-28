@@ -161,6 +161,11 @@
 #define SIDEREON_ATMOSPHERE_AP_ARRAY_LEN 7
 
 /**
+ * Number of switches of NRLMSISE-00, with the one for the units.
+ */
+#define SIDEREON_ATMOSPHERE_SWITCH_COUNT 24
+
+/**
  * Fixed-capacity C string buffer for IAU body and frame names.
  */
 #define SIDEREON_BODY_NAME_C_BYTES 32
@@ -594,6 +599,12 @@
  * Slip reason: Melbourne-Wubbena step exceeded the threshold.
  */
 #define SIDEREON_SLIP_REASON_MELBOURNE_WUBBENA 8
+
+/**
+ * Number of coefficients that the solid Earth tides correct: degrees 2 and 3 in full and
+ * orders 0 to 2 of degree 4.
+ */
+#define SIDEREON_SOLID_EARTH_TIDE_COEFFICIENT_COUNT 10
 
 /**
  * ABI version for `SidereonSp3OrbitEventOptions`.
@@ -1980,6 +1991,34 @@ typedef enum SidereonErrorMetricsErrorKind {
 } SidereonErrorMetricsErrorKind;
 
 /**
+ * Direction of a crossing.
+ */
+typedef enum SidereonEventCrossingDirection {
+    /**
+     * The value goes from below the threshold to it or above it.
+     */
+    SIDEREON_EVENT_CROSSING_DIRECTION_RISING = 0,
+    /**
+     * The value goes below the threshold.
+     */
+    SIDEREON_EVENT_CROSSING_DIRECTION_FALLING = 1,
+} SidereonEventCrossingDirection;
+
+/**
+ * Kind of an extremum.
+ */
+typedef enum SidereonEventExtremumKind {
+    /**
+     * Largest value of its neighbourhood.
+     */
+    SIDEREON_EVENT_EXTREMUM_KIND_MAXIMUM = 0,
+    /**
+     * Smallest value of its neighbourhood.
+     */
+    SIDEREON_EVENT_EXTREMUM_KIND_MINIMUM = 1,
+} SidereonEventExtremumKind;
+
+/**
  * Result of one `sidereon_exact_cache_flight_poll`.
  */
 typedef enum SidereonExactCacheFlightStep {
@@ -3176,6 +3215,28 @@ typedef enum SidereonNmeaDiagnosticKind {
     SIDEREON_NMEA_DIAGNOSTIC_KIND_SKIP = 0,
     SIDEREON_NMEA_DIAGNOSTIC_KIND_WARNING = 1,
 } SidereonNmeaDiagnosticKind;
+
+/**
+ * Type of a record of a sourcetable.
+ */
+typedef enum SidereonNtripRecordKind {
+    /**
+     * STR, a stream.
+     */
+    SIDEREON_NTRIP_RECORD_KIND_STREAM = 0,
+    /**
+     * CAS, a caster.
+     */
+    SIDEREON_NTRIP_RECORD_KIND_CASTER = 1,
+    /**
+     * NET, a network.
+     */
+    SIDEREON_NTRIP_RECORD_KIND_NETWORK = 2,
+    /**
+     * Another type.
+     */
+    SIDEREON_NTRIP_RECORD_KIND_OTHER = 3,
+} SidereonNtripRecordKind;
 
 /**
  * Least-squares estimator for a state-only precise-orbit fit.
@@ -12078,6 +12139,35 @@ typedef uint32_t SidereonFusionCorrectionValues;
 #endif // __cplusplus
 
 /**
+ * What the health of an almanac record says about the satellite.
+ */
+enum SidereonAlmanacHealthStatus
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * The navigation data and all signals are healthy.
+     */
+    SIDEREON_ALMANAC_HEALTH_STATUS_HEALTHY = 0,
+    /**
+     * Some signals are healthy and others are not.
+     */
+    SIDEREON_ALMANAC_HEALTH_STATUS_PARTIALLY_HEALTHY = 1,
+    /**
+     * The satellite is unhealthy, out of service or absent.
+     */
+    SIDEREON_ALMANAC_HEALTH_STATUS_UNHEALTHY = 2,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonAlmanacHealthStatus SidereonAlmanacHealthStatus;
+#else
+typedef uint32_t SidereonAlmanacHealthStatus;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
  * Combined Allan-family estimator curves. Opaque to C. Create with
  * sidereon_clock_compute_allan_deviations and release with
  * sidereon_clock_allan_deviation_curves_free.
@@ -13739,6 +13829,23 @@ typedef struct SidereonCartesianState {
 } SidereonCartesianState;
 
 /**
+ * Function of the caller that gives an acceleration.
+ *
+ * `state` has the epoch in TDB seconds since J2000, the position in kilometres and the
+ * velocity in kilometres per second. `parameters` are the parameter_count values given to
+ * the call, NULL when there are none. Write the acceleration, km/s^2, to the three doubles
+ * at `out_acceleration_km_s2`, which are NaN when the function is called, and return 0.
+ * Any other return value ends the call with `SIDEREON_STATUS_INVALID_ARGUMENT`; it is in
+ * the message. The function is called on the thread of the caller and must not throw a
+ * C++ exception.
+ */
+typedef int32_t (*SidereonAccelerationFunction)(void *user_data,
+                                                const struct SidereonCartesianState *state,
+                                                const double *parameters,
+                                                size_t parameter_count,
+                                                double *out_acceleration_km_s2);
+
+/**
  * Acceleration derivatives in row-major order. Compare elements by value.
  */
 typedef struct SidereonAccelerationPartials {
@@ -14847,6 +14954,80 @@ typedef struct SidereonAtmosphereOutput {
      */
     double temperature_k;
 } SidereonAtmosphereOutput;
+
+/**
+ * Options of sidereon_atmosphere_nrlmsise00_detailed. Fill it with
+ * sidereon_atmosphere_options_init: a struct filled with zeros turns all variations off.
+ */
+typedef struct SidereonAtmosphereOptions {
+    /**
+     * Switches of the model. The first is 1 for metres and kilograms and 0 for centimetres
+     * and grams. The others turn a variation off with 0 and on with 1; 2 keeps only its
+     * cross terms. In their order: F10.7, time independent, symmetrical annual,
+     * symmetrical semiannual, asymmetrical annual, asymmetrical semiannual, diurnal,
+     * semidiurnal, daily Ap, all UT and longitude effects, longitudinal, UT and mixed UT
+     * with longitude, mixed Ap with UT and longitude, terdiurnal, departures from
+     * diffusive equilibrium, and the temperatures and densities TINF, TLB, TN1, S, TN2,
+     * NLB, TN3 and the turbopause. The ninth is -1 for the Ap history of the input.
+     */
+    int32_t switches[SIDEREON_ATMOSPHERE_SWITCH_COUNT];
+    /**
+     * Whether the total mass density contains the anomalous oxygen, which counts for the
+     * drag above 500 km.
+     */
+    bool anomalous_oxygen_in_total;
+} SidereonAtmosphereOptions;
+
+/**
+ * All values of NRLMSISE-00. Densities are per cubic metre and in kilograms per cubic
+ * metre, or per cubic centimetre and in grams per cubic centimetre with the first switch 0.
+ */
+typedef struct SidereonAtmosphereComposition {
+    /**
+     * Number density of helium.
+     */
+    double helium;
+    /**
+     * Number density of atomic oxygen.
+     */
+    double oxygen;
+    /**
+     * Number density of molecular nitrogen.
+     */
+    double nitrogen_molecules;
+    /**
+     * Number density of molecular oxygen.
+     */
+    double oxygen_molecules;
+    /**
+     * Number density of argon.
+     */
+    double argon;
+    /**
+     * Number density of hydrogen.
+     */
+    double hydrogen;
+    /**
+     * Number density of atomic nitrogen.
+     */
+    double nitrogen;
+    /**
+     * Number density of anomalous oxygen.
+     */
+    double anomalous_oxygen;
+    /**
+     * Total mass density.
+     */
+    double mass_density;
+    /**
+     * Temperature of the exosphere, kelvin.
+     */
+    double exospheric_temperature_k;
+    /**
+     * Temperature at the altitude, kelvin.
+     */
+    double temperature_k;
+} SidereonAtmosphereComposition;
 
 /**
  * Reference indices of NRLMSISE-00 for a quiet Sun.
@@ -22854,6 +23035,103 @@ typedef struct SidereonEstimationRecipe {
 } SidereonEstimationRecipe;
 
 /**
+ * Function of the caller that gives a number at a time.
+ *
+ * Write the value to `out_value`, which is NaN when the function is called, and return 0.
+ * Any other return value ends the call with `SIDEREON_STATUS_INVALID_ARGUMENT`; it is in
+ * the message. A value that is not finite ends the call too. The function is called on
+ * the thread of the caller, has to give the same answer each time and must not throw a
+ * C++ exception.
+ */
+typedef int32_t (*SidereonScalarTimeFunction)(void *user_data, double time_s, double *out_value);
+
+/**
+ * Window of a search for events, in seconds of any scale that the function of the caller
+ * takes, such as seconds since J2000.
+ */
+typedef struct SidereonEventWindow {
+    /**
+     * First time.
+     */
+    double start_s;
+    /**
+     * Last time, not before the first.
+     */
+    double end_s;
+    /**
+     * Distance of the samples, above 0. Two events between two samples are not seen. A
+     * search has at most a million samples.
+     */
+    double step_s;
+    /**
+     * Width of the interval at which the refinement of a time ends, above 0.
+     */
+    double time_tolerance_s;
+} SidereonEventWindow;
+
+/**
+ * Crossing of a threshold.
+ */
+typedef struct SidereonEventCrossing {
+    /**
+     * Time, seconds.
+     */
+    double time_s;
+    /**
+     * Value of the function at that time.
+     */
+    double value;
+    /**
+     * Direction of the crossing.
+     */
+    enum SidereonEventCrossingDirection direction;
+} SidereonEventCrossing;
+
+/**
+ * Local maximum or minimum.
+ */
+typedef struct SidereonEventExtremum {
+    /**
+     * Time, seconds.
+     */
+    double time_s;
+    /**
+     * Value of the function at that time.
+     */
+    double value;
+    /**
+     * Maximum or minimum.
+     */
+    enum SidereonEventExtremumKind kind;
+} SidereonEventExtremum;
+
+/**
+ * Function of the caller that gives a state, such as visible or not, at a time.
+ *
+ * Write the state to `out_state`, which is false when the function is called, and return
+ * 0. The rules are those of `SidereonScalarTimeFunction`.
+ */
+typedef int32_t (*SidereonStateTimeFunction)(void *user_data, double time_s, bool *out_state);
+
+/**
+ * Change of a state.
+ */
+typedef struct SidereonEventStateChange {
+    /**
+     * Time of the change, seconds.
+     */
+    double time_s;
+    /**
+     * State before it.
+     */
+    bool previous_state;
+    /**
+     * State after it.
+     */
+    bool next_state;
+} SidereonEventStateChange;
+
+/**
  * Bounded timing policy for exact-cache single-flight coordination.
  *
  * Initialize with `sidereon_exact_cache_single_flight_options_init`, then
@@ -26103,6 +26381,28 @@ typedef struct SidereonGeodesicInverseDetailedResult {
 } SidereonGeodesicInverseDetailedResult;
 
 /**
+ * Shape of an ellipsoid of revolution.
+ */
+typedef struct SidereonGeodesicEllipsoidProperties {
+    /**
+     * Radius of the equator, metres.
+     */
+    double equatorial_radius_m;
+    /**
+     * Distance from the centre to a pole, metres.
+     */
+    double polar_radius_m;
+    /**
+     * Flattening: 1 minus the polar over the equatorial radius.
+     */
+    double flattening;
+    /**
+     * Area of the surface, square metres.
+     */
+    double total_area_m2;
+} SidereonGeodesicEllipsoidProperties;
+
+/**
  * Geodesic inverse solution on WGS84.
  */
 typedef struct SidereonGeodesicInverseResult {
@@ -26753,6 +27053,60 @@ typedef struct SidereonGeoidGridSpecV1 {
 } SidereonGeoidGridSpecV1;
 
 /**
+ * Extent and spacing of a geoid grid. Angles are in degrees.
+ */
+typedef struct SidereonGeoidGridInfo {
+    /**
+     * Number of rows, from south to north.
+     */
+    size_t n_lat;
+    /**
+     * Number of columns, from west to east.
+     */
+    size_t n_lon;
+    /**
+     * Difference of latitude between two rows.
+     */
+    double dlat_deg;
+    /**
+     * Difference of longitude between two columns.
+     */
+    double dlon_deg;
+    /**
+     * Stated southern origin: the first row, or the southern edge of its cells.
+     */
+    double lat_min_deg;
+    /**
+     * Stated western origin: the first column, or the western edge of its cells.
+     */
+    double lon_min_deg;
+    /**
+     * Latitude of the samples of the first row.
+     */
+    double node_lat_min_deg;
+    /**
+     * Longitude of the samples of the first column.
+     */
+    double node_lon_min_deg;
+    /**
+     * Latitude of the samples of the last row.
+     */
+    double node_lat_max_deg;
+    /**
+     * Longitude of the samples of the last column.
+     */
+    double node_lon_max_deg;
+    /**
+     * SidereonGeoidGridRegistration code.
+     */
+    uint32_t registration;
+    /**
+     * Number of samples without a value.
+     */
+    size_t nodata_count;
+} SidereonGeoidGridInfo;
+
+/**
  * Options for checked interpolation or height conversion. Coordinates are
  * radians when degrees is 0 and degrees when it is 1. A null coordinate
  * frame means unspecified. Frame matching applies to height conversions;
@@ -27012,6 +27366,60 @@ typedef struct SidereonGnssAlmanacParseOptionsV1 {
     uint8_t auto_detect_qzss_prns;
     uint32_t rollover_modulus;
 } SidereonGnssAlmanacParseOptionsV1;
+
+/**
+ * Health of an almanac record, decoded for its system.
+ */
+typedef struct SidereonAlmanacHealth {
+    /**
+     * SidereonAlmanacHealthStatus code.
+     */
+    uint32_t status;
+    /**
+     * Whether the health is zero: all signals are healthy.
+     */
+    bool all_signals_healthy;
+    /**
+     * Whether the record is one of GPS and the gps_ fields hold.
+     */
+    bool has_gps;
+    /**
+     * Upper three bits of the health: state of the navigation data, 0 for good.
+     */
+    uint8_t gps_nav_data_health;
+    /**
+     * Lower five bits of the health: state of the signals, 0 for good.
+     */
+    uint8_t gps_signal_health;
+    /**
+     * Whether the health marks a satellite that does not exist.
+     */
+    bool gps_satellite_absent;
+    /**
+     * Whether the record is one of QZSS and the qzss_ fields hold.
+     */
+    bool has_qzss;
+    /**
+     * Whether L1 C/A is healthy.
+     */
+    bool qzss_l1ca_healthy;
+    /**
+     * Whether L2C is healthy.
+     */
+    bool qzss_l2c_healthy;
+    /**
+     * Whether L5 is healthy.
+     */
+    bool qzss_l5_healthy;
+    /**
+     * Whether L1C is healthy.
+     */
+    bool qzss_l1c_healthy;
+    /**
+     * Whether L1C/B is healthy.
+     */
+    bool qzss_l1cb_healthy;
+} SidereonAlmanacHealth;
 
 typedef struct SidereonGnssAlmanacState {
     double position_ecef_m[3];
@@ -30326,6 +30734,35 @@ typedef struct SidereonNmeaChunkSummary {
     size_t retained_len;
 } SidereonNmeaChunkSummary;
 
+/**
+ * Options of an NMEA accumulator. Fill it with
+ * sidereon_nmea_accumulator_options_init.
+ */
+typedef struct SidereonNmeaAccumulatorOptions {
+    /**
+     * Whether the date below is stated. Sentences such as GGA have a time without a date:
+     * their epochs take this date until a sentence states one, and the next day after
+     * midnight.
+     */
+    bool has_date;
+    /**
+     * Year of the date, four digits.
+     */
+    uint16_t year;
+    /**
+     * Month, 1 to 12.
+     */
+    uint8_t month;
+    /**
+     * Day of the month.
+     */
+    uint8_t day;
+    /**
+     * Number of sentences after which an epoch is closed with a warning, at least 16.
+     */
+    size_t max_sentences_per_epoch;
+} SidereonNmeaAccumulatorOptions;
+
 typedef struct SidereonNmeaSummary {
     size_t sentence_count;
     size_t epoch_count;
@@ -30362,6 +30799,134 @@ typedef struct SidereonNmeaParseOptionsV1 {
     uint8_t allow_proprietary;
     uint8_t require_checksum;
 } SidereonNmeaParseOptionsV1;
+
+/**
+ * Values that the GGA and GNS sentences share. A struct filled with zeros states none of
+ * them, and their fields are empty in the sentence.
+ */
+typedef struct SidereonNmeaFix {
+    /**
+     * Whether the time is stated.
+     */
+    bool has_time;
+    /**
+     * UTC second of the day, cut to hundredths, from 0 to below 86400.
+     */
+    double utc_seconds_of_day;
+    /**
+     * Whether the position is stated.
+     */
+    bool has_position;
+    /**
+     * Latitude, degrees.
+     */
+    double latitude_deg;
+    /**
+     * Longitude, degrees, positive east.
+     */
+    double longitude_deg;
+    /**
+     * Digits after the decimal point of the minutes of the coordinates, 0 to 9. One unit
+     * of the fourth is 0.2 m; 0 gives whole minutes.
+     */
+    uint8_t coordinate_decimals;
+    /**
+     * Whether the number of satellites is stated.
+     */
+    bool has_satellites_used;
+    /**
+     * Satellites in use, 0 to 99.
+     */
+    uint8_t satellites_used;
+    /**
+     * Whether the dilution of precision is stated.
+     */
+    bool has_hdop;
+    /**
+     * Horizontal dilution of precision, not negative.
+     */
+    double hdop;
+    /**
+     * Whether the altitude is stated.
+     */
+    bool has_altitude_msl_m;
+    /**
+     * Altitude above mean sea level, metres. The ellipsoidal height is this plus the
+     * geoid separation.
+     */
+    double altitude_msl_m;
+    /**
+     * Whether the geoid separation is stated.
+     */
+    bool has_geoid_separation_m;
+    /**
+     * Height of the geoid above the ellipsoid, metres.
+     */
+    double geoid_separation_m;
+    /**
+     * Whether the age of the differential corrections is stated.
+     */
+    bool has_differential_age_s;
+    /**
+     * Age of the differential corrections, seconds, not negative.
+     */
+    double differential_age_s;
+    /**
+     * Whether the reference station is stated.
+     */
+    bool has_differential_station_id;
+    /**
+     * Number of the reference station, 0 to 9999.
+     */
+    uint16_t differential_station_id;
+} SidereonNmeaFix;
+
+/**
+ * A GGA sentence.
+ */
+typedef struct SidereonNmeaGgaFields {
+    /**
+     * Two characters and a NUL, such as GP or GN.
+     */
+    char talker[NMEA_TALKER_C_BYTES];
+    /**
+     * Time, position and corrections.
+     */
+    struct SidereonNmeaFix fix;
+    /**
+     * Whether the quality is stated.
+     */
+    bool has_quality;
+    /**
+     * Quality of the fix: 0 none, 1 autonomous, 2 differential, 4 fixed and 5 float
+     * ambiguities, and the others of the standard.
+     */
+    uint32_t quality;
+} SidereonNmeaGgaFields;
+
+/**
+ * A GNS sentence.
+ */
+typedef struct SidereonNmeaGnsFields {
+    /**
+     * Two characters and a NUL, such as GN.
+     */
+    char talker[NMEA_TALKER_C_BYTES];
+    /**
+     * Time, position and corrections.
+     */
+    struct SidereonNmeaFix fix;
+    /**
+     * Modes of GPS, GLONASS, Galileo, BeiDou, QZSS and NavIC, one capital letter each: N
+     * none, A autonomous, D differential, P precise, R fixed and F float ambiguities, E
+     * estimated, M manual, S simulator. NULL leaves the field empty.
+     */
+    const char *mode_indicator;
+    /**
+     * Navigational status, such as S, C, U or V; 0 leaves it out.
+     */
+    char navigational_status;
+} SidereonNmeaGnsFields;
 
 /**
  * Bits 0 through 6 of present select the numeric fields in declaration order.
@@ -30496,6 +31061,128 @@ typedef struct SidereonNtripGgaPosition {
      */
     double hdop;
 } SidereonNtripGgaPosition;
+
+/**
+ * CAS record of a sourcetable. A text that is longer than its field is cut;
+ * sidereon_ntrip_sourcetable_record_field gives it in full. A has_ value of false marks an
+ * empty field or one that is no number.
+ */
+typedef struct SidereonNtripCasterInfo {
+    /**
+     * Index of the record in the table.
+     */
+    size_t record_index;
+    /**
+     * Host of the caster.
+     */
+    char host[NTRIP_FIELD_C_BYTES];
+    /**
+     * Whether the port is stated.
+     */
+    bool has_port;
+    /**
+     * Port of the caster.
+     */
+    uint16_t port;
+    /**
+     * Name of the caster.
+     */
+    char identifier[NTRIP_FIELD_C_BYTES];
+    /**
+     * Institution that runs it.
+     */
+    char operator_name[NTRIP_FIELD_C_BYTES];
+    /**
+     * Whether the next field is stated.
+     */
+    bool has_nmea_required;
+    /**
+     * Whether the caster takes a GGA message.
+     */
+    bool nmea_required;
+    /**
+     * Country code.
+     */
+    char country[NTRIP_FIELD_C_BYTES];
+    /**
+     * Whether the latitude is stated.
+     */
+    bool has_lat_deg;
+    /**
+     * Latitude, degrees.
+     */
+    double lat_deg;
+    /**
+     * Whether the longitude is stated.
+     */
+    bool has_lon_deg;
+    /**
+     * Longitude, degrees.
+     */
+    double lon_deg;
+    /**
+     * Host to use when this one does not answer.
+     */
+    char fallback_host[NTRIP_FIELD_C_BYTES];
+    /**
+     * Whether its port is stated.
+     */
+    bool has_fallback_port;
+    /**
+     * Port of that host.
+     */
+    uint16_t fallback_port;
+    /**
+     * The rest of the record.
+     */
+    char misc[NTRIP_MISC_C_BYTES];
+} SidereonNtripCasterInfo;
+
+/**
+ * NET record of a sourcetable. Texts and has_ values are as in SidereonNtripCasterInfo.
+ */
+typedef struct SidereonNtripNetworkInfo {
+    /**
+     * Index of the record in the table.
+     */
+    size_t record_index;
+    /**
+     * Name of the network.
+     */
+    char identifier[NTRIP_FIELD_C_BYTES];
+    /**
+     * Institution that runs it.
+     */
+    char operator_name[NTRIP_FIELD_C_BYTES];
+    /**
+     * Authentication, a SidereonNtripSourcetableAuth.
+     */
+    uint32_t authentication;
+    /**
+     * Whether the next field is stated.
+     */
+    bool has_fee;
+    /**
+     * Whether the network costs a fee.
+     */
+    bool fee;
+    /**
+     * Address of the page about the network.
+     */
+    char web_net[NTRIP_FIELD_C_BYTES];
+    /**
+     * Address of the page about its streams.
+     */
+    char web_str[NTRIP_FIELD_C_BYTES];
+    /**
+     * Address for the registration.
+     */
+    char web_reg[NTRIP_FIELD_C_BYTES];
+    /**
+     * The rest of the record.
+     */
+    char misc[NTRIP_MISC_C_BYTES];
+} SidereonNtripNetworkInfo;
 
 typedef struct SidereonNtripStreamInfo {
     char mountpoint[NTRIP_FIELD_C_BYTES];
@@ -41940,6 +42627,20 @@ typedef struct SidereonCorrelationResult {
 } SidereonCorrelationResult;
 
 /**
+ * One part of a signal: a modulation and its share of the power.
+ */
+typedef struct SidereonSignalWeightedComponent {
+    /**
+     * Share of the power, above 0. The shares of a signal add up to 1.
+     */
+    double weight;
+    /**
+     * Modulation of the part.
+     */
+    struct SidereonSignalAnalysisModulation modulation;
+} SidereonSignalWeightedComponent;
+
+/**
  * One smoothed-code result, mirroring
  * sidereon_core::carrier_phase::SmoothCodeResult. p_smooth_m is NaN when the
  * epoch produced no smoothed value.
@@ -42049,6 +42750,39 @@ typedef struct SidereonSmoothedTrackEpoch {
      */
     bool has_rts_gain_to_next;
 } SidereonSmoothedTrackEpoch;
+
+/**
+ * Constants of the solid Earth tides. Fill it with sidereon_solid_earth_tide_options_init
+ * or sidereon_solid_earth_tide_options_for_geopotential: the constants have to be above 0.
+ */
+typedef struct SidereonSolidEarthTideOptions {
+    /**
+     * Gravitational parameter of the Earth, km^3/s^2.
+     */
+    double mu_earth_km3_s2;
+    /**
+     * Reference radius of the corrected field, km.
+     */
+    double reference_radius_km;
+    /**
+     * Gravitational parameter of the Sun, km^3/s^2.
+     */
+    double gm_sun_km3_s2;
+    /**
+     * Gravitational parameter of the Moon, km^3/s^2.
+     */
+    double gm_moon_km3_s2;
+    /**
+     * Whether the corrections by tidal frequency, step 2 of section 6.2 of the IERS
+     * Conventions 2010, are added at an epoch.
+     */
+    bool frequency_dependent;
+    /**
+     * Tide system of the field that is corrected, a SidereonGravityTideSystem: a field
+     * that has the permanent tide gets it only once.
+     */
+    uint32_t tide_system;
+} SidereonSolidEarthTideOptions;
 
 /**
  * Receiver-solution plausibility-gate options, mirroring
@@ -44294,6 +45028,32 @@ typedef struct SidereonSpaceWeatherTableSummary {
     size_t skip_count;
     size_t warning_count;
 } SidereonSpaceWeatherTableSummary;
+
+/**
+ * Constants of a spherical harmonic field.
+ */
+typedef struct SidereonSphericalHarmonicGravityInfo {
+    /**
+     * Gravitational parameter, km^3/s^2.
+     */
+    double mu_km3_s2;
+    /**
+     * Reference radius, km.
+     */
+    double reference_radius_km;
+    /**
+     * Highest degree in use.
+     */
+    uint16_t max_degree;
+    /**
+     * Highest order in use.
+     */
+    uint16_t max_order;
+    /**
+     * Tide system of the coefficients, a SidereonGravityTideSystem.
+     */
+    uint32_t tide_system;
+} SidereonSphericalHarmonicGravityInfo;
 
 /**
  * State of an SPK target body relative to a center body at a queried epoch,
@@ -46821,6 +47581,22 @@ enum SidereonStatus sidereon_absolute_from_relative(const struct SidereonCartesi
                                                     struct SidereonCartesianState *out);
 
 /**
+ * Partial derivatives of an acceleration of the caller by central difference quotients:
+ * a step of one millionth of the position or velocity, at least 1 mm and 1 um/s. The
+ * function is called twelve times, and once more for a position of zero.
+ *
+ * Safety: function is not NULL and follows SidereonAccelerationFunction; state points to a
+ * SidereonCartesianState; parameters points to parameter_count doubles or is NULL when
+ * there are none; out points to a SidereonAccelerationPartials.
+ */
+enum SidereonStatus sidereon_acceleration_difference_quotient_partials(SidereonAccelerationFunction function,
+                                                                       void *user_data,
+                                                                       const struct SidereonCartesianState *state,
+                                                                       const double *parameters,
+                                                                       size_t parameter_count,
+                                                                       struct SidereonAccelerationPartials *out);
+
+/**
  * Construct derivatives from a row-major position matrix and a zero velocity matrix.
  *
  * Safety: wrt_position points to nine doubles and out points to writable result storage.
@@ -47923,6 +48699,16 @@ enum SidereonStatus sidereon_araim_with_algorithm(const struct SidereonAraimGeom
 struct SidereonAtmosphereInput sidereon_atmosphere_input_default(void);
 
 /**
+ * Local apparent solar time in hours, from 0 to below 24, that NRLMSISE-00 takes when none
+ * is stated: sec / 3600 + lon_deg / 15.
+ *
+ * Safety: out_hours is writable.
+ */
+enum SidereonStatus sidereon_atmosphere_local_solar_time(double sec,
+                                                         double lon_deg,
+                                                         double *out_hours);
+
+/**
  * Evaluate NRLMSISE-00 total mass density and temperature at a geodetic point
  * and epoch (Picone et al., 2002; Hedin, 1987). Evaluates
  * `sidereon_core::astro::atmosphere::gtd7d` with metric flags, deriving local
@@ -47949,6 +48735,28 @@ struct SidereonAtmosphereInput sidereon_atmosphere_input_default(void);
  */
 enum SidereonStatus sidereon_atmosphere_nrlmsise00(const struct SidereonAtmosphereInput *input,
                                                    struct SidereonAtmosphereOutput *out);
+
+/**
+ * Evaluate NRLMSISE-00 as sidereon_atmosphere_nrlmsise00 and give the density of each
+ * species and the temperature of the exosphere too, with own switches of the model. NULL
+ * options are those of sidereon_atmosphere_nrlmsise00, for either kind of Ap. With options
+ * the ninth switch and has_ap_array have to agree.
+ *
+ * Safety: input points to a SidereonAtmosphereInput; options is NULL or points to a
+ * SidereonAtmosphereOptions; out points to a SidereonAtmosphereComposition.
+ */
+enum SidereonStatus sidereon_atmosphere_nrlmsise00_detailed(const struct SidereonAtmosphereInput *input,
+                                                            const struct SidereonAtmosphereOptions *options,
+                                                            struct SidereonAtmosphereComposition *out);
+
+/**
+ * Fill *out with the options of sidereon_atmosphere_nrlmsise00: metres and kilograms, all
+ * variations on and the anomalous oxygen in the total. Set the ninth switch, at index 9,
+ * to -1 for an input with has_ap_array.
+ *
+ * Safety: out is writable.
+ */
+enum SidereonStatus sidereon_atmosphere_options_init(struct SidereonAtmosphereOptions *out);
 
 /**
  * The reference indices of NRLMSISE-00 for a quiet Sun, for a caller who has no indices
@@ -52032,6 +52840,18 @@ enum SidereonStatus sidereon_cnav_ura_nominal_m(int8_t index,
                                                 bool *out_present);
 
 /**
+ * Height above the ellipsoid in metres from a height above mean sea level and a position
+ * in radians, with the coarse built-in grid. sidereon_ellipsoidal_height_m takes the finer
+ * one.
+ *
+ * Safety: out_height_m is writable.
+ */
+enum SidereonStatus sidereon_coarse_ellipsoidal_height_m(double orthometric_height_m,
+                                                         double lat_rad,
+                                                         double lon_rad,
+                                                         double *out_height_m);
+
+/**
  * Geoid undulation N in metres above the WGS84 ellipsoid from the coarse
  * built-in 30-degree grid, whose errors reach tens of metres. Use it to test code
  * that takes a geoid, and sidereon_geoid_undulation for heights.
@@ -52065,6 +52885,18 @@ enum SidereonStatus sidereon_coarse_geoid_undulations_rad(const struct SidereonG
                                                           size_t len,
                                                           size_t *out_written,
                                                           size_t *out_required);
+
+/**
+ * Height above mean sea level in metres from a height above the ellipsoid and a position
+ * in radians, with the coarse built-in grid. sidereon_orthometric_height_m takes the finer
+ * one.
+ *
+ * Safety: out_height_m is writable.
+ */
+enum SidereonStatus sidereon_coarse_orthometric_height_m(double ellipsoidal_height_m,
+                                                         double lat_rad,
+                                                         double lon_rad,
+                                                         double *out_height_m);
 
 enum SidereonStatus sidereon_code_dcb_load(const char *path,
                                            const struct SidereonCodeDcbOptions *options,
@@ -57177,6 +58009,94 @@ enum SidereonStatus sidereon_estimation_strategy_reference(uint32_t technique,
                                                            struct SidereonEstimationStrategy *out_strategy);
 
 /**
+ * Refine the time of a zero by bisection until the interval is no wider than
+ * time_tolerance_s, and give its middle.
+ *
+ * The values at low_s and high_s have to lie on opposite sides of zero, see
+ * sidereon_event_sign_change_bracketed. This is not checked: without a zero between them
+ * the result is a time next to one of the ends. A tolerance of 0 ends at neighbouring
+ * binary numbers.
+ *
+ * Safety: function is not NULL and follows SidereonScalarTimeFunction; out_time_s is
+ * writable.
+ */
+enum SidereonStatus sidereon_event_bisect(SidereonScalarTimeFunction function,
+                                          void *user_data,
+                                          double low_s,
+                                          double high_s,
+                                          double time_tolerance_s,
+                                          double *out_time_s);
+
+/**
+ * Refine the time of a zero as sidereon_event_bisect by a number of halvings.
+ *
+ * Safety: as sidereon_event_bisect.
+ */
+enum SidereonStatus sidereon_event_bisect_iterations(SidereonScalarTimeFunction function,
+                                                     void *user_data,
+                                                     double low_s,
+                                                     double high_s,
+                                                     size_t iterations,
+                                                     double *out_time_s);
+
+/**
+ * Find the times at which a function of the caller crosses a threshold. Output uses the
+ * variable-length contract documented in the header; every call runs the search, the one
+ * that asks for the number of rows too.
+ *
+ * Safety: function is not NULL and follows SidereonScalarTimeFunction; window points to a
+ * SidereonEventWindow; out points to len rows or is NULL when len is 0; out_written and
+ * out_required are writable.
+ */
+enum SidereonStatus sidereon_event_find_crossings(SidereonScalarTimeFunction function,
+                                                  void *user_data,
+                                                  const struct SidereonEventWindow *window,
+                                                  double threshold,
+                                                  struct SidereonEventCrossing *out,
+                                                  size_t len,
+                                                  size_t *out_written,
+                                                  size_t *out_required);
+
+/**
+ * Find the local maxima and minima of a function of the caller. The ends of the window
+ * are none. Output as sidereon_event_find_crossings.
+ *
+ * Safety: as sidereon_event_find_crossings.
+ */
+enum SidereonStatus sidereon_event_find_extrema(SidereonScalarTimeFunction function,
+                                                void *user_data,
+                                                const struct SidereonEventWindow *window,
+                                                struct SidereonEventExtremum *out,
+                                                size_t len,
+                                                size_t *out_written,
+                                                size_t *out_required);
+
+/**
+ * Find the times at which a state of the caller changes. Output as
+ * sidereon_event_find_crossings.
+ *
+ * Safety: function is not NULL and follows SidereonStateTimeFunction; the rest as
+ * sidereon_event_find_crossings.
+ */
+enum SidereonStatus sidereon_event_find_state_changes(SidereonStateTimeFunction function,
+                                                      void *user_data,
+                                                      const struct SidereonEventWindow *window,
+                                                      struct SidereonEventStateChange *out,
+                                                      size_t len,
+                                                      size_t *out_written,
+                                                      size_t *out_required);
+
+/**
+ * State whether two values lie on opposite sides of zero, so that a zero lies between
+ * their times. Zero counts as positive. Values that are not finite are refused.
+ *
+ * Safety: out is writable.
+ */
+enum SidereonStatus sidereon_event_sign_change_bracketed(double low_value,
+                                                         double high_value,
+                                                         bool *out);
+
+/**
  * EWMA update with alpha in [0, 1].
  *
  * Safety: out must point to a double.
@@ -59512,6 +60432,22 @@ enum SidereonStatus sidereon_force_model_acceleration_with_parameters(const stru
 enum SidereonStatus sidereon_force_model_components_init(struct SidereonForceModelComponents *out);
 
 /**
+ * Partial derivatives of the acceleration of a force model by the difference quotients of
+ * sidereon_acceleration_difference_quotient_partials, such as to check those of
+ * sidereon_force_model_acceleration_partials. context may be NULL.
+ *
+ * Safety: model is live; state points to a SidereonCartesianState; parameters points to
+ * parameter_count doubles or is NULL when there are none; context is NULL or readable
+ * with live handles; out points to a SidereonAccelerationPartials apart from the inputs.
+ */
+enum SidereonStatus sidereon_force_model_difference_quotient_partials(const struct SidereonForceModel *model,
+                                                                      const struct SidereonCartesianState *state,
+                                                                      const double *parameters,
+                                                                      size_t parameter_count,
+                                                                      const struct SidereonPropagationContext *context,
+                                                                      struct SidereonAccelerationPartials *out);
+
+/**
  * Release an owned force model.
  *
  * Safety: model is NULL or a live owned force model handle.
@@ -60835,6 +61771,19 @@ enum SidereonStatus sidereon_fusion_velocity_match_outage(const struct SidereonF
                                                           struct SidereonFusionVelocityMatchedTrajectory *out_trajectory);
 
 /**
+ * Effective ionisation level that the Galileo broadcast coefficients give at a modified
+ * dip latitude in degrees: ai0 + ai1 mu + ai2 mu^2, kept from 0 to 400. Three zeros give
+ * 63.7.
+ *
+ * Safety: out_level is writable.
+ */
+enum SidereonStatus sidereon_galileo_effective_ionisation_level(double ai0,
+                                                                double ai1,
+                                                                double ai2,
+                                                                double modified_dip_latitude_deg,
+                                                                double *out_level);
+
+/**
  * Published galileo foc turn parameters.
  */
 struct SidereonCosineTurnParameters sidereon_galileo_foc_turn(void);
@@ -60933,6 +61882,14 @@ enum SidereonStatus sidereon_geodesic_ellipsoid_direct(const struct SidereonGeod
 void sidereon_geodesic_ellipsoid_free(struct SidereonGeodesicEllipsoid *ellipsoid);
 
 /**
+ * Create the GRS80 ellipsoid.
+ *
+ * Safety: out points to handle storage. Release the handle with
+ * sidereon_geodesic_ellipsoid_free.
+ */
+enum SidereonStatus sidereon_geodesic_ellipsoid_grs80(struct SidereonGeodesicEllipsoid **out);
+
+/**
  * Detailed inverse geodesic on the supplied ellipsoid. NULL selects WGS84.
  */
 enum SidereonStatus sidereon_geodesic_ellipsoid_inverse(const struct SidereonGeodesicEllipsoid *ellipsoid,
@@ -60949,6 +61906,14 @@ enum SidereonStatus sidereon_geodesic_ellipsoid_inverse(const struct SidereonGeo
 enum SidereonStatus sidereon_geodesic_ellipsoid_new(double radius_m,
                                                     double flattening,
                                                     struct SidereonGeodesicEllipsoid **out);
+
+/**
+ * Get the radii, the flattening and the surface area of an ellipsoid. NULL selects WGS84.
+ *
+ * Safety: ellipsoid is NULL or live; out is writable.
+ */
+enum SidereonStatus sidereon_geodesic_ellipsoid_properties(const struct SidereonGeodesicEllipsoid *ellipsoid,
+                                                           struct SidereonGeodesicEllipsoidProperties *out);
 
 /**
  * Solve the WGS84 Karney inverse geodesic from point 1 to point 2.
@@ -61314,6 +62279,38 @@ enum SidereonStatus sidereon_geofence_crossing_probability_with_options(const st
                                                                         size_t *out_required);
 
 /**
+ * Find the samples at which a track without position uncertainty enters or leaves a fence.
+ * The first sample is no crossing. inside_probability is 1 after an entry and 0 after an
+ * exit. Output uses the variable-length contract documented in the header.
+ *
+ * Safety: fence is live; positions points to count positions or is NULL when count is 0;
+ * out points to len events or is NULL when len is 0; out_written, out_required and
+ * out_error are writable.
+ */
+enum SidereonStatus sidereon_geofence_crossings(const struct SidereonGeofence *fence,
+                                                const struct SidereonGeodetic *positions,
+                                                size_t count,
+                                                enum SidereonGeofenceErrorKind *out_error,
+                                                struct SidereonGeofenceCrossingEvent *out,
+                                                size_t len,
+                                                size_t *out_written,
+                                                size_t *out_required);
+
+/**
+ * Signed distance to the boundary in metres from a plane at the fence, with straight lines
+ * between the vertices, positive inside. sidereon_geofence_distance_to_boundary follows
+ * the geodesic edges. `*out_present` is false where the plane does not apply, see
+ * sidereon_geofence_planar_fast_path_applies.
+ *
+ * Safety: fence is live; out_error, out_present and out_distance_m are writable.
+ */
+enum SidereonStatus sidereon_geofence_distance_planar_fast(const struct SidereonGeofence *fence,
+                                                           struct SidereonGeodetic position,
+                                                           enum SidereonGeofenceErrorKind *out_error,
+                                                           bool *out_present,
+                                                           double *out_distance_m);
+
+/**
  * Write signed distance to the fence boundary in meters to *out_distance_m.
  * Positive values are inside and negative values are outside.
  *
@@ -61324,6 +62321,14 @@ enum SidereonStatus sidereon_geofence_distance_to_boundary(const struct Sidereon
                                                            struct SidereonGeodetic position,
                                                            enum SidereonGeofenceErrorKind *out_error,
                                                            double *out_distance_m);
+
+/**
+ * Number of edges of a fence, which is that of its vertices.
+ *
+ * Safety: fence is live; out_count is writable.
+ */
+enum SidereonStatus sidereon_geofence_edge_count(const struct SidereonGeofence *fence,
+                                                 size_t *out_count);
 
 /**
  * Release a geofence handle. Passing NULL is a no-op.
@@ -61341,11 +62346,34 @@ void sidereon_geofence_free(struct SidereonGeofence *fence);
 enum SidereonStatus sidereon_geofence_hysteresis_init(struct SidereonGeofenceHysteresis *out_hysteresis);
 
 /**
+ * Say whether sidereon_geofence_distance_planar_fast has a value at a position: the fence
+ * and the position have to lie in a small region.
+ *
+ * Safety: fence is live; out is writable.
+ */
+enum SidereonStatus sidereon_geofence_planar_fast_path_applies(const struct SidereonGeofence *fence,
+                                                               struct SidereonGeodetic position,
+                                                               bool *out);
+
+/**
  * Populate *out_options with geofence probability defaults.
  *
  * Safety: out_options must point to a SidereonGeofenceProbabilityOptions.
  */
 enum SidereonStatus sidereon_geofence_probability_options_init(struct SidereonGeofenceProbabilityOptions *out_options);
+
+/**
+ * List the vertices of a fence. Output uses the variable-length contract documented in
+ * the header.
+ *
+ * Safety: fence is live; out points to len positions or is NULL when len is 0; out_written
+ * and out_required are writable.
+ */
+enum SidereonStatus sidereon_geofence_vertices(const struct SidereonGeofence *fence,
+                                               struct SidereonGeodetic *out,
+                                               size_t len,
+                                               size_t *out_written,
+                                               size_t *out_required);
 
 /**
  * Check whether a coordinate reference frame label is compatible with the
@@ -61450,6 +62478,14 @@ enum SidereonStatus sidereon_geoid_grid_from_text(const uint8_t *text,
                                                   struct SidereonGeoidGrid **out_grid);
 
 /**
+ * Get the extent and the spacing of a geoid grid.
+ *
+ * Safety: grid is live; out is writable.
+ */
+enum SidereonStatus sidereon_geoid_grid_info(const struct SidereonGeoidGrid *grid,
+                                             struct SidereonGeoidGridInfo *out);
+
+/**
  * Build a geoid grid from its origin, spacing, dimensions, and row-major
  * samples (metres, latitude ascending outer, longitude ascending inner). On
  * success writes a newly owned handle to *out_grid. Delegates to
@@ -61497,6 +62533,19 @@ enum SidereonStatus sidereon_geoid_grid_reference_text(const struct SidereonGeoi
                                                        size_t len,
                                                        size_t *out_written,
                                                        size_t *out_required);
+
+/**
+ * Get one sample of a geoid grid in metres. Rows go from south to north and columns from
+ * west to east. `*out_present` is false for a sample without a value; a row or a column
+ * outside the grid is refused.
+ *
+ * Safety: grid is live; out_present and out_undulation_m are writable.
+ */
+enum SidereonStatus sidereon_geoid_grid_sample(const struct SidereonGeoidGrid *grid,
+                                               size_t row,
+                                               size_t column,
+                                               bool *out_present,
+                                               double *out_undulation_m);
 
 /**
  * Attach or replace datum and reference-frame metadata on an existing grid.
@@ -61828,6 +62877,25 @@ enum SidereonStatus sidereon_gnss_almanac_parse(const uint8_t *data,
  * Safety: out must point to writable storage for a SidereonGnssAlmanacParseOptionsV1.
  */
 enum SidereonStatus sidereon_gnss_almanac_parse_options_v1_init(struct SidereonGnssAlmanacParseOptionsV1 *out);
+
+/**
+ * Decode the health of an almanac record. The word of GPS has a part for the navigation
+ * data and one for the signals; that of QZSS has one bit for each signal. For the other
+ * systems only zero is healthy.
+ *
+ * Safety: record points to a SidereonGnssAlmanacRecord; out is writable.
+ */
+enum SidereonStatus sidereon_gnss_almanac_record_health(const struct SidereonGnssAlmanacRecord *record,
+                                                        struct SidereonAlmanacHealth *out);
+
+/**
+ * Get the time of applicability of an almanac record as an instant: BeiDou time for BeiDou
+ * and GPS time for the other systems.
+ *
+ * Safety: record points to a SidereonGnssAlmanacRecord; out is writable.
+ */
+enum SidereonStatus sidereon_gnss_almanac_record_toa(const struct SidereonGnssAlmanacRecord *record,
+                                                     struct SidereonClockEpoch *out);
 
 /**
  * Copy records in file order with the variable-length output contract.
@@ -64669,6 +65737,19 @@ enum SidereonStatus sidereon_iod_hgibbs(const double *r1_km,
                                         double *out_theta12_rad,
                                         double *out_theta23_rad,
                                         double *out_coplanar_rad);
+
+/**
+ * Compute the digest of an IONEX product that a scenario declares as content_digest. The
+ * text has no NUL. Output uses the variable-length contract documented in the header.
+ *
+ * Safety: ionex is live; out points to len bytes or is NULL when len is 0; out_written and
+ * out_required are writable.
+ */
+enum SidereonStatus sidereon_ionex_content_fingerprint(const struct SidereonIonex *ionex,
+                                                       uint8_t *out,
+                                                       size_t len,
+                                                       size_t *out_written,
+                                                       size_t *out_required);
 
 /**
  * Write the number of TEC map epochs in the product to *out_count.
@@ -68595,6 +69676,22 @@ void sidereon_nmea_accumulator_free(struct SidereonNmeaAccumulator *accumulator)
 
 enum SidereonStatus sidereon_nmea_accumulator_new(struct SidereonNmeaAccumulator **out_accumulator);
 
+/**
+ * Create an NMEA accumulator with a start date and a limit of sentences for an epoch.
+ *
+ * Safety: options points to a SidereonNmeaAccumulatorOptions; out_accumulator points to
+ * handle storage. Release the handle with sidereon_nmea_accumulator_free.
+ */
+enum SidereonStatus sidereon_nmea_accumulator_new_with_options(const struct SidereonNmeaAccumulatorOptions *options,
+                                                               struct SidereonNmeaAccumulator **out_accumulator);
+
+/**
+ * Fill *out with the options of sidereon_nmea_accumulator_new: no date and 256 sentences.
+ *
+ * Safety: out is writable.
+ */
+enum SidereonStatus sidereon_nmea_accumulator_options_init(struct SidereonNmeaAccumulatorOptions *out);
+
 enum SidereonStatus sidereon_nmea_accumulator_push(struct SidereonNmeaAccumulator *accumulator,
                                                    const uint8_t *data,
                                                    size_t len,
@@ -68773,9 +69870,100 @@ enum SidereonStatus sidereon_nmea_write_gga(const struct SidereonNmeaGgaOptions 
                                             size_t *out_required);
 
 /**
+ * Write a GGA sentence with the altitude above mean sea level and the geoid separation
+ * apart. sidereon_nmea_write_gga puts an ellipsoidal height in the field of the altitude
+ * and 0 in that of the separation. The sentence ends with its checksum, CR and LF, and has
+ * no NUL. Output uses the variable-length contract documented in the header.
+ *
+ * Safety: fields points to a SidereonNmeaGgaFields; out points to len bytes or is NULL
+ * when len is 0; out_written and out_required are writable.
+ */
+enum SidereonStatus sidereon_nmea_write_gga_fields(const struct SidereonNmeaGgaFields *fields,
+                                                   uint8_t *out,
+                                                   size_t len,
+                                                   size_t *out_written,
+                                                   size_t *out_required);
+
+/**
+ * Write a GNS sentence. Output as sidereon_nmea_write_gga_fields.
+ *
+ * Safety: fields points to a SidereonNmeaGnsFields whose mode_indicator is NULL or a C
+ * string; the rest as sidereon_nmea_write_gga_fields.
+ */
+enum SidereonStatus sidereon_nmea_write_gns(const struct SidereonNmeaGnsFields *fields,
+                                            uint8_t *out,
+                                            size_t len,
+                                            size_t *out_written,
+                                            size_t *out_required);
+
+/**
  * Write a checksummed GST sentence using the variable-length output contract.
  */
 enum SidereonStatus sidereon_nmea_write_gst(const struct SidereonNmeaGstOptionsV1 *options,
+                                            uint8_t *out,
+                                            size_t len,
+                                            size_t *out_written,
+                                            size_t *out_required);
+
+/**
+ * Write an HDT sentence, the true heading. Without a heading its field is empty. Output as
+ * sidereon_nmea_write_gga_fields.
+ *
+ * Safety: talker is a C string of two characters; the rest as
+ * sidereon_nmea_write_gga_fields.
+ */
+enum SidereonStatus sidereon_nmea_write_hdt(const char *talker,
+                                            bool has_heading,
+                                            double heading_true_deg,
+                                            uint8_t *out,
+                                            size_t len,
+                                            size_t *out_written,
+                                            size_t *out_required);
+
+/**
+ * Write a proprietary sentence. address is the text after the dollar sign, a P with the
+ * code of the maker and the type, such as PUBX. fields are the texts between the commas.
+ * Without with_checksum the sentence has none. Output as sidereon_nmea_write_gga_fields.
+ *
+ * Safety: address is a C string; fields points to field_count C strings or is NULL when
+ * there are none; the rest as sidereon_nmea_write_gga_fields.
+ */
+enum SidereonStatus sidereon_nmea_write_proprietary(const char *address,
+                                                    const char *const *fields,
+                                                    size_t field_count,
+                                                    bool with_checksum,
+                                                    uint8_t *out,
+                                                    size_t len,
+                                                    size_t *out_written,
+                                                    size_t *out_required);
+
+/**
+ * Write a ROT sentence, the rate of turn in degrees per minute, negative to port. status
+ * is A for valid and V for not valid; 0 leaves it empty. Output as
+ * sidereon_nmea_write_gga_fields.
+ *
+ * Safety: as sidereon_nmea_write_hdt.
+ */
+enum SidereonStatus sidereon_nmea_write_rot(const char *talker,
+                                            bool has_rate,
+                                            double rate_of_turn_deg_min,
+                                            char status,
+                                            uint8_t *out,
+                                            size_t len,
+                                            size_t *out_written,
+                                            size_t *out_required);
+
+/**
+ * Write a THS sentence, the true heading with its mode: A autonomous, E estimated, M
+ * manual, S simulator, V not valid; 0 leaves the mode empty. Output as
+ * sidereon_nmea_write_gga_fields.
+ *
+ * Safety: as sidereon_nmea_write_hdt.
+ */
+enum SidereonStatus sidereon_nmea_write_ths(const char *talker,
+                                            bool has_heading,
+                                            double heading_true_deg,
+                                            char mode,
                                             uint8_t *out,
                                             size_t len,
                                             size_t *out_written,
@@ -68926,6 +70114,22 @@ enum SidereonStatus sidereon_ntrip_events_sourcetable(const struct SidereonNtrip
                                                       struct SidereonNtripSourcetable **out_table);
 
 /**
+ * Write the GGA sentence that a caster takes as the position of a client, without a
+ * client. It ends with CR and LF and has no NUL. utc_seconds_of_day is cut to hundredths
+ * and lies from 0 to below 86400. Output uses the variable-length contract documented in
+ * the header.
+ *
+ * Safety: position points to a SidereonNtripGgaPosition; out points to len bytes or is
+ * NULL when len is 0; out_written and out_required are writable.
+ */
+enum SidereonStatus sidereon_ntrip_format_gga(const struct SidereonNtripGgaPosition *position,
+                                              double utc_seconds_of_day,
+                                              uint8_t *out,
+                                              size_t len,
+                                              size_t *out_written,
+                                              size_t *out_required);
+
+/**
  * Fill *out with the defaults: quality 1, 10 satellites and an HDOP of 1, at latitude,
  * longitude and height 0, which the caller sets.
  *
@@ -68967,11 +70171,73 @@ enum SidereonStatus sidereon_ntrip_request_bytes(const struct SidereonNtripConfi
                                                  size_t *out_written,
                                                  size_t *out_required);
 
+/**
+ * List the caster records. Output uses the variable-length contract documented in the
+ * header.
+ *
+ * Safety: table is live; out points to len rows or is NULL when len is 0; out_written and
+ * out_required are writable.
+ */
+enum SidereonStatus sidereon_ntrip_sourcetable_casters(const struct SidereonNtripSourcetable *table,
+                                                       struct SidereonNtripCasterInfo *out,
+                                                       size_t len,
+                                                       size_t *out_written,
+                                                       size_t *out_required);
+
 void sidereon_ntrip_sourcetable_free(struct SidereonNtripSourcetable *table);
+
+/**
+ * List the network records as sidereon_ntrip_sourcetable_casters.
+ *
+ * Safety: as sidereon_ntrip_sourcetable_casters.
+ */
+enum SidereonStatus sidereon_ntrip_sourcetable_networks(const struct SidereonNtripSourcetable *table,
+                                                        struct SidereonNtripNetworkInfo *out,
+                                                        size_t len,
+                                                        size_t *out_written,
+                                                        size_t *out_required);
 
 enum SidereonStatus sidereon_ntrip_sourcetable_parse(const uint8_t *data,
                                                      size_t len,
                                                      struct SidereonNtripSourcetable **out_table);
+
+/**
+ * Copy one text of a record of any type in full. Field 0 is the type, such as STR or the
+ * tag of an unknown record. The text is the one that sidereon_ntrip_sourcetable_to_text
+ * writes: a number is in its shortest form, 40 for 40.0. The text has no NUL. Output uses the variable-length contract
+ * documented in the header.
+ *
+ * Safety: table is live; out points to len bytes or is NULL when len is 0; out_written and
+ * out_required are writable.
+ */
+enum SidereonStatus sidereon_ntrip_sourcetable_record_field(const struct SidereonNtripSourcetable *table,
+                                                            size_t record_index,
+                                                            size_t field_index,
+                                                            uint8_t *out,
+                                                            size_t len,
+                                                            size_t *out_written,
+                                                            size_t *out_required);
+
+/**
+ * Count the texts of a record between its semicolons, the type included.
+ *
+ * Safety: table is live; out_count is writable.
+ */
+enum SidereonStatus sidereon_ntrip_sourcetable_record_field_count(const struct SidereonNtripSourcetable *table,
+                                                                  size_t record_index,
+                                                                  size_t *out_count);
+
+/**
+ * List the types of all records in the order of the table. Output as
+ * sidereon_ntrip_sourcetable_casters.
+ *
+ * Safety: as sidereon_ntrip_sourcetable_casters.
+ */
+enum SidereonStatus sidereon_ntrip_sourcetable_record_kinds(const struct SidereonNtripSourcetable *table,
+                                                            enum SidereonNtripRecordKind *out,
+                                                            size_t len,
+                                                            size_t *out_written,
+                                                            size_t *out_required);
 
 enum SidereonStatus sidereon_ntrip_sourcetable_streams(const struct SidereonNtripSourcetable *table,
                                                        struct SidereonNtripStreamInfo *out,
@@ -83486,6 +84752,37 @@ enum SidereonStatus sidereon_scenario_epoch_offsets(const struct SidereonScenari
                                                     size_t *out_required);
 
 /**
+ * List the pseudoranges of one simulated epoch for a position solve, one for each
+ * satellite: the first signal of the scenario for its system. Output uses the
+ * variable-length contract documented in the header.
+ *
+ * Safety: simulation is live; out points to len rows or is NULL when len is 0; out_written
+ * and out_required are writable.
+ */
+enum SidereonStatus sidereon_scenario_epoch_pseudoranges(const struct SidereonScenarioSimulation *simulation,
+                                                         size_t epoch_index,
+                                                         struct SidereonRinexObsPseudorange *out,
+                                                         size_t len,
+                                                         size_t *out_written,
+                                                         size_t *out_required);
+
+/**
+ * List the epochs of a scenario, seconds since J2000. max_epochs is as in
+ * sidereon_scenario_simulate_json_with_source. Output uses the variable-length contract
+ * documented in the header.
+ *
+ * Safety: data points to data_len readable bytes of UTF-8; out points to len doubles or is
+ * NULL when len is 0; out_written and out_required are writable.
+ */
+enum SidereonStatus sidereon_scenario_epochs_from_json(const uint8_t *data,
+                                                       size_t data_len,
+                                                       uint64_t max_epochs,
+                                                       double *out,
+                                                       size_t len,
+                                                       size_t *out_written,
+                                                       size_t *out_required);
+
+/**
  * Copy synthetic observation rows from a scenario simulation.
  *
  * Safety: simulation must be a live handle; out must point to len rows or NULL
@@ -83508,6 +84805,20 @@ enum SidereonStatus sidereon_scenario_receiver_truth(const struct SidereonScenar
                                                      size_t len,
                                                      size_t *out_written,
                                                      size_t *out_required);
+
+/**
+ * List the satellites of a scenario. Output uses the variable-length contract documented
+ * in the header.
+ *
+ * Safety: data points to data_len readable bytes of UTF-8; out points to len tokens or is
+ * NULL when len is 0; out_written and out_required are writable.
+ */
+enum SidereonStatus sidereon_scenario_satellites_from_json(const uint8_t *data,
+                                                           size_t data_len,
+                                                           struct SidereonSatelliteToken *out,
+                                                           size_t len,
+                                                           size_t *out_written,
+                                                           size_t *out_required);
 
 /**
  * Simulate a deterministic synthetic GNSS scenario from JSON text.
@@ -83558,6 +84869,28 @@ enum SidereonStatus sidereon_scenario_simulate_json_with_ionex(const uint8_t *da
                                                                size_t len,
                                                                const struct SidereonIonex *ionex,
                                                                struct SidereonScenarioSimulation **out_simulation);
+
+/**
+ * Simulate a scenario from JSON text over any ephemeris source.
+ *
+ * The scenario declares its product: kind sp3 takes an SP3 product or an interpolant of
+ * one, broadcast takes broadcast ephemerides with or without corrections, and a source of
+ * functions stands for any kind, tle too. The content_digest in the scenario has to be the
+ * one of sidereon_scenario_source_fingerprint for the same source. A NULL source is for a
+ * scenario with Keplerian satellites of its own. ionex is NULL or the product that the
+ * ionosphere model of the scenario declares. max_epochs limits the epochs; 0 is the limit
+ * of the engine.
+ *
+ * Safety: data points to len readable bytes of UTF-8; source is NULL or a live reference;
+ * ionex is NULL or live; out_simulation points to handle storage. Release the handle with
+ * sidereon_scenario_simulation_free.
+ */
+enum SidereonStatus sidereon_scenario_simulate_json_with_source(const uint8_t *data,
+                                                                size_t len,
+                                                                const struct SidereonEphemerisSourceRef *source,
+                                                                const struct SidereonIonex *ionex,
+                                                                uint64_t max_epochs,
+                                                                struct SidereonScenarioSimulation **out_simulation);
 
 /**
  * Simulate a deterministic external-product scenario from JSON text and a
@@ -83619,6 +84952,27 @@ enum SidereonStatus sidereon_scenario_simulation_summary(const struct SidereonSc
                                                          struct SidereonScenarioSummary *out);
 
 /**
+ * Compute the digest of an ephemeris source that a scenario declares as content_digest:
+ * it covers the states that the simulation reads. The content_digest in the JSON text may
+ * be any text that is not empty here. The other arguments are those of
+ * sidereon_scenario_simulate_json_with_source. The text has no NUL. Output uses the
+ * variable-length contract documented in the header.
+ *
+ * Safety: data points to data_len readable bytes of UTF-8; source is a live reference;
+ * ionex is NULL or live; out points to len bytes or is NULL when len is 0; out_written and
+ * out_required are writable.
+ */
+enum SidereonStatus sidereon_scenario_source_fingerprint(const uint8_t *data,
+                                                         size_t data_len,
+                                                         const struct SidereonEphemerisSourceRef *source,
+                                                         const struct SidereonIonex *ionex,
+                                                         uint64_t max_epochs,
+                                                         uint8_t *out,
+                                                         size_t len,
+                                                         size_t *out_written,
+                                                         size_t *out_required);
+
+/**
  * Copy ground-truth term ledger rows from a scenario simulation.
  *
  * Safety: simulation must be a live handle; out must point to len rows or NULL
@@ -83629,6 +84983,28 @@ enum SidereonStatus sidereon_scenario_terms(const struct SidereonScenarioSimulat
                                             size_t len,
                                             size_t *out_written,
                                             size_t *out_required);
+
+/**
+ * Make a RINEX observation file of simulated observations. sidereon_rinex_obs_to_rinex_text
+ * writes its text. The observations, the epochs and the position of the receiver in the
+ * header, which is that of the first epoch, are rounded to the digits of the file: 0.1 mm
+ * for the position. sidereon_scenario_receiver_truth has it in full. The interval in the
+ * header is absent for a cadence that is no whole number of milliseconds or that is wider
+ * than the record.
+ *
+ * Safety: simulation is live; out_obs points to handle storage. Release the handle with
+ * sidereon_rinex_obs_free.
+ */
+enum SidereonStatus sidereon_scenario_to_rinex_obs(const struct SidereonScenarioSimulation *simulation,
+                                                   struct SidereonRinexObs **out_obs);
+
+/**
+ * Check a scenario from JSON text without a simulation. The digest of a declared product
+ * is not checked: that takes the product.
+ *
+ * Safety: data points to len readable bytes of UTF-8.
+ */
+enum SidereonStatus sidereon_scenario_validate_json(const uint8_t *data, size_t len);
 
 /**
  * Create geocentric Schwarzschild relativity with an explicit gravity constant
@@ -84340,6 +85716,24 @@ enum SidereonStatus sidereon_sidereal_periodicity_strength(const double *series,
                                                            size_t *out_required);
 
 /**
+ * Score repeating components at candidate periods for samples of a stated interval.
+ * Only the phase bins that hold samples take memory, however long a period is. Output uses
+ * the variable-length contract documented in the header.
+ *
+ * Safety: series and candidate_periods_s point to their counts; out may be
+ * NULL only when len is zero; out_written and out_required are writable.
+ */
+enum SidereonStatus sidereon_sidereal_periodicity_strength_with_sample_interval(const double *series,
+                                                                                size_t count,
+                                                                                const double *candidate_periods_s,
+                                                                                size_t candidate_count,
+                                                                                double sample_interval_s,
+                                                                                struct SidereonSiderealPeriodicityStrength *out,
+                                                                                size_t len,
+                                                                                size_t *out_written,
+                                                                                size_t *out_required);
+
+/**
  * Return the default constellation repeat period, in seconds.
  *
  * Safety: out_period_s must point to a double.
@@ -84764,6 +86158,38 @@ enum SidereonStatus sidereon_signal_spectral_separation_coefficient_hz(const str
                                                                        const struct SidereonSignalAnalysisModulation *interference,
                                                                        double receiver_bandwidth_hz,
                                                                        double *out);
+
+/**
+ * Autocorrelation of a signal of several parts at a delay, behind a receiver filter of a
+ * two-sided bandwidth. It is 1 at no delay. A signal of one kind of modulation is one part
+ * of weight 1.
+ *
+ * Safety: components points to count values; out is writable.
+ */
+enum SidereonStatus sidereon_signal_weighted_autocorrelation(const struct SidereonSignalWeightedComponent *components,
+                                                             size_t count,
+                                                             double delay_s,
+                                                             double receiver_bandwidth_hz,
+                                                             double *out);
+
+/**
+ * Code rate in hertz of a signal of several parts. Parts of different rates are refused.
+ *
+ * Safety: components points to count values; out is writable.
+ */
+enum SidereonStatus sidereon_signal_weighted_code_rate_hz(const struct SidereonSignalWeightedComponent *components,
+                                                          size_t count,
+                                                          double *out);
+
+/**
+ * Power spectral density in 1/Hz of a signal of several parts, for a power of 1.
+ *
+ * Safety: components points to count values; out is writable.
+ */
+enum SidereonStatus sidereon_signal_weighted_psd_hz(const struct SidereonSignalWeightedComponent *components,
+                                                    size_t count,
+                                                    double offset_hz,
+                                                    double *out);
 
 /**
  * Compute the white-interference spectral separation coefficient for one
@@ -85209,12 +86635,68 @@ enum SidereonStatus sidereon_solid_earth_tide(const double *station_ecef_m,
                                               double *out_m);
 
 /**
+ * Corrections of the solid Earth tides to the fully normalized coefficients of the gravity
+ * field at an epoch, with the Sun, the Moon and the Earth orientation of context. NULL
+ * options are the defaults. The context has to state an Earth orientation: without one the
+ * call is refused.
+ *
+ * Safety: options is NULL or points to a SidereonSolidEarthTideOptions; context is
+ * readable with live handles; out points to
+ * SIDEREON_SOLID_EARTH_TIDE_COEFFICIENT_COUNT rows apart from the inputs.
+ */
+enum SidereonStatus sidereon_solid_earth_tide_coefficient_corrections_at_epoch(const struct SidereonSolidEarthTideOptions *options,
+                                                                               double epoch_tdb_seconds,
+                                                                               const struct SidereonPropagationContext *context,
+                                                                               struct SidereonSphericalHarmonicCoefficient *out);
+
+/**
+ * Corrections as sidereon_solid_earth_tide_coefficient_corrections_at_epoch from stated
+ * Earth-fixed positions of the Sun and the Moon, kilometres. The corrections by frequency
+ * depend on the epoch and are not in the result, whatever frequency_dependent says.
+ *
+ * Safety: options is NULL or points to a SidereonSolidEarthTideOptions; sun_itrf_km and
+ * moon_itrf_km point to three doubles; out points to
+ * SIDEREON_SOLID_EARTH_TIDE_COEFFICIENT_COUNT rows.
+ */
+enum SidereonStatus sidereon_solid_earth_tide_coefficient_corrections_for_bodies(const struct SidereonSolidEarthTideOptions *options,
+                                                                                 const double *sun_itrf_km,
+                                                                                 const double *moon_itrf_km,
+                                                                                 struct SidereonSphericalHarmonicCoefficient *out);
+
+/**
  * Create the solid Earth tide gravity model for the specified static tide system.
  *
  * Safety: out points to writable handle storage.
  */
 enum SidereonStatus sidereon_solid_earth_tide_gravity_new(uint32_t tide_system,
                                                           struct SidereonForceModel **out);
+
+/**
+ * Create the solid Earth tide gravity model with own constants. NULL options are the
+ * defaults.
+ *
+ * Safety: options is NULL or points to a SidereonSolidEarthTideOptions; out is writable
+ * handle storage. Release the handle with sidereon_force_model_free.
+ */
+enum SidereonStatus sidereon_solid_earth_tide_gravity_new_with_options(const struct SidereonSolidEarthTideOptions *options,
+                                                                       struct SidereonForceModel **out);
+
+/**
+ * Fill *out with the defaults and the gravitational parameter, the reference radius and
+ * the tide system of a gravity field, for the tides that go with it.
+ *
+ * Safety: gravity is live; out is writable.
+ */
+enum SidereonStatus sidereon_solid_earth_tide_options_for_geopotential(const struct SidereonSphericalHarmonicGravity *gravity,
+                                                                       struct SidereonSolidEarthTideOptions *out);
+
+/**
+ * Fill *out with the constants of the EGM96 field, the corrections by frequency on, and a
+ * tide-free field.
+ *
+ * Safety: out is writable.
+ */
+enum SidereonStatus sidereon_solid_earth_tide_options_init(struct SidereonSolidEarthTideOptions *out);
 
 /**
  * Evaluate the core solid-Earth tide using caller-provided Sun and Moon ECEF
@@ -89607,6 +91089,33 @@ enum SidereonStatus sidereon_spherical_harmonic_gravity_equal(const struct Sider
  * Safety: handle is NULL or live and owned.
  */
 void sidereon_spherical_harmonic_gravity_free(struct SidereonSphericalHarmonicGravity *handle);
+
+/**
+ * Create a gravity field from fully normalized coefficients.
+ *
+ * Coefficients above max_degree or max_order, or below degree 2, are left out; one that
+ * is absent is zero, and one that is there twice is refused. tide_system is a
+ * SidereonGravityTideSystem.
+ *
+ * Safety: coefficients points to count rows; out is writable handle storage. Release the
+ * handle with sidereon_spherical_harmonic_gravity_free.
+ */
+enum SidereonStatus sidereon_spherical_harmonic_gravity_from_coefficients(double mu_km3_s2,
+                                                                          double reference_radius_km,
+                                                                          uint16_t max_degree,
+                                                                          uint16_t max_order,
+                                                                          const struct SidereonSphericalHarmonicCoefficient *coefficients,
+                                                                          size_t count,
+                                                                          uint32_t tide_system,
+                                                                          struct SidereonSphericalHarmonicGravity **out);
+
+/**
+ * Get the constants of a gravity field.
+ *
+ * Safety: gravity is live; out is writable.
+ */
+enum SidereonStatus sidereon_spherical_harmonic_gravity_info(const struct SidereonSphericalHarmonicGravity *gravity,
+                                                             struct SidereonSphericalHarmonicGravityInfo *out);
 
 /**
  * Check whether a spherical harmonic force has time-dependent coefficients.

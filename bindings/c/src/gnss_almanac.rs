@@ -3,11 +3,11 @@ use crate::engine_error::{
     engine_error_operation_boundary, field_error_value, record_engine_error,
     SidereonEngineErrorFamily,
 };
-use crate::rinex_clock::clock_epoch_from_c;
+use crate::rinex_clock::{clock_epoch_from_c, instant_to_clock_epoch};
 use serde_json::{json, Value};
 use sidereon_core::gnss_almanac::{
-    AlmanacError, AlmanacFormat, AlmanacParseOptions, AlmanacRecord, AlmanacWriteOptions,
-    GnssAlmanac,
+    AlmanacError, AlmanacFormat, AlmanacHealth, AlmanacParseOptions, AlmanacRecord,
+    AlmanacWriteOptions, GnssAlmanac,
 };
 
 /// A SEM or YUMA GNSS almanac. Release with sidereon_gnss_almanac_free.
@@ -199,6 +199,121 @@ fn almanac_record_from_c(
     core.af0_s = value.af0_s;
     core.af1_s_s = value.af1_s_s;
     Ok(core)
+}
+
+/// What the health of an almanac record says about the satellite.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidereonAlmanacHealthStatus {
+    /// The navigation data and all signals are healthy.
+    Healthy = 0,
+    /// Some signals are healthy and others are not.
+    PartiallyHealthy = 1,
+    /// The satellite is unhealthy, out of service or absent.
+    Unhealthy = 2,
+}
+
+/// Health of an almanac record, decoded for its system.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SidereonAlmanacHealth {
+    /// SidereonAlmanacHealthStatus code.
+    pub status: u32,
+    /// Whether the health is zero: all signals are healthy.
+    pub all_signals_healthy: bool,
+    /// Whether the record is one of GPS and the gps_ fields hold.
+    pub has_gps: bool,
+    /// Upper three bits of the health: state of the navigation data, 0 for good.
+    pub gps_nav_data_health: u8,
+    /// Lower five bits of the health: state of the signals, 0 for good.
+    pub gps_signal_health: u8,
+    /// Whether the health marks a satellite that does not exist.
+    pub gps_satellite_absent: bool,
+    /// Whether the record is one of QZSS and the qzss_ fields hold.
+    pub has_qzss: bool,
+    /// Whether L1 C/A is healthy.
+    pub qzss_l1ca_healthy: bool,
+    /// Whether L2C is healthy.
+    pub qzss_l2c_healthy: bool,
+    /// Whether L5 is healthy.
+    pub qzss_l5_healthy: bool,
+    /// Whether L1C is healthy.
+    pub qzss_l1c_healthy: bool,
+    /// Whether L1C/B is healthy.
+    pub qzss_l1cb_healthy: bool,
+}
+
+/// Decode the health of an almanac record. The word of GPS has a part for the navigation
+/// data and one for the signals; that of QZSS has one bit for each signal. For the other
+/// systems only zero is healthy.
+///
+/// Safety: record points to a SidereonGnssAlmanacRecord; out is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gnss_almanac_record_health(
+    record: *const SidereonGnssAlmanacRecord,
+    out: *mut SidereonAlmanacHealth,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gnss_almanac_record_health";
+    clear_outputs!([out], [record]);
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let record = c_try!(almanac_record_from_c(
+            OP,
+            c_try!(require_ref(record, OP, "record"))
+        ));
+        let status = match record.health_status() {
+            AlmanacHealth::Healthy => SidereonAlmanacHealthStatus::Healthy,
+            AlmanacHealth::PartiallyHealthy => SidereonAlmanacHealthStatus::PartiallyHealthy,
+            AlmanacHealth::Unhealthy => SidereonAlmanacHealthStatus::Unhealthy,
+            _ => return almanac_error(OP, "the health has no code"),
+        };
+        let mut health = SidereonAlmanacHealth {
+            status: status as u32,
+            all_signals_healthy: record.is_all_signals_healthy(),
+            ..Default::default()
+        };
+        if let Some(gps) = record.gps_health() {
+            health.has_gps = true;
+            health.gps_nav_data_health = gps.nav_data_health;
+            health.gps_signal_health = gps.signal_health;
+            health.gps_satellite_absent = gps.satellite_absent;
+        }
+        if let Some(qzss) = record.qzss_health() {
+            health.has_qzss = true;
+            health.qzss_l1ca_healthy = qzss.l1ca_healthy;
+            health.qzss_l2c_healthy = qzss.l2c_healthy;
+            health.qzss_l5_healthy = qzss.l5_healthy;
+            health.qzss_l1c_healthy = qzss.l1c_healthy;
+            health.qzss_l1cb_healthy = qzss.l1cb_healthy;
+        }
+        *out = health;
+        SidereonStatus::Ok
+    })
+}
+
+/// Get the time of applicability of an almanac record as an instant: BeiDou time for BeiDou
+/// and GPS time for the other systems.
+///
+/// Safety: record points to a SidereonGnssAlmanacRecord; out is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_gnss_almanac_record_toa(
+    record: *const SidereonGnssAlmanacRecord,
+    out: *mut SidereonClockEpoch,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_gnss_almanac_record_toa";
+    clear_outputs!([out], [record]);
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let record = c_try!(almanac_record_from_c(
+            OP,
+            c_try!(require_ref(record, OP, "record"))
+        ));
+        let toa = c_try!(record
+            .toa_instant()
+            .map_err(|error| map_gnss_almanac_error(OP, &error)));
+        *out = instant_to_clock_epoch(&toa);
+        SidereonStatus::Ok
+    })
 }
 
 /// Parse SEM or YUMA bytes using the continuous reference week in the selected

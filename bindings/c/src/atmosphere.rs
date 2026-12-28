@@ -130,30 +130,7 @@ pub unsafe extern "C" fn sidereon_atmosphere_nrlmsise00(
                 "sidereon_atmosphere_nrlmsise00",
                 "input"
             ));
-            let lst = if input.has_lst {
-                input.lst
-            } else {
-                local_solar_time(input.sec, input.lon_deg)
-            };
-            let ap_array: Option<ApArray> = input.has_ap_array.then_some(input.ap_array);
-            let core_input = NrlmsiseInput {
-                year: input.year,
-                doy: input.doy,
-                sec: input.sec,
-                alt: input.alt_km,
-                g_lat: input.lat_deg,
-                g_long: input.lon_deg,
-                lst,
-                f107a: input.f107a,
-                f107: input.f107,
-                ap: input.ap,
-                ap_array,
-            };
-            let mut switches = [1; 24];
-            if input.has_ap_array {
-                switches[9] = -1;
-            }
-            let output = match gtd7d(&core_input, &Flags::new(switches)) {
+            let output = match gtd7d(&atmosphere_input_from_c(input), &default_switches(input)) {
                 Ok(output) => output,
                 Err(err) => return map_atmosphere_error("sidereon_atmosphere_nrlmsise00", err),
             };
@@ -164,6 +141,208 @@ pub unsafe extern "C" fn sidereon_atmosphere_nrlmsise00(
             SidereonStatus::Ok
         },
     )
+}
+
+/// Local apparent solar time in hours, from 0 to below 24, that NRLMSISE-00 takes when none
+/// is stated: sec / 3600 + lon_deg / 15.
+///
+/// Safety: out_hours is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_atmosphere_local_solar_time(
+    sec: f64,
+    lon_deg: f64,
+    out_hours: *mut f64,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_atmosphere_local_solar_time";
+    clear_outputs!([out_hours], []);
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_hours, OP, "out_hours"));
+        for (value, name) in [(sec, "sec"), (lon_deg, "lon_deg")] {
+            if !value.is_finite() {
+                return map_atmosphere_error(OP, AtmosphereError::NonFiniteInput(name));
+            }
+        }
+        *out = local_solar_time(sec, lon_deg);
+        SidereonStatus::Ok
+    })
+}
+
+/// Number of switches of NRLMSISE-00, with the one for the units.
+pub const SIDEREON_ATMOSPHERE_SWITCH_COUNT: usize = 24;
+
+/// Options of sidereon_atmosphere_nrlmsise00_detailed. Fill it with
+/// sidereon_atmosphere_options_init: a struct filled with zeros turns all variations off.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SidereonAtmosphereOptions {
+    /// Switches of the model. The first is 1 for metres and kilograms and 0 for centimetres
+    /// and grams. The others turn a variation off with 0 and on with 1; 2 keeps only its
+    /// cross terms. In their order: F10.7, time independent, symmetrical annual,
+    /// symmetrical semiannual, asymmetrical annual, asymmetrical semiannual, diurnal,
+    /// semidiurnal, daily Ap, all UT and longitude effects, longitudinal, UT and mixed UT
+    /// with longitude, mixed Ap with UT and longitude, terdiurnal, departures from
+    /// diffusive equilibrium, and the temperatures and densities TINF, TLB, TN1, S, TN2,
+    /// NLB, TN3 and the turbopause. The ninth is -1 for the Ap history of the input.
+    pub switches: [i32; SIDEREON_ATMOSPHERE_SWITCH_COUNT],
+    /// Whether the total mass density contains the anomalous oxygen, which counts for the
+    /// drag above 500 km.
+    pub anomalous_oxygen_in_total: bool,
+}
+
+/// All values of NRLMSISE-00. Densities are per cubic metre and in kilograms per cubic
+/// metre, or per cubic centimetre and in grams per cubic centimetre with the first switch 0.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SidereonAtmosphereComposition {
+    /// Number density of helium.
+    pub helium: f64,
+    /// Number density of atomic oxygen.
+    pub oxygen: f64,
+    /// Number density of molecular nitrogen.
+    pub nitrogen_molecules: f64,
+    /// Number density of molecular oxygen.
+    pub oxygen_molecules: f64,
+    /// Number density of argon.
+    pub argon: f64,
+    /// Number density of hydrogen.
+    pub hydrogen: f64,
+    /// Number density of atomic nitrogen.
+    pub nitrogen: f64,
+    /// Number density of anomalous oxygen.
+    pub anomalous_oxygen: f64,
+    /// Total mass density.
+    pub mass_density: f64,
+    /// Temperature of the exosphere, kelvin.
+    pub exospheric_temperature_k: f64,
+    /// Temperature at the altitude, kelvin.
+    pub temperature_k: f64,
+}
+
+/// Fill *out with the options of sidereon_atmosphere_nrlmsise00: metres and kilograms, all
+/// variations on and the anomalous oxygen in the total. Set the ninth switch, at index 9,
+/// to -1 for an input with has_ap_array.
+///
+/// Safety: out is writable.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_atmosphere_options_init(
+    out: *mut SidereonAtmosphereOptions,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_atmosphere_options_init";
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        c_try!(require_uninit_out(out, OP, "out")).write(SidereonAtmosphereOptions {
+            switches: Flags::metric().switches,
+            anomalous_oxygen_in_total: true,
+        });
+        SidereonStatus::Ok
+    })
+}
+
+fn atmosphere_switches(
+    op: &str,
+    options: &SidereonAtmosphereOptions,
+    has_ap_array: bool,
+) -> Result<Flags, SidereonStatus> {
+    for (index, &switch) in options.switches.iter().enumerate() {
+        let known = match index {
+            0 => (0..=1).contains(&switch),
+            9 => (-1..=2).contains(&switch),
+            _ => (0..=2).contains(&switch),
+        };
+        if !known {
+            return Err(extra_invalid_arg(
+                op,
+                format!("switch {index} has the unknown value {switch}"),
+            ));
+        }
+    }
+    if has_ap_array && options.switches[9] != -1 {
+        return Err(extra_invalid_arg(
+            op,
+            "ap_array is read only with switch 9 at -1",
+        ));
+    }
+    Ok(Flags::new(options.switches))
+}
+
+/// Evaluate NRLMSISE-00 as sidereon_atmosphere_nrlmsise00 and give the density of each
+/// species and the temperature of the exosphere too, with own switches of the model. NULL
+/// options are those of sidereon_atmosphere_nrlmsise00, for either kind of Ap. With options
+/// the ninth switch and has_ap_array have to agree.
+///
+/// Safety: input points to a SidereonAtmosphereInput; options is NULL or points to a
+/// SidereonAtmosphereOptions; out points to a SidereonAtmosphereComposition.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_atmosphere_nrlmsise00_detailed(
+    input: *const SidereonAtmosphereInput,
+    options: *const SidereonAtmosphereOptions,
+    out: *mut SidereonAtmosphereComposition,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_atmosphere_nrlmsise00_detailed";
+    clear_outputs!([out], [input, options]);
+    engine_error_operation_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out, OP, "out"));
+        let input = c_try!(require_ref(input, OP, "input"));
+        let (flags, in_total) = match options.as_ref() {
+            None => (default_switches(input), true),
+            Some(options) => (
+                c_try!(atmosphere_switches(OP, options, input.has_ap_array)),
+                options.anomalous_oxygen_in_total,
+            ),
+        };
+        let input = atmosphere_input_from_c(input);
+        let found = if in_total {
+            gtd7d(&input, &flags)
+        } else {
+            gtd7(&input, &flags)
+        };
+        let found = c_try!(found.map_err(|error| map_atmosphere_error(OP, error)));
+        let [helium, oxygen, nitrogen_molecules, oxygen_molecules, argon, mass_density, hydrogen, nitrogen, anomalous_oxygen] =
+            found.d;
+        *out = SidereonAtmosphereComposition {
+            helium,
+            oxygen,
+            nitrogen_molecules,
+            oxygen_molecules,
+            argon,
+            hydrogen,
+            nitrogen,
+            anomalous_oxygen,
+            mass_density,
+            exospheric_temperature_k: found.temperature_exo(),
+            temperature_k: found.temperature_alt(),
+        };
+        SidereonStatus::Ok
+    })
+}
+
+fn atmosphere_input_from_c(input: &SidereonAtmosphereInput) -> NrlmsiseInput {
+    NrlmsiseInput {
+        year: input.year,
+        doy: input.doy,
+        sec: input.sec,
+        alt: input.alt_km,
+        g_lat: input.lat_deg,
+        g_long: input.lon_deg,
+        lst: if input.has_lst {
+            input.lst
+        } else {
+            local_solar_time(input.sec, input.lon_deg)
+        },
+        f107a: input.f107a,
+        f107: input.f107,
+        ap: input.ap,
+        ap_array: input.has_ap_array.then_some(input.ap_array),
+    }
+}
+
+/// All variations on, in metres and kilograms; the Ap history drives the model if there is
+/// one.
+fn default_switches(input: &SidereonAtmosphereInput) -> Flags {
+    let mut switches = Flags::metric().switches;
+    if input.has_ap_array {
+        switches[9] = -1;
+    }
+    Flags::new(switches)
 }
 
 // ============================================================================

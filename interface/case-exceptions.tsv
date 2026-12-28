@@ -1,3 +1,1 @@
 case	what	reason
-nmea.write_gga_latitude_out_of_range	call	Not available yet: a GGA sentence with a stated altitude and geoid separation; sidereon_nmea_write_gga takes the ellipsoidal height.
-nmea.write_gga_west	call	Not available yet: a GGA sentence with a stated altitude and geoid separation; sidereon_nmea_write_gga takes the ellipsoidal height.

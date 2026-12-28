@@ -63,6 +63,20 @@ pub struct SidereonNmeaAccumulator {
     pub(crate) diagnostics: sidereon_core::nmea::Diagnostics,
 }
 
+impl SidereonNmeaAccumulator {
+    pub(crate) fn over(inner: sidereon_core::nmea::NmeaAccumulator) -> Self {
+        Self {
+            inner,
+            epochs: Vec::new(),
+            sentences: Vec::new(),
+            sentence_count: 0,
+            skip_count: 0,
+            warning_count: 0,
+            diagnostics: sidereon_core::nmea::Diagnostics::new(),
+        }
+    }
+}
+
 /// Independently owned, ordered NMEA sentence or epoch field records.
 pub struct SidereonNmeaRecordList {
     records: Vec<String>,
@@ -575,15 +589,7 @@ pub unsafe extern "C" fn sidereon_nmea_accumulator_new(
             *out_accumulator = ptr::null_mut();
             write_boxed_handle(
                 out_accumulator,
-                SidereonNmeaAccumulator {
-                    inner: sidereon_core::nmea::NmeaAccumulator::new(),
-                    epochs: Vec::new(),
-                    sentences: Vec::new(),
-                    sentence_count: 0,
-                    skip_count: 0,
-                    warning_count: 0,
-                    diagnostics: sidereon_core::nmea::Diagnostics::new(),
-                },
+                SidereonNmeaAccumulator::over(sidereon_core::nmea::NmeaAccumulator::new()),
             );
             SidereonStatus::Ok
         },
@@ -884,7 +890,10 @@ pub unsafe extern "C" fn sidereon_nmea_write_gga(
     })
 }
 
-fn nmea_write_error(fn_name: &str, error: &sidereon_core::nmea::NmeaError) -> SidereonStatus {
+pub(crate) fn nmea_write_error(
+    fn_name: &str,
+    error: &sidereon_core::nmea::NmeaError,
+) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::Nmea,
         fn_name,
@@ -1290,7 +1299,7 @@ fn nmea_epoch_summary_to_c(epoch: &sidereon_core::nmea::EpochSnapshot) -> Sidere
     }
 }
 
-fn nmea_gga_quality_from_c(
+pub(crate) fn nmea_gga_quality_from_c(
     fn_name: &str,
     quality: u32,
 ) -> Result<sidereon_core::nmea::GgaQuality, SidereonStatus> {
@@ -1312,7 +1321,7 @@ fn nmea_gga_quality_from_c(
     })
 }
 
-fn nmea_talker_from_c(
+pub(crate) fn nmea_talker_from_c(
     fn_name: &str,
     talker: &[c_char; NMEA_TALKER_C_BYTES],
 ) -> Result<sidereon_core::nmea::NmeaTalker, SidereonStatus> {
@@ -2110,14 +2119,30 @@ pub struct SidereonNmeaParseOptionsV1 {
     pub require_checksum: u8,
 }
 
-struct NmeaOutput {
+pub(crate) struct NmeaOutput {
     data: *mut u8,
     len: usize,
     written: *mut usize,
     required: *mut usize,
 }
 
-unsafe fn nmea_copy_result(
+impl NmeaOutput {
+    pub(crate) fn new(
+        data: *mut u8,
+        len: usize,
+        written: *mut usize,
+        required: *mut usize,
+    ) -> Self {
+        Self {
+            data,
+            len,
+            written,
+            required,
+        }
+    }
+}
+
+pub(crate) unsafe fn nmea_copy_result(
     op: &str,
     out: NmeaOutput,
     evaluate: impl FnOnce() -> Result<String, SidereonStatus>,

@@ -737,6 +737,13 @@ cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
     -o "${target_dir}/sky_and_time_smoke"
 "${target_dir}/sky_and_time_smoke"
 
+echo "== compiling and running own_functions_smoke program =="
+cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+    -I"${binding_root}/include" "${here}/own_functions_smoke.c" \
+    -L"${lib_dir}" -lsidereon -Wl,-rpath,"${lib_dir}" -lm \
+    -o "${target_dir}/own_functions_smoke"
+"${target_dir}/own_functions_smoke"
+
 for family in orbit_models orbit_estimates orbit_contracts gnss_attitude; do
     cc -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
         -I"${binding_root}/include" "${here}/${family}_smoke.c" \

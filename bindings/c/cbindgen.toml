@@ -1400,4 +1400,5 @@ include = [
     "SidereonRinexObsHeaderChangeText",
     "SidereonCrinexVersion",
     "SidereonFusionCorrectionValues",
+    "SidereonAlmanacHealthStatus",
 ]
