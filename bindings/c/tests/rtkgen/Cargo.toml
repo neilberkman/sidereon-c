@@ -21,4 +21,4 @@ publish = false
 [workspace]
 
 [dependencies]
-sidereon-core = "=4.13.1"
+sidereon-core = "=4.14.0"
