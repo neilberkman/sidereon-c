@@ -85,6 +85,9 @@ lib_dir="${target_dir}/release"
 echo "== regenerating header =="
 cbindgen --quiet --config cbindgen.toml --crate sidereon-c --output include/sidereon.h
 
+echo "== running the interface cases =="
+"${here}/run_interface.sh" cases
+
 echo "== checking header docs =="
 grep -Fq "sidereon_sp3_load, sidereon_sp3_load_exact, or sidereon_sp3_merge" include/sidereon.h
 grep -Fq "sidereon_solve_spp_v2 and release with sidereon_spp_solution_free" include/sidereon.h
