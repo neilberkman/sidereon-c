@@ -170,14 +170,27 @@ pub unsafe extern "C" fn sidereon_sgp4_last_error_info(
 
 /// A parsed TLE and initialized SGP4 satellite. Opaque to C. Create with
 /// sidereon_tle_load and release with sidereon_tle_free.
+/// sidereon_tle_from_sgp4_satellite makes one without lines.
 #[derive(Clone)]
 pub struct SidereonTle {
-    pub(crate) elements: TleElements,
+    /// The elements of the lines; `None` for a satellite that did not come from lines.
+    pub(crate) elements: Option<TleElements>,
+    /// The name of the satellite in a constellation.
+    pub(crate) id: String,
     pub(crate) satellite: Satellite,
     pub(crate) checksum_warnings: Vec<ChecksumWarning>,
 }
 
-/// A propagation-ready SGP4 satellite initialized directly from an OMM.
+impl SidereonTle {
+    /// The elements of the lines, or the refusal of a satellite without them.
+    pub(crate) fn line_elements(&self, fn_name: &str) -> Result<&TleElements, SidereonStatus> {
+        self.elements
+            .as_ref()
+            .ok_or_else(|| extra_invalid_arg(fn_name, "the satellite did not come from TLE lines"))
+    }
+}
+
+/// A propagation-ready SGP4 satellite from an OMM, a TLE handle or own elements.
 pub struct SidereonSgp4Satellite {
     pub(crate) inner: Satellite,
 }
@@ -1068,7 +1081,8 @@ pub unsafe extern "C" fn sidereon_tle_load_with_policy(
     })
 }
 
-/// Re-encode the parsed TLE elements as two null-terminated TLE lines.
+/// Re-encode the parsed TLE elements as two null-terminated TLE lines. A handle without
+/// lines is refused; sidereon_tle_encode writes lines from own values.
 ///
 /// Safety: tle must be a live handle; out_lines must point to a
 /// SidereonTleLines.
@@ -1088,7 +1102,8 @@ pub unsafe extern "C" fn sidereon_tle_to_lines(
             },
         };
         let tle = c_try!(require_ref(tle, "sidereon_tle_to_lines", "tle"));
-        let (line1, line2) = c_try!(sidereon_tle::encode(&tle.elements).map_err(|err| {
+        let elements = c_try!(tle.line_elements("sidereon_tle_to_lines"));
+        let (line1, line2) = c_try!(sidereon_tle::encode(elements).map_err(|err| {
             set_last_error(format!("sidereon_tle_to_lines: {err}"));
             SidereonStatus::InvalidArgument
         }));
@@ -1142,7 +1157,8 @@ pub unsafe extern "C" fn sidereon_tle_metadata(
             rev_number: 0,
         };
         let tle = c_try!(require_ref(tle, "sidereon_tle_metadata", "tle"));
-        *out_metadata = tle_metadata_to_c(&tle.elements);
+        let elements = c_try!(tle.line_elements("sidereon_tle_metadata"));
+        *out_metadata = tle_metadata_to_c(elements);
         SidereonStatus::Ok
     })
 }
@@ -3895,7 +3911,8 @@ fn parse_tle_handle(
     let (satellite, _) = Satellite::from_tle_with_policy(&line1, &line2, mode, policy)
         .map_err(|err| map_sgp4_error(fn_name, err))?;
     Ok(SidereonTle {
-        elements: parsed.elements,
+        id: parsed.elements.catalog_number.clone(),
+        elements: Some(parsed.elements),
         satellite,
         checksum_warnings: parsed.checksum_warnings,
     })
@@ -3928,7 +3945,8 @@ fn named_satellite_to_record(
         name,
         line_number,
         tle: SidereonTle {
-            elements: parsed.elements,
+            id: parsed.elements.catalog_number.clone(),
+            elements: Some(parsed.elements),
             satellite,
             checksum_warnings,
         },
@@ -3997,7 +4015,7 @@ fn prediction_to_c(prediction: &Prediction) -> SidereonTemeState {
     }
 }
 
-fn visible_satellite_to_c(sat: &VisibleSatellite) -> SidereonVisibleSatellite {
+pub(crate) fn visible_satellite_to_c(sat: &VisibleSatellite) -> SidereonVisibleSatellite {
     SidereonVisibleSatellite {
         // The explicit turbofish ties the fixed buffer to VISIBLE_ID_C_BYTES, so
         // the struct's literal `[c_char; 65]` and the constant cannot drift apart

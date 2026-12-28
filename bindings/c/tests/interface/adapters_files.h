@@ -206,7 +206,20 @@ static void rtcm_decode_station(Case *self) {
 
 /* ---- orbit data messages ---- */
 
-/* C reads the message and counts its segments; what a segment holds has no accessor. */
+static Json *copy_of(Case *self, const Json *object, const char *name) {
+    const Json *value = json_get(object, name);
+    if (value == NULL || value->kind != J_STRING) {
+        json_die("%s: no text %s", self->id, name);
+    }
+    return json_of_text(value->text);
+}
+
+static enum SidereonStatus oem_text(const void *message, size_t index, uint8_t *out, size_t len,
+                                    size_t *written, size_t *required) {
+    (void)index;
+    return sidereon_oem_snapshot_json(message, out, len, written, required);
+}
+
 static void oem_read(Case *self) {
     size_t length = 0;
     char *bytes = need_file(self, "message", &length);
@@ -221,7 +234,42 @@ static void oem_read(Case *self) {
     }
     must(self, sidereon_oem_segment_count(message, &count));
     case_value(self, "segment_count", of_count(count));
+
+    const char *text = text_of(self, oem_text, message, 0, &length);
+    const Json *segment = json_get(json_parse(self->id, text, length), "segments")->first;
+    const Json *metadata = json_get(segment, "metadata");
+    case_value(self, "object_id", copy_of(self, metadata, "object_id"));
+    case_value(self, "ref_frame", copy_of(self, metadata, "ref_frame"));
+    case_value(self, "time_system", copy_of(self, metadata, "time_system"));
+    Json *epochs = json_new(J_ARRAY);
+    for (const Json *row = json_get(segment, "states")->first; row != NULL; row = row->next) {
+        json_append(epochs, NULL, copy_of(self, row, "epoch"));
+    }
+    case_value(self, "epochs", epochs);
+
+    struct SidereonOrbitMessageState states[MAX_ROWS];
+    size_t required = 0;
+    must(self, sidereon_oem_segment_states(message, 0, states, MAX_ROWS, &count, &required));
+    if (count != required) {
+        json_die("%s: too many states", self->id);
+    }
+    Json *positions = json_new(J_ARRAY);
+    Json *velocities = json_new(J_ARRAY);
+    for (size_t i = 0; i < count; i++) {
+        json_append(positions, NULL, json_of_f64s(states[i].position_km, 3));
+        json_append(velocities, NULL, json_of_f64s(states[i].velocity_km_s, 3));
+    }
+    case_value(self, "positions_km", positions);
+    case_value(self, "velocities_km_s", velocities);
+    must(self, sidereon_oem_segment_covariances(message, 0, NULL, 0, &count, &required));
+    case_value(self, "covariance_count", of_count(required));
     sidereon_oem_free(message);
+}
+
+static enum SidereonStatus opm_text(const void *message, size_t index, uint8_t *out, size_t len,
+                                    size_t *written, size_t *required) {
+    (void)index;
+    return sidereon_opm_snapshot_json(message, out, len, written, required);
 }
 
 static void opm_read(Case *self) {
@@ -231,11 +279,32 @@ static void opm_read(Case *self) {
         return;
     }
     struct SidereonOpm *message = NULL;
-    if (sidereon_opm_parse_kvn((const uint8_t *)bytes, length, &message) == SIDEREON_STATUS_OK) {
-        case_unsupported(self, "function that gives the contents of an orbit parameter message");
-    } else {
+    if (sidereon_opm_parse_kvn((const uint8_t *)bytes, length, &message) != SIDEREON_STATUS_OK) {
         case_unreadable(self);
+        return;
     }
+    const char *text = text_of(self, opm_text, message, 0, &length);
+    const Json *parts = json_parse(self->id, text, length);
+    const Json *metadata = json_get(parts, "metadata");
+    case_value(self, "object_id", copy_of(self, metadata, "object_id"));
+    case_value(self, "ref_frame", copy_of(self, metadata, "ref_frame"));
+    case_value(self, "time_system", copy_of(self, metadata, "time_system"));
+    case_value(self, "epoch", copy_of(self, json_get(parts, "state"), "epoch"));
+
+    struct SidereonOrbitMessageState state;
+    must(self, sidereon_opm_state(message, &state));
+    case_value(self, "position_km", json_of_f64s(state.position_km, 3));
+    case_value(self, "velocity_km_s", json_of_f64s(state.velocity_km_s, 3));
+    double mass = 0.0;
+    if (!json_double(json_get(json_get(parts, "spacecraft"), "mass_kg"), &mass)) {
+        json_die("%s: no mass", self->id);
+    }
+    case_value(self, "mass_kg", json_of_f64(mass));
+    size_t maneuvers = 0;
+    for (const Json *row = json_get(parts, "maneuvers")->first; row != NULL; row = row->next) {
+        maneuvers++;
+    }
+    case_value(self, "maneuver_count", of_count(maneuvers));
     sidereon_opm_free(message);
 }
 

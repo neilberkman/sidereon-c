@@ -98,6 +98,7 @@ pub(crate) unsafe fn force_context_from_c(
     context: *const SidereonPropagationContext,
     default: PropagationContext,
 ) -> PropagationContext {
+    crate::orbit_steps::record_departures_of(&default);
     let Some(context) = context.as_ref() else {
         return default;
     };

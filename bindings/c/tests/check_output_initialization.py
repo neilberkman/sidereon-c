@@ -126,6 +126,7 @@ ELEMENTS = {
     },
     "6": {
         "sidereon_cdm_object_state": "out_covariance_rtn",
+        "sidereon_tle_encode_catalog_number": "out",
     },
     "7": {
         "sidereon_ecom2_d2b1_coefficients_to_array": "out",
@@ -287,6 +288,7 @@ ELEMENTS = {
         "sidereon_station_tide_displacement_batch": "out_rows",
         "sidereon_sun_moon_ecef_batch": "out_sun_m out_moon_m",
         "sidereon_sun_moon_eci_batch": "out_sun_m out_moon_m",
+        "sidereon_tle_batch_ground_tracks_with_validity": "out_degraded",
         "sidereon_velocity_solution_state_covariance": "out_m2",
         "sidereon_velocity_solution_velocity": "out_xyz",
         "sidereon_weight_vector": "out_values out_present",

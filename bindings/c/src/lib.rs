@@ -999,6 +999,9 @@ mod inertial;
 mod integrity;
 mod iod;
 mod ionex;
+mod message_records;
+#[cfg(test)]
+mod message_records_tests;
 mod mmap;
 mod moving;
 #[cfg(test)]
@@ -1018,6 +1021,9 @@ mod orbit;
 mod orbit_fit;
 mod orbit_parameters;
 mod orbit_scoring;
+mod orbit_steps;
+#[cfg(test)]
+mod orbit_steps_tests;
 #[cfg(test)]
 mod output_initialization_tests;
 #[cfg(test)]
@@ -1074,6 +1080,9 @@ mod sbas_records;
 mod sbas_records_tests;
 mod scenario;
 mod sgp4;
+mod sgp4_orbits;
+#[cfg(test)]
+mod sgp4_orbits_tests;
 mod sidereal;
 mod signal;
 mod solve;
@@ -1101,6 +1110,9 @@ mod staleness;
 mod stated_options_tests;
 mod static_positioning;
 mod tca;
+mod tca_satellites;
+#[cfg(test)]
+mod tca_satellites_tests;
 mod tdm;
 mod tec_grid_delay;
 #[cfg(test)]
@@ -3385,13 +3397,15 @@ fn propagation_context_from_c(
     config: &SidereonStatePropagationConfig,
     mode: ValidityMode,
 ) -> PropagationContext {
-    if propagation_force_model_needs_body_fixed_frame(config) {
+    let context = if propagation_force_model_needs_body_fixed_frame(config) {
         PropagationContext::new().with_body_fixed_frame_provider(Arc::new(
             TdbEarthOrientationProvider::new().with_validity(mode),
         ))
     } else {
         PropagationContext::default()
-    }
+    };
+    crate::orbit_steps::record_departures_of(&context);
+    context
 }
 
 fn propagation_force_model_needs_body_fixed_frame(config: &SidereonStatePropagationConfig) -> bool {

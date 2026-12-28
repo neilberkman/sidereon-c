@@ -295,6 +295,8 @@ include = [
     "SidereonSp3WriteOutcome",
     "SidereonSp3RoundingReport",
     "SidereonSp3WriteResult",
+    "SidereonVisibility",
+    "SidereonOrbitSourceStepKind",
     "SidereonSppInputs",
     "SidereonSppRobustConfig",
     "SidereonSppValidationOptions",

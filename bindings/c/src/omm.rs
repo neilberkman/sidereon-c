@@ -1488,7 +1488,7 @@ unsafe fn omm_encode(
 }
 
 /// Convert the parsed TLE into an independently owned OMM. A null name with
-/// zero length selects no object name.
+/// zero length selects no object name. A handle without lines is refused.
 ///
 /// Safety: tle is live; name points to name_len bytes, or is NULL for zero;
 /// out points to writable handle storage.
@@ -1542,8 +1542,9 @@ pub unsafe extern "C" fn sidereon_omm_from_tle(
                     return SidereonStatus::InvalidToken;
                 }
             };
+            let elements = c_try!(tle.line_elements("sidereon_omm_from_tle"));
             match sidereon_core::astro::omm::Omm::from_tle(
-                &tle.elements,
+                elements,
                 (!name.is_empty()).then(|| name.to_owned()),
             ) {
                 Ok(inner) => {

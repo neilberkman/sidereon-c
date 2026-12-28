@@ -236,6 +236,8 @@ pub enum SidereonEngineErrorFamily {
     ProductRequest = 112,
     /// Refused common-issue plan or recorded outcome.
     CommonIssue = 113,
+    /// Refused elements of an SGP4 satellite.
+    Sgp4 = 114,
     /// A family introduced by a later library version.
     Unknown = 999,
 }
@@ -391,6 +393,7 @@ impl SidereonEngineErrorFamily {
             Self::TimeConversion => "time_conversion",
             Self::ProductRequest => "product_request",
             Self::CommonIssue => "common_issue",
+            Self::Sgp4 => "sgp4",
             Self::Unknown => "unknown",
         }
     }
@@ -6337,6 +6340,7 @@ mod tests {
                 "product_request",
             ),
             (SidereonEngineErrorFamily::CommonIssue, 113, "common_issue"),
+            (SidereonEngineErrorFamily::Sgp4, 114, "sgp4"),
             (SidereonEngineErrorFamily::CcsdsTime, 106, "ccsds_time"),
             (SidereonEngineErrorFamily::BodyFrame, 107, "body_frame"),
             (SidereonEngineErrorFamily::Pck, 108, "pck"),

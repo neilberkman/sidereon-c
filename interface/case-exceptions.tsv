@@ -1,16 +1,3 @@
 case	what	reason
 nmea.write_gga_latitude_out_of_range	call	Not available yet: a GGA sentence with a stated altitude and geoid separation; sidereon_nmea_write_gga takes the ellipsoidal height.
 nmea.write_gga_west	call	Not available yet: a GGA sentence with a stated altitude and geoid separation; sidereon_nmea_write_gga takes the ellipsoidal height.
-oem.read_states	covariance_count	Not available yet: the metadata, states and covariances of a segment of an OEM.
-oem.read_states	epochs	Not available yet: the metadata, states and covariances of a segment of an OEM.
-oem.read_states	object_id	Not available yet: the metadata, states and covariances of a segment of an OEM.
-oem.read_states	positions_km	Not available yet: the metadata, states and covariances of a segment of an OEM.
-oem.read_states	ref_frame	Not available yet: the metadata, states and covariances of a segment of an OEM.
-oem.read_states	time_system	Not available yet: the metadata, states and covariances of a segment of an OEM.
-oem.read_states	velocities_km_s	Not available yet: the metadata, states and covariances of a segment of an OEM.
-opm.read_state	call	Not available yet: the contents of an OPM; the message can be read and written.
-passes.elements_decayed	call	Not available yet: pass search for an element set without a TLE.
-passes.elements_eccentricity_out_of_range	call	Not available yet: pass search for an element set without a TLE.
-passes.elements_iss	call	Not available yet: pass search for an element set without a TLE.
-passes.elements_reversed_window	call	Not available yet: pass search for an element set without a TLE.
-relative.state_zero_chief	field	Not available yet: whose position is zero; the error names a zero position vector.

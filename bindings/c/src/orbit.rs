@@ -1570,12 +1570,14 @@ fn map_relative_error(
     fn_name: &str,
     err: sidereon_core::astro::covariance::RtnFrameError,
 ) -> SidereonStatus {
-    record_engine_error(
-        SidereonEngineErrorFamily::RtnFrame,
-        fn_name,
-        rtn_frame_error_value(&err),
-    );
-    set_last_error(format!("{fn_name}: {err:?}"));
+    use sidereon_core::astro::covariance::RtnFrameError as E;
+    let mut value = rtn_frame_error_value(&err);
+    // The orbital frame is that of the chief.
+    if matches!(err, E::ZeroPosition | E::ParallelPositionVelocity) {
+        value["fields"]["field"] = "chief".into();
+    }
+    record_engine_error(SidereonEngineErrorFamily::RtnFrame, fn_name, value);
+    set_last_error(format!("{fn_name}: chief: {err:?}"));
     SidereonStatus::InvalidArgument
 }
 
