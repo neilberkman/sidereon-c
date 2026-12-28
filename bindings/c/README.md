@@ -1484,6 +1484,13 @@ With case ids as further arguments it runs those cases and prints the results.
 dependency. A new call of the shared cases gets an adapter in
 `tests/interface/adapters.h`.
 
+`interface/coverage.tsv` says for every feature that the engine lists whether the
+header offers it, by which names, and what is not available yet.
+`tests/run_interface.sh check` compares the table with the header and with the
+features of the engine. When a feature changes in the engine, the check names its
+row until somebody has looked at it again; `python3 tests/check_interface.py
+--accept FEATURE...` then takes over the new digest.
+
 The smoke scripts compile with `-ffp-contract=off`, so C arithmetic that
 forms an input the tests compare against engine output (the WTZR antenna
 reference point, for one) rounds each operation separately, as Rust does.

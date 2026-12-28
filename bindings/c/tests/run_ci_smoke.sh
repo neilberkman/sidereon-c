@@ -9,6 +9,7 @@ binding_root="$(cd "${here}/.." && pwd)"
 
 cd "${binding_root}"
 python3 "${here}/check_time_conversions.py"
+"${here}/run_interface.sh" check
 cargo build --release
 "${here}/run_interface.sh" cases
 

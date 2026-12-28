@@ -85,7 +85,8 @@ lib_dir="${target_dir}/release"
 echo "== regenerating header =="
 cbindgen --quiet --config cbindgen.toml --crate sidereon-c --output include/sidereon.h
 
-echo "== running the interface cases =="
+echo "== running the interface check and cases =="
+"${here}/run_interface.sh" check
 "${here}/run_interface.sh" cases
 
 echo "== checking header docs =="
