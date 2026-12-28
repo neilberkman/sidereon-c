@@ -220,6 +220,29 @@ pub unsafe extern "C" fn sidereon_fusion_gnss_fix_status_label(
 /// release with sidereon_fusion_filter_free.
 pub struct SidereonFusionFilter {
     pub(crate) inner: sidereon_core::fusion::InertialFilter,
+    /// The last update that succeeded.
+    pub(crate) last_update: Option<sidereon_core::fusion::FusionUpdate>,
+}
+
+impl SidereonFusionFilter {
+    /// Keep an update for sidereon_fusion_filter_last_correction.
+    pub(crate) fn keep_update(
+        &mut self,
+        update: sidereon_core::fusion::FusionUpdate,
+    ) -> SidereonFusionUpdate {
+        let out = fusion_update_to_c(&update);
+        self.last_update = Some(update);
+        out
+    }
+
+    pub(crate) fn keep_time_sync_update(
+        &mut self,
+        update: sidereon_core::fusion::TimeSyncUpdate,
+    ) -> SidereonFusionTimeSyncUpdate {
+        let out = time_sync_update_to_c(&update);
+        self.last_update = Some(update.update);
+        out
+    }
 }
 
 /// Opaque builder for recorded fusion RTS histories. Create with
@@ -927,25 +950,17 @@ pub unsafe extern "C" fn sidereon_fusion_filter_create(
             if let Err(err) = state.validate() {
                 return map_fusion_error("sidereon_fusion_filter_create", err);
             }
-            let time_sync_imu_capacity = config.time_sync_imu_capacity;
-            let time_sync_checkpoint_capacity = config.time_sync_checkpoint_capacity;
-            let config = c_try!(fusion_filter_config_from_c(
+            let core_config = c_try!(fusion_filter_config_from_c(
                 "sidereon_fusion_filter_create",
                 config
             ));
-            let mut inner = match sidereon_core::fusion::InertialFilter::with_config(state, config)
-            {
-                Ok(filter) => filter,
-                Err(err) => return map_fusion_error("sidereon_fusion_filter_create", err),
-            };
-            let history = sidereon_core::fusion::TimeSyncHistoryConfig::new(
-                time_sync_imu_capacity,
-                time_sync_checkpoint_capacity,
-            );
-            if let Err(err) = inner.configure_time_sync_history(history) {
-                return map_fusion_error("sidereon_fusion_filter_create", err);
-            }
-            write_boxed_handle(out_filter, SidereonFusionFilter { inner });
+            let filter = c_try!(fusion_filter_from_state(
+                "sidereon_fusion_filter_create",
+                state,
+                core_config,
+                config
+            ));
+            write_boxed_handle(out_filter, filter);
             SidereonStatus::Ok
         },
     )
@@ -1118,7 +1133,9 @@ unsafe fn loose_measurement_ranges(
     })]
 }
 
-unsafe fn tight_epoch_ranges(epoch: *const SidereonFusionTightEpoch) -> [crate::ByteRange; 1] {
+pub(crate) unsafe fn tight_epoch_ranges(
+    epoch: *const SidereonFusionTightEpoch,
+) -> [crate::ByteRange; 1] {
     [epoch.as_ref().map_or((0, 0), |epoch| {
         crate::byte_range(epoch.observations, epoch.observation_count)
     })]
@@ -1161,7 +1178,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_loose(
             ));
             match filter.inner.update_loose(&measurement) {
                 Ok(update) => {
-                    *out_update = fusion_update_to_c(&update);
+                    *out_update = filter.keep_update(update);
                     SidereonStatus::Ok
                 }
                 Err(err) => map_fusion_error("sidereon_fusion_filter_update_loose", err),
@@ -1216,7 +1233,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_loose_recorded(
                 .update_loose_recorded(&measurement, &mut history.inner)
             {
                 Ok(update) => {
-                    *out_update = fusion_update_to_c(&update);
+                    *out_update = filter.keep_update(update);
                     SidereonStatus::Ok
                 }
                 Err(err) => map_fusion_error("sidereon_fusion_filter_update_loose_recorded", err),
@@ -1263,7 +1280,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_loose_time_sync(
             ));
             match filter.inner.update_loose_time_sync(&measurement) {
                 Ok(update) => {
-                    *out_update = time_sync_update_to_c(&update);
+                    *out_update = filter.keep_time_sync_update(update);
                     SidereonStatus::Ok
                 }
                 Err(err) => map_fusion_error("sidereon_fusion_filter_update_loose_time_sync", err),
@@ -1313,7 +1330,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_stationary(
             *out_present = false;
             match filter.inner.update_stationary() {
                 Ok(Some(update)) => {
-                    *out_update = fusion_update_to_c(&update);
+                    *out_update = filter.keep_update(update);
                     *out_present = true;
                     SidereonStatus::Ok
                 }
@@ -1371,7 +1388,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_stationary_recorded(
             *out_present = false;
             match filter.inner.update_stationary_recorded(&mut history.inner) {
                 Ok(Some(update)) => {
-                    *out_update = fusion_update_to_c(&update);
+                    *out_update = filter.keep_update(update);
                     *out_present = true;
                     SidereonStatus::Ok
                 }
@@ -1425,7 +1442,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_non_holonomic(
             *out_present = false;
             match filter.inner.update_non_holonomic() {
                 Ok(Some(update)) => {
-                    *out_update = fusion_update_to_c(&update);
+                    *out_update = filter.keep_update(update);
                     *out_present = true;
                     SidereonStatus::Ok
                 }
@@ -1487,7 +1504,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_non_holonomic_recorded(
                 .update_non_holonomic_recorded(&mut history.inner)
             {
                 Ok(Some(update)) => {
-                    *out_update = fusion_update_to_c(&update);
+                    *out_update = filter.keep_update(update);
                     *out_present = true;
                     SidereonStatus::Ok
                 }
@@ -1542,7 +1559,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_sp3(
             ));
             match filter.inner.update_tight(&sp3.inner, &epoch) {
                 Ok(update) => {
-                    *out_update = fusion_update_to_c(&update);
+                    *out_update = filter.keep_update(update);
                     SidereonStatus::Ok
                 }
                 Err(err) => map_fusion_error("sidereon_fusion_filter_update_tight_sp3", err),
@@ -1594,7 +1611,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_broadcast(
             ));
             match filter.inner.update_tight(broadcast.inner.as_ref(), &epoch) {
                 Ok(update) => {
-                    *out_update = fusion_update_to_c(&update);
+                    *out_update = filter.keep_update(update);
                     SidereonStatus::Ok
                 }
                 Err(err) => map_fusion_error("sidereon_fusion_filter_update_tight_broadcast", err),
@@ -1655,7 +1672,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_sp3_recorded(
                 .update_tight_recorded(&sp3.inner, &epoch, &mut history.inner)
             {
                 Ok(update) => {
-                    *out_update = fusion_update_to_c(&update);
+                    *out_update = filter.keep_update(update);
                     SidereonStatus::Ok
                 }
                 Err(err) => {
@@ -1719,7 +1736,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_broadcast_recorded(
                 &mut history.inner,
             ) {
                 Ok(update) => {
-                    *out_update = fusion_update_to_c(&update);
+                    *out_update = filter.keep_update(update);
                     SidereonStatus::Ok
                 }
                 Err(err) => map_fusion_error(
@@ -1774,7 +1791,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_sp3_time_sync(
             ));
             match filter.inner.update_tight_time_sync(&sp3.inner, &epoch) {
                 Ok(update) => {
-                    *out_update = time_sync_update_to_c(&update);
+                    *out_update = filter.keep_time_sync_update(update);
                     SidereonStatus::Ok
                 }
                 Err(err) => {
@@ -1832,7 +1849,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_update_tight_broadcast_time_sync
                 .update_tight_time_sync(broadcast.inner.as_ref(), &epoch)
             {
                 Ok(update) => {
-                    *out_update = time_sync_update_to_c(&update);
+                    *out_update = filter.keep_time_sync_update(update);
                     SidereonStatus::Ok
                 }
                 Err(err) => map_fusion_error(
@@ -1979,7 +1996,10 @@ pub unsafe extern "C" fn sidereon_fusion_filter_restore_state(
                 "data"
             ));
             match filter.inner.restore_encoded_state(bytes) {
-                Ok(()) => SidereonStatus::Ok,
+                Ok(()) => {
+                    filter.last_update = None;
+                    SidereonStatus::Ok
+                }
                 Err(err) => map_fusion_codec_error("sidereon_fusion_filter_restore_state", err),
             }
         },
@@ -2782,7 +2802,7 @@ fn fusion_filter_kind_label_from_c(
     }
 }
 
-fn fusion_layout_from_c(
+pub(crate) fn fusion_layout_from_c(
     fn_name: &str,
     layout: u32,
 ) -> Result<sidereon_core::fusion::ErrorStateLayout, SidereonStatus> {
@@ -2881,7 +2901,7 @@ fn fusion_imu_spec_to_c(spec: sidereon_core::fusion::ImuSpec) -> SidereonFusionI
     }
 }
 
-fn imu_spec_from_c(raw: SidereonFusionImuSpec) -> sidereon_core::fusion::ImuSpec {
+pub(crate) fn imu_spec_from_c(raw: SidereonFusionImuSpec) -> sidereon_core::fusion::ImuSpec {
     sidereon_core::fusion::ImuSpec::datasheet(
         raw.accel_vrw_mps_sqrt_s,
         raw.gyro_arw_rad_sqrt_s,
@@ -2960,7 +2980,7 @@ fn flat9_from_c(values: [f64; 9]) -> [[f64; 3]; 3] {
     ]
 }
 
-fn fusion_innovation_gate_from_c(
+pub(crate) fn fusion_innovation_gate_from_c(
     has_gate: bool,
     gate: SidereonFusionInnovationGate,
 ) -> Option<sidereon_core::fusion::InnovationGate> {
@@ -2970,7 +2990,7 @@ fn fusion_innovation_gate_from_c(
     })
 }
 
-fn fusion_filter_config_from_c(
+pub(crate) fn fusion_filter_config_from_c(
     fn_name: &str,
     raw: &SidereonFusionFilterConfig,
 ) -> Result<sidereon_core::fusion::InertialFilterConfig, SidereonStatus> {
@@ -3098,7 +3118,29 @@ fn fusion_filter_config_from_c(
     Ok(config)
 }
 
-unsafe fn nav_state_from_c(
+/// A filter over a checked configuration with the history that `raw` states.
+pub(crate) fn fusion_filter_from_state(
+    fn_name: &str,
+    state: sidereon_core::fusion::InsFilterState,
+    config: sidereon_core::fusion::InertialFilterConfig,
+    raw: &SidereonFusionFilterConfig,
+) -> Result<SidereonFusionFilter, SidereonStatus> {
+    let mut inner = sidereon_core::fusion::InertialFilter::with_config(state, config)
+        .map_err(|err| map_fusion_error(fn_name, err))?;
+    let history = sidereon_core::fusion::TimeSyncHistoryConfig::new(
+        raw.time_sync_imu_capacity,
+        raw.time_sync_checkpoint_capacity,
+    );
+    inner
+        .configure_time_sync_history(history)
+        .map_err(|err| map_fusion_error(fn_name, err))?;
+    Ok(SidereonFusionFilter {
+        inner,
+        last_update: None,
+    })
+}
+
+pub(crate) unsafe fn nav_state_from_c(
     fn_name: &str,
     raw: &SidereonFusionNavState,
 ) -> Result<sidereon_core::fusion::NavState, SidereonStatus> {
@@ -3128,7 +3170,7 @@ unsafe fn nav_state_from_c(
     }
 }
 
-fn matrix_from_flat(
+pub(crate) fn matrix_from_flat(
     fn_name: &str,
     values: &[f64],
     dimension: usize,
@@ -3202,7 +3244,7 @@ unsafe fn imu_sample_from_c(
     }
 }
 
-unsafe fn tight_epoch_from_c(
+pub(crate) unsafe fn tight_epoch_from_c(
     fn_name: &str,
     epoch: *const SidereonFusionTightEpoch,
 ) -> Result<sidereon_core::fusion::TightGnssEpoch, SidereonStatus> {
@@ -3335,7 +3377,26 @@ fn fusion_state_to_c(
         Ok(clock) => clock,
         Err(err) => return Err(map_fusion_error_retaining(fn_name, err)),
     };
-    Ok(SidereonFusionState {
+    Ok(fusion_state_parts_to_c(
+        state,
+        filter.last_body_rate_wrt_ecef_rps(),
+        (clock.bias_m, clock.drift_m_s),
+        [
+            clock.covariance[0][0],
+            clock.covariance[0][1],
+            clock.covariance[1][0],
+            clock.covariance[1][1],
+        ],
+    ))
+}
+
+pub(crate) fn fusion_state_parts_to_c(
+    state: &sidereon_core::fusion::InsFilterState,
+    last_body_rate_wrt_ecef_rps: [f64; 3],
+    (tight_clock_bias_m, tight_clock_drift_m_s): (f64, f64),
+    tight_clock_covariance: [f64; 4],
+) -> SidereonFusionState {
+    SidereonFusionState {
         t_j2000_s: state.nominal.t_j2000_s,
         position_ecef_m: state.nominal.position_ecef_m,
         velocity_ecef_mps: state.nominal.velocity_ecef_mps,
@@ -3345,16 +3406,11 @@ fn fusion_state_to_c(
         accel_scale_factor: state.accel_scale_factor,
         gyro_scale_factor: state.gyro_scale_factor,
         covariance_dimension: state.dimension(),
-        last_body_rate_wrt_ecef_rps: filter.last_body_rate_wrt_ecef_rps(),
-        tight_clock_bias_m: clock.bias_m,
-        tight_clock_drift_m_s: clock.drift_m_s,
-        tight_clock_covariance: [
-            clock.covariance[0][0],
-            clock.covariance[0][1],
-            clock.covariance[1][0],
-            clock.covariance[1][1],
-        ],
-    })
+        last_body_rate_wrt_ecef_rps,
+        tight_clock_bias_m,
+        tight_clock_drift_m_s,
+        tight_clock_covariance,
+    }
 }
 
 fn preflight_fusion_update_outputs(
@@ -3409,13 +3465,13 @@ fn zero_time_sync_update() -> SidereonFusionTimeSyncUpdate {
     }
 }
 
-fn flatten_mat3_local(m: [[f64; 3]; 3]) -> [f64; 9] {
+pub(crate) fn flatten_mat3_local(m: [[f64; 3]; 3]) -> [f64; 9] {
     [
         m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2],
     ]
 }
 
-fn flatten_matrix(matrix: &[Vec<f64>]) -> Vec<f64> {
+pub(crate) fn flatten_matrix(matrix: &[Vec<f64>]) -> Vec<f64> {
     let mut values = Vec::with_capacity(matrix.iter().map(Vec::len).sum());
     for row in matrix {
         values.extend_from_slice(row);
@@ -3461,7 +3517,7 @@ fn empty_smoothed_fusion_epoch() -> SidereonSmoothedFusionEpoch {
     }
 }
 
-fn fusion_history_epoch<'a>(
+pub(crate) fn fusion_history_epoch<'a>(
     fn_name: &str,
     history: &'a SidereonFusionRtsHistory,
     index: usize,
@@ -3472,7 +3528,7 @@ fn fusion_history_epoch<'a>(
     })
 }
 
-fn smoothed_fusion_epoch<'a>(
+pub(crate) fn smoothed_fusion_epoch<'a>(
     fn_name: &str,
     smoothed: &'a SidereonSmoothedFusionTrajectory,
     index: usize,
@@ -3616,7 +3672,10 @@ fn map_fusion_error_retaining(
     fusion_error_to_status(&err)
 }
 
-fn map_fusion_error(fn_name: &str, err: sidereon_core::fusion::FusionError) -> SidereonStatus {
+pub(crate) fn map_fusion_error(
+    fn_name: &str,
+    err: sidereon_core::fusion::FusionError,
+) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::Fusion,
         fn_name,
@@ -3625,7 +3684,7 @@ fn map_fusion_error(fn_name: &str, err: sidereon_core::fusion::FusionError) -> S
     map_fusion_error_retaining(fn_name, err)
 }
 
-fn map_fusion_codec_error(
+pub(crate) fn map_fusion_codec_error(
     fn_name: &str,
     err: sidereon_core::fusion::FusionStateCodecError,
 ) -> SidereonStatus {

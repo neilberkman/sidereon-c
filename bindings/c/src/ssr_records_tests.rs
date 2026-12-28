@@ -18,16 +18,16 @@ use sidereon_core::ssr::{
 };
 use std::mem::MaybeUninit;
 
-const WEEK: u32 = 2425;
-const TOW_S: f64 = 344_970.0;
+pub(crate) const WEEK: u32 = 2425;
+pub(crate) const TOW_S: f64 = 344_970.0;
 const ANTEX: &str = include_str!("../tests/fixtures/antex/igs20_wettzell_trim.atx");
 
-fn j2000(week: u32, tow_s: f64) -> f64 {
+pub(crate) fn j2000(week: u32, tow_s: f64) -> f64 {
     instant_to_j2000_seconds(instant_from_gps_week_tow(week, tow_s).unwrap()).unwrap()
 }
 
 /// The records of 2026-07-02, `weeks` later.
-fn broadcast(weeks: u32) -> SidereonBroadcastEphemeris {
+pub(crate) fn broadcast(weeks: u32) -> SidereonBroadcastEphemeris {
     let mut nav =
         include_str!("../tests/fixtures/ssr/BRDC00WRD_S_20261820000_G30_G31.rnx").to_string();
     if weeks > 0 {
@@ -44,7 +44,7 @@ fn broadcast(weeks: u32) -> SidereonBroadcastEphemeris {
     }
 }
 
-fn orbit(iode: u32, regional: bool) -> SsrMessage {
+pub(crate) fn orbit(iode: u32, regional: bool) -> SsrMessage {
     let mut orbit = message(1060, SsrKind::CombinedOrbitClock);
     orbit.header.satellite_reference_datum = Some(regional);
     orbit.orbit.push(SsrOrbitRecord {
@@ -107,7 +107,7 @@ fn ingest(store: &mut SidereonSsrCorrectionStore, week: u32, messages: Vec<SsrMe
     }
 }
 
-fn store(
+pub(crate) fn store(
     point: SsrReferencePoint,
     week: u32,
     messages: Vec<SsrMessage>,
@@ -319,7 +319,7 @@ fn options() -> SidereonSsrSourceOptions {
     unsafe { std::mem::zeroed() }
 }
 
-fn source(
+pub(crate) fn source(
     broadcast: &SidereonBroadcastEphemeris,
     store: &SidereonSsrCorrectionStore,
     options: &SidereonSsrSourceOptions,
@@ -368,7 +368,7 @@ fn position(
     }
 }
 
-fn iode(broadcast: &SidereonBroadcastEphemeris, t: f64) -> u32 {
+pub(crate) fn iode(broadcast: &SidereonBroadcastEphemeris, t: f64) -> u32 {
     let record = broadcast
         .inner
         .select_record_at("G30".parse().unwrap(), t)

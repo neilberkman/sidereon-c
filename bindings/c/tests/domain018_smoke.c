@@ -982,6 +982,21 @@ static void test_fusion_recorded_rts(void) {
               smoothed1.has_rts_gain_to_next == W4_D018_SMOOTHED_EPOCH1_HAS_RTS_GAIN,
           "fusion recorded smoothed epoch 1 summary");
 
+    SidereonFusionState recorded, smoothed_state;
+    double smoothed_position[3];
+    check(sidereon_fusion_rts_history_epoch_state(history, 1, true, &recorded) ==
+                  SIDEREON_STATUS_OK &&
+              sidereon_smoothed_fusion_trajectory_epoch_state(smoothed, 1, &smoothed_state) ==
+                  SIDEREON_STATUS_OK &&
+              memcmp(recorded.velocity_ecef_mps, smoothed_state.velocity_ecef_mps,
+                     sizeof(recorded.velocity_ecef_mps)) == 0,
+          "the last smoothed epoch is the recorded one");
+    check(sidereon_smoothed_fusion_trajectory_epoch_position_ecef_m(
+              smoothed, 1, smoothed_position, 3, &written, &required) == SIDEREON_STATUS_OK &&
+              memcmp(smoothed_position, smoothed_state.position_ecef_m,
+                     sizeof(smoothed_position)) == 0,
+          "position of a smoothed state");
+
     /* Raw-covariance Yang adaptation changes the RTS trajectory. */
     const uint64_t *smoothed_position_bits[2] = {
         W4_D018_SMOOTHED_EPOCH0_POSITION_BITS,
@@ -1267,6 +1282,90 @@ static void test_tight_joint_gate(void) {
     sidereon_sp3_free(sp3);
 }
 
+/* The steps of the filter one by one: matrices, one correction, and a filter from the state. */
+static void test_fusion_steps(void) {
+    SidereonFusionFilterConfig config;
+    check(sidereon_fusion_filter_config_init(&config) == SIDEREON_STATUS_OK, "steps config");
+    SidereonFusionNavState nav;
+    init_nav(&nav);
+    const double force[3] = {9.8, 0.0, 0.0}, rate[3] = {0.0, 0.0, 0.0};
+    double system[225], transition[225], noise[225], covariance[225] = {0.0}, predicted[225];
+    size_t written = 0, required = 0;
+    for (size_t i = 0; i < 15; i++) {
+        covariance[16 * i] = 100.0;
+    }
+    check(sidereon_fusion_error_state_system_matrix(
+              &nav, SIDEREON_FUSION_ERROR_STATE_LAYOUT_FIFTEEN, force, rate, &config.imu_spec, NULL,
+              system, 225, &written, &required) == SIDEREON_STATUS_OK &&
+              written == 225 && system[3] == 1.0,
+          "system matrix");
+    check(sidereon_fusion_error_state_transition_matrix(system, 15, 0.0, transition, 225, &written,
+                                                        &required) == SIDEREON_STATUS_OK &&
+              transition[0] == 1.0 && transition[3] == 0.0,
+          "transition over no time");
+    check(sidereon_fusion_error_state_process_noise(
+              &config.imu_spec, SIDEREON_FUSION_ERROR_STATE_LAYOUT_FIFTEEN, 0.0, noise, 225,
+              &written, &required) == SIDEREON_STATUS_OK,
+          "process noise");
+    check(sidereon_fusion_error_state_predict_covariance(covariance, transition, noise, 15,
+                                                         predicted, 225, &written,
+                                                         &required) == SIDEREON_STATUS_OK &&
+              memcmp(predicted, covariance, sizeof(covariance)) == 0,
+          "covariance over no time");
+    bool psd = false;
+    check(sidereon_fusion_covariance_is_psd(covariance, 15, &psd) == SIDEREON_STATUS_OK && psd,
+          "covariance test");
+
+    SidereonInsFilterState *state = NULL;
+    check(sidereon_ins_filter_state_new(&nav, SIDEREON_FUSION_ERROR_STATE_LAYOUT_FIFTEEN,
+                                        covariance, 225, &state) == SIDEREON_STATUS_OK,
+          "state");
+    /* One coordinate measured 5 m below the state with the variance of the state. */
+    const double innovation = 5.0, variance = 100.0;
+    double design[15] = {1.0};
+    const SidereonFusionCorrection correction = {&innovation, 1, design, &variance};
+    SidereonFusionCorrectionReport *report = NULL;
+    SidereonFusionCorrectionInfo info;
+    double errors[15];
+    check(sidereon_ins_filter_state_ekf_correct(state, &correction, NULL, &report) ==
+                  SIDEREON_STATUS_OK &&
+              sidereon_fusion_correction_report_info(report, &info) == SIDEREON_STATUS_OK &&
+              info.applied && info.state_dimension == 15 && info.innovation_dimension == 1,
+          "correction");
+    check(sidereon_fusion_correction_report_values(
+              report, SIDEREON_FUSION_CORRECTION_VALUES_ERROR_STATE, errors, 15, &written,
+              &required) == SIDEREON_STATUS_OK &&
+              fabs(errors[0] - 2.5) < 1e-12,
+          "errors of the correction");
+    sidereon_fusion_correction_report_free(report);
+
+    SidereonFusionFilter *filter = NULL;
+    SidereonFusionState now;
+    check(sidereon_fusion_filter_create_with_state(state, &config, &filter) ==
+                  SIDEREON_STATUS_OK &&
+              sidereon_fusion_filter_state(filter, &now) == SIDEREON_STATUS_OK &&
+              fabs(now.position_ecef_m[0] - 6378134.5) < 1e-6,
+          "filter from a state");
+    report = (SidereonFusionCorrectionReport *)(uintptr_t)8;
+    check(sidereon_fusion_filter_last_correction(filter, &report) ==
+                  SIDEREON_STATUS_INVALID_ARGUMENT &&
+              report == NULL,
+          "no update yet");
+    check(sidereon_fusion_filter_state_json(filter, NULL, 0, &written, &required) ==
+              SIDEREON_STATUS_OK,
+          "size of the JSON state");
+    uint8_t *text = calloc(required + 1, 1);
+    check(text != NULL &&
+              sidereon_fusion_filter_state_json(filter, text, required, &written, &required) ==
+                  SIDEREON_STATUS_OK &&
+              sidereon_fusion_filter_restore_state_json(filter, text, written) ==
+                  SIDEREON_STATUS_OK,
+          "JSON state");
+    free(text);
+    sidereon_fusion_filter_free(filter);
+    sidereon_ins_filter_state_free(state);
+}
+
 int main(void) {
     test_signal_analysis();
     test_scenario();
@@ -1276,6 +1375,7 @@ int main(void) {
     test_joint_gate();
     test_gate_refusals_and_igg();
     test_tight_joint_gate();
+    test_fusion_steps();
     test_fusion_recorded_rts();
     if (failures != 0) {
         fprintf(stderr, "domain018_smoke failures: %d\n", failures);

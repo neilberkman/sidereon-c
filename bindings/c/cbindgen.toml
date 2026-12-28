@@ -1396,4 +1396,5 @@ include = [
     "SidereonSsrDiscontinuity",
     "SidereonRinexObsHeaderChangeText",
     "SidereonCrinexVersion",
+    "SidereonFusionCorrectionValues",
 ]
