@@ -67,6 +67,13 @@
 - `SidereonCrinexStream`: a compressed observation file as its records, read with `sidereon_crinex_stream_parse` or made with `sidereon_crinex_stream_new`, and written with `sidereon_crinex_stream_to_text`.
 - `sidereon_multipath_combination_m` and `sidereon_multipath_arc_rms_m`: the multipath of a series of pseudoranges and phases.
 - `sidereon_tec_grid_slant_tec` and `sidereon_tec_grid_slant_delay`: the TEC and the delay between a satellite and a receiver through a TEC grid, with the shell, the smallest elevation and the conversion to geodetic coordinates as options.
+- `SidereonInsFilterState`: an inertial state with the full covariance of its errors. `sidereon_ins_filter_state_ekf_correct` and `sidereon_ins_filter_state_ukf_correct` apply one Kalman correction to it, and `sidereon_fusion_filter_create_with_state` starts a fusion filter from it; `sidereon_fusion_filter_create` takes the diagonal only.
+- `sidereon_fusion_error_state_system_matrix`, `sidereon_fusion_error_state_transition_matrix`, `sidereon_fusion_error_state_process_noise`, `sidereon_fusion_error_state_predict_covariance`, `sidereon_fusion_joseph_covariance_update` and `sidereon_fusion_apply_error_state`: the steps of the inertial filter as matrices.
+- `sidereon_fusion_covariance_reproject_psd` and `sidereon_fusion_covariance_is_psd`: takes the rounding errors out of a covariance of any size, and tests one.
+- `sidereon_fusion_filter_last_correction`: the gain, the innovation covariance and the tests of the last update of a filter, and whether a satellite position used the Earth rotation from outside the UT1 table.
+- `sidereon_fusion_filter_update_tight_with_source` and `sidereon_fusion_filter_update_tight_time_sync_with_source`: updates with raw observations over any ephemeris source.
+- `sidereon_fusion_rts_history_epoch_state`, `sidereon_fusion_rts_history_epoch_covariance` and `sidereon_smoothed_fusion_trajectory_epoch_state`: the velocity, the attitude, the biases and the receiver clock of a recorded and of a smoothed epoch.
+- `sidereon_fusion_filter_state_json` and `sidereon_fusion_filter_restore_state_json`: the state of a fusion filter as JSON.
 
 ### Changed
 

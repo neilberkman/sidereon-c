@@ -11927,6 +11927,35 @@ typedef uint32_t SidereonCrinexVersion;
 #endif // __cplusplus
 
 /**
+ * Values of a Kalman correction.
+ */
+enum SidereonFusionCorrectionValues
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+    /**
+     * Covariance of the innovation, `innovation_dimension` squared.
+     */
+    SIDEREON_FUSION_CORRECTION_VALUES_INNOVATION_COVARIANCE = 0,
+    /**
+     * Gain, `state_dimension` rows and `innovation_dimension` columns.
+     */
+    SIDEREON_FUSION_CORRECTION_VALUES_KALMAN_GAIN = 1,
+    /**
+     * Estimated errors of the state, `state_dimension` values.
+     */
+    SIDEREON_FUSION_CORRECTION_VALUES_ERROR_STATE = 2,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum SidereonFusionCorrectionValues SidereonFusionCorrectionValues;
+#else
+typedef uint32_t SidereonFusionCorrectionValues;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+/**
  * Combined Allan-family estimator curves. Opaque to C. Create with
  * sidereon_clock_compute_allan_deviations and release with
  * sidereon_clock_allan_deviation_curves_free.
@@ -12092,7 +12121,7 @@ typedef struct SidereonClockSeries SidereonClockSeries;
 typedef struct SidereonCommonIssuePlan SidereonCommonIssuePlan;
 
 /**
- * A merged GNSS constellation identity catalog. Create with
+ * A combined GNSS constellation identity catalog. Create with
  * sidereon_constellation_build and release with sidereon_constellation_free.
  */
 typedef struct SidereonConstellation SidereonConstellation;
@@ -12294,6 +12323,11 @@ typedef struct SidereonForceModel SidereonForceModel;
 typedef struct SidereonFormalOrbitParameterFit SidereonFormalOrbitParameterFit;
 
 /**
+ * What a Kalman correction did. Release it with sidereon_fusion_correction_report_free.
+ */
+typedef struct SidereonFusionCorrectionReport SidereonFusionCorrectionReport;
+
+/**
  * Opaque GNSS/INS fusion filter. Create with sidereon_fusion_filter_create and
  * release with sidereon_fusion_filter_free.
  */
@@ -12440,6 +12474,12 @@ typedef struct SidereonIgsErp SidereonIgsErp;
 typedef struct SidereonImuSimulator SidereonImuSimulator;
 
 typedef struct SidereonInertialMechanizer SidereonInertialMechanizer;
+
+/**
+ * A navigation state with the covariance of its errors, which a Kalman correction changes.
+ * Release it with sidereon_ins_filter_state_free.
+ */
+typedef struct SidereonInsFilterState SidereonInsFilterState;
 
 /**
  * A parsed IONEX vertical-TEC product. Create with sidereon_ionex_parse and
@@ -24342,6 +24382,192 @@ typedef struct SidereonTerrestrialState {
 } SidereonTerrestrialState;
 
 /**
+ * Initial nominal navigation state for a fusion filter.
+ */
+typedef struct SidereonFusionNavState {
+    /**
+     * State epoch, seconds since J2000 on the caller's GNSS time scale.
+     */
+    double t_j2000_s;
+    /**
+     * IMU position in ECEF meters.
+     */
+    double position_ecef_m[3];
+    /**
+     * IMU velocity in ECEF meters per second.
+     */
+    double velocity_ecef_mps[3];
+    /**
+     * Row-major body-to-ECEF direction cosine matrix.
+     */
+    double attitude_body_to_ecef[9];
+    /**
+     * Closed-loop accelerometer bias estimate in m/s^2.
+     */
+    double accel_bias_mps2[3];
+    /**
+     * Closed-loop gyroscope bias estimate in rad/s.
+     */
+    double gyro_bias_rps[3];
+    /**
+     * Closed-loop accelerometer scale-factor estimate for the 21-state layout.
+     */
+    double accel_scale_factor[3];
+    /**
+     * Closed-loop gyroscope scale-factor estimate for the 21-state layout.
+     */
+    double gyro_scale_factor[3];
+} SidereonFusionNavState;
+
+/**
+ * Optional normalized-innovation screen for fusion measurement updates.
+ */
+typedef struct SidereonFusionInnovationGate {
+    /**
+     * Rejection threshold in normalized sigma units.
+     */
+    double threshold_sigma;
+    /**
+     * Minimum accepted rows required to apply an update after screening.
+     */
+    size_t min_rows;
+} SidereonFusionInnovationGate;
+
+/**
+ * Tests of the innovation before a correction. At most one of the two can be stated.
+ * sidereon_fusion_correction_options_init states none.
+ */
+typedef struct SidereonFusionCorrectionOptions {
+    /**
+     * Whether `innovation_gate` is read.
+     */
+    bool has_innovation_gate;
+    /**
+     * Leaves out single rows.
+     */
+    struct SidereonFusionInnovationGate innovation_gate;
+    /**
+     * Whether `joint_innovation_gate_probability` is read.
+     */
+    bool has_joint_innovation_gate_probability;
+    /**
+     * Probability that a good measurement fails the test of all rows together, between 0
+     * and 1.
+     */
+    double joint_innovation_gate_probability;
+    /**
+     * Spread of the sigma points. The unscented correction reads the three values; the
+     * extended one refuses others than those of
+     * sidereon_fusion_correction_options_init.
+     */
+    double ukf_alpha;
+    /**
+     * Shape of the distribution of the sigma points.
+     */
+    double ukf_beta;
+    /**
+     * Second scale of the sigma points.
+     */
+    double ukf_kappa;
+} SidereonFusionCorrectionOptions;
+
+/**
+ * Summary of a Kalman correction.
+ */
+typedef struct SidereonFusionCorrectionInfo {
+    /**
+     * Whether the state and the covariance were changed.
+     */
+    bool applied;
+    /**
+     * Normalized innovation squared.
+     */
+    double normalized_innovation_squared;
+    /**
+     * Number of rows that were used.
+     */
+    size_t accepted_rows;
+    /**
+     * Number of rows that were left out.
+     */
+    size_t rejected_rows;
+    /**
+     * Dimension of the error state, with the two receiver clock states for raw GNSS
+     * updates.
+     */
+    size_t state_dimension;
+    /**
+     * Number of rows of the innovation covariance and columns of the gain.
+     */
+    size_t innovation_dimension;
+    /**
+     * Whether single rows were tested, and the fields up to `coasted` are set.
+     */
+    bool has_innovation_gate;
+    /**
+     * Limit of the test in sigma.
+     */
+    double gate_threshold_sigma;
+    /**
+     * Smallest number of rows for a correction.
+     */
+    size_t gate_min_rows;
+    /**
+     * Number of rows before the test.
+     */
+    size_t gate_input_rows;
+    /**
+     * Whether `max_abs_normalized_innovation` is set.
+     */
+    bool has_max_abs_normalized_innovation;
+    /**
+     * Largest normalized innovation of all rows.
+     */
+    double max_abs_normalized_innovation;
+    /**
+     * Whether `max_rejected_abs_normalized_innovation` is set.
+     */
+    bool has_max_rejected_abs_normalized_innovation;
+    /**
+     * Largest normalized innovation of the rows that were left out.
+     */
+    double max_rejected_abs_normalized_innovation;
+    /**
+     * Whether too few rows were left for a correction.
+     */
+    bool coasted;
+    /**
+     * Whether all rows were tested together, and the joint fields are set.
+     */
+    bool has_joint_gate;
+    /**
+     * Statistic of the joint test.
+     */
+    double joint_statistic;
+    /**
+     * Degrees of freedom of the joint test.
+     */
+    size_t joint_degrees_of_freedom;
+    /**
+     * Limit of the statistic.
+     */
+    double joint_threshold;
+    /**
+     * Probability that the limit belongs to.
+     */
+    double joint_probability;
+    /**
+     * Whether the joint test accepted the measurement.
+     */
+    bool joint_accepted;
+    /**
+     * SidereonDegradeReason value: whether a satellite position used the Earth rotation
+     * from outside the UT1 table.
+     */
+    uint32_t ut1_departure;
+} SidereonFusionCorrectionInfo;
+
+/**
  * Datasheet-level IMU stochastic parameters for fusion filter prediction.
  */
 typedef struct SidereonFusionImuSpec {
@@ -24414,20 +24640,6 @@ typedef struct SidereonFusionFixStatusWeighting {
      */
     double fixed_sigma_multiplier;
 } SidereonFusionFixStatusWeighting;
-
-/**
- * Optional normalized-innovation screen for fusion measurement updates.
- */
-typedef struct SidereonFusionInnovationGate {
-    /**
-     * Rejection threshold in normalized sigma units.
-     */
-    double threshold_sigma;
-    /**
-     * Minimum accepted rows required to apply an update after screening.
-     */
-    size_t min_rows;
-} SidereonFusionInnovationGate;
 
 /**
  * IGG-III measurement variance inflation break points for loose GNSS updates.
@@ -24693,44 +24905,6 @@ typedef struct SidereonFusionFilterConfig {
      */
     size_t time_sync_checkpoint_capacity;
 } SidereonFusionFilterConfig;
-
-/**
- * Initial nominal navigation state for a fusion filter.
- */
-typedef struct SidereonFusionNavState {
-    /**
-     * State epoch, seconds since J2000 on the caller's GNSS time scale.
-     */
-    double t_j2000_s;
-    /**
-     * IMU position in ECEF meters.
-     */
-    double position_ecef_m[3];
-    /**
-     * IMU velocity in ECEF meters per second.
-     */
-    double velocity_ecef_mps[3];
-    /**
-     * Row-major body-to-ECEF direction cosine matrix.
-     */
-    double attitude_body_to_ecef[9];
-    /**
-     * Closed-loop accelerometer bias estimate in m/s^2.
-     */
-    double accel_bias_mps2[3];
-    /**
-     * Closed-loop gyroscope bias estimate in rad/s.
-     */
-    double gyro_bias_rps[3];
-    /**
-     * Closed-loop accelerometer scale-factor estimate for the 21-state layout.
-     */
-    double accel_scale_factor[3];
-    /**
-     * Closed-loop gyroscope scale-factor estimate for the 21-state layout.
-     */
-    double gyro_scale_factor[3];
-} SidereonFusionNavState;
 
 /**
  * IMU sample for inertial propagation.
@@ -27221,6 +27395,29 @@ typedef struct SidereonInertialNavState {
     double accel_bias_mps2[3];
     double gyro_bias_rps[3];
 } SidereonInertialNavState;
+
+/**
+ * A linear measurement of the error state with `row_count` rows.
+ */
+typedef struct SidereonFusionCorrection {
+    /**
+     * Measured minus predicted, `row_count` values.
+     */
+    const double *innovation;
+    /**
+     * Number of rows, at least 1.
+     */
+    size_t row_count;
+    /**
+     * Row-major derivatives by the error state, `row_count` times the dimension of the
+     * state.
+     */
+    const double *design;
+    /**
+     * Row-major covariance of the measurement, `row_count` times `row_count`.
+     */
+    const double *measurement_covariance;
+} SidereonFusionCorrection;
 
 /**
  * Scale-dependent two-part Modified Julian Date (`MJD = JD - 2400000.5`).
@@ -51253,7 +51450,7 @@ enum SidereonStatus sidereon_composite_force_model_new(const struct SidereonForc
                                                        struct SidereonForceModel **out);
 
 /**
- * Build a merged GNSS identity catalog for one constellation from CelesTrak
+ * Build a combined GNSS identity catalog for one constellation from CelesTrak
  * OMM/JSON array text and an optional NAVCEN GPS status HTML overlay. system is
  * one of SidereonGnssSystem and selects which constellation's identity adapter
  * resolves the OMM OBJECT_NAMEs (GPS PRN, BeiDou (Cnn), Galileo GSAT, GLONASS
@@ -51274,7 +51471,7 @@ enum SidereonStatus sidereon_constellation_build(uint32_t system,
                                                  struct SidereonConstellation **out_catalog);
 
 /**
- * Build a merged GNSS identity catalog with NAVCEN usability evaluated at an
+ * Build a combined GNSS identity catalog with NAVCEN usability evaluated at an
  * explicit UTC Unix-microsecond instant. Active bounded forecasts affect the
  * catalog only on their parsed half-open interval. An ambiguous forecast is
  * retained by sidereon_navcen_parse_at but does not disable the satellite.
@@ -58621,6 +58818,81 @@ enum SidereonStatus sidereon_frame_teme_to_gcrs_matrix(const struct SidereonTime
 enum SidereonStatus sidereon_frequency_hz(uint32_t system, uint32_t band, double *out);
 
 /**
+ * `state` with estimated errors taken out, as a correction does it. `error_state` has the
+ * 15 values in the order of sidereon_fusion_error_state_system_matrix; the scale factors
+ * stay as they are.
+ *
+ * Safety: `state` and `out` point to one struct; `error_state` points to `len` doubles.
+ */
+enum SidereonStatus sidereon_fusion_apply_error_state(const struct SidereonFusionNavState *state,
+                                                      const double *error_state,
+                                                      size_t len,
+                                                      struct SidereonFusionNavState *out);
+
+/**
+ * Fill `*out` with options without a test and with the default sigma points.
+ *
+ * Safety: `out` points to a SidereonFusionCorrectionOptions.
+ */
+enum SidereonStatus sidereon_fusion_correction_options_init(struct SidereonFusionCorrectionOptions *out);
+
+/**
+ * Release a report. NULL is ignored.
+ *
+ * Safety: `report` is a handle from a correction or from
+ * sidereon_fusion_filter_last_correction, or NULL.
+ */
+void sidereon_fusion_correction_report_free(struct SidereonFusionCorrectionReport *report);
+
+/**
+ * Read the summary of a correction.
+ *
+ * Safety: `report` is a live handle; `out` points to a SidereonFusionCorrectionInfo.
+ */
+enum SidereonStatus sidereon_fusion_correction_report_info(const struct SidereonFusionCorrectionReport *report,
+                                                           struct SidereonFusionCorrectionInfo *out);
+
+/**
+ * Copy values of a correction, row-major. `part` is a SidereonFusionCorrectionValues value.
+ *
+ * Safety: `report` is a live handle; `out` points to `len` doubles or is NULL when `len` is
+ * 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_fusion_correction_report_values(const struct SidereonFusionCorrectionReport *report,
+                                                             uint32_t part,
+                                                             double *out,
+                                                             size_t len,
+                                                             size_t *out_written,
+                                                             size_t *out_required);
+
+/**
+ * Whether a covariance of any size is symmetric and positive semidefinite up to rounding
+ * errors, as the filter requires it.
+ *
+ * Safety: `covariance` points to `dimension` squared doubles; `out` points to a bool.
+ */
+enum SidereonStatus sidereon_fusion_covariance_is_psd(const double *covariance,
+                                                      size_t dimension,
+                                                      bool *out);
+
+/**
+ * Make a covariance exactly symmetric and take out negative eigenvalues of the size of a
+ * rounding error. A matrix with a larger negative eigenvalue is refused.
+ *
+ * `covariance` and `out` are row-major with `dimension` rows.
+ *
+ * Safety: `covariance` points to `dimension` squared doubles; `out` points to `len`
+ * doubles or is NULL when `len` is 0; `out_written` and `out_required` point to size_t
+ * values.
+ */
+enum SidereonStatus sidereon_fusion_covariance_reproject_psd(const double *covariance,
+                                                             size_t dimension,
+                                                             double *out,
+                                                             size_t len,
+                                                             size_t *out_written,
+                                                             size_t *out_required);
+
+/**
  * Return the covariance dimension for a fusion error-state layout.
  *
  * Safety: out must point to size_t.
@@ -58638,6 +58910,77 @@ enum SidereonStatus sidereon_fusion_error_state_layout_label(uint32_t layout,
                                                              size_t len,
                                                              size_t *out_written,
                                                              size_t *out_required);
+
+/**
+ * The covariance after a step with a transition matrix and a process noise. `dimension` is
+ * 15 or 21 and holds for the three matrices.
+ *
+ * Safety: the matrices point to `dimension` squared doubles; `out` points to `len` doubles
+ * or is NULL when `len` is 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_fusion_error_state_predict_covariance(const double *covariance,
+                                                                   const double *transition_matrix,
+                                                                   const double *process_noise,
+                                                                   size_t dimension,
+                                                                   double *out,
+                                                                   size_t len,
+                                                                   size_t *out_written,
+                                                                   size_t *out_required);
+
+/**
+ * The covariance that the noise of the sensors adds to the error state over `dt_s`
+ * seconds, row-major.
+ *
+ * Safety: `imu_spec` points to one struct; `out` points to `len` doubles or is NULL when
+ * `len` is 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_fusion_error_state_process_noise(const struct SidereonFusionImuSpec *imu_spec,
+                                                              uint32_t layout,
+                                                              double dt_s,
+                                                              double *out,
+                                                              size_t len,
+                                                              size_t *out_written,
+                                                              size_t *out_required);
+
+/**
+ * The system matrix of the error state in Earth-fixed axes, per second, row-major. The
+ * order of the error state is position, velocity, attitude, accelerometer bias and
+ * gyroscope bias, and for the layout TwentyOne the two scale factors.
+ *
+ * `specific_force_body_mps2` and `angular_rate_body_rps` are in the axes of the body.
+ * `imu_to_body_dcm` is a row-major rotation matrix, or NULL for sensor axes along those
+ * of the body. The scale factors of `state` have no influence.
+ *
+ * Safety: `state` and `imu_spec` point to one struct; the vectors point to 3 doubles;
+ * `imu_to_body_dcm` is NULL or points to 9 doubles; `out` points to `len` doubles or is
+ * NULL when `len` is 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_fusion_error_state_system_matrix(const struct SidereonFusionNavState *state,
+                                                              uint32_t layout,
+                                                              const double *specific_force_body_mps2,
+                                                              const double *angular_rate_body_rps,
+                                                              const struct SidereonFusionImuSpec *imu_spec,
+                                                              const double *imu_to_body_dcm,
+                                                              double *out,
+                                                              size_t len,
+                                                              size_t *out_written,
+                                                              size_t *out_required);
+
+/**
+ * The transition matrix of the error state over `dt_s` seconds, to the second order, from
+ * a system matrix. `dimension` is 15 or 21.
+ *
+ * Safety: `system_matrix` points to `dimension` squared doubles; `out` points to `len`
+ * doubles or is NULL when `len` is 0; `out_written` and `out_required` point to size_t
+ * values.
+ */
+enum SidereonStatus sidereon_fusion_error_state_transition_matrix(const double *system_matrix,
+                                                                  size_t dimension,
+                                                                  double dt_s,
+                                                                  double *out,
+                                                                  size_t len,
+                                                                  size_t *out_written,
+                                                                  size_t *out_required);
 
 /**
  * Initialize fusion filter configuration with core defaults.
@@ -58681,6 +59024,17 @@ enum SidereonStatus sidereon_fusion_filter_create(const struct SidereonFusionNav
                                                   struct SidereonFusionFilter **out_filter);
 
 /**
+ * Make a fusion filter that starts from a state with its full covariance.
+ * `config->error_state_layout` has to be the layout of the state. The state is copied.
+ *
+ * Safety: `state` is a live handle; `config` points to one struct; `out_filter` points to
+ * a SidereonFusionFilter*.
+ */
+enum SidereonStatus sidereon_fusion_filter_create_with_state(const struct SidereonInsFilterState *state,
+                                                             const struct SidereonFusionFilterConfig *config,
+                                                             struct SidereonFusionFilter **out_filter);
+
+/**
  * Encode the current fusion state, including retained time-sync history, as
  * versioned bytes.
  *
@@ -58715,6 +59069,17 @@ enum SidereonStatus sidereon_fusion_filter_kind_label(uint32_t kind,
                                                       size_t *out_required);
 
 /**
+ * The report of the last update of a filter that succeeded, of any kind, with its gain and
+ * innovation covariance and whether it used the Earth rotation from outside the UT1 table.
+ * A filter without an update, or whose state was restored after it, is refused.
+ *
+ * Safety: `filter` is a live handle; `out_report` points to a
+ * SidereonFusionCorrectionReport*.
+ */
+enum SidereonStatus sidereon_fusion_filter_last_correction(const struct SidereonFusionFilter *filter,
+                                                           struct SidereonFusionCorrectionReport **out_report);
+
+/**
  * Propagate a fusion filter with one IMU sample.
  *
  * Safety: filter must be a live handle and sample must point to a readable
@@ -58745,6 +59110,17 @@ enum SidereonStatus sidereon_fusion_filter_restore_state(struct SidereonFusionFi
                                                          size_t len);
 
 /**
+ * Set a filter to a state from sidereon_fusion_filter_state_json. A text that is not such a
+ * state is refused and the filter stays as it was.
+ *
+ * Safety: `filter` is a live handle that no other thread uses during the call; `text`
+ * points to `len` readable bytes.
+ */
+enum SidereonStatus sidereon_fusion_filter_restore_state_json(struct SidereonFusionFilter *filter,
+                                                              const uint8_t *text,
+                                                              size_t len);
+
+/**
  * Copy the current fusion state summary.
  *
  * Safety: filter must be a live handle and out must point to a
@@ -58752,6 +59128,19 @@ enum SidereonStatus sidereon_fusion_filter_restore_state(struct SidereonFusionFi
  */
 enum SidereonStatus sidereon_fusion_filter_state(const struct SidereonFusionFilter *filter,
                                                  struct SidereonFusionState *out);
+
+/**
+ * Write the state of a filter with its retained history as JSON, not null-terminated. Every
+ * double is there as `bits`, the integer of its 64 bits, so that nothing is lost.
+ *
+ * Safety: `filter` is a live handle; `out` points to `len` bytes or is NULL when `len` is
+ * 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_fusion_filter_state_json(const struct SidereonFusionFilter *filter,
+                                                      uint8_t *out,
+                                                      size_t len,
+                                                      size_t *out_written,
+                                                      size_t *out_required);
 
 /**
  * Copy retained-history capacity and occupancy for time synchronization.
@@ -58923,6 +59312,35 @@ enum SidereonStatus sidereon_fusion_filter_update_tight_sp3_time_sync(struct Sid
                                                                       struct SidereonFusionTimeSyncUpdate *out_update);
 
 /**
+ * sidereon_fusion_filter_update_tight_with_source for an epoch that may lie before that of
+ * the filter: the filter goes back to it and runs the samples after it again.
+ *
+ * Safety: as for sidereon_fusion_filter_update_tight_with_source; `out_update` points to a
+ * SidereonFusionTimeSyncUpdate.
+ */
+enum SidereonStatus sidereon_fusion_filter_update_tight_time_sync_with_source(struct SidereonFusionFilter *filter,
+                                                                              const struct SidereonEphemerisSourceRef *source,
+                                                                              const struct SidereonFusionTightEpoch *epoch,
+                                                                              struct SidereonFusionTimeSyncUpdate *out_update);
+
+/**
+ * Update a filter with the raw GNSS observations of an epoch over any ephemeris source. A
+ * call that fails leaves the filter as it was.
+ *
+ * `history` is NULL, or records the update for the smoother.
+ *
+ * Safety: `filter` is a live handle that no other thread uses during the call; `source`
+ * points to an initialized source with live handles; `epoch` points to one struct with
+ * live observations; `history` is NULL or a live handle; `out_update` points to a
+ * SidereonFusionUpdate.
+ */
+enum SidereonStatus sidereon_fusion_filter_update_tight_with_source(struct SidereonFusionFilter *filter,
+                                                                    const struct SidereonEphemerisSourceRef *source,
+                                                                    const struct SidereonFusionTightEpoch *epoch,
+                                                                    struct SidereonFusionRtsHistoryBuilder *history,
+                                                                    struct SidereonFusionUpdate *out_update);
+
+/**
  * Copy a GNSS fix-status label into out.
  *
  * Safety: out points to len bytes or NULL when len is 0; out_written and
@@ -58941,6 +59359,27 @@ enum SidereonStatus sidereon_fusion_gnss_fix_status_label(uint32_t status,
  */
 enum SidereonStatus sidereon_fusion_imu_spec_preset(uint32_t grade,
                                                     struct SidereonFusionImuSpec *out);
+
+/**
+ * The covariance after a correction with any gain, in the form of Joseph.
+ *
+ * `design` has `row_count` rows of `dimension` values, `kalman_gain` has `dimension` rows
+ * of `row_count` values, and `measurement_covariance` is `row_count` squared.
+ *
+ * Safety: the matrices point to the stated numbers of doubles; `out` points to `len`
+ * doubles or is NULL when `len` is 0; `out_written` and `out_required` point to size_t
+ * values.
+ */
+enum SidereonStatus sidereon_fusion_joseph_covariance_update(const double *covariance,
+                                                             size_t dimension,
+                                                             const double *design,
+                                                             size_t row_count,
+                                                             const double *kalman_gain,
+                                                             const double *measurement_covariance,
+                                                             double *out,
+                                                             size_t len,
+                                                             size_t *out_written,
+                                                             size_t *out_required);
 
 /**
  * Fill *out with the engine's defaults: the default coning correction.
@@ -59002,6 +59441,21 @@ enum SidereonStatus sidereon_fusion_rts_history_epoch_count(const struct Sidereo
                                                             size_t *out_count);
 
 /**
+ * Copy the row-major covariance of a recorded epoch over the error state and the two
+ * receiver clock states, `augmented_dimension` squared values.
+ *
+ * Safety: `history` is a live handle; `out` points to `len` doubles or is NULL when `len`
+ * is 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_fusion_rts_history_epoch_covariance(const struct SidereonFusionRtsHistory *history,
+                                                                 size_t index,
+                                                                 bool updated,
+                                                                 double *out,
+                                                                 size_t len,
+                                                                 size_t *out_written,
+                                                                 size_t *out_required);
+
+/**
  * Copy a recorded epoch's predicted ECEF position in meters.
  *
  * Safety: history must be a live handle; out must point to len doubles or
@@ -59013,6 +59467,18 @@ enum SidereonStatus sidereon_fusion_rts_history_epoch_predicted_position_ecef_m(
                                                                                 size_t len,
                                                                                 size_t *out_written,
                                                                                 size_t *out_required);
+
+/**
+ * Read the whole state of a recorded epoch: position, velocity, attitude, biases, scale
+ * factors and receiver clock. `updated` chooses the state after the update of the epoch,
+ * and otherwise it is the one before.
+ *
+ * Safety: `history` is a live handle; `out` points to a SidereonFusionState.
+ */
+enum SidereonStatus sidereon_fusion_rts_history_epoch_state(const struct SidereonFusionRtsHistory *history,
+                                                            size_t index,
+                                                            bool updated,
+                                                            struct SidereonFusionState *out);
 
 /**
  * Copy a recorded epoch transition matrix in row-major order.
@@ -61939,6 +62405,85 @@ enum SidereonStatus sidereon_inertial_true_increment_between(const struct Sidere
 enum SidereonStatus sidereon_inertial_velocity_from_earth_fixed(struct SidereonVector3 position_ecef_m,
                                                                 struct SidereonVector3 velocity_ecef_m_s,
                                                                 struct SidereonVector3 *out);
+
+/**
+ * Copy the row-major covariance of the error state.
+ *
+ * Safety: `state` is a live handle; `out` points to `len` doubles or is NULL when `len` is
+ * 0; `out_written` and `out_required` point to size_t values.
+ */
+enum SidereonStatus sidereon_ins_filter_state_covariance(const struct SidereonInsFilterState *state,
+                                                         double *out,
+                                                         size_t len,
+                                                         size_t *out_written,
+                                                         size_t *out_required);
+
+/**
+ * Correct a state and its covariance with one measurement, as the extended Kalman filter
+ * does. The estimated errors are taken out of the state. NULL `options` test nothing. A
+ * measurement that fails a test is reported and leaves the state as it was; so does an
+ * error.
+ *
+ * Safety: `state` is a live handle that no other thread uses during the call;
+ * `correction` points to one struct with live arrays; `options` is NULL or points to one
+ * struct; `out_report` points to a SidereonFusionCorrectionReport*.
+ */
+enum SidereonStatus sidereon_ins_filter_state_ekf_correct(struct SidereonInsFilterState *state,
+                                                          const struct SidereonFusionCorrection *correction,
+                                                          const struct SidereonFusionCorrectionOptions *options,
+                                                          struct SidereonFusionCorrectionReport **out_report);
+
+/**
+ * Release a state. NULL is ignored.
+ *
+ * Safety: `state` is a handle from sidereon_ins_filter_state_new or
+ * sidereon_ins_filter_state_from_filter, or NULL.
+ */
+void sidereon_ins_filter_state_free(struct SidereonInsFilterState *state);
+
+/**
+ * Copy the state and the covariance that a filter has now.
+ *
+ * Safety: `filter` is a live handle; `out_state` points to a SidereonInsFilterState*.
+ */
+enum SidereonStatus sidereon_ins_filter_state_from_filter(const struct SidereonFusionFilter *filter,
+                                                          struct SidereonInsFilterState **out_state);
+
+/**
+ * Make a state from a navigation state and the full covariance of its errors, row-major in
+ * the order of sidereon_fusion_error_state_system_matrix. `layout` is a
+ * SidereonFusionErrorStateLayout value; its dimension squared is `covariance_len`. Scale
+ * factors other than 0 are refused for the layout Fifteen.
+ *
+ * Safety: `initial` points to one struct; `covariance` points to `covariance_len` doubles;
+ * `out_state` points to a SidereonInsFilterState*.
+ */
+enum SidereonStatus sidereon_ins_filter_state_new(const struct SidereonFusionNavState *initial,
+                                                  uint32_t layout,
+                                                  const double *covariance,
+                                                  size_t covariance_len,
+                                                  struct SidereonInsFilterState **out_state);
+
+/**
+ * Read the navigation state and the dimension of its error state.
+ *
+ * Safety: `state` is a live handle; `out` and `out_dimension` point to one value of their
+ * type.
+ */
+enum SidereonStatus sidereon_ins_filter_state_nominal(const struct SidereonInsFilterState *state,
+                                                      struct SidereonFusionNavState *out,
+                                                      size_t *out_dimension);
+
+/**
+ * sidereon_ins_filter_state_ekf_correct with the sigma points of the unscented Kalman
+ * filter.
+ *
+ * Safety: as for sidereon_ins_filter_state_ekf_correct.
+ */
+enum SidereonStatus sidereon_ins_filter_state_ukf_correct(struct SidereonInsFilterState *state,
+                                                          const struct SidereonFusionCorrection *correction,
+                                                          const struct SidereonFusionCorrectionOptions *options,
+                                                          struct SidereonFusionCorrectionReport **out_report);
 
 /**
  * Instant of calendar fields with a fractional second in `scale`. The second is
@@ -82455,6 +83000,16 @@ enum SidereonStatus sidereon_smoothed_fusion_trajectory_epoch_rts_gain_to_next(c
                                                                                size_t len,
                                                                                size_t *out_written,
                                                                                size_t *out_required);
+
+/**
+ * Read the whole smoothed state of an epoch: position, velocity, attitude, biases, scale
+ * factors and receiver clock.
+ *
+ * Safety: `trajectory` is a live handle; `out` points to a SidereonFusionState.
+ */
+enum SidereonStatus sidereon_smoothed_fusion_trajectory_epoch_state(const struct SidereonSmoothedFusionTrajectory *trajectory,
+                                                                    size_t index,
+                                                                    struct SidereonFusionState *out);
 
 /**
  * Release a smoothed fusion trajectory. Passing NULL is a no-op.

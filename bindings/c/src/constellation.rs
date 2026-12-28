@@ -1,6 +1,6 @@
 use super::*;
 
-/// A merged GNSS constellation identity catalog. Create with
+/// A combined GNSS constellation identity catalog. Create with
 /// sidereon_constellation_build and release with sidereon_constellation_free.
 pub struct SidereonConstellation {
     pub(crate) records: Vec<ConstRecord>,
@@ -113,7 +113,7 @@ pub enum SidereonConstellationBoolStyle {
     Title = 1,
 }
 
-/// Build a merged GNSS identity catalog for one constellation from CelesTrak
+/// Build a combined GNSS identity catalog for one constellation from CelesTrak
 /// OMM/JSON array text and an optional NAVCEN GPS status HTML overlay. system is
 /// one of SidereonGnssSystem and selects which constellation's identity adapter
 /// resolves the OMM OBJECT_NAMEs (GPS PRN, BeiDou (Cnn), Galileo GSAT, GLONASS
@@ -200,7 +200,7 @@ pub unsafe extern "C" fn sidereon_constellation_build(
     )
 }
 
-/// Build a merged GNSS identity catalog with NAVCEN usability evaluated at an
+/// Build a combined GNSS identity catalog with NAVCEN usability evaluated at an
 /// explicit UTC Unix-microsecond instant. Active bounded forecasts affect the
 /// catalog only on their parsed half-open interval. An ambiguous forecast is
 /// retained by sidereon_navcen_parse_at but does not disable the satellite.

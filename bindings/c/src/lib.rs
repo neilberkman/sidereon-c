@@ -976,6 +976,9 @@ mod force_models;
 mod frame;
 mod frame_catalog;
 mod fusion;
+mod fusion_steps;
+#[cfg(test)]
+mod fusion_steps_tests;
 mod geodesic;
 mod geodetic_time_series;
 mod geofence;
@@ -1154,6 +1157,7 @@ pub use force_models::*;
 pub use frame::*;
 pub use frame_catalog::*;
 pub use fusion::*;
+pub use fusion_steps::*;
 pub use geodesic::*;
 pub use geodetic_time_series::*;
 pub use geofence::*;
