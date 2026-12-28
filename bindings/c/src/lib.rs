@@ -1068,6 +1068,9 @@ mod product_catalog_tests;
 mod raim;
 mod range;
 mod reduced;
+mod reduced_validity;
+#[cfg(test)]
+mod reduced_validity_tests;
 mod reliability;
 mod relpos;
 mod rf;

@@ -702,6 +702,10 @@ numerics with caller-supplied parameter scales) and
 `sidereon_reduced_orbit_position_velocity_gcrs_at_offset` for direct SI GCRS
 position and velocity evaluation.
 
+Where reduced-orbit functions read UT1, they refuse an instant outside the UT1
+table. Their forms ending in `_with_validity` use the long-term UT1 for it when
+`permissive_ut1` is true, and report that they did.
+
 ## Reference positioning, integrity, quantiles, and frames
 
 - **RTKLIB positioning, ephemeris, geometry, and tides.** Split epochs

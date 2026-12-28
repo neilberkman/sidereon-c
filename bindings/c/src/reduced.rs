@@ -886,6 +886,9 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_drift(
 /// Delegates to sidereon_core::orbit::drift_reduced_orbit_source. On success
 /// writes a newly owned drift report handle.
 /// A step of the window at which the source has no position is an error.
+/// The epoch of the elements is read in the time scale of the SP3 header;
+/// sidereon_reduced_orbit_drift_source_with_validity takes its scale and refuses another
+/// one.
 ///
 /// Safety: elements must point to a SidereonReducedOrbitElements; sp3 must be a
 /// live handle; sat_id must be a null-terminated satellite token; options must
@@ -962,6 +965,9 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_drift_sp3_source(
 /// to sidereon_core::orbit::drift_reduced_orbit_source. On success writes a newly
 /// owned drift report handle.
 /// A step of the window at which the source has no position is an error.
+/// The epoch of the elements is read in UTC;
+/// sidereon_reduced_orbit_drift_source_with_validity takes its scale and refuses another
+/// one.
 ///
 /// Safety: elements must point to a SidereonReducedOrbitElements; tle must be a
 /// live handle; options must point to SidereonReducedOrbitSourceDriftOptions;
@@ -1786,6 +1792,8 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_fit_piecewise_tle_source(
 /// product. Delegates to
 /// sidereon_core::orbit::drift_piecewise_reduced_orbit_source.
 /// A step of the window at which the source has no position is an error.
+/// So is a model that was fitted in another time scale than that of the source: the
+/// scale of the SP3 header, or UTC.
 ///
 /// Safety: piecewise and sp3 must be live handles; sat_id must be a
 /// null-terminated satellite token; options and out_report must point to their
@@ -1821,6 +1829,11 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_piecewise_drift_sp3_source(
             let sat = c_try!(parse_satellite_token(
                 "sidereon_reduced_orbit_piecewise_drift_sp3_source",
                 sat_id
+            ));
+            c_try!(crate::reduced_validity::require_scale_of_source(
+                "sidereon_reduced_orbit_piecewise_drift_sp3_source",
+                piecewise.scale,
+                sp3.inner.header.time_scale
             ));
             let options = c_try!(require_ref(
                 options,
@@ -1860,6 +1873,8 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_piecewise_drift_sp3_source(
 /// Evaluate a piecewise model's drift by sampling a TLE/SGP4 source in UTC.
 /// Delegates to sidereon_core::orbit::drift_piecewise_reduced_orbit_source.
 /// A step of the window at which the source has no position is an error.
+/// So is a model that was fitted in another time scale than that of the source: the
+/// scale of the SP3 header, or UTC.
 ///
 /// Safety: piecewise and tle must be live handles; options and out_report must
 /// point to their documented storage.
@@ -1889,6 +1904,11 @@ pub unsafe extern "C" fn sidereon_reduced_orbit_piecewise_drift_tle_source(
                 tle,
                 "sidereon_reduced_orbit_piecewise_drift_tle_source",
                 "tle"
+            ));
+            c_try!(crate::reduced_validity::require_scale_of_source(
+                "sidereon_reduced_orbit_piecewise_drift_tle_source",
+                piecewise.scale,
+                TimeScale::Utc
             ));
             let options = c_try!(require_ref(
                 options,
@@ -1968,7 +1988,7 @@ pub(crate) fn map_reduced_orbit_source_error(
     }
 }
 
-fn reduced_orbit_source_fit_options_from_c(
+pub(crate) fn reduced_orbit_source_fit_options_from_c(
     fn_name: &str,
     options: &SidereonReducedOrbitSourceFitOptions,
 ) -> Result<ReducedOrbitSourceFitOptions, SidereonStatus> {
@@ -1978,7 +1998,7 @@ fn reduced_orbit_source_fit_options_from_c(
     ))
 }
 
-fn reduced_orbit_source_drift_options_from_c(
+pub(crate) fn reduced_orbit_source_drift_options_from_c(
     options: &SidereonReducedOrbitSourceDriftOptions,
 ) -> ReducedOrbitSourceDriftOptions {
     ReducedOrbitSourceDriftOptions::new(
@@ -1987,7 +2007,7 @@ fn reduced_orbit_source_drift_options_from_c(
     )
 }
 
-fn reduced_orbit_piecewise_source_fit_options_from_c(
+pub(crate) fn reduced_orbit_piecewise_source_fit_options_from_c(
     fn_name: &str,
     options: &SidereonReducedOrbitSourceFitOptions,
     segment_s: f64,
@@ -1999,7 +2019,7 @@ fn reduced_orbit_piecewise_source_fit_options_from_c(
     ))
 }
 
-fn reduced_orbit_piecewise_used_samples(piecewise: &ReducedOrbitPiecewise) -> usize {
+pub(crate) fn reduced_orbit_piecewise_used_samples(piecewise: &ReducedOrbitPiecewise) -> usize {
     piecewise
         .segments
         .iter()
@@ -2007,7 +2027,7 @@ fn reduced_orbit_piecewise_used_samples(piecewise: &ReducedOrbitPiecewise) -> us
         .sum()
 }
 
-fn reduced_orbit_frame_from_c(
+pub(crate) fn reduced_orbit_frame_from_c(
     fn_name: &str,
     arg_name: &str,
     frame: u32,
@@ -2026,7 +2046,7 @@ fn reduced_orbit_frame_from_c(
     }
 }
 
-fn reduced_orbit_elements_from_c(
+pub(crate) fn reduced_orbit_elements_from_c(
     fn_name: &str,
     elements: &SidereonReducedOrbitElements,
 ) -> Result<ReducedOrbitElements, SidereonStatus> {
@@ -2048,7 +2068,7 @@ fn reduced_orbit_elements_from_c(
     })
 }
 
-fn ecef_sample_from_c(sample: &SidereonEcefSample) -> EcefSample {
+pub(crate) fn ecef_sample_from_c(sample: &SidereonEcefSample) -> EcefSample {
     EcefSample::new(
         calendar_epoch_from_c(&sample.epoch),
         sample.x_m,
@@ -2057,7 +2077,7 @@ fn ecef_sample_from_c(sample: &SidereonEcefSample) -> EcefSample {
     )
 }
 
-fn map_piecewise_orbit_error(fn_name: &str, err: PiecewiseOrbitError) -> SidereonStatus {
+pub(crate) fn map_piecewise_orbit_error(fn_name: &str, err: PiecewiseOrbitError) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::PiecewiseOrbit,
         fn_name,
@@ -2126,7 +2146,7 @@ fn reduced_orbit_piecewise_segment_to_c(
     }
 }
 
-fn map_reduced_orbit_error(fn_name: &str, err: ReducedOrbitError) -> SidereonStatus {
+pub(crate) fn map_reduced_orbit_error(fn_name: &str, err: ReducedOrbitError) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::ReducedOrbit,
         fn_name,
@@ -2155,7 +2175,7 @@ fn reduced_orbit_source_sampling_from_c(
     )
 }
 
-fn reduced_orbit_model_from_c(
+pub(crate) fn reduced_orbit_model_from_c(
     fn_name: &str,
     arg_name: &str,
     model: u32,
@@ -2174,7 +2194,9 @@ fn reduced_orbit_model_from_c(
     }
 }
 
-fn reduced_orbit_elements_to_c(elements: &ReducedOrbitElements) -> SidereonReducedOrbitElements {
+pub(crate) fn reduced_orbit_elements_to_c(
+    elements: &ReducedOrbitElements,
+) -> SidereonReducedOrbitElements {
     SidereonReducedOrbitElements {
         model: reduced_orbit_model_to_c(elements.model),
         epoch: calendar_epoch_to_c(elements.epoch),
