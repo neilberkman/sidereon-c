@@ -428,9 +428,11 @@ pub struct SidereonSp3MergeOptions {
     pub target_epoch_interval_s_enabled: u8,
     /// Output epoch spacing in seconds when enabled.
     pub target_epoch_interval_s: f64,
-    /// Optional array of SidereonGnssSystem_* values encoded as uint32_t.
+    /// SidereonGnssSystem_* values, encoded as uint32_t, of the systems to keep.
+    /// NULL means no filter.
     pub systems: *const u32,
-    /// Number of entries in systems. Zero means no system filter.
+    /// Number of entries in systems: 0 with NULL, at least 1 otherwise. An empty
+    /// list (not NULL, count 0) and NULL with another count are refused.
     pub system_count: usize,
     /// Optional array of asserted coordinate-label sets.
     pub asserted_frame_label_sets: *const SidereonSp3FrameLabelSet,
@@ -5283,8 +5285,9 @@ pub unsafe extern "C" fn sidereon_sp3_free(sp3: *mut SidereonSp3) {
 /// product's own satellites. Delegates to sidereon_core::geometry::visible. Uses
 /// the variable-length output contract documented at the top of the header.
 ///
-/// `systems` may be NULL with systems_len 0 to keep every constellation, or
-/// point to systems_len SidereonGnssSystem codes (cast to uint32_t) to filter.
+/// `systems` is NULL with systems_len 0 to keep every constellation, or points
+/// to systems_len SidereonGnssSystem codes (cast to uint32_t) to filter. An
+/// empty list (not NULL, systems_len 0) is refused.
 ///
 /// Safety: sp3 must be a live handle; receiver_ecef_m must point to three
 /// readable doubles; systems must point to systems_len readable uint32_t (or be
@@ -6830,20 +6833,7 @@ pub(crate) unsafe fn sp3_merge_options_from_c(
     } else {
         None
     };
-    let systems = if options.system_count == 0 {
-        None
-    } else {
-        let raw_systems = require_slice(options.systems, options.system_count, fn_name, "systems")?;
-        let mut systems = BTreeSet::new();
-        for (idx, system) in raw_systems.iter().copied().enumerate() {
-            systems.insert(gnss_system_from_c_code(
-                fn_name,
-                &format!("systems[{idx}]"),
-                system,
-            )?);
-        }
-        Some(systems)
-    };
+    let systems = system_filter_from_c(fn_name, options.systems, options.system_count)?;
     let asserted_equivalent_label_sets = if options.asserted_frame_label_set_count == 0 {
         Vec::new()
     } else {
@@ -7629,25 +7619,32 @@ fn sp3_write_result_from(
     }
 }
 
+/// The systems to keep, or None for a NULL list, which keeps all.
+unsafe fn system_filter_from_c(
+    fn_name: &str,
+    systems: *const u32,
+    count: usize,
+) -> Result<Option<BTreeSet<GnssSystem>>, SidereonStatus> {
+    let Some(systems) = crate::optional_list(systems, count, fn_name, "systems")? else {
+        return Ok(None);
+    };
+    systems
+        .iter()
+        .enumerate()
+        .map(|(idx, &system)| gnss_system_from_c_code(fn_name, &format!("systems[{idx}]"), system))
+        .collect::<Result<_, _>>()
+        .map(Some)
+}
+
 unsafe fn visibility_options_from_c(
     fn_name: &str,
     elevation_mask_deg: f64,
     systems: *const u32,
     systems_len: usize,
 ) -> Result<VisibilityOptions, SidereonStatus> {
-    let raw = require_slice(systems, systems_len, fn_name, "systems")?;
-    let systems = if raw.is_empty() {
-        None
-    } else {
-        let mut set = BTreeSet::new();
-        for code in raw {
-            set.insert(gnss_system_from_c_code(fn_name, "systems", *code)?);
-        }
-        Some(set)
-    };
     let mut o = VisibilityOptions::default();
     o.elevation_mask_deg = elevation_mask_deg;
-    o.systems = systems;
+    o.systems = system_filter_from_c(fn_name, systems, systems_len)?;
     Ok(o)
 }
 

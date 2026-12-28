@@ -60,7 +60,10 @@ pub struct SidereonSgp4FitConfig {
     /// Whether velocity_weight_s is given. Refused without use_velocity.
     pub has_velocity_weight_s: bool,
     pub velocity_weight_s: f64,
+    /// One weight for each sample. NULL gives every sample the same weight.
     pub weights: *const f64,
+    /// Number of weights: 0 with NULL, the number of samples otherwise. An empty
+    /// list (not NULL, count 0) is refused.
     pub weight_count: usize,
     pub opsmode: u32,
     pub has_ftol: bool,
@@ -576,11 +579,8 @@ unsafe fn sgp4_fit_config_from_c(
         &config.international_designator,
     )?;
     let object_name = fixed_c_array_to_string(fn_name, "object_name", &config.object_name)?;
-    let weights = if config.weight_count == 0 {
-        None
-    } else {
-        Some(require_slice(config.weights, config.weight_count, fn_name, "weights")?.to_vec())
-    };
+    let weights = crate::optional_list(config.weights, config.weight_count, fn_name, "weights")?
+        .map(<[f64]>::to_vec);
     let default = sidereon_core::astro::sgp4::FitConfig::default();
     if sgp4_loss_from_c(fn_name, config.loss)? == default.loss {
         reject_unused(

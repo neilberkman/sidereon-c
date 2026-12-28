@@ -26,7 +26,9 @@ pub struct SidereonScenarioSummary {
     pub observation_count: usize,
     /// Number of epoch offset entries.
     pub epoch_offset_count: usize,
-    /// Deterministic FNV-1a fingerprint over output bits.
+    /// Deterministic FNV-1a fingerprint over output bits. The engine version is part
+    /// of the output, so another version gives another fingerprint for the same
+    /// scenario.
     pub determinism_fingerprint: u64,
     /// Number of bytes in the JSON serialization of the output set.
     pub json_len: usize,
@@ -512,7 +514,8 @@ pub unsafe extern "C" fn sidereon_scenario_simulation_summary(
     )
 }
 
-/// Copy the JSON serialization of a scenario simulation output set.
+/// Copy the JSON serialization of a scenario simulation output set. Its member
+/// `engine_version` holds the version of the engine.
 ///
 /// Safety: simulation must be a live handle; out must point to len bytes or
 /// NULL when len is 0; out_written and out_required must point to size_t.

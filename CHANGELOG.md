@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added
+
+- `sidereon_bias_set_code_osb_seconds_in_time_scale`, `sidereon_bias_set_phase_osb_cycles_in_time_scale` and `sidereon_bias_set_code_dsb_seconds_in_time_scale`: the bias lookups with the time scale of the epoch as a `SidereonTimeScale` code. Nothing is converted: a scale other than that of the product gives `SIDEREON_BIAS_LOOKUP_STATUS_UNSUPPORTED_SCALE` with both scales. The functions without the ending read the epoch on the scale of the product, as before.
+- `sidereon_code_dcb_options_init`: the options for reading a CODE DCB file, with GPS time as the time scale. A `SidereonCodeDcbOptions` filled with zeros still reads the file in UTC, and `sidereon_bias_set_code_dsb_seconds_in_time_scale` then refuses GPS time. Initialize the options with the function or set `time_scale` to `SIDEREON_TIME_SCALE_GPST`.
+
+### Changed
+
+- `sidereon_sp3_merge`, `sidereon_sp3_merge_v2`, `sidereon_sp3_merge_input_identity` and `sidereon_sp3_merge_input_identity_v2` refuse an empty list of systems (`systems` not NULL, `system_count` 0) with `SIDEREON_STATUS_INVALID_ARGUMENT`. They took it as no filter and used every system, so a caller whose computed list was empty got all constellations. To merge every system, set `systems` to NULL and `system_count` to 0, as `sidereon_sp3_merge_options_init` does.
+- The same rule holds for the other lists that NULL leaves out. A pointer that is not NULL with a count of 0 is now refused; it was taken as if the list were left out. Write NULL and 0 for that.
+  - `systems` of `sidereon_sp3_geometry_visible`, `sidereon_sp3_geometry_visibility_series` and `sidereon_sp3_geometry_passes`, which kept every system.
+  - `signal_pairs` of `SidereonRtkRinexArcOptions` and `SidereonRtkRinexDualArcOptions`, which used the default GPS signals.
+  - `weights` of `SidereonStaticPositionEpoch`, `SidereonStaticPositionEpochV3` and `SidereonSgp4FitConfig`, which left the measurements unweighted.
+- A selection of satellites that is switched on and holds none is refused with `SIDEREON_STATUS_INVALID_ARGUMENT`. The result was empty with `SIDEREON_STATUS_OK`, which looks like a search that found nothing.
+  - `satellites` with `kind` `SIDEREON_SATELLITE_SELECTION_KIND_SATELLITES` and a `satellite_count` of 0 in the options of `sidereon_sp3_orbit_events`, its `_v2` and `_v3` forms, `sidereon_sp3_clock_events` and `sidereon_broadcast_events`, and of `sidereon_clock_series_jumps` and `sidereon_post_event_broadcast_seed`, which take the same options. For every satellite, set `kind` to `SIDEREON_SATELLITE_SELECTION_KIND_ALL`.
+  - `satellites_enabled` true with a `satellite_count` of 0 in `SidereonRinexSppOptionsV3`. For every satellite, set `satellites_enabled` to false.
+- The header states the time scale of the ionosphere models: `sidereon_galileo_nequick_g_native` takes Galileo System Time, `SidereonNequickGRay` takes UTC and `sidereon_klobuchar_native` takes GPS time. The results are unchanged.
+
 ## [4.14.0] - 2026-12-27
 
 ### Added

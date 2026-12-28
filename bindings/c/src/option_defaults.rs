@@ -793,7 +793,7 @@ pub unsafe extern "C" fn sidereon_nmea_parse_options_v1_init(
 
 /// Fill *out with the engine's defaults: the default port, protocol version and
 /// no credentials. host is left NULL, and a NULL user_agent_product selects the
-/// product of the engine.
+/// product of the engine, which contains the engine version.
 ///
 /// Safety: out must point to writable storage for a SidereonNtripConfig.
 #[no_mangle]
