@@ -131,6 +131,12 @@ pub struct SidereonPppObservation {
 /// instant, within 1e-4 s; the first two can also be in another time scale of
 /// observation files (GPS time, UTC, BeiDou time or TAI). An epoch whose parts state
 /// different instants is refused.
+///
+/// An epoch has one observation of a satellite, or one of each of its signals. Two signals
+/// of a satellite have ambiguity ids of their own and different signal fields or carrier
+/// frequencies. The solves refuse any other repetition: the float and fixed solves and the
+/// fault exclusion with SIDEREON_STATUS_SOLVE and the ambiguity id of the later observation,
+/// the kinematic solve with SIDEREON_STATUS_INVALID_ARGUMENT.
 #[repr(C)]
 pub struct SidereonPppEpoch {
     /// Civil timestamp used by the PPP correction model.

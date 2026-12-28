@@ -196,6 +196,12 @@ static void test_raim_fde(void) {
           "range_fde_options_init");
 
     SidereonRangeFdeResult *result = NULL;
+    rows[5].id = ids[0];
+    check(sidereon_raim_fde_design(rows, 6, &options, &result) ==
+                  SIDEREON_STATUS_INVALID_ARGUMENT &&
+              result == NULL,
+          "raim_fde_design with one id twice");
+    rows[5].id = ids[5];
     check(sidereon_raim_fde_design(rows, 6, &options, &result) == SIDEREON_STATUS_OK &&
               result != NULL,
           "raim_fde_design");

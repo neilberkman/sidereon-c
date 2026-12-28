@@ -1384,6 +1384,75 @@ fn dop_over_sources_matches_the_engine() {
             SidereonStatus::InvalidArgument
         );
         assert!(refused.is_null());
+
+        // A satellite that is stated twice.
+        let twice = [ids[0], ids[1], ids[0]];
+        options.explicit_satellites = twice.as_ptr();
+        options.explicit_satellite_count = twice.len();
+        window.max_samples = 100;
+        let mut count = 0;
+        let statuses = [
+            sidereon_geometry_dop_at_epoch(
+                &source,
+                RECEIVER.as_ptr(),
+                T_RX,
+                &options,
+                &mut refused,
+            ),
+            sidereon_geometry_dop_series(
+                &source,
+                RECEIVER.as_ptr(),
+                &window,
+                &options,
+                &mut refused,
+            ),
+            sidereon_geometry_visible_with_source(
+                &source,
+                twice.as_ptr(),
+                twice.len(),
+                RECEIVER.as_ptr(),
+                T_RX,
+                5.0,
+                ptr::null(),
+                0,
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut count,
+            ),
+            sidereon_geometry_visibility_series_with_source(
+                &source,
+                twice.as_ptr(),
+                twice.len(),
+                RECEIVER.as_ptr(),
+                &window,
+                5.0,
+                ptr::null(),
+                0,
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut count,
+            ),
+            sidereon_geometry_passes_with_source(
+                &source,
+                twice.as_ptr(),
+                twice.len(),
+                RECEIVER.as_ptr(),
+                &window,
+                5.0,
+                ptr::null(),
+                0,
+                ptr::null_mut(),
+                0,
+                &mut written,
+                &mut count,
+            ),
+        ];
+        assert_eq!(statuses, [SidereonStatus::InvalidArgument; 5]);
+        let text = last_message();
+        assert!(text.contains("is named twice"), "{text}");
+        assert!(refused.is_null());
     }
 }
 

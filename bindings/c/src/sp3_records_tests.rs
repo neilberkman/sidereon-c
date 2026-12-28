@@ -559,6 +559,47 @@ fn sources_are_sampled_and_compared_with_a_reference_series() {
     }
 }
 
+/// An epoch after the last record is compared only where the product extrapolates.
+#[test]
+fn a_series_past_the_records_needs_extrapolation() {
+    let mut sp3 = loaded(&text(
+        "tests/fixtures/sp3/IGS0OPSFIN_20261200945_02H30M_15M_ORB.SP3",
+    ));
+    let last = *sp3.inner.epochs_j2000_seconds().last().unwrap();
+    let state = SidereonReferenceState {
+        query_j2000_s: last + 1.0,
+        position_ecef_m: [2.0e7, 1.0e7, 1.0e7],
+        has_clock_s: false,
+        clock_s: 0.0,
+    };
+    let compare = |sp3: &SidereonSp3| unsafe {
+        let source = crate::source_positioning_tests::sp3_reference(sp3);
+        let (mut written, mut required) = (0, 0);
+        let mut summary = MaybeUninit::uninit();
+        let status = sidereon_compare_position_series_with_source(
+            &source,
+            c"G01".as_ptr(),
+            &state,
+            1,
+            summary.as_mut_ptr(),
+            ptr::null_mut(),
+            0,
+            &mut written,
+            &mut required,
+        );
+        (status, required)
+    };
+    assert_eq!(compare(&sp3), (SidereonStatus::Solve, 0));
+    assert!(last_error().contains("epoch"), "{}", last_error());
+    unsafe {
+        assert_eq!(
+            crate::extrapolation::sidereon_sp3_set_extrapolation(&mut sp3, true),
+            SidereonStatus::Ok
+        );
+    }
+    assert_eq!(compare(&sp3), (SidereonStatus::Ok, 1));
+}
+
 fn epochs_first(sp3: &SidereonSp3) -> f64 {
     sp3.inner.epochs_j2000_seconds()[0]
 }

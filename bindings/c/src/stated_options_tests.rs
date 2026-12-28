@@ -409,6 +409,33 @@ fn rtk_arcs_take_the_least_length_of_an_ambiguity_part() {
             sidereon_rtk_static_arc_solution_free(out);
             inner
         };
+        // A satellite that the rover or the base of one epoch names twice.
+        let doubled: Vec<_> = at_base.iter().chain(&at_base[..1]).copied().collect();
+        for at_rover in [true, false] {
+            let mut epochs = epochs.clone();
+            let epoch = &mut epochs[1].legacy;
+            if at_rover {
+                (epoch.rover, epoch.rover_count) = (doubled.as_ptr(), doubled.len());
+            } else {
+                (epoch.base, epoch.base_count) = (doubled.as_ptr(), doubled.len());
+            }
+            let (mut out, mut static_out) = (ptr::null_mut(), ptr::null_mut());
+            for status in [
+                sidereon_solve_rtk_arc_v2(epochs.as_ptr(), epochs.len(), &config.arc, &mut out),
+                sidereon_solve_static_rtk_arc_v2(
+                    epochs.as_ptr(),
+                    epochs.len(),
+                    &config,
+                    &mut static_out,
+                ),
+            ] {
+                assert_eq!(status, SidereonStatus::InvalidArgument);
+                let text = crate::source_positioning_tests::last_message();
+                assert!(text.contains("twice in one epoch"), "{text}");
+            }
+            assert!(out.is_null() && static_out.is_null());
+        }
+
         // The default leaves a part of one epoch out.
         let (mut v2, mut static_v2) = (ptr::null_mut(), ptr::null_mut());
         ok(sidereon_solve_rtk_arc_v2(

@@ -906,6 +906,9 @@ pub unsafe extern "C" fn sidereon_ppp_range_rate_prediction_equal(
 }
 
 /// Solve receiver velocity and range-rate clock drift from precomputed satellite states.
+/// An input the solve refuses, such as a satellite that is there twice or a sigma
+/// that is not positive, gives SIDEREON_STATUS_INVALID_ARGUMENT; too few
+/// observations and a singular geometry give SIDEREON_STATUS_SOLVE.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_ppp_solve_velocity_least_squares(
     observations: *const SidereonPppVelocityObservation,
@@ -914,6 +917,8 @@ pub unsafe extern "C" fn sidereon_ppp_solve_velocity_least_squares(
     config: *const SidereonPppVelocityConfig,
     out_solution: *mut *mut SidereonPppVelocitySolution,
 ) -> SidereonStatus {
+    use sidereon_core::precise_positioning::VelocitySolveError;
+
     const FN: &str = "sidereon_ppp_solve_velocity_least_squares";
     engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
         let out = c_try!(require_out(out_solution, FN, "out_solution"));
@@ -945,7 +950,11 @@ pub unsafe extern "C" fn sidereon_ppp_solve_velocity_least_squares(
                     crate::engine_error::ppp_velocity_solve_error_value(&error),
                 );
                 set_last_error(format!("{FN}: {error}"));
-                return SidereonStatus::Solve;
+                return match error {
+                    VelocitySolveError::InvalidInput { .. } => SidereonStatus::InvalidArgument,
+                    VelocitySolveError::TooFewObservations { .. }
+                    | VelocitySolveError::SingularGeometry => SidereonStatus::Solve,
+                };
             }
         }
         SidereonStatus::Ok

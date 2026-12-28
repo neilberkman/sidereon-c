@@ -1111,15 +1111,11 @@ pub unsafe extern "C" fn sidereon_fusion_filter_restore_state_json(
             set_last_error(format!("{OP}: text is not valid UTF-8"));
             return SidereonStatus::InvalidToken;
         };
-        let mut next = filter.inner.clone();
         let done = SerializableFusionState::from_json_str(text)
-            .and_then(|state| next.restore_serializable_state(&state));
+            .and_then(|state| filter.inner.restore_serializable_state(&state));
         match done {
             Ok(()) => {
-                *filter = SidereonFusionFilter {
-                    inner: next,
-                    last_update: None,
-                };
+                filter.last_update = None;
                 SidereonStatus::Ok
             }
             Err(err) => map_fusion_codec_error(OP, err),

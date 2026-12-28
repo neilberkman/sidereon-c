@@ -1089,23 +1089,32 @@ fn refused_inputs_have_one_status() {
         }
 
         // Changes of the first epoch or its first observation.
-        for case in ["receive time", "code", "satellite twice"] {
+        for case in ["receive time", "code", "satellite twice", "two signals"] {
             let first = &inputs.epochs[0];
             let mut observations = copies(first.observations, first.observation_count);
             let mut epochs = copies(inputs.epochs.as_ptr(), inputs.epochs.len());
             match case {
                 "receive time" => epochs[0].t_rx_j2000_s = f64::NAN,
                 "code" => observations[0].code_m = f64::NAN,
-                _ => observations[1].sat_id = observations[0].sat_id,
+                "satellite twice" => observations[1].sat_id = observations[0].sat_id,
+                _ => {
+                    observations[1].sat_id = observations[0].sat_id;
+                    for (at, second) in [(0, c"2W"), (1, c"5Q")] {
+                        let row = &mut observations[at];
+                        (row.code1_signal, row.phase1_signal) = (c"1C".as_ptr(), c"1C".as_ptr());
+                        (row.code2_signal, row.phase2_signal) = (second.as_ptr(), second.as_ptr());
+                    }
+                }
             }
             epochs[0].observations = observations.as_ptr();
             let mut float = c_float_config(&fixture, &inputs);
             float.epochs = epochs.as_ptr();
             let mut fixed = c_fixed_config(&fixture, &inputs);
             fixed.epochs = epochs.as_ptr();
-            // The PPP solves take two arcs of one satellite, the point solve does not.
+            // The PPP solves take two signals of one satellite, the point solve does not.
             let ppp = match case {
-                "satellite twice" => SidereonStatus::Ok,
+                "two signals" => SidereonStatus::Ok,
+                "satellite twice" => SidereonStatus::Solve,
                 _ => refused,
             };
             assert_eq!(direct(&float, &fixed), [ppp; 6], "{case}");
@@ -1788,6 +1797,21 @@ fn solves_over_sources_follow_the_product() {
         let mut out = ptr::null_mut();
         let status = sidereon_ppp_solve_kinematic_ppp(&sp3, epochs, count, kinematic, &mut out);
         let want_kinematic = taken(status, out, kinematic_text);
+
+        // An observation that is twice in its epoch.
+        let first = &inputs.epochs[0];
+        let mut doubled = copies(first.observations, first.observation_count);
+        doubled.extend(copies(first.observations, 1));
+        let mut twice = copies(epochs, 1);
+        (twice[0].observations, twice[0].observation_count) = (doubled.as_ptr(), doubled.len());
+        let mut out = ptr::null_mut();
+        assert_eq!(
+            sidereon_ppp_solve_kinematic_ppp(&sp3, twice.as_ptr(), 1, kinematic, &mut out),
+            SidereonStatus::InvalidArgument
+        );
+        assert!(out.is_null());
+        let message = crate::source_positioning_tests::last_message();
+        assert!(message.contains("twice"), "{message}");
 
         with_sources(&sp3, &|source, good| {
             handle_case(

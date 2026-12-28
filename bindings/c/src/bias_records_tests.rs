@@ -518,6 +518,53 @@ fn the_code_bias_of_a_pair_matches_the_engine() {
     }
 }
 
+/// The station column of Bias-SINEX has no place for a DOMES number; a product that names its
+/// receivers by the code alone is written.
+#[test]
+fn receivers_with_domes_numbers_have_no_place_in_bias_sinex() {
+    for (station, fits) in [("ALGO 40104M002  ", false), ("ALGO            ", true)] {
+        let dcb = format!(
+            "CODE'S MONTHLY GNSS P1-C1 DCB SOLUTION, YEAR 2026, MONTH 06      01-JUL-26 00:00\n\
+             --------------------------------------------------------------------------------\n\n\
+             DIFFERENTIAL (P1-C1) CODE BIASES FOR SATELLITES AND RECEIVERS:\n\n\
+             PRN / STATION NAME        VALUE (NS)  RMS (NS)\n\
+             ***   ****************    *****.***   *****.***\n\
+             G01                           2.375       0.035\n\
+             G     {station}        -1.365       0.012\n"
+        );
+        unsafe {
+            let mut set = ptr::null_mut();
+            assert_eq!(
+                sidereon_code_dcb_parse(dcb.as_ptr(), dcb.len(), ptr::null(), &mut set),
+                SidereonStatus::Ok
+            );
+            let handle = Handle(set);
+            assert_eq!(handle.core().records().len(), 2);
+            let header = SidereonBiasSinexHeader {
+                file_agency: c"TST".as_ptr(),
+                creation_epoch: epoch(182, 0),
+                data_agency: c"TST".as_ptr(),
+                has_start: true,
+                start: epoch(152, 0),
+                has_end: false,
+                end: epoch(0, 0),
+            };
+            assert_eq!(
+                sidereon_bias_set_set_sinex_header(set, &header),
+                SidereonStatus::Ok
+            );
+            let (mut written, mut required) = (0, 0);
+            let status =
+                sidereon_bias_sinex_to_text(set, ptr::null_mut(), 0, &mut written, &mut required);
+            assert_eq!(status == SidereonStatus::Ok, fits);
+            if !fits {
+                let text = crate::source_positioning_tests::last_message();
+                assert!(text.contains("DOMES"), "{text}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_header_and_metadata_can_be_given_to_a_set() {
     let dcb = "CODE'S MONTHLY GNSS P1-C1 DCB SOLUTION, YEAR 2026, MONTH 06      01-JUL-26 00:00\n\

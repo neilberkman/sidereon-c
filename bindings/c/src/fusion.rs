@@ -1970,7 +1970,7 @@ pub unsafe extern "C" fn sidereon_fusion_filter_encode_state(
 }
 
 /// Restore a fusion filter from bytes produced by
-/// sidereon_fusion_filter_encode_state.
+/// sidereon_fusion_filter_encode_state. Bytes that are refused leave the filter as it was.
 ///
 /// Safety: filter must be a live handle and data must point to len readable
 /// bytes.

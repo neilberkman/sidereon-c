@@ -18453,6 +18453,12 @@ typedef struct SidereonPppObservation {
  * instant, within 1e-4 s; the first two can also be in another time scale of
  * observation files (GPS time, UTC, BeiDou time or TAI). An epoch whose parts state
  * different instants is refused.
+ *
+ * An epoch has one observation of a satellite, or one of each of its signals. Two signals
+ * of a satellite have ambiguity ids of their own and different signal fields or carrier
+ * frequencies. The solves refuse any other repetition: the float and fixed solves and the
+ * fault exclusion with SIDEREON_STATUS_SOLVE and the ambiguity id of the later observation,
+ * the kinematic solve with SIDEREON_STATUS_INVALID_ARGUMENT.
  */
 typedef struct SidereonPppEpoch {
     /**
@@ -42929,7 +42935,8 @@ typedef struct SidereonKeplerSolution {
 /**
  * One raw RTK arc epoch, mirroring sidereon_core::rtk_filter::RtkArcEpoch. A
  * per-receiver position array that is NULL takes `satellite_positions`; an empty one
- * (not NULL, count 0) is refused.
+ * (not NULL, count 0) is refused. A satellite that is twice in `base` or twice in `rover`
+ * is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
  */
 typedef struct SidereonRtkArcEpoch {
     /**
@@ -49342,7 +49349,8 @@ enum SidereonStatus sidereon_bias_sinex_parse_with_policy(const uint8_t *bytes,
                                                           struct SidereonBiasSet **out);
 
 /**
- * Write a bias set as Bias-SINEX bytes, preserving non-UTF-8 source lines.
+ * Write a bias set as Bias-SINEX bytes, preserving non-UTF-8 source lines. Refusals follow
+ * `sidereon_bias_sinex_to_text`.
  *
  * Safety: set is a live handle; out points to len writable bytes or is NULL
  * when len is 0; out_written and out_required point to size_t values.
@@ -49356,7 +49364,10 @@ enum SidereonStatus sidereon_bias_sinex_to_bytes(const struct SidereonBiasSet *s
 /**
  * Write a bias set as Bias-SINEX UTF-8 text. If the buffer is too small, the
  * call copies its prefix and reports the required byte count. Typed writer
- * refusals are available from `sidereon_last_bias_error`.
+ * refusals are available from `sidereon_last_bias_error`. A CODE DCB product that names
+ * its receivers with DOMES numbers is refused, since the station column has nine
+ * characters. To write such a product, read it from a text that names the receivers by
+ * their four-character codes alone.
  *
  * Safety: set is a live handle; out points to len writable bytes or is NULL
  * when len is 0; out_written and out_required point to size_t values.
@@ -53225,8 +53236,10 @@ enum SidereonStatus sidereon_common_issue_plan_step(const struct SidereonCommonI
 /**
  * Compare the states of a satellite in any source with a reference series. out
  * takes one entry per reference state, in their order, and out_summary the
- * largest and mean differences. A reference epoch outside the source ends the
- * call, and an empty series is refused.
+ * largest and mean differences. An empty series is refused. A reference epoch before the
+ * first or after the last record of the satellite ends the call with
+ * SIDEREON_STATUS_SOLVE, unless the source extrapolates, as after
+ * sidereon_sp3_set_extrapolation.
  *
  * Safety: source must reference a live source; sat_id must be a null-terminated
  * satellite token; reference must point to reference_count entries;
@@ -61366,7 +61379,7 @@ enum SidereonStatus sidereon_fusion_filter_propagate_recorded(struct SidereonFus
 
 /**
  * Restore a fusion filter from bytes produced by
- * sidereon_fusion_filter_encode_state.
+ * sidereon_fusion_filter_encode_state. Bytes that are refused leave the filter as it was.
  *
  * Safety: filter must be a live handle and data must point to len readable
  * bytes.
@@ -62668,7 +62681,8 @@ enum SidereonStatus sidereon_geoid_undulations_rad(const struct SidereonGeoidPoi
  * Form the DOP of a receiver at one time over any ephemeris source. The result
  * has one entry. options may be NULL for the defaults of
  * sidereon_geometry_dop_options_init. Fewer than four usable satellites and
- * a geometry without a DOP return SIDEREON_STATUS_SOLVE.
+ * a geometry without a DOP return SIDEREON_STATUS_SOLVE, a satellite stated twice
+ * SIDEREON_STATUS_INVALID_ARGUMENT.
  *
  * Safety: source must be a live reference; receiver_ecef_m must point to three
  * doubles; options must be NULL or point to a SidereonGeometryDopOptions with
@@ -62840,7 +62854,8 @@ enum SidereonStatus sidereon_geometry_visibility_series_with_source(const struct
  *
  * satellites are the ones to look for, or NULL with satellite_count 0 for all
  * of the source. A source of functions cannot list its satellites, so there
- * they have to be stated. systems keeps the stated SidereonGnssSystem codes;
+ * they have to be stated. A satellite stated twice is refused with
+ * SIDEREON_STATUS_INVALID_ARGUMENT. systems keeps the stated SidereonGnssSystem codes;
  * NULL with systems_len 0 keeps all. Empty stated lists are refused.
  *
  * Safety: source must be a live reference; satellites must point to
@@ -74597,6 +74612,9 @@ enum SidereonStatus sidereon_ppp_solve_kinematic_ppp_with_source(const struct Si
 
 /**
  * Solve receiver velocity and range-rate clock drift from precomputed satellite states.
+ * An input the solve refuses, such as a satellite that is there twice or a sigma
+ * that is not positive, gives SIDEREON_STATUS_INVALID_ARGUMENT; too few
+ * observations and a singular geometry give SIDEREON_STATUS_SOLVE.
  */
 enum SidereonStatus sidereon_ppp_solve_velocity_least_squares(const struct SidereonPppVelocityObservation *observations,
                                                               size_t count,
@@ -76130,7 +76148,8 @@ enum SidereonStatus sidereon_raim(const char *const *used_sat_ids,
                                   struct SidereonRaimResult *out);
 
 /**
- * Run the standalone range RAIM/FDE over a linearized measurement set. On
+ * Run the standalone range RAIM/FDE over a linearized measurement set. Every row has
+ * its own id; an id that is there twice is refused with SIDEREON_STATUS_INVALID_ARGUMENT. On
  * success writes a newly owned result handle to *out_result. Release it with
  * sidereon_range_fde_result_free. Delegates to
  * sidereon_core::quality::raim_fde_design.
@@ -76937,7 +76956,8 @@ enum SidereonStatus sidereon_relative_state(const struct SidereonCartesianState 
                                             struct SidereonCartesianState *out);
 
 /**
- * Compute reliability for ARAIM geometry and an integrity support message.
+ * Compute reliability for ARAIM geometry and an integrity support message. A satellite that
+ * is there twice is refused as insufficient geometry.
  *
  * Input limits: each geometry row must have finite positive `elevation_rad`,
  * and the resolved effective integrity and accuracy one-sigma range errors
@@ -76959,7 +76979,8 @@ enum SidereonStatus sidereon_reliability_araim(const struct SidereonAraimGeometr
                                                struct SidereonReliabilityReport **out_report);
 
 /**
- * Compute reliability from supplied range design rows.
+ * Compute reliability from supplied range design rows. Every row has its own id; an id
+ * that is there twice is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
  *
  * On success, *out_report receives a newly owned handle. Release it with
  * sidereon_reliability_report_free.
@@ -84695,7 +84716,8 @@ enum SidereonStatus sidereon_sbas_prn_to_satellite_id(uint16_t broadcast_prn,
                                                       size_t *out_required);
 
 /**
- * Compute SBAS HPL and VPL from protection geometry and range-error rows.
+ * Compute SBAS HPL and VPL from protection geometry and range-error rows. A satellite
+ * that is there twice is refused as insufficient geometry.
  *
  * Safety: geometry, model, out_protection, and out_error must point to their
  * documented storage.
@@ -87676,6 +87698,9 @@ enum SidereonStatus sidereon_solve_rtk_float_with_strategy(const struct Sidereon
  *
  * Pass NULL for `options` to use the core default options.
  *
+ * The solve takes no SBAS grid. For a row that was assembled over an SBAS-corrected source,
+ * which has a grid and no coefficients, it takes the GPS set of the navigation product.
+ *
  * Safety: source is a live handle; inputs points to a readable
  * SidereonRtklibSppInputs; options is NULL or readable; out_solution points to
  * disjoint writable handle storage.
@@ -88802,6 +88827,11 @@ enum SidereonFallbackStatus sidereon_solve_with_fallback(const struct SidereonSp
  * broadcast is not tried in its place. A refused broadcast fix is
  * `SIDEREON_FALLBACK_STATUS_BROADCAST_SOLVE`. With a coarse search the fix can
  * come from another start than the initial guess.
+ *
+ * A stated `sbas_iono` corrects the solve on either source. A row that
+ * `sidereon_rinex_spp_inputs_epoch_inputs_v3` gives for an epoch over an SBAS-corrected
+ * source states the grid. To solve on precise products without it, give a copy of the row
+ * with `sbas_iono` NULL as `inputs` and the row itself as `options->broadcast_inputs`.
  *
  * `options->broadcast_inputs` must state the same measurement bit for bit:
  * observations and their order, pseudorange code, receive time, second of day

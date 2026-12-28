@@ -632,8 +632,10 @@ pub unsafe extern "C" fn sidereon_sp3_ecef_state_to_eci(
 
 /// Compare the states of a satellite in any source with a reference series. out
 /// takes one entry per reference state, in their order, and out_summary the
-/// largest and mean differences. A reference epoch outside the source ends the
-/// call, and an empty series is refused.
+/// largest and mean differences. An empty series is refused. A reference epoch before the
+/// first or after the last record of the satellite ends the call with
+/// SIDEREON_STATUS_SOLVE, unless the source extrapolates, as after
+/// sidereon_sp3_set_extrapolation.
 ///
 /// Safety: source must reference a live source; sat_id must be a null-terminated
 /// satellite token; reference must point to reference_count entries;
