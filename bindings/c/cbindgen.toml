@@ -1369,4 +1369,8 @@ include = [
     "SidereonEstimationDifferencing",
     "SidereonDopWeighting",
     "SidereonSolverRecipe",
+    "SidereonSp3Version",
+    "SidereonSp3DataType",
+    "SidereonSp3HeaderText",
+    "SidereonSpaceWeatherProduct",
 ]

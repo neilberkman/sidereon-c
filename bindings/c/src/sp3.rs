@@ -6120,7 +6120,7 @@ unsafe fn sp3_merge_options_with_orbit_tolerance_from_c(
     Ok(options)
 }
 
-unsafe fn continuity_options_with_orbit_tolerance_from_c(
+pub(crate) unsafe fn continuity_options_with_orbit_tolerance_from_c(
     fn_name: &str,
     options: *const SidereonSp3ContinuityOptions,
     orbit_tolerance: *const SidereonSp3OrbitResidualTolerance,
@@ -6167,7 +6167,10 @@ fn continuity_options_from_c(
         .map(|options| options.with_interpolation_options(interpolation))
 }
 
-fn map_continuity_options_error(fn_name: &str, error: ContinuityOptionsError) -> SidereonStatus {
+pub(crate) fn map_continuity_options_error(
+    fn_name: &str,
+    error: ContinuityOptionsError,
+) -> SidereonStatus {
     if matches!(
         fn_name,
         "sidereon_sp3_check_continuity_with_gap_threshold_factor"
@@ -6178,6 +6181,7 @@ fn map_continuity_options_error(fn_name: &str, error: ContinuityOptionsError) ->
             | "sidereon_sp3_continuity_verdict_json_with_options"
             | "sidereon_sp3_continuity_report_json_v2"
             | "sidereon_sp3_continuity_verdict_json_v2"
+            | "sidereon_check_sample_continuity_json"
     ) {
         record_sp3_continuity_options_error(error);
     }
@@ -6327,7 +6331,9 @@ fn merge_continuity_cell_json(
     })
 }
 
-fn merge_continuity_violation_json(violation: &MergeContinuityViolation) -> serde_json::Value {
+pub(crate) fn merge_continuity_violation_json(
+    violation: &MergeContinuityViolation,
+) -> serde_json::Value {
     serde_json::json!({
         "defect": continuity_defect_json(&violation.defect),
         "from_sources": violation.from_sources,
@@ -6445,7 +6451,7 @@ pub(crate) fn window_continuity_verdict_json(
     })
 }
 
-unsafe fn copy_json_value_to_c(
+pub(crate) unsafe fn copy_json_value_to_c(
     fn_name: &str,
     value: &serde_json::Value,
     out: *mut u8,

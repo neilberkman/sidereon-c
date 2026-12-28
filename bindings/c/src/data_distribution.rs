@@ -784,7 +784,7 @@ fn map_exact_product_set_error(fn_name: &str, error: ExactProductSetError) -> Si
     SidereonStatus::InvalidArgument
 }
 
-fn map_cache_error(fn_name: &str, error: ExactCacheError) -> SidereonStatus {
+pub(super) fn map_cache_error(fn_name: &str, error: ExactCacheError) -> SidereonStatus {
     record_engine_error(
         SidereonEngineErrorFamily::ExactCache,
         fn_name,
@@ -802,7 +802,7 @@ fn map_cache_error(fn_name: &str, error: ExactCacheError) -> SidereonStatus {
     status
 }
 
-fn map_generic_error(fn_name: &str, error: impl core::fmt::Display) -> SidereonStatus {
+pub(super) fn map_generic_error(fn_name: &str, error: impl core::fmt::Display) -> SidereonStatus {
     set_last_error(format!("{fn_name}: {error}"));
     SidereonStatus::InvalidArgument
 }

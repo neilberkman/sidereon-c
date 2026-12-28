@@ -23,6 +23,18 @@
 - `sidereon_ppp_correction_lookup_with_ssr_biases`: the code and phase biases of an SSR stream in a precise point position, with a report on every observation. `sidereon_ppp_correction_lookup_with_stated_biases` takes biases that the caller states.
 - `sidereon_residual_diagnostics`: normalized residuals, the largest one and the chi-square test in one call.
 - `sidereon_araim_geometry_from_spp_solution`: the geometry for ARAIM from a finished position solution. `sidereon_araim_enumerate_fault_modes` lists the monitored fault modes with their prior probabilities.
+- `sidereon_sp3_header`, `sidereon_sp3_header_text`, `sidereon_sp3_header_satellites`, `sidereon_sp3_comment_count`, `sidereon_sp3_comment` and `sidereon_sp3_skipped_records`: the header of an SP3 product, its comments, and how many records were left out for a satellite that is not known.
+- `sidereon_sp3_clock_record` and `sidereon_sp3_clock_records_at`: the clocks of satellites that have no position at an epoch.
+- `sidereon_sp3_state_samples` and `sidereon_sp3_ecef_state_to_eci`: the positions with velocities of a product, for the orbit fits, and an Earth-fixed state as an inertial one. `sidereon_sp3_positioning_accuracy_samples`: the accuracies that a position solve over the product takes.
+- `sidereon_precise_ephemeris_samples_from_cubic_clock_samples`: a sample source with cubic clocks instead of linear ones.
+- `sidereon_ephemeris_sample_with_source` samples any ephemeris source on a regular grid, with a limit of rows. `sidereon_compare_position_series_with_source` compares one with a reference series.
+- `sidereon_check_sample_continuity_json`: the continuity check for samples that are in no SP3 product.
+- `sidereon_sp3_merge_report_splices_influencing_json` and `sidereon_sp3_merge_report_violations_influencing_json`: the changes of source and the violations that a time window of a merged product rests on.
+- `sidereon_precise_interpolant_artifact_product_epochs`, `sidereon_precise_interpolant_artifact_product_records` and `sidereon_precise_interpolant_artifact_is_memory_mapped`: the epochs and records of the product in a store.
+- The product catalog: `sidereon_data_catalog_json`, `sidereon_data_center_catalog_json` and `sidereon_data_open_mirror`; the issues and dates to try with `sidereon_data_ultra_issue_candidates_json`, `sidereon_data_latest_ultra_sp3_json`, `sidereon_data_ultra_sp3_locations_json`, `sidereon_data_gim_date_candidates_json` and `sidereon_data_predicted_day_offset`.
+- `sidereon_data_parse_archive_listing_json`, `sidereon_data_resolve_first_published` and `sidereon_data_published_issue_age_minutes`: the objects of an archive listing, the first of several products that it has, and the age of an issue.
+- `sidereon_data_station_observations_json`, `sidereon_data_space_weather_json`, `sidereon_data_terrain_tile_json`, `sidereon_data_terrain_tile_index` and `sidereon_data_parse_terrain_tile_id`: file names and addresses of station observations, space weather and terrain. `sidereon_data_hgt_to_dted` converts an SRTM tile to DTED.
+- `sidereon_exact_cache_build_commit_record`, `sidereon_exact_cache_verify_commit_record` and `sidereon_exact_cache_identity_sha256`: the commit record of a cache entry for programs that store the entry themselves.
 
 ## [4.15.0] - 2026-12-28
 
