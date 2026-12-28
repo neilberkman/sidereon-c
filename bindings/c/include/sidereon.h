@@ -86103,7 +86103,8 @@ enum SidereonStatus sidereon_signal_reference_chip_rate_hz(double *out);
 
 /**
  * Build a sampled C/A-code replica. Variable-length output contract. Delegates
- * to sidereon_core::signal::replica.
+ * to sidereon_core::signal::replica, which refuses more samples than its own limit;
+ * sidereon_signal_replica_with_limit takes the limit.
  *
  * Safety: options points to a SidereonReplicaOptions; out points to len int8_t
  * or NULL when len is 0; out_written and out_required point to size_t.
@@ -86114,6 +86115,22 @@ enum SidereonStatus sidereon_signal_replica(int64_t prn,
                                             size_t len,
                                             size_t *out_written,
                                             size_t *out_required);
+
+/**
+ * Build a sampled C/A-code replica as sidereon_signal_replica does, of at most
+ * max_samples samples: more in options->num_samples are refused with
+ * SIDEREON_STATUS_INVALID_ARGUMENT.
+ *
+ * Safety: options points to a SidereonReplicaOptions; out points to len int8_t
+ * or NULL when len is 0; out_written and out_required point to size_t.
+ */
+enum SidereonStatus sidereon_signal_replica_with_limit(int64_t prn,
+                                                       const struct SidereonReplicaOptions *options,
+                                                       uint64_t max_samples,
+                                                       int8_t *out,
+                                                       size_t len,
+                                                       size_t *out_written,
+                                                       size_t *out_required);
 
 /**
  * Compute the RMS, or Gabor, bandwidth over a two-sided receiver bandwidth.

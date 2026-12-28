@@ -992,7 +992,8 @@ pub unsafe extern "C" fn sidereon_signal_ca_code(
 }
 
 /// Build a sampled C/A-code replica. Variable-length output contract. Delegates
-/// to sidereon_core::signal::replica.
+/// to sidereon_core::signal::replica, which refuses more samples than its own limit;
+/// sidereon_signal_replica_with_limit takes the limit.
 ///
 /// Safety: options points to a SidereonReplicaOptions; out points to len int8_t
 /// or NULL when len is 0; out_written and out_required point to size_t.
@@ -1006,38 +1007,82 @@ pub unsafe extern "C" fn sidereon_signal_replica(
     out_required: *mut usize,
 ) -> SidereonStatus {
     clear_outputs!([out_written, out_required; out => len], [options]);
-    crate::engine_error::engine_error_operation_boundary(
+    replica_impl(
         "sidereon_signal_replica",
-        SidereonStatus::Panic,
-        || {
-            c_try!(init_copy_counts(
-                "sidereon_signal_replica",
-                out_written,
-                out_required
-            ));
-            let options = c_try!(require_ref(options, "sidereon_signal_replica", "options"));
-            let opts = sidereon_core::signal::ReplicaOptions::new(
-                options.sample_rate_hz,
-                options.num_samples,
-                options.code_phase_chips,
-                options.code_doppler_hz,
-            );
-            let code = match sidereon_core::signal::replica(prn, opts) {
-                Ok(c) => c,
-                Err(err) => return record_signal_error("sidereon_signal_replica", err),
-            };
-            c_try!(copy_prefix_to_c(
-                "sidereon_signal_replica",
-                "out",
-                &code,
-                out,
-                len,
-                out_written,
-                out_required,
-            ));
-            SidereonStatus::Ok
-        },
+        prn,
+        options,
+        sidereon_core::signal::DEFAULT_MAX_REPLICA_SAMPLES,
+        out,
+        len,
+        out_written,
+        out_required,
     )
+}
+
+/// Build a sampled C/A-code replica as sidereon_signal_replica does, of at most
+/// max_samples samples: more in options->num_samples are refused with
+/// SIDEREON_STATUS_INVALID_ARGUMENT.
+///
+/// Safety: options points to a SidereonReplicaOptions; out points to len int8_t
+/// or NULL when len is 0; out_written and out_required point to size_t.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_signal_replica_with_limit(
+    prn: i64,
+    options: *const SidereonReplicaOptions,
+    max_samples: u64,
+    out: *mut i8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    clear_outputs!([out_written, out_required; out => len], [options]);
+    replica_impl(
+        "sidereon_signal_replica_with_limit",
+        prn,
+        options,
+        max_samples,
+        out,
+        len,
+        out_written,
+        out_required,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn replica_impl(
+    fn_name: &str,
+    prn: i64,
+    options: *const SidereonReplicaOptions,
+    max_samples: u64,
+    out: *mut i8,
+    len: usize,
+    out_written: *mut usize,
+    out_required: *mut usize,
+) -> SidereonStatus {
+    crate::engine_error::engine_error_operation_boundary(fn_name, SidereonStatus::Panic, || {
+        c_try!(init_copy_counts(fn_name, out_written, out_required));
+        let options = c_try!(require_ref(options, fn_name, "options"));
+        let opts = sidereon_core::signal::ReplicaOptions::new(
+            options.sample_rate_hz,
+            options.num_samples,
+            options.code_phase_chips,
+            options.code_doppler_hz,
+        );
+        let code = match sidereon_core::signal::replica_with_limit(prn, opts, max_samples) {
+            Ok(c) => c,
+            Err(err) => return record_signal_error(fn_name, err),
+        };
+        c_try!(copy_prefix_to_c(
+            fn_name,
+            "out",
+            &code,
+            out,
+            len,
+            out_written,
+            out_required,
+        ));
+        SidereonStatus::Ok
+    })
 }
 
 /// Coherently correlate a complex sample record against a PRN replica. Delegates
