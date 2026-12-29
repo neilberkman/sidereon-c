@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.16.0] - 2026-12-29
+
 ### Added
 
 - `SidereonEphemerisSourceFunctions` and `sidereon_ephemeris_source_ref_v2_functions`: an ephemeris source made of a function of the caller, which gives the position of a satellite and, where known, its clock, velocity, group delay, relativistic term and variance. The address of `base` in a `SidereonEphemerisSourceRefV2` is accepted wherever a `SidereonEphemerisSourceRef` is, also by the functions of earlier releases. The function gets the time as a double and the remainder that the rounding leaves out. If it returns another value than 0, the call ends with `SIDEREON_STATUS_INVALID_ARGUMENT`.
@@ -131,6 +133,7 @@
 
 ### Changed
 
+- Depend on the published `sidereon` and `sidereon-core` 4.16.0 releases and `trust-region-least-squares` 0.15.0.
 - The init functions give what the engine corrects by default: the ionosphere and the troposphere are both on after `sidereon_spp_inputs_init`, its `_v2` and `_v3` forms, `sidereon_spp_batch_input_v3_init`, `sidereon_static_position_epoch_v3_init`, `sidereon_rtklib_spp_inputs_init` and `sidereon_spp_inputs_init_for_sbas`. Both were off, so set only the fields you need to change. The mean difference of single-frequency positions with and without the corrections at three stations is 19.8 m, 20.2 m and 14.1 m; the mean error is 3.2 m, 3.2 m and 1.5 m with them, and 18.0 m, 18.4 m and 14.0 m without. To get the old result, set `ionosphere` and `troposphere` to false. A struct filled with zeros keeps its meaning: both are off.
 - Eight zeros in `klobuchar_alpha` and `klobuchar_beta` state no GPS set. With the ionosphere on, a solve takes the GPS coefficients that the navigation product states for reception. Without any there, and where a satellite needs them, it is refused with `SIDEREON_STATUS_SOLVE` and the field `klobuchar` in the payload of `sidereon_last_engine_error_payload`. It took RTKLIB's coefficients of 2004-01-01 in both cases. This holds for `sidereon_solve_rtklib` and for epochs assembled from files without a GPS set too. The position with the set of 2004 against that of the product differs by 6.0 m and 6.1 m on average at two stations by day, at most 7.2 m, and not at a third by night. To get the old result, state the set that `sidereon_klobuchar_gps_2004_01_01` gives.
 - Galileo takes NeQuick-G where the navigation product states `GAL` coefficients for reception and `galileo_nequick.present` is false, in solves of rows and of files. It took the GPS Klobuchar delay. The default of `sidereon_rinex_spp_options_v2_default` and `sidereon_rinex_spp_options_v3_init` is `SIDEREON_GALILEO_IONOSPHERE_MODEL_BROADCAST`; it was `SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR`, which options filled with zeros still state. Positions of a GPS and Galileo station move by 0.47 m on average at night, at most 0.61 m. An epoch with 7 Galileo satellites takes about 4 ms, against 0.1 ms. To get the old result, state `SIDEREON_GALILEO_IONOSPHERE_MODEL_GPS_KLOBUCHAR` for files and what `sidereon_galileo_nequick_use_gps_klobuchar` gives in `galileo_nequick` for rows.
