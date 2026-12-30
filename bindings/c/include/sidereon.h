@@ -68375,16 +68375,18 @@ enum SidereonStatus sidereon_locate_source(const struct SidereonSourceSensor *se
  * sidereon_locate_source_with_subproblem gives for event i, bit for bit. An event
  * that cannot be solved keeps its error in its own row and does not fail the call,
  * and a fault that the solver finds in the shared arguments, such as a timing sigma
- * of 0, is the error of every row. Codes, NULL pointers and sensor dimensions are
- * checked first and fail the call as in the single one, with *out_batch NULL.
+ * of 0, is the error of every row. Codes, options that do not apply, NULL pointers,
+ * counts and sensor dimensions are checked first and fail the call, with *out_batch
+ * NULL.
  *
  * arrival_times_s holds the times of one event after the other. arrival_counts
  * states how many belong to each event; an event with another number than
- * sensor_count fails in its row. NULL means sensor_count for every event. With
- * event_count 0 the batch has no rows. parallel solves on several threads with the
- * same rows. For options, include_influence and subproblem see
- * sidereon_locate_source_with_subproblem; sidereon_trust_region_subproblem_default
- * gives the default of the last.
+ * sensor_count fails in its row. NULL means sensor_count for every event and is
+ * refused for events without sensors. With event_count 0 the batch has no rows.
+ * parallel solves on several threads with the same rows. A panic in one event ends
+ * the call with SIDEREON_STATUS_PANIC. For options, include_influence and subproblem
+ * see sidereon_locate_source_with_subproblem;
+ * sidereon_trust_region_subproblem_default gives the default of the last.
  *
  * Safety: sensors points to sensor_count entries or is NULL when sensor_count is 0;
  * arrival_counts is NULL or points to event_count entries; arrival_times_s points to
@@ -88935,7 +88937,8 @@ void sidereon_source_batch_free(struct SidereonSourceBatch *batch);
  * Copy the solution of event index into a newly owned handle for the
  * sidereon_source_solution_* functions, released with
  * sidereon_source_solution_free. An event that was not solved gives the status, the
- * message and the engine error of the single call, and *out_solution is NULL. An
+ * message and the engine error of the single call, both with
+ * sidereon_locate_source_batch as the name of the function, and *out_solution is NULL. An
  * index beyond the rows is refused with SIDEREON_STATUS_INVALID_ARGUMENT and has no
  * engine error.
  *

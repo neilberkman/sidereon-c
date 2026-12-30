@@ -945,8 +945,9 @@ table. Their forms ending in `_with_validity` use the long-term UT1 for it when
 - **Timing, estimation, and geodesy.** Allan-family clock stability with
   power-law noise identification (IEEE 1139), scalar Kalman and alpha-beta
   trackers with innovation gating, NIS/MAD/EWMA helpers, and CFAR thresholds,
-  source localization (ToA/TDOA), station velocity (MIDAS) with trajectory fitting, step
-  detection, and network motion fields, repeating-geometry (sidereal)
+  source localization (ToA/TDOA) of one event (`sidereon_locate_source`) or of
+  many with one sensor array (`sidereon_locate_source_batch`), station velocity
+  (MIDAS) with trajectory fitting, step detection, and network motion fields, repeating-geometry (sidereal)
   filtering, geodesic direct and inverse problems (Karney), an epoch-aware
   terrestrial frame catalog (ITRF/ETRF Helmert sets), and EGM2008 geoid grids
   alongside EGM96. `sidereon_geodesic_direct_detailed` and
