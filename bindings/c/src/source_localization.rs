@@ -374,6 +374,21 @@ pub unsafe extern "C" fn sidereon_locate_source_with_subproblem(
     )
 }
 
+unsafe fn source_config_from_c(
+    fn_name: &str,
+    options: *const SidereonSourceLocateOptions,
+    include_influence: bool,
+    subproblem: Option<u32>,
+) -> Result<CoreSourceLocateConfig, SidereonStatus> {
+    let mut config = CoreSourceLocateConfig::default();
+    config.options = source_options_from_c(fn_name, options)?;
+    config.include_influence = include_influence;
+    if let Some(code) = subproblem {
+        config.subproblem = crate::trls::trust_region_subproblem_from_c(fn_name, code)?;
+    }
+    Ok(config)
+}
+
 #[allow(clippy::too_many_arguments)]
 unsafe fn locate_source_with_impl(
     fn_name: &'static str,
@@ -392,20 +407,11 @@ unsafe fn locate_source_with_impl(
             let parsed_sensors = source_sensors_from_c(fn_name, sensors, sensor_count)?;
             let arrivals =
                 require_slice(arrival_times_s, sensor_count, fn_name, "arrival_times_s")?.to_vec();
-            let options = source_options_from_c(fn_name, options)?;
-            let subproblem = subproblem
-                .map(|code| crate::trls::trust_region_subproblem_from_c(fn_name, code))
-                .transpose()?;
-            Ok::<_, SidereonStatus>((parsed_sensors, arrivals, options, subproblem))
+            let config = source_config_from_c(fn_name, options, include_influence, subproblem)?;
+            Ok::<_, SidereonStatus>((parsed_sensors, arrivals, config))
         })();
         *out_solution = ptr::null_mut();
-        let (parsed_sensors, arrivals, options, subproblem) = c_try!(inputs);
-        let mut config = CoreSourceLocateConfig::default();
-        config.options = options;
-        config.include_influence = include_influence;
-        if let Some(subproblem) = subproblem {
-            config.subproblem = subproblem;
-        }
+        let (parsed_sensors, arrivals, config) = c_try!(inputs);
         match core_locate_source_with(&parsed_sensors, &arrivals, propagation_speed_m_s, &config) {
             Ok(inner) => {
                 write_boxed_handle(out_solution, SidereonSourceSolution { inner });
@@ -414,6 +420,181 @@ unsafe fn locate_source_with_impl(
             Err(err) => map_source_localization_error(fn_name, err),
         }
     })
+}
+
+/// The rows of sidereon_locate_source_batch, one for each event in input order.
+/// Opaque to C. Read them with sidereon_source_batch_count and
+/// sidereon_source_batch_solution, and release with sidereon_source_batch_free.
+pub struct SidereonSourceBatch {
+    pub(crate) inner: Vec<Result<CoreSourceSolution, CoreSourceLocalizationError>>,
+}
+
+const LOCATE_SOURCE_BATCH: &str = "sidereon_locate_source_batch";
+
+/// Locate many events with one sensor array. Row i of the batch is what
+/// sidereon_locate_source_with_subproblem gives for event i, bit for bit. An event
+/// that cannot be solved keeps its error in its own row and does not fail the call,
+/// and a fault that the solver finds in the shared arguments, such as a timing sigma
+/// of 0, is the error of every row. Codes, NULL pointers and sensor dimensions are
+/// checked first and fail the call as in the single one, with *out_batch NULL.
+///
+/// arrival_times_s holds the times of one event after the other. arrival_counts
+/// states how many belong to each event; an event with another number than
+/// sensor_count fails in its row. NULL means sensor_count for every event. With
+/// event_count 0 the batch has no rows. parallel solves on several threads with the
+/// same rows. For options, include_influence and subproblem see
+/// sidereon_locate_source_with_subproblem; sidereon_trust_region_subproblem_default
+/// gives the default of the last.
+///
+/// Safety: sensors points to sensor_count entries or is NULL when sensor_count is 0;
+/// arrival_counts is NULL or points to event_count entries; arrival_times_s points to
+/// as many doubles as the events have together or is NULL when they have none; options
+/// is NULL or points to options; out_batch points to storage for a
+/// SidereonSourceBatch*.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sidereon_locate_source_batch(
+    sensors: *const SidereonSourceSensor,
+    sensor_count: usize,
+    arrival_times_s: *const f64,
+    arrival_counts: *const usize,
+    event_count: usize,
+    propagation_speed_m_s: f64,
+    options: *const SidereonSourceLocateOptions,
+    include_influence: bool,
+    subproblem: u32,
+    parallel: bool,
+    out_batch: *mut *mut SidereonSourceBatch,
+) -> SidereonStatus {
+    const FN: &str = LOCATE_SOURCE_BATCH;
+    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
+        let out_batch = c_try!(require_out(out_batch, FN, "out_batch"));
+        let inputs = (|| {
+            let sensors = source_sensors_from_c(FN, sensors, sensor_count)?;
+            let events = source_events_from_c(
+                FN,
+                arrival_times_s,
+                arrival_counts,
+                event_count,
+                sensor_count,
+            )?;
+            let config = source_config_from_c(FN, options, include_influence, Some(subproblem))?;
+            Ok::<_, SidereonStatus>((sensors, events, config))
+        })();
+        *out_batch = ptr::null_mut();
+        let (sensors, events, config) = c_try!(inputs);
+        let locate = if parallel {
+            core_locate_source_batch_parallel
+        } else {
+            core_locate_source_batch_serial
+        };
+        let inner = locate(&sensors, &events, propagation_speed_m_s, &config);
+        write_boxed_handle(out_batch, SidereonSourceBatch { inner });
+        SidereonStatus::Ok
+    })
+}
+
+/// Write the number of rows of a batch, equal to its number of events.
+///
+/// Safety: batch is a live handle; out_count points to a size_t.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_source_batch_count(
+    batch: *const SidereonSourceBatch,
+    out_count: *mut usize,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_source_batch_count";
+    ffi_boundary(FN, SidereonStatus::Panic, || {
+        let out_count = c_try!(require_out(out_count, FN, "out_count"));
+        *out_count = 0;
+        let batch = c_try!(require_ref(batch, FN, "batch"));
+        *out_count = batch.inner.len();
+        SidereonStatus::Ok
+    })
+}
+
+/// Copy the solution of event index into a newly owned handle for the
+/// sidereon_source_solution_* functions, released with
+/// sidereon_source_solution_free. An event that was not solved gives the status, the
+/// message and the engine error of the single call, and *out_solution is NULL. An
+/// index beyond the rows is refused with SIDEREON_STATUS_INVALID_ARGUMENT and has no
+/// engine error.
+///
+/// Safety: batch is a live handle; out_solution points to storage for a
+/// SidereonSourceSolution*.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_source_batch_solution(
+    batch: *const SidereonSourceBatch,
+    index: usize,
+    out_solution: *mut *mut SidereonSourceSolution,
+) -> SidereonStatus {
+    const FN: &str = "sidereon_source_batch_solution";
+    engine_error_operation_boundary(FN, SidereonStatus::Panic, || {
+        let out_solution = c_try!(require_out(out_solution, FN, "out_solution"));
+        *out_solution = ptr::null_mut();
+        let batch = c_try!(require_ref(batch, FN, "batch"));
+        match batch.inner.get(index) {
+            Some(Ok(solution)) => {
+                let inner = solution.clone();
+                write_boxed_handle(out_solution, SidereonSourceSolution { inner });
+                SidereonStatus::Ok
+            }
+            Some(Err(error)) => map_source_localization_error(LOCATE_SOURCE_BATCH, error.clone()),
+            None => {
+                set_last_error(format!(
+                    "{FN}: index {index} out of range ({} results)",
+                    batch.inner.len()
+                ));
+                SidereonStatus::InvalidArgument
+            }
+        }
+    })
+}
+
+/// Release a batch of source-localization solutions. NULL is a no-op.
+///
+/// Safety: batch must be NULL or a live handle from sidereon_locate_source_batch.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_source_batch_free(batch: *mut SidereonSourceBatch) {
+    ffi_boundary("sidereon_source_batch_free", (), || {
+        free_boxed(batch);
+    });
+}
+
+/// The arrival times of each event, which lie one after the other.
+unsafe fn source_events_from_c<'a>(
+    fn_name: &str,
+    arrival_times_s: *const f64,
+    arrival_counts: *const usize,
+    event_count: usize,
+    sensor_count: usize,
+) -> Result<Vec<&'a [f64]>, SidereonStatus> {
+    let counts = if arrival_counts.is_null() {
+        None
+    } else {
+        Some(require_slice(
+            arrival_counts,
+            event_count,
+            fn_name,
+            "arrival_counts",
+        )?)
+    };
+    let total = match counts {
+        Some(counts) => counts
+            .iter()
+            .try_fold(0_usize, |sum, &n| sum.checked_add(n)),
+        None => event_count.checked_mul(sensor_count),
+    };
+    let Some(total) = total else {
+        set_last_error(format!("{fn_name}: too many arrival times"));
+        return Err(SidereonStatus::InvalidArgument);
+    };
+    let mut rest = require_slice(arrival_times_s, total, fn_name, "arrival_times_s")?;
+    let events = (0..event_count).map(|event| {
+        let (times, after) = rest.split_at(counts.map_or(sensor_count, |counts| counts[event]));
+        rest = after;
+        times
+    });
+    Ok(events.collect())
 }
 
 struct SourceInitialGuessCall {
@@ -1993,5 +2174,210 @@ mod tests {
             assert_eq!(info.family, SidereonEngineErrorFamily::None);
             assert_eq!(info.payload_len, 0);
         }
+    }
+
+    fn debug_text(solution: *mut SidereonSourceSolution) -> String {
+        let text = format!("{:?}", unsafe { &(*solution).inner });
+        unsafe { sidereon_source_solution_free(solution) };
+        text
+    }
+
+    /// Status and message of the last call, and the family and payload of its engine
+    /// error without the name of the function.
+    fn failure(status: SidereonStatus) -> (SidereonStatus, String, String) {
+        let last = |read: &dyn Fn(*mut u8, usize) -> usize| {
+            let mut text = vec![0_u8; 4096];
+            let length = read(text.as_mut_ptr(), text.len());
+            String::from_utf8(text[..length].to_vec()).unwrap()
+        };
+        let message = last(&|out, len| unsafe { sidereon_last_error_message(out.cast(), len) });
+        let payload = last(&|out, len| {
+            let (mut written, mut required) = (0, 0);
+            let status = unsafe {
+                sidereon_last_engine_error_payload(out, len, &mut written, &mut required)
+            };
+            assert_eq!(status, SidereonStatus::Ok);
+            written
+        });
+        let after_name = |text: &str| text.split_once(": ").unwrap().1.to_string();
+        let error = serde_json::from_str::<Value>(&payload).unwrap()["error"].to_string();
+        (status, after_name(&message), error)
+    }
+
+    #[test]
+    fn batch_rows_are_those_of_the_single_call() {
+        let sensors = [
+            [0.0, 0.0],
+            [410.0, 5.0],
+            [395.0, 300.0],
+            [-10.0, 320.0],
+            [180.0, 140.0],
+        ]
+        .map(|[x, y]| SidereonSourceSensor {
+            dimension: 2,
+            position_m: [x, y, 0.0],
+            has_propagation_speed_m_s: false,
+            propagation_speed_m_s: 0.0,
+        });
+        let mut events: Vec<Vec<f64>> = (0..24)
+            .map(|i| {
+                let shift = f64::from(i);
+                arrivals(
+                    &sensors,
+                    &[12.0 + 9.0 * shift, 90.0 - 3.0 * shift],
+                    0.25 * shift,
+                    343.0,
+                )
+            })
+            .collect();
+        events[3].pop();
+        events[8][1] = f64::NAN;
+        events[13].clear();
+        events[17].push(1.0);
+        let times = events.concat();
+        let counts: Vec<usize> = events.iter().map(Vec::len).collect();
+        let subproblem = crate::trls::sidereon_trust_region_subproblem_default() as u32;
+
+        let toa = default_options();
+        let mut tdoa = default_options();
+        tdoa.mode = SidereonSourceSolveMode::Tdoa as u32;
+        tdoa.reference_sensor = 2;
+        let mut refused = default_options();
+        refused.timing_sigma_s = -1.0;
+        for (options, influence, failing) in [
+            (toa, true, 4),
+            (toa, false, 4),
+            (tdoa, true, 4),
+            (refused, true, 24),
+        ] {
+            for parallel in [false, true] {
+                let mut batch = ptr::null_mut();
+                let status = unsafe {
+                    sidereon_locate_source_batch(
+                        sensors.as_ptr(),
+                        sensors.len(),
+                        times.as_ptr(),
+                        counts.as_ptr(),
+                        events.len(),
+                        343.0,
+                        &options,
+                        influence,
+                        subproblem,
+                        parallel,
+                        &mut batch,
+                    )
+                };
+                assert_eq!(status, SidereonStatus::Ok);
+                let mut count = 0;
+                let status = unsafe { sidereon_source_batch_count(batch, &mut count) };
+                assert_eq!((status, count), (SidereonStatus::Ok, events.len()));
+                let mut failed = 0;
+                for (index, event) in events.iter().enumerate() {
+                    let single = unsafe {
+                        core_locate_source_with(
+                            &source_sensors_from_c("test", sensors.as_ptr(), sensors.len())
+                                .unwrap(),
+                            event,
+                            343.0,
+                            &source_config_from_c("test", &options, influence, Some(subproblem))
+                                .unwrap(),
+                        )
+                    };
+                    let mut row = ptr::null_mut();
+                    let status = unsafe { sidereon_source_batch_solution(batch, index, &mut row) };
+                    match single {
+                        Ok(solution) => {
+                            assert_eq!(status, SidereonStatus::Ok);
+                            assert_eq!(debug_text(row), format!("{solution:?}"), "event {index}");
+                        }
+                        Err(error) => {
+                            assert!(row.is_null());
+                            let of_row = failure(status);
+                            clear_engine_error();
+                            let of_single = failure(map_source_localization_error("test", error));
+                            assert_eq!(of_row, of_single, "event {index}");
+                            failed += 1;
+                        }
+                    }
+                }
+                assert_eq!(failed, failing);
+                let mut row = ptr::null_mut();
+                let status = unsafe { sidereon_source_batch_solution(batch, count, &mut row) };
+                assert_eq!(status, SidereonStatus::InvalidArgument);
+                unsafe { sidereon_source_batch_free(batch) };
+            }
+        }
+    }
+
+    #[test]
+    fn batch_shapes_and_refusals() {
+        let sensors = [[0.0, 0.0], [400.0, 0.0], [0.0, 300.0], [390.0, 310.0]].map(|[x, y]| {
+            SidereonSourceSensor {
+                dimension: 2,
+                position_m: [x, y, 0.0],
+                has_propagation_speed_m_s: false,
+                propagation_speed_m_s: 0.0,
+            }
+        });
+        let mut times = arrivals(&sensors, &[100.0, 120.0], 1.0, 343.0);
+        times.extend(arrivals(&sensors, &[220.0, 50.0], 2.0, 343.0));
+        let default = crate::trls::sidereon_trust_region_subproblem_default() as u32;
+        let locate = |times: *const f64, counts: *const usize, events: usize, subproblem: u32| {
+            let mut batch = ptr::dangling_mut();
+            let status = unsafe {
+                sidereon_locate_source_batch(
+                    sensors.as_ptr(),
+                    sensors.len(),
+                    times,
+                    counts,
+                    events,
+                    343.0,
+                    ptr::null(),
+                    false,
+                    subproblem,
+                    true,
+                    &mut batch,
+                )
+            };
+            (status, batch)
+        };
+        // Without counts every event has a time for each sensor.
+        let (status, batch) = locate(times.as_ptr(), ptr::null(), 2, default);
+        assert_eq!(status, SidereonStatus::Ok);
+        for (index, x) in [(0, 100.0), (1, 220.0)] {
+            let mut row = ptr::null_mut();
+            let status = unsafe { sidereon_source_batch_solution(batch, index, &mut row) };
+            assert_eq!(status, SidereonStatus::Ok);
+            assert!((solution_summary(row).position_m[0] - x).abs() < 1.0e-6);
+            unsafe { sidereon_source_solution_free(row) };
+        }
+        unsafe { sidereon_source_batch_free(batch) };
+
+        let (status, batch) = locate(ptr::null(), ptr::null(), 0, default);
+        let mut count = 1;
+        assert_eq!(status, SidereonStatus::Ok);
+        let status = unsafe { sidereon_source_batch_count(batch, &mut count) };
+        assert_eq!((status, count), (SidereonStatus::Ok, 0));
+        unsafe { sidereon_source_batch_free(batch) };
+
+        let huge = [usize::MAX, 2];
+        for (refusal, expected) in [
+            (
+                locate(ptr::null(), ptr::null(), 2, default),
+                SidereonStatus::NullPointer,
+            ),
+            (
+                locate(times.as_ptr(), ptr::null(), 2, 77),
+                SidereonStatus::InvalidArgument,
+            ),
+            (
+                locate(times.as_ptr(), huge.as_ptr(), 2, default),
+                SidereonStatus::InvalidArgument,
+            ),
+        ] {
+            assert_eq!(refusal.0, expected);
+            assert!(refusal.1.is_null());
+        }
+        unsafe { sidereon_source_batch_free(ptr::null_mut()) };
     }
 }

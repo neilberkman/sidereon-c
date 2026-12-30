@@ -6242,10 +6242,13 @@ use sidereon_core::estimation as core_estimation;
 
 use sidereon_core::source_localization::{
     closed_form_initial_guess as core_closed_form_initial_guess,
-    locate_source as core_locate_source, locate_source_with as core_locate_source_with,
-    source_crlb as core_source_crlb, source_dop as core_source_dop, Loss as SourceLossInner,
-    Sensor as CoreSourceSensor, SourceCovariance as CoreSourceCovariance,
-    SourceCrlb as CoreSourceCrlb, SourceInitialGuess as CoreSourceInitialGuess,
+    locate_source as core_locate_source,
+    locate_source_batch_parallel as core_locate_source_batch_parallel,
+    locate_source_batch_serial as core_locate_source_batch_serial,
+    locate_source_with as core_locate_source_with, source_crlb as core_source_crlb,
+    source_dop as core_source_dop, Loss as SourceLossInner, Sensor as CoreSourceSensor,
+    SourceCovariance as CoreSourceCovariance, SourceCrlb as CoreSourceCrlb,
+    SourceInitialGuess as CoreSourceInitialGuess,
     SourceLocalizationError as CoreSourceLocalizationError,
     SourceLocateConfig as CoreSourceLocateConfig, SourceLocateOptions as CoreSourceLocateOptions,
     SourceResidual as CoreSourceResidual, SourceSensorInfluence as CoreSourceSensorInfluence,

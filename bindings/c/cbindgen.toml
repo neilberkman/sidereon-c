@@ -966,6 +966,7 @@ include = [
     "SidereonSourceSolutionSummary",
     "SidereonSourceCrlb",
     "SidereonSourceSolution",
+    "SidereonSourceBatch",
     "SidereonTecSample",
     "SidereonTecGridSamples",
     "SidereonTecGridSamplesInfo",
