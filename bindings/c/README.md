@@ -724,6 +724,8 @@ SidereonStatus sidereon_spp_batch_error_payload(
 - **Buffer lifetime**: Bytes copied into caller-allocated buffers survive subsequent destruction of the batch via `sidereon_spp_batch_free`.
 - **Compatibility**: Legacy batch error inspection (`sidereon_spp_batch_error`) and status returns continue to function as compatibility APIs.
 
+`sidereon_locate_source_batch` keeps the errors of its rows too: `sidereon_source_batch_solution` returns the status of the single call for an event that was not solved and records its message and engine error, which `sidereon_last_error_message` and `sidereon_last_engine_error_payload` read.
+
 RINEX-SPP per-epoch results expose the same row-owned family and Schema 1 JSON
 contract through `sidereon_rinex_spp_solution_error_info` and
 `sidereon_rinex_spp_solution_error_payload`. Successful rows report family

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `sidereon_locate_source_batch` locates many events with one sensor array, on several threads if asked. Every row of its `SidereonSourceBatch` is the result of `sidereon_locate_source_with_subproblem` for that event, bit for bit. An event that cannot be solved does not fail the call: `sidereon_source_batch_solution` gives the status, message and engine error of the single call for it. `sidereon_source_batch_count` gives the number of rows, `sidereon_source_batch_free` releases them.
+
 ## [4.16.0] - 2026-12-29
 
 ### Added

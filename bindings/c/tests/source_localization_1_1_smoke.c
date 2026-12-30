@@ -51,6 +51,58 @@ static int fail(const char *message) {
     return 1;
 }
 
+/* Two events, and one with a time too few between them: the good rows are the
+ * single solution, the short one has the error of the single call. */
+static int check_batch(const SidereonSourceSensor *sensors, const double *arrival_times_s,
+                       double speed_m_s, const SidereonSourceLocateOptions *options,
+                       const SidereonSourceSolutionSummary *single) {
+    double times[3 * W6_SL_SENSOR_COUNT];
+    const size_t counts[3] = {W6_SL_SENSOR_COUNT, W6_SL_SENSOR_COUNT - 1, W6_SL_SENSOR_COUNT};
+    size_t used = 0;
+    for (size_t event = 0; event < 3; event++) {
+        memcpy(&times[used], arrival_times_s, counts[event] * sizeof(*times));
+        used += counts[event];
+    }
+    SidereonSourceBatch *batch = NULL;
+    size_t count = 0;
+    if (require_ok(sidereon_locate_source_batch(sensors, W6_SL_SENSOR_COUNT, times, counts, 3,
+                                                speed_m_s, options, true,
+                                                sidereon_trust_region_subproblem_default(), true,
+                                                &batch),
+                   "batch of three events") != 0) {
+        return 1;
+    }
+    int failed = require_ok(sidereon_source_batch_count(batch, &count), "batch count");
+    if (failed == 0 && count != 3) {
+        failed = fail("batch count");
+    }
+    for (size_t event = 0; failed == 0 && event < count; event++) {
+        SidereonSourceSolution *row = NULL;
+        SidereonStatus status = sidereon_source_batch_solution(batch, event, &row);
+        if (event == 1) {
+            if (status != SIDEREON_STATUS_INVALID_ARGUMENT || row != NULL) {
+                failed = fail("row of the short event");
+            }
+            continue;
+        }
+        SidereonSourceSolutionSummary summary;
+        failed = require_ok(status, "batch row");
+        if (failed == 0) {
+            failed = require_ok(sidereon_source_solution_summary(row, &summary), "row summary");
+        }
+        if (failed == 0 &&
+            (memcmp(summary.position_m, single->position_m, sizeof(summary.position_m)) != 0 ||
+             f64_to_bits(summary.origin_time_s) != f64_to_bits(single->origin_time_s) ||
+             f64_to_bits(summary.cost) != f64_to_bits(single->cost) ||
+             summary.influence_count != single->influence_count)) {
+            failed = fail("batch row differs from the single solve");
+        }
+        sidereon_source_solution_free(row);
+    }
+    sidereon_source_batch_free(batch);
+    return failed;
+}
+
 int main(void) {
     SidereonSourceSolution *legacy_solution = NULL;
     SidereonSourceSolution *lean_solution = NULL;
@@ -86,6 +138,11 @@ int main(void) {
                    "legacy summary") != 0 ||
         require_ok(sidereon_source_solution_summary(lean_solution, &lean_summary),
                    "lean summary") != 0) {
+        sidereon_source_solution_free(lean_solution);
+        sidereon_source_solution_free(legacy_solution);
+        return 1;
+    }
+    if (check_batch(sensors, arrival_times_s, speed_m_s, &options, &legacy_summary) != 0) {
         sidereon_source_solution_free(lean_solution);
         sidereon_source_solution_free(legacy_solution);
         return 1;
