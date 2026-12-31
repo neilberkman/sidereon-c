@@ -61,7 +61,13 @@ pub struct SidereonAraimSatelliteIsmModel {
 }
 
 /// Construct the ADD v3.0 dual-frequency satellite model at the given elevation.
-/// The system must be supported by Appendix A. Safety: out must be writable.
+/// The system must be supported by Appendix A.
+///
+/// Refused with SIDEREON_STATUS_INVALID_ARGUMENT and SIDEREON_ENGINE_ERROR_FAMILY_ARAIM
+/// (kind "invalid_ism") are `sigma_ura_m`, `sigma_ure_m` and `b_nom_m` outside [0, 1e30] m,
+/// a `p_sat` that is neither 0 nor in [1e-100, 1), and an elevation outside 5 to 90 degrees.
+///
+/// Safety: out must be writable.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_araim_satellite_ism_model_add_v3_0(
     system: u32,
@@ -1309,6 +1315,40 @@ mod tests {
         SidereonEngineErrorInfo,
     };
     use sidereon_core::astro::time::DegradeReason;
+
+    #[test]
+    fn the_add_model_refuses_values_outside_its_limits() {
+        let model = |[ura, ure, bias, p_sat]: [f64; 4]| unsafe {
+            let mut out = std::mem::MaybeUninit::uninit();
+            let status = sidereon_araim_satellite_ism_model_add_v3_0(
+                SidereonGnssSystem::Gps as u32,
+                std::f64::consts::FRAC_PI_2,
+                ura,
+                ure,
+                bias,
+                p_sat,
+                out.as_mut_ptr(),
+            );
+            (status, out.assume_init().effective_sigma_int_m)
+        };
+        assert_eq!(model([1e30, 1e30, 1e30, 0.0]), (SidereonStatus::Ok, 1e30));
+        for values in [
+            [1.1e30, 0.5, 0.5, 1e-5],
+            [0.75, 1.1e30, 0.5, 1e-5],
+            [-1.0, 0.5, 0.5, 1e-5],
+            [0.75, 0.5, 1.1e30, 1e-5],
+            [0.75, 0.5, -1.0, 1e-5],
+            [0.75, 0.5, 0.5, 1e-101],
+            [0.75, 0.5, 0.5, 1.0],
+            [0.75, 0.5, 0.5, f64::NAN],
+        ] {
+            assert_eq!(
+                model(values),
+                (SidereonStatus::InvalidArgument, 0.0),
+                "{values:?}"
+            );
+        }
+    }
 
     #[test]
     fn table_driven_araim_error_mapping() {

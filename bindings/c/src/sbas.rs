@@ -1792,6 +1792,11 @@ pub unsafe extern "C" fn sidereon_sbas_store_iono_grid(
 /// IODI value (`SbasIonoGrid::new`), preserving each IGP's reference epoch
 /// `t0_j2000_s`. Release with `sidereon_sbas_iono_grid_free`.
 ///
+/// For the interpolation the records are the points of the IGP mask. A grid made from the
+/// points of another one does not know that grid's points that are not monitored or "do not
+/// use", so it can give a delay and a variance where the other gives none. Of several
+/// records for one point the first is taken.
+///
 /// Safety: `igps` must point to `igp_count` readable `SidereonSbasIgpV2` rows
 /// (or be NULL when `igp_count == 0`); `out_grid` must point to writable storage.
 #[no_mangle]
@@ -1877,10 +1882,16 @@ pub unsafe extern "C" fn sidereon_sbas_iono_grid_igps(
 }
 
 /// Evaluate the SBAS slant ionospheric delay in metres from an owned
-/// `SidereonSbasIonoGrid`. `out_present` is false when there is no delay: without
-/// covering grid points, for a receiver at or above the shell or a line of sight
-/// that does not cross the shell ahead of it, for a frequency that is not positive
-/// and finite, and where the delay is beyond the range of binary64.
+/// `SidereonSbasIonoGrid`. The grid points are those that ICAO Annex 10 (Volume I,
+/// Appendix B, 3.5.5.5.4) and DO-229 select from the IGP mask, and not always those of
+/// RTKLIB `sbsioncorr`. The variances of the grid and
+/// `sidereon_sbas_error_model_from_store` take the same points and weights.
+///
+/// `out_present` is false when there is no delay: where no points are selected, where a
+/// selected point is "do not use" or had no delay so far, where a selected point is not
+/// monitored and the other three cannot be used, for a receiver at or above the shell or a
+/// line of sight that does not cross the shell ahead of it, for a frequency that is not
+/// positive and finite, and where the delay is beyond the range of binary64.
 #[no_mangle]
 pub unsafe extern "C" fn sidereon_sbas_iono_grid_slant_delay_m(
     grid: *const SidereonSbasIonoGrid,

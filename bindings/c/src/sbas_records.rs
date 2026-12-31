@@ -727,8 +727,13 @@ pub unsafe extern "C" fn sidereon_sbas_iono_grid_unavailable_igps(
 }
 
 /// GIVE variance in square metres of the vertical delay at a pierce point, interpolated
-/// from the grid. `*out_present` is false where the grid points do not cover it or state
-/// no variance.
+/// from the grid points that ICAO Annex 10 (Volume I, Appendix B, 3.5.5.5.4) and DO-229
+/// select from the IGP mask. `sidereon_sbas_iono_grid_slant_delay_m` takes the same points
+/// and weights.
+///
+/// `*out_present` is false where no points are selected, where a selected point is "do not
+/// use" or had no delay so far, where a selected point is not monitored and the other three
+/// cannot be used, and where a point that is used has no GIVE variance.
 ///
 /// Safety: `grid` is a live handle; `out_present` points to a bool and `out_variance_m2`
 /// to a double.
@@ -763,7 +768,17 @@ pub unsafe extern "C" fn sidereon_sbas_iono_grid_variance_at_ipp_m2(
 ///
 /// The call is refused with SIDEREON_STATUS_INVALID_ARGUMENT and
 /// SIDEREON_SBAS_PL_ERROR_INVALID_ERROR_MODEL when a satellite has no fresh fast correction,
-/// is not monitored or not to be used, or has no GIVE variance at its pierce point.
+/// is not monitored or not to be used, or has no GIVE variance at its pierce point, for
+/// example where a selected grid point is "do not use". The same is returned for invalid
+/// terms in `degradation`: `delta_udre` has to be positive, the other terms non-negative,
+/// all finite. To tell the two apart, check the terms before the call; those of
+/// `sidereon_sbas_degradation_params_default` and `_none` are valid.
+///
+/// The ionospheric sigma comes from the grid points and weights of
+/// `sidereon_sbas_iono_grid_slant_delay_m`, with `eps_iono_m` added to the GIVE sigma of
+/// each point first, times the obliquity factor at the height of the receiver. That of a
+/// GLONASS satellite is multiplied by 1.0384, the squared ratio of the highest GLONASS L1
+/// carrier, 1605.375 MHz, to that of GPS, since the store does not hold the channel.
 ///
 /// Safety: `store` is a live handle; `geo_sat_id` is a null-terminated string; `geometry`,
 /// `airborne` and `degradation` point to their structures; `out_rows` points to `len`
