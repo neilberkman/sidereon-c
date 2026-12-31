@@ -215,7 +215,8 @@ pub struct SidereonGnssAttitude {
     pub body_y: [f64; 3],
     /// Body Z unit vector.
     pub body_z: [f64; 3],
-    /// Whether the DYB frame is defined.
+    /// Whether the DYB frame is defined, which it is for every Sun that is not exactly along
+    /// the radial direction.
     pub has_dyb: bool,
     /// DYB unit vectors when defined.
     pub dyb: SidereonDybAxes,
@@ -805,7 +806,8 @@ pub unsafe extern "C" fn sidereon_nominal_yaw(
     })
 }
 
-/// Evaluate the Sun-fixed DYB frame from two geocentric inertial positions.
+/// Evaluate the Sun-fixed DYB frame from two geocentric inertial positions. The axes are
+/// orthonormal and defined for every Sun that is not exactly along the radial direction.
 ///
 /// Safety: the inputs point to three doubles and out is disjoint writable result storage.
 #[no_mangle]
@@ -1332,7 +1334,8 @@ pub struct SidereonGnssAttitudeEvaluation {
     pub body_y: [f64; 3],
     /// Body Z unit vector.
     pub body_z: [f64; 3],
-    /// Whether the DYB frame is defined.
+    /// Whether the DYB frame is defined, which it is for every Sun that is not exactly along
+    /// the radial direction.
     pub has_dyb: bool,
     /// DYB unit vectors when defined.
     pub dyb: SidereonDybAxes,

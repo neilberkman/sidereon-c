@@ -113,11 +113,22 @@ pub struct SidereonAirborneModel {
     pub sigma_noise_divergence_m: f64,
 }
 
-/// Supplied SBAS degradation terms.
+/// Degradation terms of DO-229 for the SBAS error model, which the caller supplies. They
+/// are not derived from the correction store.
+///
+/// `eps_fc_m` follows from message type 7, the other `eps` terms from type 10,
+/// `delta_udre` from type 27 or 28, and `rss_udre` from type 10. The sigma of the fast and
+/// long-term corrections is
+/// `delta_udre * sigma_udre + eps_fc_m + eps_rrc_m + eps_ltc_m + eps_er_m` with `rss_udre`
+/// false, and the root sum square of the same five terms with it true.
+///
+/// `sidereon_sbas_degradation_params_default` is the case without degradation parameters,
+/// 8 m on the UDRE sigma; `sidereon_sbas_degradation_params_none` states that every term is
+/// zero. A structure of zeros is refused, since `delta_udre` has to be positive.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SidereonDegradationParams {
-    /// Variance multiplier applied to the UDRE variance table.
+    /// Factor of the UDRE sigma from message type 27 or 28, 1 without either message.
     pub delta_udre: f64,
     /// Fast-correction degradation term, meters.
     pub eps_fc_m: f64,
@@ -127,9 +138,12 @@ pub struct SidereonDegradationParams {
     pub eps_ltc_m: f64,
     /// En-route degradation term, meters.
     pub eps_er_m: f64,
-    /// Ionospheric degradation term added to UIRE, meters.
+    /// Ionospheric degradation term, meters. It is added to the GIVE sigma of each grid
+    /// point before the interpolation and the obliquity factor, as DO-229 does with
+    /// `RSS_iono` 0; with `RSS_iono` 1 the result is an upper bound.
     pub eps_iono_m: f64,
-    /// True when UDRE degradation terms are combined by root-sum-square.
+    /// True when the UDRE sigma and its degradation terms are combined by root sum
+    /// square, false when they are added.
     pub rss_udre: bool,
 }
 
@@ -202,7 +216,34 @@ pub unsafe extern "C" fn sidereon_sbas_airborne_model_aad_a(
     )
 }
 
-/// Initialize degradation terms to the no-extra-degradation values.
+/// Initialize degradation terms to the default, the case in which the degradation
+/// parameters are not applied: 8 m are added to the UDRE sigma, as ICAO Annex 10
+/// (Volume I, Appendix B, 3.5.5.6.2) does for a receiver that applies the corrections
+/// without them. `eps_fc_m` is 8, the other terms are zero, `delta_udre` is 1 and
+/// `rss_udre` false.
+///
+/// A caller who computes the terms sets all of them, `eps_fc_m` too. The 8 m stand in
+/// `eps_fc_m` and are used with `rss_udre` true as well, as one term of the root sum
+/// square, which the Annex does not provide for. If you set `rss_udre` or any term, start
+/// from `sidereon_sbas_degradation_params_none`.
+///
+/// Safety: out_params must point to writable SidereonDegradationParams storage.
+#[no_mangle]
+pub unsafe extern "C" fn sidereon_sbas_degradation_params_default(
+    out_params: *mut SidereonDegradationParams,
+) -> SidereonStatus {
+    const OP: &str = "sidereon_sbas_degradation_params_default";
+    clear_outputs!([out_params], []);
+    ffi_boundary(OP, SidereonStatus::Panic, || {
+        let out = c_try!(require_out(out_params, OP, "out_params"));
+        *out = degradation_params_to_c(CoreDegradationParams::default());
+        SidereonStatus::Ok
+    })
+}
+
+/// Initialize degradation terms to zero, with `delta_udre` 1: the explicit statement that
+/// the caller knows the terms, and that they are zero. Without any knowledge of the terms
+/// take `sidereon_sbas_degradation_params_default`, which adds 8 m.
 ///
 /// Safety: out_params must point to writable SidereonDegradationParams storage.
 #[no_mangle]
@@ -225,7 +266,16 @@ pub unsafe extern "C" fn sidereon_sbas_degradation_params_none(
     )
 }
 
-/// Compute fast and long-term residual sigma from UDREI and degradation terms.
+/// Compute the sigma of the fast and long-term corrections in meters for a UDREI, with the
+/// degradation terms combined as SidereonDegradationParams says.
+///
+/// Refused with SIDEREON_STATUS_INVALID_ARGUMENT are a UDREI without a variance (14, not
+/// monitored, 15, do not use, and greater values), invalid terms, and a sigma beyond the
+/// range of a double. `delta_udre` has to be positive, the other terms non-negative, all
+/// finite. The status is the same for all of them. To tell a satellite that is not
+/// monitored from invalid terms, call `sidereon_sbas_udre_variance_m2` first: its
+/// `*out_present` is false for 14 and 15, and after a true one only the terms can be the
+/// reason. The text of `sidereon_last_error_message` names the reason too.
 ///
 /// Safety: degradation and out_sigma_m must point to their documented storage.
 #[no_mangle]
@@ -249,19 +299,26 @@ pub unsafe extern "C" fn sidereon_sbas_sigma_flt_m_for_udrei(
                 "degradation",
             )
             .map(|degradation| {
-                sidereon_core::sbas_pl::sigma_flt_m_for_udrei(
-                    udrei,
-                    &degradation_params_from_c(degradation),
-                )
+                let terms = degradation_params_from_c(degradation);
+                sidereon_core::sbas_pl::sigma_flt_m_for_udrei(udrei, &terms).ok_or_else(|| {
+                    if !terms.is_valid() {
+                        "invalid degradation: delta_udre has to be positive, the other terms \
+                         non-negative, all finite"
+                    } else if sidereon_core::sbas::udre_variance_m2_for_udrei(udrei).is_none() {
+                        "this udrei has no variance"
+                    } else {
+                        "the sigma is beyond the range of a double"
+                    }
+                })
             });
             *out = 0.0;
             match c_try!(sigma) {
-                Some(sigma_m) => {
+                Ok(sigma_m) => {
                     *out = sigma_m;
                     SidereonStatus::Ok
                 }
-                None => {
-                    set_last_error("sidereon_sbas_sigma_flt_m_for_udrei: invalid input");
+                Err(reason) => {
+                    set_last_error(format!("sidereon_sbas_sigma_flt_m_for_udrei: {reason}"));
                     SidereonStatus::InvalidArgument
                 }
             }
@@ -269,7 +326,9 @@ pub unsafe extern "C" fn sidereon_sbas_sigma_flt_m_for_udrei(
     )
 }
 
-/// Compute SBAS tropospheric residual sigma at an elevation angle.
+/// Compute SBAS tropospheric residual sigma at an elevation angle. The mapping function is
+/// stated for elevations of 5 degrees and more; a lower one is not refused, but its sigma is
+/// outside the range of the model.
 ///
 /// Safety: out_sigma_m must point to writable double storage.
 #[no_mangle]

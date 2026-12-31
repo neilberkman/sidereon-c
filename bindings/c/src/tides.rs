@@ -431,6 +431,10 @@ pub unsafe extern "C" fn sidereon_station_tide_last_error_text(
 /// The output marks omitted optional components as absent and reports UT1
 /// extrapolation separately when permissive validity is selected.
 ///
+/// A sum of the components beyond the range of a double is refused with
+/// SIDEREON_STATUS_INVALID_ARGUMENT, SIDEREON_STATION_TIDE_ERROR_KIND_INVALID_INPUT and the
+/// field "displacement".
+///
 /// # Safety
 /// `position` must point to three readable doubles (ECEF x, y, z metres);
 /// `epoch` and `options` must point to readable records and `out` to writable
@@ -565,7 +569,8 @@ fn refused_station_tide_row() -> SidereonStationTideBatchRow {
 /// Evaluate station displacement for each epoch. Per-row failures are returned
 /// in `out_rows`; text fields for a failed row remain available through
 /// `sidereon_station_tide_batch_error_text` until the next batch call on this
-/// thread.
+/// thread. A row is refused for the reasons of `sidereon_station_tide_displacement`,
+/// a sum beyond the range of a double included.
 ///
 /// # Safety
 /// `position` must point to three readable doubles (ECEF x, y, z metres) and
@@ -880,6 +885,39 @@ mod tests {
             ocean_loading_ecef_m: [f64::NAN; 3],
             degrade_reason: SidereonStationTideDegradeReason::AfterCoverage,
         }
+    }
+
+    #[test]
+    fn a_displacement_beyond_the_range_is_refused() {
+        let position = [6_378_137.0, 1.0, 1000.0];
+        let epoch = SidereonStationTideEpoch {
+            year: 2020,
+            hour: 12,
+            has_polar_motion: true,
+            xp_arcsec: -1.79e308,
+            ..epoch()
+        };
+        let mut options = default_options();
+        options.has_ocean_loading = true;
+        options.ocean_loading.amplitude_m[2][0] = 1.79e308;
+        options.ocean_loading.phase_deg[2][0] = 24.0;
+        let evaluate = |options: &SidereonStationTideOptions| {
+            let mut output = empty_displacement();
+            let status = unsafe {
+                sidereon_station_tide_displacement(position.as_ptr(), &epoch, options, &mut output)
+            };
+            (status, output.ecef_m)
+        };
+        let (status, ecef_m) = evaluate(&options);
+        assert_eq!(status, SidereonStatus::Ok);
+        assert!(ecef_m.iter().all(|x| x.is_finite()));
+        options.pole_tide = true;
+        assert_eq!(
+            evaluate(&options),
+            (SidereonStatus::InvalidArgument, [0.0; 3])
+        );
+        let details = LAST_STATION_TIDE_ERROR.with(|slot| slot.borrow().clone().unwrap());
+        assert_eq!(details.field.as_deref(), Some("displacement"));
     }
 
     #[test]

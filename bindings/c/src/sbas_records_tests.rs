@@ -704,3 +704,306 @@ fn the_error_model_of_a_store_matches_the_engine() {
         sidereon_sbas_store_free(store);
     }
 }
+
+/// G01 with UDREI 5 and four grid points in the mask, at second 10 of week 2400: PRN mask,
+/// fast corrections, IGP mask and delays as 226-bit messages. The points are 20 N 0 E with
+/// GIVEI 15, 20 N 5 E with 5, 25 N 0 E with 7 and 25 N 5 E with 9, and their delays 0.625,
+/// 1.5, 2.375 and 3.25 m.
+const UNEQUAL_GRID: [&str; 4] = [
+    "5306000000000000000000000000000000000000000000000000000040",
+    "5308400000000000000000000000000000000000000155555555555540",
+    "5348500000000000000000000000000000060000018000000000000000",
+    "5369000be13706286a4000000000000000000000000000000000000000",
+];
+
+unsafe fn unequal_grid_store() -> *mut SidereonSbasCorrectionStore {
+    let mut store = ptr::null_mut();
+    assert_eq!(sidereon_sbas_store_new(&mut store), SidereonStatus::Ok);
+    let at = SidereonGnssWeekTow {
+        system: SidereonTimeScale::Gpst as u32,
+        week: 2400,
+        tow_s: 10.0,
+    };
+    for message in UNEQUAL_GRID {
+        let bytes: Vec<u8> = (0..message.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&message[index..index + 2], 16).unwrap())
+            .collect();
+        let mut block = ptr::null_mut();
+        assert_eq!(
+            sidereon_sbas_block_decode(
+                bytes.as_ptr(),
+                bytes.len(),
+                SidereonSbasWireForm::Body226 as u32,
+                &mut block,
+            ),
+            SidereonStatus::Ok
+        );
+        assert_eq!(
+            sidereon_sbas_store_ingest(store, block, c"S20".as_ptr(), &at),
+            SidereonStatus::Ok
+        );
+        sidereon_sbas_block_free(block);
+    }
+    store
+}
+
+unsafe fn degradation(
+    init: unsafe extern "C" fn(*mut SidereonDegradationParams) -> SidereonStatus,
+) -> SidereonDegradationParams {
+    let mut params = MaybeUninit::uninit();
+    assert_eq!(init(params.as_mut_ptr()), SidereonStatus::Ok);
+    params.assume_init()
+}
+
+fn last_message() -> String {
+    LAST_ERROR.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    })
+}
+
+/// The status is the same for both; the variance and the message tell them apart.
+#[test]
+fn invalid_degradation_is_told_from_an_unmonitored_satellite() {
+    unsafe {
+        let sigma = |udrei: u8, params: &SidereonDegradationParams| {
+            let mut out = f64::NAN;
+            let status = sidereon_sbas_sigma_flt_m_for_udrei(udrei, params, &mut out);
+            (status, out)
+        };
+        let refused = (SidereonStatus::InvalidArgument, 0.0);
+        let default = degradation(sidereon_sbas_degradation_params_default);
+        for value in [0.0, -1.0, f64::NAN] {
+            let factor = SidereonDegradationParams {
+                delta_udre: value,
+                ..default
+            };
+            let term = SidereonDegradationParams {
+                eps_fc_m: value,
+                ..default
+            };
+            for params in [factor, term] {
+                if value == 0.0 && params.delta_udre == 1.0 {
+                    continue;
+                }
+                assert_eq!(sigma(5, &params), refused);
+                assert!(last_message().contains(
+                    "delta_udre has to be positive, the other terms non-negative, all finite"
+                ));
+            }
+        }
+        for (udrei, monitored) in [(5, true), (14, false), (15, false)] {
+            let (mut present, mut variance) = (false, 0.0);
+            assert_eq!(
+                sidereon_sbas_udre_variance_m2(udrei, &mut present, &mut variance),
+                SidereonStatus::Ok
+            );
+            assert_eq!(present, monitored);
+            if !monitored {
+                assert_eq!(sigma(udrei, &default), refused);
+                assert!(last_message().contains("this udrei has no variance"));
+            }
+        }
+        let large = SidereonDegradationParams {
+            eps_fc_m: 1e200,
+            rss_udre: true,
+            ..default
+        };
+        let (status, sigma_m) = sigma(5, &large);
+        assert_eq!(status, SidereonStatus::Ok);
+        near(sigma_m / 1e200, 1.0);
+    }
+}
+
+fn near(got: f64, want: f64) {
+    assert!((got - want).abs() < 1.0e-12, "{got} is not {want}");
+}
+
+/// The variance of UDREI 5 is 0.8315 m2, its root 0.911866218257919674 m.
+#[test]
+fn degradation_terms_are_added_or_squared() {
+    unsafe {
+        let sigma = |params: SidereonDegradationParams| {
+            let mut out = 0.0;
+            assert_eq!(
+                sidereon_sbas_sigma_flt_m_for_udrei(5, &params, &mut out),
+                SidereonStatus::Ok
+            );
+            out
+        };
+        let none = degradation(sidereon_sbas_degradation_params_none);
+        let default = degradation(sidereon_sbas_degradation_params_default);
+        assert_eq!(degradation_params_from_c(&none), DegradationParams::none());
+        assert_eq!(
+            degradation_params_from_c(&default),
+            DegradationParams::default()
+        );
+        assert_eq!((none.eps_fc_m, default.eps_fc_m), (0.0, 8.0));
+        near(sigma(none), 0.911_866_218_257_919_7);
+        near(sigma(default), 8.911_866_218_257_92);
+        let terms = SidereonDegradationParams {
+            delta_udre: 3.0,
+            eps_fc_m: 0.5,
+            eps_rrc_m: 0.25,
+            eps_ltc_m: 1.0,
+            eps_er_m: 2.0,
+            ..none
+        };
+        near(sigma(terms), 6.485_598_654_773_759);
+        let squared = SidereonDegradationParams {
+            rss_udre: true,
+            ..terms
+        };
+        near(sigma(squared), 3.577_149_703_325_260_6);
+        let factor = SidereonDegradationParams {
+            delta_udre: 3.0,
+            ..none
+        };
+        near(sigma(factor), 2.735_598_654_773_759);
+    }
+}
+
+/// 23.75 N 3.5 E is inside the triangle of the three monitored points, 21.40625 N
+/// 1.40625 E outside of it.
+#[test]
+fn a_store_gives_the_ionospheric_sigma_of_its_grid_points() {
+    unsafe {
+        let store = unequal_grid_store();
+        let (mut present, mut grid) = (false, ptr::null_mut());
+        assert_eq!(
+            sidereon_sbas_store_iono_grid(store, c"S20".as_ptr(), &mut present, &mut grid),
+            SidereonStatus::Ok
+        );
+        assert!(present);
+        let look = |lat_deg: f64, lon_deg: f64| {
+            let receiver = SidereonGeodetic {
+                lat_rad: lat_deg.to_radians(),
+                lon_rad: lon_deg.to_radians(),
+                height_m: 0.0,
+            };
+            let (mut has_delay, mut delay) = (false, 0.0);
+            let (mut has_variance, mut variance) = (false, 0.0);
+            assert_eq!(
+                sidereon_sbas_iono_grid_slant_delay_m(
+                    grid,
+                    &receiver,
+                    std::f64::consts::FRAC_PI_2,
+                    0.0,
+                    1_575_420_000.0,
+                    &mut has_delay,
+                    &mut delay,
+                ),
+                SidereonStatus::Ok
+            );
+            assert_eq!(
+                sidereon_sbas_iono_grid_variance_at_ipp_m2(
+                    grid,
+                    lat_deg,
+                    lon_deg,
+                    &mut has_variance,
+                    &mut variance,
+                ),
+                SidereonStatus::Ok
+            );
+            (has_delay.then_some(delay), has_variance.then_some(variance))
+        };
+        let (delay, variance) = look(23.75, 3.5);
+        near(delay.unwrap(), 2.55);
+        near(variance.unwrap(), 0.608_685);
+        assert_eq!(look(21.40625, 1.40625), (None, None));
+        sidereon_sbas_iono_grid_free(grid);
+
+        let model = |lat_deg: f64, lon_deg: f64, params: &SidereonDegradationParams| {
+            let (lat_rad, lon_rad) = (lat_deg.to_radians(), lon_deg.to_radians());
+            let row = SidereonSbasProtectionRow {
+                sat_id: c"G01".as_ptr(),
+                line_of_sight: SidereonLineOfSight {
+                    e_x: lat_rad.cos() * lon_rad.cos(),
+                    e_y: lat_rad.cos() * lon_rad.sin(),
+                    e_z: lat_rad.sin(),
+                },
+                system: SidereonGnssSystem::Gps as u32,
+                elevation_rad: std::f64::consts::FRAC_PI_2,
+            };
+            let systems = [SidereonGnssSystem::Gps as u32];
+            let geometry = SidereonSbasProtectionGeometry {
+                rows: &row,
+                row_count: 1,
+                receiver: SidereonGeodetic {
+                    lat_rad,
+                    lon_rad,
+                    height_m: 0.0,
+                },
+                clock_systems: systems.as_ptr(),
+                clock_system_count: 1,
+            };
+            let mut airborne = MaybeUninit::uninit();
+            assert_eq!(
+                sidereon_sbas_airborne_model_aad_a(airborne.as_mut_ptr()),
+                SidereonStatus::Ok
+            );
+            let mut out = MaybeUninit::<SidereonSbasSisError>::uninit();
+            let (mut written, mut required) = (0, 0);
+            let mut error = SidereonSbasPlError::None;
+            let status = sidereon_sbas_error_model_from_store(
+                store,
+                c"S20".as_ptr(),
+                &geometry,
+                airborne.as_ptr(),
+                epoch(12.0),
+                params,
+                out.as_mut_ptr(),
+                1,
+                &mut written,
+                &mut required,
+                &mut error,
+            );
+            if status == SidereonStatus::Ok {
+                assert_eq!(written, 1);
+                let row = out.assume_init();
+                Ok((row.sigma_flt_m, row.sigma_uire_m))
+            } else {
+                Err((status, error))
+            }
+        };
+        let none = degradation(sidereon_sbas_degradation_params_none);
+        let default = degradation(sidereon_sbas_degradation_params_default);
+        let ionosphere = SidereonDegradationParams {
+            eps_iono_m: 0.75,
+            ..none
+        };
+        for (params, flt, uire) in [
+            (none, 0.911_866_218_257_919_7, 0.780_182_670_917_523),
+            (default, 8.911_866_218_257_92, 0.780_182_670_917_523),
+            (ionosphere, 0.911_866_218_257_919_7, 1.523_210_206_539_390_7),
+        ] {
+            let (sigma_flt_m, sigma_uire_m) = model(23.75, 3.5, &params).unwrap();
+            near(sigma_flt_m, flt);
+            near(sigma_uire_m, uire);
+            assert_eq!(
+                model(21.40625, 1.40625, &params),
+                Err((
+                    SidereonStatus::InvalidArgument,
+                    SidereonSbasPlError::InvalidErrorModel
+                ))
+            );
+        }
+        for delta_udre in [0.0, -1.0, f64::NAN] {
+            assert_eq!(
+                model(
+                    23.75,
+                    3.5,
+                    &SidereonDegradationParams { delta_udre, ..none }
+                ),
+                Err((
+                    SidereonStatus::InvalidArgument,
+                    SidereonSbasPlError::InvalidErrorModel
+                ))
+            );
+        }
+        sidereon_sbas_store_free(store);
+    }
+}

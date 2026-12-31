@@ -177,8 +177,8 @@ pub struct SidereonAzimuthElevationRad {
 
 /// Compute single-clock ENU dilution-of-precision scalars using RTKLIB's
 /// design matrix and scaled-pivot LU inversion. Returns all zeros when fewer
-/// than four satellites pass the elevation mask or when the normal matrix is
-/// singular.
+/// than four satellites pass the elevation mask, when the normal matrix is
+/// singular, when a DOP is beyond the range of a double, and for a NaN mask.
 ///
 /// Safety: azimuth_elevation_rad points to count readable entries (or is NULL
 /// when count is 0); out_dop points to writable SidereonDop storage.
@@ -699,6 +699,27 @@ mod dop_engine_error_tests {
                 "sidereon_try_dop_rtklib: singular or ill-conditioned geometry: no finite DOP",
             );
         }
+    }
+
+    #[test]
+    fn a_dop_beyond_the_range_is_zero() {
+        use std::f64::consts::FRAC_PI_2;
+
+        let dop = |elevation: f64| {
+            let rows = [0.0, 1.0, 2.0, 3.0].map(|quarter| SidereonAzimuthElevationRad {
+                azimuth_rad: quarter * FRAC_PI_2,
+                elevation_rad: elevation * (1.0 + quarter % 2.0),
+            });
+            let mut out = empty_dop();
+            assert_eq!(
+                unsafe { sidereon_dop_rtklib(rows.as_ptr(), rows.len(), 0.0, &mut out) },
+                SidereonStatus::Ok
+            );
+            [out.gdop, out.pdop, out.hdop, out.vdop, out.tdop]
+        };
+        let largest = dop(f64::MIN_POSITIVE / 2.0)[0];
+        assert!(largest > 8e307 && largest.is_finite());
+        assert_eq!(dop(f64::MIN_POSITIVE / 4.0), [0.0; 5]);
     }
 
     #[test]

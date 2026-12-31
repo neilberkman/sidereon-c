@@ -157,7 +157,9 @@ pub unsafe extern "C" fn sidereon_wtest_noncentrality(
 }
 
 /// Compute reliability from supplied range design rows. Every row has its own id; an id
-/// that is there twice is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
+/// that is there twice is refused with SIDEREON_STATUS_INVALID_ARGUMENT. So is a report with
+/// a bias, an external effect or a bias-to-noise ratio beyond the range of a double, with
+/// SIDEREON_QUALITY_ERROR_KIND_INVALID_RELIABILITY_PARAMETER.
 ///
 /// On success, *out_report receives a newly owned handle. Release it with
 /// sidereon_reliability_report_free.
@@ -208,7 +210,9 @@ pub unsafe extern "C" fn sidereon_reliability_design(
 /// derived from `sigma_ura_m`, `sigma_ure_m`, and elevation) must lie in
 /// `[1e-30, 1e30]` m with `sigma_acc_m <= sigma_int_m`. Inputs outside these
 /// limits return `SIDEREON_STATUS_INVALID_ARGUMENT` with
-/// `SIDEREON_ENGINE_ERROR_FAMILY_ARAIM` (`kind = "invalid_ism"`).
+/// `SIDEREON_ENGINE_ERROR_FAMILY_ARAIM` (`kind = "invalid_ism"`). A bias, an external effect
+/// or a bias-to-noise ratio beyond the range of a double is refused with the same status and
+/// family (`kind = "invalid_allocation"`), as invalid options are.
 ///
 /// On success, *out_report receives a newly owned handle. Release it with
 /// sidereon_reliability_report_free.

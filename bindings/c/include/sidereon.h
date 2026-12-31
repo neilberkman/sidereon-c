@@ -27483,7 +27483,8 @@ typedef struct SidereonGnssAttitude {
      */
     double body_z[3];
     /**
-     * Whether the DYB frame is defined.
+     * Whether the DYB frame is defined, which it is for every Sun that is not exactly along
+     * the radial direction.
      */
     bool has_dyb;
     /**
@@ -27538,7 +27539,8 @@ typedef struct SidereonGnssAttitudeEvaluation {
      */
     double body_z[3];
     /**
-     * Whether the DYB frame is defined.
+     * Whether the DYB frame is defined, which it is for every Sun that is not exactly along
+     * the radial direction.
      */
     bool has_dyb;
     /**
@@ -41488,11 +41490,22 @@ typedef struct SidereonSbasPrnMask {
 } SidereonSbasPrnMask;
 
 /**
- * Supplied SBAS degradation terms.
+ * Degradation terms of DO-229 for the SBAS error model, which the caller supplies. They
+ * are not derived from the correction store.
+ *
+ * `eps_fc_m` follows from message type 7, the other `eps` terms from type 10,
+ * `delta_udre` from type 27 or 28, and `rss_udre` from type 10. The sigma of the fast and
+ * long-term corrections is
+ * `delta_udre * sigma_udre + eps_fc_m + eps_rrc_m + eps_ltc_m + eps_er_m` with `rss_udre`
+ * false, and the root sum square of the same five terms with it true.
+ *
+ * `sidereon_sbas_degradation_params_default` is the case without degradation parameters,
+ * 8 m on the UDRE sigma; `sidereon_sbas_degradation_params_none` states that every term is
+ * zero. A structure of zeros is refused, since `delta_udre` has to be positive.
  */
 typedef struct SidereonDegradationParams {
     /**
-     * Variance multiplier applied to the UDRE variance table.
+     * Factor of the UDRE sigma from message type 27 or 28, 1 without either message.
      */
     double delta_udre;
     /**
@@ -41512,11 +41525,14 @@ typedef struct SidereonDegradationParams {
      */
     double eps_er_m;
     /**
-     * Ionospheric degradation term added to UIRE, meters.
+     * Ionospheric degradation term, meters. It is added to the GIVE sigma of each grid
+     * point before the interpolation and the obliquity factor, as DO-229 does with
+     * `RSS_iono` 0; with `RSS_iono` 1 the result is an upper bound.
      */
     double eps_iono_m;
     /**
-     * True when UDRE degradation terms are combined by root-sum-square.
+     * True when the UDRE sigma and its degradation terms are combined by root sum
+     * square, false when they are added.
      */
     bool rss_udre;
 } SidereonDegradationParams;
@@ -48673,7 +48689,13 @@ enum SidereonStatus sidereon_araim_result_summary(const struct SidereonAraimResu
 
 /**
  * Construct the ADD v3.0 dual-frequency satellite model at the given elevation.
- * The system must be supported by Appendix A. Safety: out must be writable.
+ * The system must be supported by Appendix A.
+ *
+ * Refused with SIDEREON_STATUS_INVALID_ARGUMENT and SIDEREON_ENGINE_ERROR_FAMILY_ARAIM
+ * (kind "invalid_ism") are `sigma_ura_m`, `sigma_ure_m` and `b_nom_m` outside [0, 1e30] m,
+ * a `p_sat` that is neither 0 nor in [1e-100, 1), and an elevation outside 5 to 90 degrees.
+ *
+ * Safety: out must be writable.
  */
 enum SidereonStatus sidereon_araim_satellite_ism_model_add_v3_0(uint32_t system,
                                                                 double elevation_rad,
@@ -55764,8 +55786,8 @@ enum SidereonStatus sidereon_dop_rotate_covariance_ecef_to_enu(const double *cov
 /**
  * Compute single-clock ENU dilution-of-precision scalars using RTKLIB's
  * design matrix and scaled-pivot LU inversion. Returns all zeros when fewer
- * than four satellites pass the elevation mask or when the normal matrix is
- * singular.
+ * than four satellites pass the elevation mask, when the normal matrix is
+ * singular, when a DOP is beyond the range of a double, and for a NaN mask.
  *
  * Safety: azimuth_elevation_rad points to count readable entries (or is NULL
  * when count is 0); out_dop points to writable SidereonDop storage.
@@ -56060,7 +56082,8 @@ enum SidereonStatus sidereon_dted_tree_to_mmap_store(const char *root,
                                                      size_t *out_required);
 
 /**
- * Evaluate the Sun-fixed DYB frame from two geocentric inertial positions.
+ * Evaluate the Sun-fixed DYB frame from two geocentric inertial positions. The axes are
+ * orthonormal and defined for every Sun that is not exactly along the radial direction.
  *
  * Safety: the inputs point to three doubles and out is disjoint writable result storage.
  */
@@ -77008,7 +77031,9 @@ enum SidereonStatus sidereon_relative_state(const struct SidereonCartesianState 
  * derived from `sigma_ura_m`, `sigma_ure_m`, and elevation) must lie in
  * `[1e-30, 1e30]` m with `sigma_acc_m <= sigma_int_m`. Inputs outside these
  * limits return `SIDEREON_STATUS_INVALID_ARGUMENT` with
- * `SIDEREON_ENGINE_ERROR_FAMILY_ARAIM` (`kind = "invalid_ism"`).
+ * `SIDEREON_ENGINE_ERROR_FAMILY_ARAIM` (`kind = "invalid_ism"`). A bias, an external effect
+ * or a bias-to-noise ratio beyond the range of a double is refused with the same status and
+ * family (`kind = "invalid_allocation"`), as invalid options are.
  *
  * On success, *out_report receives a newly owned handle. Release it with
  * sidereon_reliability_report_free.
@@ -77023,7 +77048,9 @@ enum SidereonStatus sidereon_reliability_araim(const struct SidereonAraimGeometr
 
 /**
  * Compute reliability from supplied range design rows. Every row has its own id; an id
- * that is there twice is refused with SIDEREON_STATUS_INVALID_ARGUMENT.
+ * that is there twice is refused with SIDEREON_STATUS_INVALID_ARGUMENT. So is a report with
+ * a bias, an external effect or a bias-to-noise ratio beyond the range of a double, with
+ * SIDEREON_QUALITY_ERROR_KIND_INVALID_RELIABILITY_PARAMETER.
  *
  * On success, *out_report receives a newly owned handle. Release it with
  * sidereon_reliability_report_free.
@@ -84461,7 +84488,25 @@ enum SidereonStatus sidereon_sbas_corrected_state_at_epoch_queries(const struct 
                                                                    struct SidereonEphemerisSourceState *out);
 
 /**
- * Initialize degradation terms to the no-extra-degradation values.
+ * Initialize degradation terms to the default, the case in which the degradation
+ * parameters are not applied: 8 m are added to the UDRE sigma, as ICAO Annex 10
+ * (Volume I, Appendix B, 3.5.5.6.2) does for a receiver that applies the corrections
+ * without them. `eps_fc_m` is 8, the other terms are zero, `delta_udre` is 1 and
+ * `rss_udre` false.
+ *
+ * A caller who computes the terms sets all of them, `eps_fc_m` too. The 8 m stand in
+ * `eps_fc_m` and are used with `rss_udre` true as well, as one term of the root sum
+ * square, which the Annex does not provide for. If you set `rss_udre` or any term, start
+ * from `sidereon_sbas_degradation_params_none`.
+ *
+ * Safety: out_params must point to writable SidereonDegradationParams storage.
+ */
+enum SidereonStatus sidereon_sbas_degradation_params_default(struct SidereonDegradationParams *out_params);
+
+/**
+ * Initialize degradation terms to zero, with `delta_udre` 1: the explicit statement that
+ * the caller knows the terms, and that they are zero. Without any knowledge of the terms
+ * take `sidereon_sbas_degradation_params_default`, which adds 8 m.
  *
  * Safety: out_params must point to writable SidereonDegradationParams storage.
  */
@@ -84484,7 +84529,17 @@ enum SidereonStatus sidereon_sbas_ephemeris_variance_at_epoch_queries(const stru
  *
  * The call is refused with SIDEREON_STATUS_INVALID_ARGUMENT and
  * SIDEREON_SBAS_PL_ERROR_INVALID_ERROR_MODEL when a satellite has no fresh fast correction,
- * is not monitored or not to be used, or has no GIVE variance at its pierce point.
+ * is not monitored or not to be used, or has no GIVE variance at its pierce point, for
+ * example where a selected grid point is "do not use". The same is returned for invalid
+ * terms in `degradation`: `delta_udre` has to be positive, the other terms non-negative,
+ * all finite. To tell the two apart, check the terms before the call; those of
+ * `sidereon_sbas_degradation_params_default` and `_none` are valid.
+ *
+ * The ionospheric sigma comes from the grid points and weights of
+ * `sidereon_sbas_iono_grid_slant_delay_m`, with `eps_iono_m` added to the GIVE sigma of
+ * each point first, times the obliquity factor at the height of the receiver. That of a
+ * GLONASS satellite is multiplied by 1.0384, the squared ratio of the highest GLONASS L1
+ * carrier, 1605.375 MHz, to that of GPS, since the store does not hold the channel.
  *
  * Safety: `store` is a live handle; `geo_sat_id` is a null-terminated string; `geometry`,
  * `airborne` and `degradation` point to their structures; `out_rows` points to `len`
@@ -84535,6 +84590,11 @@ void sidereon_sbas_iono_grid_free(struct SidereonSbasIonoGrid *grid);
  * IODI value (`SbasIonoGrid::new`), preserving each IGP's reference epoch
  * `t0_j2000_s`. Release with `sidereon_sbas_iono_grid_free`.
  *
+ * For the interpolation the records are the points of the IGP mask. A grid made from the
+ * points of another one does not know that grid's points that are not monitored or "do not
+ * use", so it can give a delay and a variance where the other gives none. Of several
+ * records for one point the first is taken.
+ *
  * Safety: `igps` must point to `igp_count` readable `SidereonSbasIgpV2` rows
  * (or be NULL when `igp_count == 0`); `out_grid` must point to writable storage.
  */
@@ -84568,10 +84628,16 @@ enum SidereonStatus sidereon_sbas_iono_grid_set_variance_model(struct SidereonSb
 
 /**
  * Evaluate the SBAS slant ionospheric delay in metres from an owned
- * `SidereonSbasIonoGrid`. `out_present` is false when there is no delay: without
- * covering grid points, for a receiver at or above the shell or a line of sight
- * that does not cross the shell ahead of it, for a frequency that is not positive
- * and finite, and where the delay is beyond the range of binary64.
+ * `SidereonSbasIonoGrid`. The grid points are those that ICAO Annex 10 (Volume I,
+ * Appendix B, 3.5.5.5.4) and DO-229 select from the IGP mask, and not always those of
+ * RTKLIB `sbsioncorr`. The variances of the grid and
+ * `sidereon_sbas_error_model_from_store` take the same points and weights.
+ *
+ * `out_present` is false when there is no delay: where no points are selected, where a
+ * selected point is "do not use" or had no delay so far, where a selected point is not
+ * monitored and the other three cannot be used, for a receiver at or above the shell or a
+ * line of sight that does not cross the shell ahead of it, for a frequency that is not
+ * positive and finite, and where the delay is beyond the range of binary64.
  */
 enum SidereonStatus sidereon_sbas_iono_grid_slant_delay_m(const struct SidereonSbasIonoGrid *grid,
                                                           const struct SidereonGeodetic *receiver,
@@ -84613,8 +84679,13 @@ enum SidereonStatus sidereon_sbas_iono_grid_unavailable_igps(const struct Sidere
 
 /**
  * GIVE variance in square metres of the vertical delay at a pierce point, interpolated
- * from the grid. `*out_present` is false where the grid points do not cover it or state
- * no variance.
+ * from the grid points that ICAO Annex 10 (Volume I, Appendix B, 3.5.5.5.4) and DO-229
+ * select from the IGP mask. `sidereon_sbas_iono_grid_slant_delay_m` takes the same points
+ * and weights.
+ *
+ * `*out_present` is false where no points are selected, where a selected point is "do not
+ * use" or had no delay so far, where a selected point is not monitored and the other three
+ * cannot be used, and where a point that is used has no GIVE variance.
  *
  * Safety: `grid` is a live handle; `out_present` points to a bool and `out_variance_m2`
  * to a double.
@@ -84822,7 +84893,16 @@ enum SidereonStatus sidereon_sbas_read_rtklib_log(const uint8_t *data,
 enum SidereonStatus sidereon_sbas_sigma_air_multipath_m(double elevation_rad, double *out_sigma_m);
 
 /**
- * Compute fast and long-term residual sigma from UDREI and degradation terms.
+ * Compute the sigma of the fast and long-term corrections in meters for a UDREI, with the
+ * degradation terms combined as SidereonDegradationParams says.
+ *
+ * Refused with SIDEREON_STATUS_INVALID_ARGUMENT are a UDREI without a variance (14, not
+ * monitored, 15, do not use, and greater values), invalid terms, and a sigma beyond the
+ * range of a double. `delta_udre` has to be positive, the other terms non-negative, all
+ * finite. The status is the same for all of them. To tell a satellite that is not
+ * monitored from invalid terms, call `sidereon_sbas_udre_variance_m2` first: its
+ * `*out_present` is false for 14 and 15, and after a true one only the terms can be the
+ * reason. The text of `sidereon_last_error_message` names the reason too.
  *
  * Safety: degradation and out_sigma_m must point to their documented storage.
  */
@@ -84831,7 +84911,9 @@ enum SidereonStatus sidereon_sbas_sigma_flt_m_for_udrei(uint8_t udrei,
                                                         double *out_sigma_m);
 
 /**
- * Compute SBAS tropospheric residual sigma at an elevation angle.
+ * Compute SBAS tropospheric residual sigma at an elevation angle. The mapping function is
+ * stated for elevations of 5 degrees and more; a lower one is not refused, but its sigma is
+ * outside the range of the model.
  *
  * Safety: out_sigma_m must point to writable double storage.
  */
@@ -93329,6 +93411,10 @@ enum SidereonStationTideConstants sidereon_station_tide_constants_default(void);
  * The output marks omitted optional components as absent and reports UT1
  * extrapolation separately when permissive validity is selected.
  *
+ * A sum of the components beyond the range of a double is refused with
+ * SIDEREON_STATUS_INVALID_ARGUMENT, SIDEREON_STATION_TIDE_ERROR_KIND_INVALID_INPUT and the
+ * field "displacement".
+ *
  * # Safety
  * `position` must point to three readable doubles (ECEF x, y, z metres);
  * `epoch` and `options` must point to readable records and `out` to writable
@@ -93343,7 +93429,8 @@ enum SidereonStatus sidereon_station_tide_displacement(const double *position,
  * Evaluate station displacement for each epoch. Per-row failures are returned
  * in `out_rows`; text fields for a failed row remain available through
  * `sidereon_station_tide_batch_error_text` until the next batch call on this
- * thread.
+ * thread. A row is refused for the reasons of `sidereon_station_tide_displacement`,
+ * a sum beyond the range of a double included.
  *
  * # Safety
  * `position` must point to three readable doubles (ECEF x, y, z metres) and
