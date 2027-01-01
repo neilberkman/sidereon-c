@@ -1,6 +1,6 @@
 # sidereon (C)
 
-Version 4.17.0 uses the published `sidereon` and `sidereon-core` 4.17.0 releases.
+Version 4.18.0 uses the published `sidereon` and `sidereon-core` 4.18.0 releases.
 
 GNSS and astrodynamics for C. Propagate satellites, predict passes, solve
 precise positions (SPP / RTK / PPP), and work with coordinate frames, time, and

@@ -22,8 +22,8 @@ int main(void) {
                 (unsigned)patch);
         return 1;
     }
-    if (strcmp(SIDEREON_VERSION_STRING, "4.17.0") != 0) {
-        fprintf(stderr, "version_smoke: expected release 4.17.0, got %s\n",
+    if (strcmp(SIDEREON_VERSION_STRING, "4.18.0") != 0) {
+        fprintf(stderr, "version_smoke: expected release 4.18.0, got %s\n",
                 SIDEREON_VERSION_STRING);
         return 1;
     }
