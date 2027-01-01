@@ -20,5 +20,5 @@ publish = false
 [workspace]
 
 [dependencies]
-sidereon-core = "=4.17.0"
+sidereon-core = "=4.18.0"
 serde_json = "1"

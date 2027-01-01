@@ -2,12 +2,15 @@
 
 ## [Unreleased]
 
+## [4.18.0] - 2026-12-31
+
 ### Added
 
 - `sidereon_sbas_degradation_params_default` writes the default degradation terms of the engine, for a receiver that does not apply the degradation parameters: `eps_fc_m` 8, the other terms zero, `delta_udre` 1. ICAO Annex 10 (Volume I, Appendix B, 3.5.5.6.2) adds these 8 m to the UDRE sigma. `sidereon_sbas_degradation_params_none` still writes zeros, for a caller who knows that the terms are zero. If you took it because you do not compute the terms, take the new function: for UDREI 5 `sidereon_sbas_sigma_flt_m_for_udrei` then gives 8.91 m instead of 0.91 m, and the protection levels get larger. If you compute the terms or set `rss_udre`, start from `sidereon_sbas_degradation_params_none` and set all of them: the 8 m are used with `rss_udre` true as well.
 
 ### Changed
 
+- Depend on the published `sidereon` and `sidereon-core` 4.18.0 releases and `trust-region-least-squares` 0.16.1.
 - `sidereon_last_error_message` names the reason after `sidereon_sbas_sigma_flt_m_for_udrei` has refused: invalid terms (`delta_udre` has to be positive, the other terms non-negative, all finite), a UDREI without a variance, or a sigma beyond the range of a double. It said "invalid input" for all of them. The status is `SIDEREON_STATUS_INVALID_ARGUMENT` as before; `sidereon_sbas_udre_variance_m2` tells a satellite that is not monitored before the call.
 - `sidereon_sbas_iono_grid_slant_delay_m`, `sidereon_sbas_store_iono_slant_delay_m`, the variances of the grid and position solves with such a grid take less time.
 
