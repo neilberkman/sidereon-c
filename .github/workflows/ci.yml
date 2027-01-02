@@ -177,6 +177,10 @@ jobs:
         env:
           SIDEREON_CORE_FIXTURES: ${{ github.workspace }}/.sidereon-core/crates/sidereon-core/tests/fixtures
         run: ./bindings/c/tests/run_smoke.sh
+      - name: Installed C and C++ consumers
+        run: |
+          python3 bindings/c/tests/install/test_install.py "$RUNNER_TEMP/installed"
+          python3 bindings/c/tests/install/test_install.py "$RUNNER_TEMP/archive" --static-only
       - name: Upload cbindgen output for header review
         if: always() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
@@ -199,3 +203,56 @@ jobs:
           name: sidereon-c-generated-diff-${{ runner.os }}-${{ runner.arch }}
           path: ${{ runner.temp }}/sidereon-c-generated.patch
           if-no-files-found: error
+
+  musl-install:
+    name: Installed C and C++ consumers / Linux musl
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.15.2
+      - name: Install, relocate, link and solve
+        env:
+          CC: zig cc -target x86_64-linux-musl
+          CXX: zig c++ -target x86_64-linux-musl
+          CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
+        run: python3 bindings/c/tests/install/test_install.py "$RUNNER_TEMP/installed"
+
+  windows-install:
+    name: Installed C and C++ consumers / Windows ${{ matrix.abi }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: msvc
+            cc: cl
+            cxx: cl
+          - abi: gnu
+            cc: gcc
+            cxx: g++
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          targets: x86_64-pc-windows-${{ matrix.abi }}
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-pkgconf mingw-w64-x86_64-gcc
+      - name: Use native Windows pkg-config
+        shell: msys2 {0}
+        run: cygpath -w /mingw64/bin >> "$GITHUB_PATH"
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.abi == 'msvc'
+      - name: Install, relocate, link and solve
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+          CMAKE_GENERATOR: Ninja
+          CARGO_BUILD_TARGET: x86_64-pc-windows-${{ matrix.abi }}
+        run: python bindings/c/tests/install/test_install.py "$env:RUNNER_TEMP/installed"

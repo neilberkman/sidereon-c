@@ -1,0 +1,30 @@
+get_filename_component(_sidereon_prefix "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+foreach(_file IN ITEMS "include/sidereon.h" "@archive@" "@shared@" "@implib@")
+    if(_file AND NOT EXISTS "${_sidereon_prefix}/${_file}")
+        set(Sidereon_FOUND FALSE)
+        set(Sidereon_NOT_FOUND_MESSAGE "Missing ${_sidereon_prefix}/${_file}")
+        return()
+    endif()
+endforeach()
+
+if(NOT TARGET Sidereon::sidereon)
+    add_library(Sidereon::sidereon_static STATIC IMPORTED)
+    set_target_properties(Sidereon::sidereon_static PROPERTIES
+        IMPORTED_LOCATION "${_sidereon_prefix}/@archive@"
+        INTERFACE_INCLUDE_DIRECTORIES "${_sidereon_prefix}/include"
+        INTERFACE_LINK_LIBRARIES "@native@")
+    if(NOT "@shared@" STREQUAL "")
+        add_library(Sidereon::sidereon_shared SHARED IMPORTED)
+        set_target_properties(Sidereon::sidereon_shared PROPERTIES
+            IMPORTED_LOCATION "${_sidereon_prefix}/@shared@"
+            INTERFACE_INCLUDE_DIRECTORIES "${_sidereon_prefix}/include")
+        if(NOT "@implib@" STREQUAL "")
+            set_property(TARGET Sidereon::sidereon_shared PROPERTY
+                IMPORTED_IMPLIB "${_sidereon_prefix}/@implib@")
+        endif()
+        add_library(Sidereon::sidereon ALIAS Sidereon::sidereon_shared)
+    else()
+        add_library(Sidereon::sidereon ALIAS Sidereon::sidereon_static)
+    endif()
+endif()
+unset(_sidereon_prefix)
