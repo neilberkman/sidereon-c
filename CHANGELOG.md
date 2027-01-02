@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [4.19.0] - 2027-01-02
+
+### Changed
+
+- Depend on the published `sidereon` and `sidereon-core` 4.19.0 releases and `trust-region-least-squares` 0.16.1.
+
 ### Added
 
 - Previously every C shared library included all functions. The full library remains the default. For a smaller shared library, pass `--subjects orbits`, `--subjects positioning` or `--subjects orbits,positioning` to the installer. The archive and header always include the full API. Use a separate prefix for each selection or `--replace` to change subjects. Check the shared library with `pkg-config --variable=subjects sidereon` or `Sidereon_SUBJECTS` in CMake, or require a component with `find_package(Sidereon CONFIG REQUIRED COMPONENTS orbits)`.
