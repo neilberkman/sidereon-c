@@ -12,6 +12,9 @@ the `sidereon-core` engine produces.
 From the repository root, `python3 install.py --prefix "$HOME/.local"`
 builds the release libraries and installs them with the header, pkg-config
 and CMake files. Link the archive with `pkg-config --cflags --libs sidereon-static`.
+The default includes all functions. For a
+[smaller shared library](../../README.md#smaller-builds-by-subject), add
+`--subjects orbits`, `--subjects positioning` or `--subjects orbits,positioning`.
 See the [build and link instructions](../../README.md#build).
 
 For a local build, `cargo build --release` writes both libraries to the
@@ -1462,7 +1465,7 @@ bit-exact:
 
     ./tests/run_smoke.sh
 
-CI runs `tests/run_ci_smoke.sh` on Linux and macOS. It compares regenerated and
+CI runs `tests/run_ci_smoke.sh` on Linux and macOS. The full run compares regenerated and
 committed headers byte-for-byte, then compiles, links, and executes the focused
 programs using only repository fixtures. In addition to the existing gates, the
 script runs `fixed_policy_smoke` with no arguments,
@@ -1471,6 +1474,12 @@ and `fixtures/clk/synthetic_rinex_clock.clk`,
 `rinex_rtk_dted_smoke` with the committed SP3, WTZR/WTZZ observation fixtures,
 and `fixtures/dted/tiles`, and `format_contracts_smoke` with
 `fixtures/antex/igs20_wettzell_trim.atx`.
+
+On Linux, `python3 tests/install/test_install.py <work-directory> --all-subjects`
+builds the archive once and links all three shared libraries from it. Each
+selection runs the programs whose C functions it provides and tests installed
+C and C++ consumers. Set `SIDEREON_CORE_FIXTURES` to
+`crates/sidereon-core/tests/fixtures` in the engine checkout for the combined run.
 
 The engine carries test cases that all its packages share, as JSON files in the
 folder `interface` of `sidereon-core`. `tests/run_interface.sh cases` runs each
@@ -1488,6 +1497,12 @@ header offers it, by which names, and what is not available yet.
 features of the engine. When a feature changes in the engine, the check names its
 row until somebody has looked at it again; `python3 tests/check_interface.py
 --accept FEATURE...` then takes over the new digest.
+
+`interface/subjects.tsv` assigns each feature to a subject. A function listed
+under several features is available with any of them. `interface/support.tsv`
+assigns the C helpers, including handle accessors and release functions.
+`python3 tests/check_interface.py --lib-dir <prefix>/lib --subjects orbits`
+checks the selected shared library and the full archive against these lists.
 
 The smoke scripts compile with `-ffp-contract=off`, so C arithmetic that
 forms an input the tests compare against engine output (the WTZR antenna
@@ -1628,7 +1643,7 @@ reduced-orbit fits have no option for it.
 | --- | --- |
 | Defaults | The init functions, and the functions without an option, use the engine's defaults, and 40 more option structs have an init function. The changelog lists each changed default with its former value. `sidereon_spp_validation_options_none` gives limits that accept every solution. |
 | Time conversions | `sidereon_instant_from_*`, `sidereon_instant_to_*`, `sidereon_normalize_*_split` and `sidereon_timescales_from_utc_unix_*` convert between Unix counts, calendar fields, split Julian dates, GNSS weeks and J2000 seconds. |
-| Product downloads and cache | `sidereon_product_request_target`, `sidereon_resolve_product_redirect`, `sidereon_catalog_source_action` and `sidereon_common_issue_plan_*` make the decisions of a fetch for callers with their own transport. `sidereon_exact_cache_flight_*` and `sidereon_exact_cache_prune` open and prune the exact cache. |
+| Product downloads and cache | `sidereon_product_request_target`, `sidereon_resolve_product_redirect`, `sidereon_catalog_source_action` and `sidereon_common_issue_plan_*` make the decisions of a fetch for callers with their own transport. The exact product cache needs Linux or macOS. `sidereon_exact_cache_flight_*` and `sidereon_exact_cache_prune` open and prune it. |
 | Positioning | `sidereon_solve_with_fallback_v2` takes the complete inputs for the precise and the broadcast solve. `sidereon_spp_inputs_init_for_sbas` prepares an SBAS solve, and `sidereon_solve_static_reference_station_rinex_v2` takes a policy for its code solves. |
 | PPP | `sidereon_solve_ppp_{float,fixed}_v3`, `sidereon_solve_ppp_float_epoch_v2` and `sidereon_solve_ppp_auto_init_{float,fixed}_v2` take the tables of a `SidereonPppCorrectionLookup`. `SidereonPppAutoInitOptionsV2` sets the policy and troposphere of the code solves that start a PPP solve. |
 | RTK | `sidereon_solve_rtk_arc_v3` and `sidereon_solve_static_rtk_arc_v3` take the least number of epochs of an ambiguity part. `sidereon_solve_wide_lane_fixed_rinex_rtk_baseline_with_options` chooses the cycle-slip policy. |

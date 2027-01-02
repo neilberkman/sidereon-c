@@ -11,6 +11,7 @@ row, which says whether the header offers it and by which names. The check fails
 - a row that is not full has no reason, or a full one has a reason or no names.
 
 --accept FEATURE... copies the engine's digest into rows that have been looked at.
+--lib-dir DIR checks the full archive and the selected shared library.
 """
 
 from __future__ import annotations
@@ -18,43 +19,23 @@ from __future__ import annotations
 import argparse
 import pathlib
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from interface_files import REPOSITORY, interface_dir  # noqa: E402
 
-COVERAGE = REPOSITORY / "interface" / "coverage.tsv"
+sys.path.insert(0, str(REPOSITORY / "bindings/c"))
+from subjects import COVERAGE, COVERAGE_COLUMNS, export_groups, read_table, subject_exports  # noqa: E402
+
 HEADER = REPOSITORY / "bindings" / "c" / "include" / "sidereon.h"
-COVERAGE_COLUMNS = ["feature", "digest", "status", "names", "reason"]
 FEATURE_COLUMNS = ["feature", "digest", "title", "items"]
 STATUSES = ("full", "partial", "absent")
+BUILDS = ("full", "orbits", "positioning", "orbits,positioning")
 
 
-def read_table(path: pathlib.Path, columns: list[str]) -> list[tuple[int, dict[str, str]]]:
-    rows: list[tuple[int, dict[str, str]]] = []
-    header = None
-    with path.open(encoding="utf-8", newline="") as lines:
-        for number, line in enumerate(lines, 1):
-            line = line.rstrip("\n")
-            if not line or line.startswith("#"):
-                continue
-            cells = line.split("\t")
-            if header is None:
-                header = cells
-                if header != columns:
-                    raise SystemExit(f"{path}:{number}: the columns have to be {columns}")
-                continue
-            if len(cells) != len(columns):
-                raise SystemExit(f"{path}:{number}: {len(cells)} cells, not {len(columns)}")
-            rows.append((number, dict(zip(columns, cells))))
-    if header is None:
-        raise SystemExit(f"{path}: no header line")
-    return rows
-
-
-def header_names(text: str) -> set[str]:
+def header_names(code: str) -> set[str]:
     """The functions, types and constants that the header declares."""
-    code = re.sub(r"/\*.*?\*/|//[^\n]*", " ", text, flags=re.S)
     names = set(re.findall(r"\b(sidereon_\w+)\s*\(", code))
     names |= set(re.findall(r"^#define\s+(SIDEREON_\w+)[ \t]+\S", code, flags=re.M))
     names |= set(re.findall(r"^typedef\s+(?:struct|union|enum)\s+\w+\s+(Sidereon\w+)\s*;", code, flags=re.M))
@@ -63,6 +44,43 @@ def header_names(text: str) -> set[str]:
     for body in re.findall(r"\benum\b[^{};]*\{([^}]*)\}", code):
         names |= set(re.findall(r"(?:^|,)\s*(SIDEREON_\w+)", body))
     return names
+
+
+def check_handles(code, groups, coverage):
+    """An opaque handle needs a constructor, a use and a release in the same library."""
+    handles = {name: (set(), set(), set())
+               for name in re.findall(r"typedef struct (Sidereon\w+) \1;", code)}
+    for result, name, args in re.findall(r"([^;{}]*?)\b(sidereon_\w+)\s*\(([^;{}]*)\);", code):
+        for handle in re.findall(r"(Sidereon\w+)\s*\*", result):
+            if handle in handles:
+                handles[handle][0].add(name)
+        for handle, pointer in re.findall(r"(Sidereon\w+)\s*(\*+)", args):
+            if handle in handles:
+                create, use, release = handles[handle]
+                if pointer == "**":
+                    create.add(name)
+                elif name.endswith("_free"):
+                    release.add(name)
+                else:
+                    use.add(name)
+    features = {row["feature"]: set(row["names"].split()) for _, row in coverage}
+    for _, row in read_table(COVERAGE.with_name("support.tsv"), ["owner", "names"]):
+        if row["owner"] in features:
+            features[row["owner"]].update(row["names"].split())
+    for build in BUILDS:
+        exports = subject_exports(groups, None if build == "full" else build.split(","))
+        for handle, (create, use, release) in handles.items():
+            if not (create | use | release) & exports:
+                continue
+            for role, names in (("constructor", create), ("reader", use), ("release", release)):
+                if not names & exports:
+                    raise SystemExit(f"{build}: {handle} has no {role}")
+            # Only unrelated features may omit a reader of this handle.
+            missing = use - exports
+            if missing:
+                for feature, names in features.items():
+                    if create & exports & names and missing & names:
+                        raise SystemExit(f"{build}: {handle} lacks {sorted(missing & names)} from {feature}")
 
 
 def check(features: dict[str, str], coverage: list[tuple[int, dict[str, str]]], names: set[str]) -> list[str]:
@@ -103,6 +121,28 @@ def check(features: dict[str, str], coverage: list[tuple[int, dict[str, str]]], 
     return problems
 
 
+def check_exports(directory, functions, selected):
+    mac = sys.platform == "darwin"
+    shared = "libsidereon.dylib" if mac else "libsidereon.so"
+    for name, expected in [(shared, selected), ("libsidereon.a", functions)]:
+        if mac:
+            flags = ["-gjU", "--no-llvm-bc"]
+        else:
+            flags = ["-g", "--defined-only", "-j"]
+            if name == shared:
+                flags.append("-D")
+        output = subprocess.check_output(["nm", *flags, directory / name], text=True)
+        actual = {line[1:] if mac and line.startswith("_") else line
+                  for line in output.splitlines() if line and not line.endswith(":")}
+        if name != shared:
+            # Archives also contain the engine and the Rust standard library.
+            actual = {n for n in actual if n.startswith("sidereon_")}
+        if actual != expected:
+            raise SystemExit(f"{name}: missing {sorted(expected - actual)}\n"
+                             f"{name}: unexpected {sorted(actual - expected)}")
+        print(f"{name}: {len(actual)} exported functions")
+
+
 def accept(wanted: list[str], features: dict[str, str]) -> None:
     unknown = sorted(set(wanted) - features.keys())
     if unknown:
@@ -123,6 +163,9 @@ def accept(wanted: list[str], features: dict[str, str]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--accept", nargs="+", metavar="FEATURE", help="copy the digests of these features")
+    parser.add_argument("--lib-dir", type=pathlib.Path)
+    parser.add_argument("--write-exports", type=pathlib.Path, help="write the expected names, one per line")
+    parser.add_argument("--subjects", choices=BUILDS, default="full")
     arguments = parser.parse_args()
     rows = read_table(interface_dir() / "features.tsv", FEATURE_COLUMNS)
     features = {row["feature"]: row["digest"] for _, row in rows}
@@ -131,7 +174,9 @@ def main() -> int:
     if arguments.accept:
         accept(arguments.accept, features)
     coverage = read_table(COVERAGE, COVERAGE_COLUMNS)
-    problems = check(features, coverage, header_names(HEADER.read_text(encoding="utf-8")))
+    code = re.sub(r"/\*.*?\*/|//[^\n]*", " ", HEADER.read_text(encoding="utf-8"), flags=re.S)
+    names = header_names(code)
+    problems = check(features, coverage, names)
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
@@ -139,6 +184,19 @@ def main() -> int:
         return 1
     counts = {status: sum(row["status"] == status for _, row in coverage) for status in STATUSES}
     print(f"{len(coverage)} features: " + ", ".join(f"{counts[s]} {s}" for s in STATUSES))
+    functions = {n for n in names if n.startswith("sidereon_")}
+    groups = export_groups()
+    listed = set.union(*groups.values())
+    if listed != functions:
+        raise SystemExit(f"Unassigned functions: {sorted(functions - listed)}\n"
+                         f"Undeclared functions: {sorted(listed - functions)}")
+    check_handles(code, groups, coverage)
+    subjects = None if arguments.subjects == "full" else arguments.subjects.split(",")
+    expected = subject_exports(groups, subjects)
+    if arguments.lib_dir:
+        check_exports(arguments.lib_dir, functions, expected)
+    if arguments.write_exports:
+        arguments.write_exports.write_text("\n".join(sorted(expected)) + "\n", encoding="utf-8")
     return 0
 
 

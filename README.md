@@ -56,9 +56,9 @@ support commas in the prefix.
 
 Use one prefix per installation. Repeating the same install refreshes the
 files listed in `share/sidereon/files.json`. Use `--replace` to change the
-version or shared library choice, take over existing Sidereon
+version, subjects or shared library choice, take over existing Sidereon
 files or repair an interrupted installation. This removes the previous
-files first.
+files first. Programs that need omitted functions will stop working.
 
 On macOS the install name is `@rpath/libsidereon.<major>.dylib`. On Linux
 the SONAME is `libsidereon.so.<major>`. On Windows put the prefix's `bin`
@@ -72,6 +72,39 @@ For a Cargo-only build, `cargo build --release` writes the libraries to
 defines `SIDEREON_VERSION_STRING`, `SIDEREON_VERSION_MAJOR`,
 `SIDEREON_VERSION_MINOR` and `SIDEREON_VERSION_PATCH`.
 [Regenerate it](bindings/c/README.md#build) only after changing the C API.
+
+### Smaller builds by subject
+
+The default shared library includes everything. For a smaller one, select
+subjects at installation. All selections include time, frames, Earth
+orientation, GNSS identifiers and almanacs, SP3, RINEX navigation and clocks,
+broadcast fitting and comparison, and geometry.
+
+```sh
+python3 install.py --prefix "$HOME/.local/sidereon-orbits" --subjects orbits
+```
+
+| Selection | Includes | Stripped shared library on macOS arm64 |
+| --- | --- | ---: |
+| `orbits` | SGP4, propagation, forces, passes, orbit fitting and scoring, CCSDS, SPK, attitude and conjunctions | 18.8 MB |
+| `positioning` | Observation formats, SSR and other corrections, SPP, RTK, PPP, velocity, integrity, geodesy and terrain | 23.1 MB |
+| `orbits,positioning` | Both subjects together | 34.0 MB |
+| Default | Both subjects plus scenarios, fusion, inertial navigation, tracking, clock stability, advanced signal analysis and download planning | 35.8 MB |
+
+The installer links the selected functions from the archive with the target
+C compiler. Set `CC` for a cross-compiler or use a Visual Studio developer
+prompt for MSVC. All selections use the same `sidereon.h`. Calling an omitted
+function from the shared library gives a link error naming that function.
+
+The archive is always full, so `--subjects` and `--static-only` cannot be combined. With dead stripping the linker takes only what a program uses (4.0 MB for SPP and 0.4 MB for SGP4 on macOS arm64).
+
+`pkg-config --variable=subjects sidereon` and the CMake list `Sidereon_SUBJECTS`
+describe the shared library. They are empty for an archive-only installation.
+Use `find_package(Sidereon CONFIG REQUIRED COMPONENTS orbits)` to check for
+a subject, or require `full` for the entire API. To select the static target
+and accept all three components, set `Sidereon_USE_STATIC_LIBS` to `ON` before
+the first `find_package` call. A child directory inherits that target and
+cannot switch it to another library.
 
 ## Exact GNSS product sources
 
@@ -180,9 +213,13 @@ metadata fields. Use the usual NULL/zero first call to query the stable-ID
 buffer length.
 
 The C interface deliberately leaves HTTP, Earthdata credentials, retries, and
-transport decompression to the caller. It exposes exact SP3 validation below;
-validation of other product formats remains caller-managed. After validation,
-`sidereon_exact_cache_open` acquires the bounded native writer lock;
+transport decompression to the caller. It exposes exact SP3 validation below.
+Callers validate other product formats.
+
+The exact product cache needs Linux or macOS. On Windows
+`sidereon_exact_cache_open` returns `SIDEREON_STATUS_INVALID_ARGUMENT` and
+reports that the platform is unsupported. On Linux and macOS, after validation,
+`sidereon_exact_cache_open` acquires the bounded native writer lock.
 `sidereon_exact_cache_publish` commits product, archive, and provenance bytes
 as one immutable transaction. Locked and unlocked reads return only a complete
 digest-verified entry, and `sidereon_exact_cache_cleanup` removes abandoned
@@ -201,8 +238,8 @@ the URL to request and which credentials that request may carry.
 `sidereon_catalog_source_action` and `sidereon_summarize_catalog_sources` decide
 over an ordered list of sources for one exact product,
 `sidereon_candidate_walk_step` over several candidates from the newest to the
-oldest, and `sidereon_common_issue_plan_*` finds the
-newest issue that several centers have. Every center whose catalog entry lists
+oldest. In the full library, `sidereon_common_issue_plan_*` finds the newest
+issue that several centers have. Every center whose catalog entry lists
 issues takes part: the ultra-rapid ones and `wum_nrt` with its hourly issues. For
 the cache, `sidereon_data_product_cache_relpath` gives the path of an entry and
 `sidereon_data_product_cache_lookup_alternatives` the other identities whose
