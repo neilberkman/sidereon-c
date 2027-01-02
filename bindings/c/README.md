@@ -9,21 +9,17 @@ the `sidereon-core` engine produces.
 
 ## Build
 
-Build the shared library and generate the header. The crate produces both a
-`cdylib` and a `staticlib` named `sidereon`.
+From the repository root, `python3 install.py --prefix "$HOME/.local"`
+builds the release libraries and installs them with the header, pkg-config
+and CMake files. Link the archive with `pkg-config --cflags --libs sidereon-static`.
+See the [build and link instructions](../../README.md#build).
 
-    # from bindings/c:
-    cargo build --release
-    # -> <workspace target>/release/libsidereon.{dylib,so}  and  libsidereon.a
-    # This crate is the workspace member, so the library lands in the workspace
-    # root's target/ directory. `cargo metadata --format-version 1` reports the
-    # exact target_directory; tests/run_smoke.sh resolves it automatically.
+For a local build, `cargo build --release` writes both libraries to the
+workspace's `target/release` directory. Regenerate the committed header
+only after changing the C API. From `bindings/c` run
 
-    cargo install --locked cbindgen --version 0.29.4   # if not already installed
+    cargo install --locked cbindgen --version 0.29.4
     cbindgen --config cbindgen.toml --crate sidereon-c --output include/sidereon.h
-
-A committed `include/sidereon.h` is already present; regenerate it only after
-changing the C surface.
 
 ## Example
 

@@ -8,52 +8,70 @@ the orbital-data formats the field actually exchanges.
 
 This repository is the C ABI interface to sidereon. The engine is a Rust core,
 compiled here into one self-contained library plus one generated header. There
-is no runtime to install and nothing to link but `libsidereon` and `libm`. The
-binding adds no modeling of its own: a solve returns exactly the numbers the
-engine computes, in the C idiom you already use (opaque handles, integer status
-codes, caller-owned output buffers). The numbers are reference-validated: the
+is no Rust runtime to install. The binding adds no modeling of its own.
+A solve returns exactly the numbers the engine computes, in the C idiom
+you already use (opaque handles, integer status codes, caller-owned output
+buffers). The numbers are reference-validated: the
 SGP4 propagator is a port of David Vallado's reference implementation, bit-exact
 to it, and the positioning stack is checked against IGS products.
 
 ## Build
 
-`cargo build --release` builds the library. The C header is generated from the
-Rust source with cbindgen and is committed alongside it, so you do not need
-cbindgen to consume the binding.
-
-The committed header exposes `SIDEREON_VERSION_STRING` and the matching
-`SIDEREON_VERSION_MAJOR`, `SIDEREON_VERSION_MINOR`, and
-`SIDEREON_VERSION_PATCH` macros.
-
 ```sh
-cargo build --release
-# -> target/release/libsidereon.a      (static archive)
-#    target/release/libsidereon.dylib  (or .so on Linux)
-# header: bindings/c/include/sidereon.h (already committed)
+python3 install.py --prefix "$HOME/.local"
+export PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+cc prog.c $(pkg-config --cflags --libs sidereon)
 ```
 
-This crate is a workspace member, so the library lands in the workspace root's
-`target/release`. If your layout differs, `cargo metadata --format-version 1`
-reports the exact `target_directory`.
-
-Regenerate the header only after changing the C surface:
-
-```sh
-cargo install --locked cbindgen --version 0.29.4   # once
-cbindgen --config bindings/c/cbindgen.toml --crate sidereon-c \
-    --output bindings/c/include/sidereon.h
-```
-
-Compile and link a C program against the header and the library:
+Include `<sidereon.h>`. Use `sidereon-static` for the archive and its system
+libraries. With `sidereon`, `--static` adds the system libraries but the
+linker can still choose the shared library. After moving the prefix, use
+`--define-prefix` with older pkg-config. For paths with spaces, let `xargs`
+read the escaping.
 
 ```sh
-cc -std=c11 -I bindings/c/include my_program.c \
-    -L target/release -lsidereon -Wl,-rpath,target/release -lm \
-    -o my_program
+pkg-config --define-prefix --cflags --libs sidereon-static | xargs cc prog.c
 ```
 
-Link `target/release/libsidereon.a` directly instead of `-lsidereon` if you want
-the solver baked into your binary with no shared object to ship.
+For CMake 3.18 or later, set `CMAKE_PREFIX_PATH` to the prefix and use
+
+```cmake
+find_package(Sidereon 4.18 CONFIG REQUIRED)
+target_link_libraries(my_program PRIVATE Sidereon::sidereon)
+```
+
+The default target uses `Sidereon::sidereon_shared` when installed and
+`Sidereon::sidereon_static` otherwise. Both targets can be used directly.
+With CMake 3.24 or later, `add_subdirectory(path/to/sidereon-c)` in place
+of `find_package` builds a private copy at configure time.
+
+The installer uses Python 3.8 or later and runs Cargo in release mode.
+It asks rustc for the target's system libraries. Use `--target` for a Rust
+target triple and `--static-only` to install just the archive and its support
+files. Rust's default musl targets produce only the archive. Set `DESTDIR`
+to stage the prefix. After moving it, point pkg-config or CMake at the new
+location before linking. On Unix, avoid commas in a CMake prefix because
+CMake can split the runtime library path at a comma. The pkg-config files
+support commas in the prefix.
+
+Use one prefix per installation. Repeating the same install refreshes the
+files listed in `share/sidereon/files.json`. Use `--replace` to change the
+version or shared library choice, take over existing Sidereon
+files or repair an interrupted installation. This removes the previous
+files first.
+
+On macOS the install name is `@rpath/libsidereon.<major>.dylib`. On Linux
+the SONAME is `libsidereon.so.<major>`. On Windows put the prefix's `bin`
+on `PATH` for `sidereon.dll`. Import libraries go in `lib` (`sidereon.lib`
+for MSVC, `libsidereon.dll.a` for MinGW). The archive goes in `lib`, except
+on MSVC where it goes in `lib/static` to avoid a name conflict.
+For `cl`, use `pkg-config --msvc-syntax` and pass the `--libs` output after `/link`.
+
+For a Cargo-only build, `cargo build --release` writes the libraries to
+`target/release`. The [committed header](bindings/c/include/sidereon.h)
+defines `SIDEREON_VERSION_STRING`, `SIDEREON_VERSION_MAJOR`,
+`SIDEREON_VERSION_MINOR` and `SIDEREON_VERSION_PATCH`.
+[Regenerate it](bindings/c/README.md#build) only after changing the C API.
 
 ## Exact GNSS product sources
 

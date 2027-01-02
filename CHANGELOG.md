@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Previously, C and C++ programs had to specify the header, library and system dependencies by hand. Run `python3 install.py --prefix <directory>` to build and install a relocatable package with the header, libraries, licenses and notices. Use `--replace` to replace a different version or switch between shared and archive-only installations. Link with `pkg-config --cflags --libs sidereon` (use `sidereon-static` for the archive) or use `find_package(Sidereon CONFIG REQUIRED)` and link `Sidereon::sidereon`. CMake projects can also use `add_subdirectory` on the source tree.
+
 ## [4.18.0] - 2026-12-31
 
 ### Added
