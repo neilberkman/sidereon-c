@@ -83,7 +83,7 @@ jobs:
       - name: Resolve the sidereon-core fixture revision
         if: runner.os == 'macOS'
         id: core
-        run: |
+        run: &resolve-fixture-revision |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
           import re
@@ -159,7 +159,7 @@ jobs:
       - name: Check out the sidereon-core fixtures
         if: runner.os == 'macOS'
         uses: actions/checkout@v4
-        with:
+        with: &core-fixtures
           repository: neilberkman/sidereon
           ref: ${{ steps.core.outputs.fixture_ref }}
           path: .sidereon-core
@@ -204,6 +204,26 @@ jobs:
           path: ${{ runner.temp }}/sidereon-c-generated.patch
           if-no-files-found: error
 
+  subjects:
+    name: C shared libraries by subject
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci
+      - name: Resolve the sidereon-core fixture revision
+        id: core
+        run: *resolve-fixture-revision
+      - name: Check out the sidereon-core fixtures
+        uses: actions/checkout@v4
+        with: *core-fixtures
+      - name: Build once, check each library and run its C and C++ consumers
+        env:
+          SIDEREON_CORE_FIXTURES: ${{ github.workspace }}/.sidereon-core/crates/sidereon-core/tests/fixtures
+        run: python3 bindings/c/tests/install/test_install.py "$RUNNER_TEMP/subjects" --all-subjects
+
   musl-install:
     name: Installed C and C++ consumers / Linux musl
     runs-on: ubuntu-latest
@@ -232,9 +252,11 @@ jobs:
           - abi: msvc
             cc: cl
             cxx: cl
+            subjects: positioning
           - abi: gnu
             cc: gcc
             cxx: g++
+            subjects: orbits
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98.1
@@ -255,4 +277,7 @@ jobs:
           CXX: ${{ matrix.cxx }}
           CMAKE_GENERATOR: Ninja
           CARGO_BUILD_TARGET: x86_64-pc-windows-${{ matrix.abi }}
-        run: python bindings/c/tests/install/test_install.py "$env:RUNNER_TEMP/installed"
+        run: |
+          python bindings/c/tests/install/test_install.py "$env:RUNNER_TEMP/installed"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python bindings/c/tests/install/test_install.py "$env:RUNNER_TEMP/subjects" --subjects ${{ matrix.subjects }}
